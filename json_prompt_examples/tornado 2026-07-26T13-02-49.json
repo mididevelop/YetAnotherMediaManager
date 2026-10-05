@@ -1,0 +1,13 @@
+{
+  "filename": "2026-07-26T13-02-49",
+  "generated": "2026-07-26T13:02:49.402Z",
+  "prompt": "A casual real-life photograph. A man climbing a steep mountain in winter",
+  "negativePrompt": "",
+  "model": "stable-diffusion-xl",
+  "seed": "616585486",
+  "cfgScale": 1,
+  "resolution": "300x300",
+  "upscale": false,
+  "denoise": "",
+  "removeBackground": false
+}

@@ -1,0 +1,10 @@
+{
+  "LogLevel": "INFO",
+  "Database": {"Url": "postgresql+asyncpg://yamm:yamm@localhost:5432/yamm"},
+  "Upscaler": {
+    "Binary": "/mnt/c/Program Files/Upscayl/resources/bin/upscayl-bin.exe",
+    "ModelsDir": "/mnt/c/Program Files/Upscayl/resources/models",
+    "Model": "upscayl-standard-4x",
+    "GpuId": 0
+  }
+}

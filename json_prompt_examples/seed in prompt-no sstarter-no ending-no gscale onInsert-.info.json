@@ -1,0 +1,14 @@
+{
+  "meta": {
+    "id": "mosveww5ts6iw1",
+    "date": 1778000203018,
+    "rating": 0,
+    "w": 768,
+    "h": 768
+  },
+  "info": {
+    "prompt": "Petite blonde with braid arched ",
+    "onInsert": "() => insertTaskFromText(saveText)"
+  },
+  "mime": "image/jpeg"
+}

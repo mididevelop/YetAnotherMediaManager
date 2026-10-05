@@ -1,0 +1,16 @@
+{
+  "meta": {
+    "id": "mjanigw1cod7bs",
+    "date": 1766014629125,
+    "rating": 0,
+    "w": 512,
+    "h": 768
+  },
+  "info": {
+    "prompt": "photorealistic image of a young Roman ",
+    "negativePrompt": "",
+    "seed": "999549451",
+    "guidanceScale": "4"
+  },
+  "mime": "image/jpeg"
+}

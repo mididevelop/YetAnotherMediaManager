@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Local config / runtime data
+config/*.conf
+config/*.json
+!config/*.example.*
+var/
+*.log
+
+# Frontend
+node_modules/
+**/frontend/dist/
+
+# Docker
+.env

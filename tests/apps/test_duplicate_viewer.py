@@ -1,0 +1,74 @@
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateIndex, CreateTable
+
+from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM, ImageEmbedding
+from yamm.apps.duplicate_viewer.service import find_similar, upsert_embeddings
+
+DIALECT = postgresql.dialect()
+
+
+class RecordingSession:
+    """Minimal stand-in for ``AsyncSession`` that records executed statements."""
+
+    def __init__(self) -> None:
+        self.statements: list[str] = []
+
+    async def execute(self, stmt: Any) -> Any:
+        self.statements.append(str(stmt.compile(dialect=DIALECT)))
+        return self
+
+    def __iter__(self) -> Iterator[tuple[str, float]]:
+        return iter([("/img/b.png", 0.05)])
+
+
+def test_table_ddl() -> None:
+    ddl = str(CreateTable(ImageEmbedding.__table__).compile(dialect=DIALECT))
+    assert "image_embeddings" in ddl
+    assert f"VECTOR({EMBEDDING_DIM})" in ddl
+    assert "UNIQUE (file_path)" in ddl
+    (index,) = ImageEmbedding.__table__.indexes
+    index_ddl = str(CreateIndex(index).compile(dialect=DIALECT))
+    assert "USING hnsw" in index_ddl and "vector_cosine_ops" in index_ddl
+
+
+async def test_upsert_uses_on_conflict() -> None:
+    session = RecordingSession()
+    n = await upsert_embeddings(session, {Path("/img/a.png"): [0.0] * EMBEDDING_DIM}, "m")  # type: ignore[arg-type]
+    assert n == 1
+    (sql,) = session.statements
+    assert "ON CONFLICT (file_path) DO UPDATE" in sql
+
+
+async def test_find_similar_orders_by_cosine_distance() -> None:
+    session = RecordingSession()
+    matches = await find_similar(session, [0.0] * EMBEDDING_DIM, exclude=Path("/img/a.png"))  # type: ignore[arg-type]
+    (sql,) = session.statements
+    assert "<=>" in sql and "ORDER BY" in sql and "LIMIT" in sql
+    assert matches[0].file_path == Path("/img/b.png")
+
+
+def test_scan_folder_finds_resized_copy(tmp_path: Path) -> None:
+    pytest.importorskip("imagededup")
+    from PIL import Image, ImageDraw
+
+    from yamm.apps.duplicate_viewer.features import create_cnn, encode_file
+    from yamm.apps.duplicate_viewer.service import scan_folder
+
+    img = Image.new("RGB", (320, 240), "white")
+    draw = ImageDraw.Draw(img)
+    for i in range(8):
+        draw.rectangle((i * 40, i * 25, i * 40 + 60, i * 25 + 50), fill=(30 * i, 200 - 20 * i, 90))
+    img.save(tmp_path / "a.png")
+    img.resize((160, 120)).save(tmp_path / "a_small.jpg")
+    Image.new("RGB", (320, 240), "navy").save(tmp_path / "b.png")
+
+    cnn = create_cnn()
+    assert len(encode_file(cnn, tmp_path / "a.png")) == EMBEDDING_DIM
+    result = scan_folder(cnn, tmp_path)
+    assert [m.file_path.name for m in result[tmp_path / "a.png"]] == ["a_small.jpg"]
+    assert tmp_path / "b.png" not in result

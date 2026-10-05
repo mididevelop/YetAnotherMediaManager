@@ -1,0 +1,16 @@
+{
+  "meta": {
+    "id": "mjajjf1248hkzp",
+    "date": 1766007954905,
+    "rating": 0,
+    "w": 768,
+    "h": 512
+  },
+  "info": {
+    "prompt": "Professional candid photography, raw photo,",
+    "negativePrompt": "blurry low quality deformed ugly bad anatomy extra limbs mutated hands bad proportions long neck fused fingers bad hands malformed limbs cloned face disfigured out of frame extra breasts double head cartoon anime illustration drawing painting 3d render cgi plastic skin doll-like heavy makeup lipstick red cheeks blush jewelry earrings watermark text overexposed underexposed grainy artifacts  ,",
+    "seed": "972197798",
+    "guidanceScale": "7"
+  },
+  "mime": "image/jpeg"
+}

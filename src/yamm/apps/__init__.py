@@ -1,0 +1,1 @@
+"""YAMM applications."""
