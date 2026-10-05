@@ -9,6 +9,7 @@ with edited copies (resize+JPEG, crop, brightness, flip) it found all duplicates
 distance 0.05 with half the false pairs of average pooling. ``layer4`` (2048-d) was worse.
 """
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,16 @@ from torchvision.models import ResNet50_Weights, resnet50
 from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM
 
 MODEL_NAME = "resnet50_layer3_gem"
+
+# imagededup warns unconditionally whenever ``find_duplicates`` gets an ``encoding_map``
+# (cnn.py, "num_enc_workers has no effect"), even if the parameter was never set. We pass
+# precomputed encodings on purpose, so silence exactly this message.
+warnings.filterwarnings(
+    "ignore",
+    message="Parameter num_enc_workers has no effect",
+    category=RuntimeWarning,
+    module="imagededup",
+)
 
 
 class GeM(torch.nn.Module):

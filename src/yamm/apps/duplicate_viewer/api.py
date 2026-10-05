@@ -283,6 +283,11 @@ def run() -> None:
     import uvicorn
 
     config = load_default_config()
-    configure_logging(config.get("LogLevel", "INFO"))
+    log_dir = config.get("LogDir")
+    configure_logging(
+        config.get("LogLevel", "INFO"),
+        Path(log_dir) if log_dir else None,
+        filename="duplicate_viewer.log",
+    )
     settings = DuplicateViewerSettings.from_config(config)
     uvicorn.run(create_app(settings), host=settings.host, port=settings.port)
