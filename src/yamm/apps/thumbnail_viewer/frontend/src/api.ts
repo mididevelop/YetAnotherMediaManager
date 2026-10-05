@@ -1,5 +1,5 @@
 import { request } from "@yamm/ui";
-import type { CatalogFolder, CatalogStats, Filters, ImagePage, SyncJob, Tag } from "./types";
+import type { CatalogFolder, CatalogStats, Filters, ImagePage, SyncJob, Tag, TaggingResult } from "./types";
 
 function searchParams(filters: Filters, offset: number, limit: number): string {
   const params = new URLSearchParams();
@@ -24,6 +24,16 @@ export const catalogApi = {
   stats: () => request<CatalogStats>("/api/catalog/stats"),
   startSync: () => request<SyncJob>("/api/catalog/sync", { method: "POST" }),
   sync: (id: string) => request<SyncJob>(`/api/catalog/sync/${id}`),
+  createTag: (path: string) =>
+    request<Tag[]>("/api/catalog/tags", { method: "POST", body: JSON.stringify({ path }) }),
+  renameTag: (id: number, name: string) =>
+    request<Tag[]>(`/api/catalog/tags/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  deleteTag: (id: number) => request<Tag[]>(`/api/catalog/tags/${id}`, { method: "DELETE" }),
+  tagging: (imageIds: number[], add: string[], remove: number[] = []) =>
+    request<TaggingResult>("/api/catalog/tagging", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, add, remove }),
+    }),
 };
 
 export const catalogThumbnailUrl = (id: number, size = 256) =>

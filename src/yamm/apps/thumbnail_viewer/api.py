@@ -1,14 +1,15 @@
 """FastAPI application for the thumbnail viewer.
 
 * ``/api/dirs|images|thumbnail|image``: file system browsing below ``<Media> Root``
-* ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync); catalog
-  images are served by id, so their folders need not be configured as media roots
+* ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync) plus YAMM's
+  own tags (create/rename/delete, assign/remove); catalog images are served by id, so
+  their folders need not be configured as media roots
 * ``/``: the built React UI (``frontend/dist``), if present
 """
 
 import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -22,12 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer.catalog import (
     ImageFilter,
+    ImageTags,
     SortOrder,
     catalog_stats,
     folder_counts,
     get_image,
     search_images,
     tag_tree,
+    tags_of_images,
 )
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.schemas import (
@@ -35,11 +38,26 @@ from yamm.apps.thumbnail_viewer.schemas import (
     CatalogStatsOut,
     FolderOut,
     ImagePageOut,
+    ImageTagsOut,
     SyncJobOut,
+    TagCreate,
+    TaggingRequest,
+    TaggingResultOut,
     TagOut,
+    TagRename,
 )
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.sync import run_sync
+from yamm.apps.thumbnail_viewer.tagging import (
+    TaggingError,
+    TagLockedError,
+    TagNotFoundError,
+    assign_tags,
+    delete_tag,
+    ensure_tags,
+    rename_tag,
+    unassign_tags,
+)
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory, session_scope
 from yamm.shared.jobs import Job, JobRunner, JobStatus
@@ -92,7 +110,7 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def _image_out(image: CatalogImage, tags: list[str]) -> CatalogImageOut:
+def _image_out(image: CatalogImage, tags: ImageTags) -> CatalogImageOut:
     return CatalogImageOut(
         id=image.id,
         path=image.path,
@@ -104,7 +122,8 @@ def _image_out(image: CatalogImage, tags: list[str]) -> CatalogImageOut:
         rating=image.rating,
         rejected=image.rejected,
         color_labels=list(image.color_labels),
-        tags=tags,
+        tags=tags.all,
+        user_tags=tags.user,
     )
 
 
@@ -142,14 +161,76 @@ async def images(
     return ImagePageOut(
         total=result.total,
         offset=offset,
-        images=[_image_out(i, result.tags.get(i.id, [])) for i in result.images],
+        images=[_image_out(i, result.tags.get(i.id, ImageTags())) for i in result.images],
     )
+
+
+async def _tree(session: AsyncSession) -> list[TagOut]:
+    return [TagOut(**asdict(node)) for node in await tag_tree(session)]
+
+
+@contextmanager
+def _tagging_errors() -> Iterator[None]:
+    """Translate tagging exceptions into HTTP errors."""
+    try:
+        yield
+    except TagNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except TagLockedError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except TaggingError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 
 
 @catalog.get("/tags")
 async def tags(session: SessionDep) -> list[TagOut]:
     """Return the tag hierarchy with image counts."""
-    return [TagOut(**asdict(node)) for node in await tag_tree(session)]
+    return await _tree(session)
+
+
+@catalog.post("/tags", status_code=status.HTTP_201_CREATED)
+async def create_tag(body: TagCreate, session: SessionDep) -> list[TagOut]:
+    """Create a YAMM tag (and missing parent levels); returns the updated tree."""
+    with _tagging_errors():
+        await ensure_tags(session, [body.path])
+    return await _tree(session)
+
+
+@catalog.patch("/tags/{tag_id}")
+async def rename(tag_id: int, body: TagRename, session: SessionDep) -> list[TagOut]:
+    """Rename a YAMM tag (409 if Darktable knows it or a sub-tag)."""
+    with _tagging_errors():
+        await rename_tag(session, tag_id, body.name)
+    return await _tree(session)
+
+
+@catalog.delete("/tags/{tag_id}")
+async def remove_tag(tag_id: int, session: SessionDep) -> list[TagOut]:
+    """Delete a YAMM tag with its sub-tags and assignments."""
+    with _tagging_errors():
+        await delete_tag(session, tag_id)
+    return await _tree(session)
+
+
+@catalog.post("/tagging")
+async def tagging(body: TaggingRequest, session: SessionDep) -> TaggingResultOut:
+    """Add and/or remove tags on several images at once (YAMM assignments only)."""
+    with _tagging_errors():
+        if body.add:
+            await assign_tags(session, body.image_ids, body.add)
+        if body.remove:
+            await unassign_tags(session, body.image_ids, body.remove)
+        if not body.add and not body.remove:
+            raise TaggingError("nothing to add or remove")
+    current = await tags_of_images(session, body.image_ids)
+    return TaggingResultOut(
+        images={
+            i: ImageTagsOut(tags=t.all, user_tags=t.user)
+            for i in body.image_ids
+            for t in [current.get(i, ImageTags())]
+        },
+        tags=await _tree(session),
+    )
 
 
 @catalog.get("/folders")

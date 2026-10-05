@@ -13,8 +13,10 @@ from enum import StrEnum
 
 from sqlalchemy import Select, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from yamm.apps.thumbnail_viewer.models import (
+    SOURCE_USER,
     CatalogImage,
     CatalogImageTag,
     CatalogTag,
@@ -49,7 +51,11 @@ class ImageFilter:
 
 @dataclass(frozen=True, slots=True)
 class TagNode:
-    """A tag with usage counts (``total`` includes images tagged with sub-tags)."""
+    """A tag with usage counts (``total`` includes images tagged with sub-tags).
+
+    ``editable``: neither the tag nor any sub-tag is known to Darktable, so it may be
+    renamed or deleted in YAMM.
+    """
 
     id: int
     path: str
@@ -58,6 +64,16 @@ class TagNode:
     parent_id: int | None
     direct: int
     total: int
+    user_created: bool
+    editable: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ImageTags:
+    """Tags of one image; ``user`` lists those assigned in YAMM (removable)."""
+
+    all: list[str] = field(default_factory=list)
+    user: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +82,7 @@ class SearchResult:
 
     images: list[CatalogImage]
     total: int
-    tags: dict[int, list[str]] = field(default_factory=dict)
+    tags: dict[int, ImageTags] = field(default_factory=dict)
 
 
 async def _tag_ids(session: AsyncSession, paths: Sequence[str]) -> list[int] | None:
@@ -154,25 +170,41 @@ async def search_images(
     return SearchResult(images=images, total=total, tags=tags)
 
 
-async def tags_of_images(session: AsyncSession, image_ids: Sequence[int]) -> dict[int, list[str]]:
-    """Return the tag paths of each image (directly assigned tags only)."""
+async def tags_of_images(session: AsyncSession, image_ids: Sequence[int]) -> dict[int, ImageTags]:
+    """Return the directly assigned tag paths of each image, marking YAMM assignments."""
     if not image_ids:
         return {}
     rows = await session.execute(
-        select(CatalogImageTag.image_id, CatalogTag.path)
+        select(CatalogImageTag.image_id, CatalogTag.path, CatalogImageTag.source)
         .join(CatalogTag, CatalogTag.id == CatalogImageTag.tag_id)
         .where(CatalogImageTag.image_id.in_(image_ids))
         .order_by(CatalogTag.path)
     )
-    result: dict[int, list[str]] = defaultdict(list)
-    for image_id, path in rows:
-        result[image_id].append(path)
+    result: dict[int, ImageTags] = defaultdict(ImageTags)
+    for image_id, path, source in rows:
+        tags = result[image_id]
+        if path not in tags.all:
+            tags.all.append(path)
+        if source == SOURCE_USER:
+            tags.user.append(path)
     return dict(result)
 
 
 async def tag_tree(session: AsyncSession) -> list[TagNode]:
     """Return all tags ordered by path with direct and hierarchical image counts."""
-    direct = select(func.count()).where(CatalogImageTag.tag_id == CatalogTag.id).scalar_subquery()
+    direct = (
+        select(func.count(distinct(CatalogImageTag.image_id)))
+        .where(CatalogImageTag.tag_id == CatalogTag.id)
+        .scalar_subquery()
+    )
+    descendant = aliased(CatalogTag)
+    managed = (
+        select(CatalogTagClosure.ancestor_id)
+        .join(descendant, descendant.id == CatalogTagClosure.descendant_id)
+        .where(CatalogTagClosure.ancestor_id == CatalogTag.id)
+        .where(descendant.darktable_id.is_not(None))
+        .exists()
+    )
     total = (
         select(func.count(distinct(CatalogImageTag.image_id)))
         .join(CatalogTagClosure, CatalogTagClosure.descendant_id == CatalogImageTag.tag_id)
@@ -188,6 +220,8 @@ async def tag_tree(session: AsyncSession) -> list[TagNode]:
             CatalogTag.parent_id,
             direct,
             total,
+            CatalogTag.user_created,
+            ~managed,
         ).order_by(func.lower(CatalogTag.path))
     )
     return [TagNode(*row) for row in rows]

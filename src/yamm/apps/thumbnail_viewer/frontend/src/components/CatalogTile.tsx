@@ -1,4 +1,5 @@
 import { formatDimensions } from "@yamm/ui";
+import type { MouseEvent } from "react";
 import { catalogThumbnailUrl } from "../api";
 import type { CatalogImage } from "../types";
 import { COLOR_LABELS } from "./labels";
@@ -7,21 +8,30 @@ import { Stars } from "./Stars";
 interface Props {
   image: CatalogImage;
   size: number;
+  selected: boolean;
+  onSelect: (event: MouseEvent) => void;
   onOpen: () => void;
   onTag: (path: string) => void;
+  onRemoveTag: (path: string) => void;
 }
 
 const dateFormat = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
 
-export function CatalogTile({ image, size, onOpen, onTag }: Props) {
+export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, onRemoveTag }: Props) {
   return (
     <figure
-      className={`flex flex-col overflow-hidden rounded-lg border bg-neutral-900 ${image.rejected ? "border-red-900 opacity-60" : "border-neutral-800 hover:border-neutral-600"}`}
+      className={`group relative flex flex-col overflow-hidden rounded-lg border bg-neutral-900 ${
+        selected
+          ? "border-sky-500 ring-2 ring-sky-500/40"
+          : image.rejected
+            ? "border-red-900 opacity-60"
+            : "border-neutral-800 hover:border-neutral-600"
+      }`}
     >
       <button
         type="button"
-        onClick={onOpen}
-        title={image.path}
+        onClick={(e) => (e.ctrlKey || e.metaKey || e.shiftKey ? onSelect(e) : onOpen())}
+        title={`${image.path}\nKlick: Vollbild · Strg/Shift+Klick: auswählen`}
         className="flex items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
         style={{ height: size }}
       >
@@ -32,6 +42,21 @@ export function CatalogTile({ image, size, onOpen, onTag }: Props) {
           className="max-h-full max-w-full object-contain"
         />
       </button>
+      <label
+        className={`absolute top-2 left-2 flex cursor-pointer items-center rounded-md bg-black/70 p-1.5 ${selected ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
+        onClick={(e) => {
+          e.preventDefault();
+          onSelect(e);
+        }}
+      >
+        <input
+          type="checkbox"
+          readOnly
+          checked={selected}
+          className="size-4 accent-sky-500"
+          aria-label={`${image.filename} auswählen`}
+        />
+      </label>
       <figcaption className="flex flex-col gap-1 p-2 text-xs">
         <div className="flex items-center gap-2">
           <Stars value={image.rating} />
@@ -48,17 +73,34 @@ export function CatalogTile({ image, size, onOpen, onTag }: Props) {
         </div>
         {image.tags.length > 0 && (
           <div className="flex flex-wrap gap-1">
-            {image.tags.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => onTag(tag)}
-                className="rounded bg-neutral-800 px-1.5 py-0.5 text-neutral-300 hover:bg-sky-700 hover:text-white"
-                title="Nach diesem Tag filtern"
-              >
-                {tag.split("|").pop()}
-              </button>
-            ))}
+            {image.tags.map((tag) => {
+              const own = image.user_tags.includes(tag);
+              return (
+                <span
+                  key={tag}
+                  className={`flex items-center rounded ${own ? "bg-emerald-800/70 text-emerald-50" : "bg-neutral-800 text-neutral-300"}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onTag(tag)}
+                    className="rounded px-1.5 py-0.5 hover:bg-sky-700 hover:text-white"
+                    title={`${tag}${own ? " (in YAMM vergeben)" : " (aus Darktable)"} – nach diesem Tag filtern`}
+                  >
+                    {tag.split("|").pop()}
+                  </button>
+                  {own && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveTag(tag)}
+                      className="pr-1.5 opacity-60 hover:opacity-100"
+                      aria-label={`${tag} entfernen`}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </span>
+              );
+            })}
           </div>
         )}
       </figcaption>

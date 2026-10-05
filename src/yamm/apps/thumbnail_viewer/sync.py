@@ -1,9 +1,9 @@
 """Synchronise the catalog tables from a (snapshotted) Darktable library.
 
-Darktable is the source of truth; the catalog is a derived, query-optimised copy. Every
-sync is a full refresh inside the caller's transaction: tags and images are upserted by
-their Darktable identity, rows that disappeared are removed, and the tag closure and
-image-tag assignments are rebuilt.
+Darktable is the source of truth for its own data; every sync refreshes that part inside
+the caller's transaction: tags and images are upserted by their Darktable identity, rows
+that disappeared are removed and Darktable's assignments are rebuilt. Tags and
+assignments made in YAMM are preserved (see :func:`_sync_tags`).
 """
 
 import argparse
@@ -11,7 +11,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 
-from sqlalchemy import BigInteger, Text, all_, bindparam, delete, select, text, update
+from sqlalchemy import BigInteger, Text, all_, bindparam, delete, or_, select, text, update
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -20,6 +20,8 @@ from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import ancestors, complete_hierarchy
 from yamm.apps.thumbnail_viewer.models import (
+    SOURCE_DARKTABLE,
+    SOURCE_USER,
     CatalogImage,
     CatalogImageTag,
     CatalogTag,
@@ -63,12 +65,29 @@ def read_darktable(lib: DarktableLibrary) -> DarktableData:
 
 
 async def _sync_tags(session: AsyncSession, tags: list[DtTag]) -> tuple[dict[int, int], int]:
-    """Upsert tags, rebuild parents and closure; return Darktable→catalog id map."""
-    paths = [t.path for t in tags]
-    removed = await session.execute(
-        delete(CatalogTag).where(
-            CatalogTag.path != all_(bindparam("paths", paths, type_=ARRAY(Text)))
+    """Upsert Darktable tags, keep YAMM tags, rebuild parents + closure.
+
+    A tag missing from Darktable is deleted unless it was created in YAMM, or it is an
+    ancestor of such a tag or of a tag with YAMM assignments; survivors lose their
+    Darktable id and become YAMM tags. Returns the Darktable→catalog id map.
+    """
+    stale = CatalogTag.path != all_(bindparam("paths", [t.path for t in tags], type_=ARRAY(Text)))
+    # Uses the closure of the previous sync, which is still in place at this point.
+    needed = (
+        select(CatalogTagClosure.ancestor_id)
+        .join(CatalogTag, CatalogTag.id == CatalogTagClosure.descendant_id)
+        .where(
+            or_(
+                CatalogTag.user_created,
+                CatalogTag.id.in_(
+                    select(CatalogImageTag.tag_id).where(CatalogImageTag.source == SOURCE_USER)
+                ),
+            )
         )
+    )
+    removed = await session.execute(delete(CatalogTag).where(stale, CatalogTag.id.not_in(needed)))
+    await session.execute(
+        update(CatalogTag).where(stale).values(darktable_id=None, user_created=True)
     )
     if tags:
         stmt = insert(CatalogTag)
@@ -88,23 +107,35 @@ async def _sync_tags(session: AsyncSession, tags: list[DtTag]) -> tuple[dict[int
                 for t in tags
             ],
         )
-    ids = dict((await session.execute(select(CatalogTag.path, CatalogTag.id))).all())
+    ids = await rebuild_hierarchy(session)
+    dt_map = {t.id: ids[t.path] for t in tags if t.id is not None}
+    return dt_map, removed.rowcount or 0
 
-    if tags:
+
+async def rebuild_hierarchy(session: AsyncSession) -> dict[str, int]:
+    """Recompute ``parent_id`` and the closure table from the tag paths of *all* tags."""
+    ids: dict[str, int] = dict(
+        (await session.execute(select(CatalogTag.path, CatalogTag.id))).all()
+    )
+    if ids:
         await session.execute(
             update(CatalogTag),
-            [{"id": ids[t.path], "parent_id": ids.get(t.parent_path or "")} for t in tags],
+            [
+                {"id": tid, "parent_id": ids.get(path.rpartition("|")[0])}
+                for path, tid in ids.items()
+            ],
         )
     await session.execute(delete(CatalogTagClosure))
     closure = [
-        {"ancestor_id": ids[a], "descendant_id": ids[t.path], "depth": t.depth - i}
-        for t in tags
-        for i, a in enumerate([*ancestors(t.path), t.path])
+        {"ancestor_id": ids[a], "descendant_id": tid, "depth": len(chain) - 1 - i}
+        for path, tid in ids.items()
+        for chain in [[*ancestors(path), path]]
+        for i, a in enumerate(chain)
+        if a in ids
     ]
     if closure:
         await session.execute(insert(CatalogTagClosure), closure)
-    dt_map = {t.id: ids[t.path] for t in tags if t.id is not None}
-    return dt_map, removed.rowcount or 0
+    return ids
 
 
 def _image_row(img: DtImage) -> dict[str, object]:
@@ -154,7 +185,8 @@ async def sync_catalog(session: AsyncSession, data: DarktableData) -> SyncReport
     tag_map, removed_tags = await _sync_tags(session, data.tags)
     image_map, removed_images = await _sync_images(session, data.images)
 
-    await session.execute(delete(CatalogImageTag))
+    # Only Darktable's assignments are replaced; YAMM assignments stay untouched.
+    await session.execute(delete(CatalogImageTag).where(CatalogImageTag.source == SOURCE_DARKTABLE))
     links = {
         (image_map[link.image_id], tag_map[link.tag_id])
         for link in data.image_tags
@@ -162,7 +194,8 @@ async def sync_catalog(session: AsyncSession, data: DarktableData) -> SyncReport
     }
     if links:
         await session.execute(
-            insert(CatalogImageTag), [{"image_id": i, "tag_id": t} for i, t in sorted(links)]
+            insert(CatalogImageTag),
+            [{"image_id": i, "tag_id": t, "source": SOURCE_DARKTABLE} for i, t in sorted(links)],
         )
     report = SyncReport(
         images=len(image_map),

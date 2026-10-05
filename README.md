@@ -126,3 +126,11 @@ reject state, color labels, folder (optionally recursive) and date range.
   served by id (`/api/catalog/images/{id}/thumbnail|file`), so their folders need not be
   listed under `<Media> Root`.
 * **Ordner** – plain file system browsing below `<Media> Root`.
+
+**Own tags** (stored only in YAMM, never written to Darktable): "+ Tag" in the tag tree
+creates tags (`Urlaub|2025` creates the hierarchy; existing levels are matched
+case-insensitively, so you can nest under Darktable tags). Select images (☐, Ctrl/Shift
++click) and use the bottom bar to assign or remove tags. YAMM tags are marked ● (green
+chips on tiles); only they can be renamed/deleted, and only YAMM assignments can be
+removed. A Darktable sync keeps all YAMM tags and assignments, even if Darktable deletes
+or renames a parent tag.

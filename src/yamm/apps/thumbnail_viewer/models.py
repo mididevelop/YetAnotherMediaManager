@@ -4,8 +4,11 @@
 * ``catalog_tags``       hierarchical tags: full ``path`` (``a|b``), ``parent_id``, ``depth``
 * ``catalog_tag_closure`` every (ancestor, descendant) pair incl. itself (depth 0), so a
   filter on ``a`` also matches images tagged ``a|b`` without recursive queries
-* ``catalog_image_tags`` M:N assignment; PK (image, tag) + index (tag, image) serve both
-  "tags of an image" and "images with tag X" as index-only lookups
+* ``catalog_image_tags`` M:N assignment with its ``source``; PK (image, tag, source) +
+  index (tag, image) serve both "tags of an image" and "images with tag X"
+
+Tags and assignments made in YAMM (``user_created`` / ``source = 'user'``) live only here
+and survive every Darktable sync; Darktable itself is never written to.
 """
 
 from datetime import datetime
@@ -13,6 +16,7 @@ from datetime import datetime
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -20,6 +24,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    false,
     func,
     text,
 )
@@ -27,6 +32,9 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.database import Base
+
+SOURCE_DARKTABLE = "darktable"
+SOURCE_USER = "user"
 
 
 class CatalogImage(Base):
@@ -80,6 +88,8 @@ class CatalogTag(Base):
     )
     depth: Mapped[int] = mapped_column(SmallInteger, default=0)
     synonyms: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    #: created in YAMM (possibly also known to Darktable later); kept across syncs
+    user_created: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class CatalogTagClosure(Base):
@@ -101,11 +111,20 @@ class CatalogImageTag(Base):
     """Assignment of a tag to an image."""
 
     __tablename__ = "catalog_image_tags"
-    __table_args__ = (Index("ix_catalog_image_tags_tag_image", "tag_id", "image_id"),)
+    __table_args__ = (
+        Index("ix_catalog_image_tags_tag_image", "tag_id", "image_id"),
+        CheckConstraint(
+            f"source IN ('{SOURCE_DARKTABLE}', '{SOURCE_USER}')",
+            name="ck_catalog_image_tags_source",
+        ),
+    )
 
     image_id: Mapped[int] = mapped_column(
         ForeignKey("catalog_images.id", ondelete="CASCADE"), primary_key=True
     )
     tag_id: Mapped[int] = mapped_column(
         ForeignKey("catalog_tags.id", ondelete="CASCADE"), primary_key=True
+    )
+    source: Mapped[str] = mapped_column(
+        String(16), primary_key=True, default=SOURCE_DARKTABLE, server_default=SOURCE_DARKTABLE
     )

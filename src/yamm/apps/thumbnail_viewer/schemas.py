@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from yamm.shared.jobs import JobStatus
 
@@ -21,6 +21,8 @@ class CatalogImageOut(BaseModel):
     rejected: bool
     color_labels: list[int]
     tags: list[str]
+    #: subset of ``tags`` assigned in YAMM (these can be removed again)
+    user_tags: list[str]
 
 
 class ImagePageOut(BaseModel):
@@ -41,6 +43,8 @@ class TagOut(BaseModel):
     parent_id: int | None
     direct: int
     total: int
+    user_created: bool
+    editable: bool
 
 
 class FolderOut(BaseModel):
@@ -68,3 +72,37 @@ class SyncJobOut(BaseModel):
     created_at: datetime
     finished_at: datetime | None
     result: dict[str, float | int] | None
+
+
+class TagCreate(BaseModel):
+    """A new tag; ``|`` separates hierarchy levels (``Urlaub|2025``)."""
+
+    path: str = Field(min_length=1, max_length=900)
+
+
+class TagRename(BaseModel):
+    """New name for one level of a YAMM tag."""
+
+    name: str = Field(min_length=1, max_length=100)
+
+
+class TaggingRequest(BaseModel):
+    """Add tags (by path, created if needed) and/or remove YAMM assignments (by id)."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=10_000)
+    add: list[str] = Field(default_factory=list)
+    remove: list[int] = Field(default_factory=list)
+
+
+class ImageTagsOut(BaseModel):
+    """Current tags of one image after a tagging request."""
+
+    tags: list[str]
+    user_tags: list[str]
+
+
+class TaggingResultOut(BaseModel):
+    """Updated tags of the affected images plus the refreshed tag tree."""
+
+    images: dict[int, ImageTagsOut]
+    tags: list[TagOut]

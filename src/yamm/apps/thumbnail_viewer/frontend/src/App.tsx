@@ -56,6 +56,47 @@ export default function App() {
     });
   }
 
+  /** Run a tag mutation; on success replace the tree and keep filters consistent. */
+  async function mutateTags(action: () => Promise<Tag[]>, fixFilter?: (tags: string[]) => string[]) {
+    try {
+      setError(null);
+      setTags(await action());
+      if (fixFilter) {
+        const next = fixFilter(filters.tags);
+        if (next.join("\n") !== filters.tags.join("\n")) updateFilters({ tags: next });
+      }
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    }
+  }
+
+  const createTag = (path: string) => mutateTags(() => catalogApi.createTag(path));
+
+  const renameTag = (tag: Tag, name: string) => {
+    const parent = tag.path.includes("|") ? tag.path.slice(0, tag.path.lastIndexOf("|") + 1) : "";
+    const renamed = parent + name;
+    return mutateTags(
+      () => catalogApi.renameTag(tag.id, name),
+      (paths) =>
+        paths.map((p) => (p === tag.path || p.startsWith(`${tag.path}|`) ? renamed + p.slice(tag.path.length) : p)),
+    ).then((ok) => {
+      if (ok) setReloadKey((k) => k + 1); // tile tag labels change
+      return ok;
+    });
+  };
+
+  function deleteTag(tag: Tag) {
+    const sub = tags.filter((t) => t.path.startsWith(`${tag.path}|`)).length;
+    const msg = `Tag „${tag.path}“${sub ? ` mit ${sub} Unter-Tag(s)` : ""} löschen? Er wird von ${tag.total} Bild(ern) entfernt.`;
+    if (!window.confirm(msg)) return;
+    void mutateTags(
+      () => catalogApi.deleteTag(tag.id),
+      (paths) => paths.filter((p) => p !== tag.path && !p.startsWith(`${tag.path}|`)),
+    ).then((ok) => ok && setReloadKey((k) => k + 1));
+  }
+
   function changeMode(next: Mode) {
     setMode(next);
     save("yamm.thumbnails.mode", next);
@@ -79,6 +120,9 @@ export default function App() {
           folder={filters.folder}
           onToggleTag={toggleTag}
           onFolder={(f) => updateFilters({ folder: f })}
+          onCreateTag={createTag}
+          onRenameTag={renameTag}
+          onDeleteTag={deleteTag}
         />
       ) : (
         <DirectoryPicker
@@ -131,7 +175,9 @@ export default function App() {
             filters={filters}
             tileSize={tileSize}
             reloadKey={reloadKey}
+            tags={tags}
             onTag={(path) => !filters.tags.includes(path) && toggleTag(path)}
+            onTagsChanged={setTags}
           />
         ) : (
           <FolderView folder={folder} tileSize={tileSize} />

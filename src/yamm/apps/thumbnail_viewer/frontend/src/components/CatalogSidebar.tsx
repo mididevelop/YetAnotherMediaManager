@@ -8,11 +8,24 @@ interface Props {
   folder: string | null;
   onToggleTag: (path: string) => void;
   onFolder: (folder: string | null) => void;
+  onCreateTag: (path: string) => Promise<boolean>;
+  onRenameTag: (tag: Tag, name: string) => Promise<boolean>;
+  onDeleteTag: (tag: Tag) => void;
 }
 
 const shortFolder = (folder: string) => folder.split("/").filter(Boolean).slice(-2).join("/");
 
-export function CatalogSidebar({ tags, folders, selectedTags, folder, onToggleTag, onFolder }: Props) {
+export function CatalogSidebar({
+  tags,
+  folders,
+  selectedTags,
+  folder,
+  onToggleTag,
+  onFolder,
+  onCreateTag,
+  onRenameTag,
+  onDeleteTag,
+}: Props) {
   const total = folders.reduce((sum, f) => sum + f.images, 0);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -35,7 +48,14 @@ export function CatalogSidebar({ tags, folders, selectedTags, folder, onToggleTa
         </ul>
       </section>
       <h3 className="px-4 pt-3 pb-2 text-xs font-semibold tracking-wider text-neutral-500 uppercase">Tags</h3>
-      <TagTree tags={tags} selected={selectedTags} onToggle={onToggleTag} />
+      <TagTree
+        tags={tags}
+        selected={selectedTags}
+        onToggle={onToggleTag}
+        onCreate={onCreateTag}
+        onRename={onRenameTag}
+        onDelete={onDeleteTag}
+      />
     </div>
   );
 }

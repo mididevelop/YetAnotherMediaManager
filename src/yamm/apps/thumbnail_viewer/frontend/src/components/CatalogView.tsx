@@ -1,8 +1,9 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { catalogApi, catalogFileUrl } from "../api";
-import type { CatalogImage, Filters } from "../types";
+import type { CatalogImage, Filters, Tag, TaggingResult } from "../types";
 import { CatalogTile } from "./CatalogTile";
+import { TagEditor } from "./TagEditor";
 
 const PAGE_SIZE = 120;
 
@@ -11,15 +12,20 @@ interface Props {
   tileSize: number;
   /** Changes after a sync to force a reload. */
   reloadKey: number;
+  tags: Tag[];
   onTag: (path: string) => void;
+  onTagsChanged: (tags: Tag[]) => void;
 }
 
-export function CatalogView({ filters, tileSize, reloadKey, onTag }: Props) {
+export function CatalogView({ filters, tileSize, reloadKey, tags, onTag, onTagsChanged }: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const lastClicked = useRef<number | null>(null);
   const requestId = useRef(0);
 
   async function load(offset: number) {
@@ -42,10 +48,50 @@ export function CatalogView({ filters, tileSize, reloadKey, onTag }: Props) {
     setImages([]);
     setTotal(null);
     setLightbox(null);
+    setSelected(new Set());
     void load(0);
     // `load` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, reloadKey]);
+
+  function select(index: number, event: MouseEvent) {
+    const id = images[index].id;
+    setSelected((current) => {
+      const next = new Set(current);
+      if (event.shiftKey && lastClicked.current !== null) {
+        const [from, to] = [lastClicked.current, index].sort((a, b) => a - b);
+        images.slice(from, to + 1).forEach((img) => next.add(img.id));
+      } else if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    lastClicked.current = index;
+  }
+
+  function applyResult(result: TaggingResult) {
+    setImages((current) =>
+      current.map((img) => {
+        const update = result.images[String(img.id)];
+        return update ? { ...img, tags: update.tags, user_tags: update.user_tags } : img;
+      }),
+    );
+    onTagsChanged(result.tags);
+  }
+
+  async function tagging(ids: number[], add: string[], remove: number[]) {
+    setBusy(true);
+    setError(null);
+    try {
+      applyResult(await catalogApi.tagging(ids, add, remove));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tagIds = useMemo(() => new Map(tags.map((t) => [t.path, t.id])), [tags]);
+  const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
 
   const items: LightboxItem[] = useMemo(
     () =>
@@ -63,6 +109,9 @@ export function CatalogView({ filters, tileSize, reloadKey, onTag }: Props) {
       <p className="mb-3 text-sm text-neutral-400">
         {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Bilder`}
         {total !== null && images.length < total && ` · ${images.length} geladen`}
+        {images.length > 0 && selected.size === 0 && (
+          <span className="text-neutral-600"> · Strg/Shift+Klick oder ☐ wählt Bilder zum Taggen aus</span>
+        )}
       </p>
       {error && (
         <p className="mb-3 rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>
@@ -71,7 +120,18 @@ export function CatalogView({ filters, tileSize, reloadKey, onTag }: Props) {
       <ul className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tileSize}px, 1fr))` }}>
         {images.map((image, i) => (
           <li key={image.id}>
-            <CatalogTile image={image} size={tileSize} onOpen={() => setLightbox(i)} onTag={onTag} />
+            <CatalogTile
+              image={image}
+              size={tileSize}
+              selected={selected.has(image.id)}
+              onSelect={(e) => select(i, e)}
+              onOpen={() => setLightbox(i)}
+              onTag={onTag}
+              onRemoveTag={(path) => {
+                const tagId = tagIds.get(path);
+                if (tagId !== undefined) void tagging([image.id], [], [tagId]);
+              }}
+            />
           </li>
         ))}
       </ul>
@@ -86,6 +146,17 @@ export function CatalogView({ filters, tileSize, reloadKey, onTag }: Props) {
             {loading ? "lädt …" : `Weitere ${Math.min(PAGE_SIZE, total - images.length)} laden`}
           </button>
         </div>
+      )}
+      {selected.size > 0 && (
+        <TagEditor
+          selected={selectedImages}
+          tags={tags}
+          busy={busy}
+          onAdd={(path) => void tagging([...selected], [path], [])}
+          onRemove={(tagId) => void tagging([...selected], [], [tagId])}
+          onClear={() => setSelected(new Set())}
+          onSelectPage={() => setSelected(new Set(images.map((img) => img.id)))}
+        />
       )}
       {lightbox !== null && (
         <Lightbox items={items} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />

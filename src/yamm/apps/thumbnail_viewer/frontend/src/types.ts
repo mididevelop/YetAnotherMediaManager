@@ -10,6 +10,8 @@ export interface CatalogImage {
   rejected: boolean;
   color_labels: number[];
   tags: string[];
+  /** Subset of `tags` assigned in YAMM (removable). */
+  user_tags: string[];
 }
 
 export interface ImagePage {
@@ -26,6 +28,14 @@ export interface Tag {
   parent_id: number | null;
   direct: number;
   total: number;
+  user_created: boolean;
+  /** Neither this tag nor a sub-tag is known to Darktable: rename/delete allowed. */
+  editable: boolean;
+}
+
+export interface TaggingResult {
+  images: Record<string, { tags: string[]; user_tags: string[] }>;
+  tags: Tag[];
 }
 
 export interface CatalogFolder {

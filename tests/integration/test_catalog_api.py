@@ -76,3 +76,34 @@ async def test_invalid_parameters(client: httpx2.AsyncClient) -> None:
     assert (await client.get("/api/catalog/images", params={"match": "x"})).status_code == 422
     assert (await client.get("/api/catalog/images", params={"min_rating": 9})).status_code == 422
     assert (await client.get("/api/catalog/sync/unknown")).status_code == 404
+
+
+async def test_create_assign_remove_via_api(client: httpx2.AsyncClient) -> None:
+    created = await client.post("/api/catalog/tags", json={"path": "Urlaub|2025"})
+    assert created.status_code == 201
+    tree = {t["path"]: t for t in created.json()}
+    assert tree["Urlaub|2025"]["editable"] and not tree["Beach"]["editable"]
+
+    page = (await client.get("/api/catalog/images", params={"order": "name"})).json()
+    img1 = next(i["id"] for i in page["images"] if i["filename"] == "img1.jpg")
+    result = (
+        await client.post(
+            "/api/catalog/tagging", json={"image_ids": [img1], "add": ["Urlaub|2025"]}
+        )
+    ).json()
+    assert result["images"][str(img1)]["user_tags"] == ["Urlaub|2025"]
+
+    tag_id = tree["Urlaub|2025"]["id"]
+    result = (
+        await client.post("/api/catalog/tagging", json={"image_ids": [img1], "remove": [tag_id]})
+    ).json()
+    assert result["images"][str(img1)]["user_tags"] == []
+
+    assert (
+        await client.patch(f"/api/catalog/tags/{tree['Beach']['id']}", json={"name": "x"})
+    ).status_code == 409
+    assert (await client.post("/api/catalog/tags", json={"path": "a||b"})).status_code == 422
+    assert (
+        await client.post("/api/catalog/tagging", json={"image_ids": [img1]})
+    ).status_code == 422
+    assert (await client.delete(f"/api/catalog/tags/{tree['Urlaub']['id']}")).status_code == 200

@@ -7,9 +7,10 @@ Create Date: ${create_date}
 
 from collections.abc import Sequence
 
-import pgvector.sqlalchemy
-import sqlalchemy as sa
-from alembic import op
+# Kept even if unused: the ruff post-write hook must not strip them.
+import pgvector.sqlalchemy  # noqa: F401
+import sqlalchemy as sa  # noqa: F401
+from alembic import op  # noqa: F401
 ${imports if imports else ""}
 
 revision: str = ${repr(up_revision)}
