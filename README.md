@@ -30,6 +30,11 @@ uv run ruff format . && uv run ruff check .
 ## Tests
 
 - `tests/` unit tests; `tests/integration/` need PostgreSQL (skipped if unreachable).
+  They use their own database `yamm_test` (dropped, recreated and migrated per run), the
+  browser tests `yamm_e2e`; the real `yamm` database is never touched. Two safety nets:
+  only databases named `*_test` / `*_e2e` can be recreated, and during tests every
+  YAMM engine on another database fails the test (an app built without `database=`
+  would otherwise fall back to `yamm`).
 - `tests/e2e/` drive both UIs with Playwright/Chromium against real servers, the built
   frontends and a throw-away database `yamm_e2e`. They run last and are skipped unless:
 

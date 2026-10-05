@@ -33,6 +33,7 @@ from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
 from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.database import DatabaseSettings
 
 from .test_catalog import _img
 
@@ -115,10 +116,11 @@ async def _wait(client: httpx2.AsyncClient, url: str) -> dict:
 
 
 async def test_thumbnail_viewer_maintenance_api(
-    session: AsyncSession, pics: Path, tmp_path: Path
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
 ) -> None:
     app = tv_api.create_app(
         ThumbnailViewerSettings(
+            database=test_database,
             roots=(pics,),
             cache_dir=tmp_path / "cache",
             upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
@@ -147,12 +149,15 @@ async def test_thumbnail_viewer_maintenance_api(
 
 
 async def test_duplicate_scan_of_catalog_and_trash_marks_missing(
-    session: AsyncSession, pics: Path, tmp_path: Path
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
 ) -> None:
     other = tmp_path / "elsewhere"  # the only configured root: catalog files lie outside
     other.mkdir()
     settings = DuplicateViewerSettings(
-        roots=(other,), cache_dir=tmp_path / "cache", trash_dir=tmp_path / "trash"
+        database=test_database,
+        roots=(other,),
+        cache_dir=tmp_path / "cache",
+        trash_dir=tmp_path / "trash",
     )
     app = dup_api.create_app(settings, cnn_factory=FakeCNN)  # type: ignore[arg-type]
 

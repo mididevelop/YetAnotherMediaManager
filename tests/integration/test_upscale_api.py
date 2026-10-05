@@ -7,7 +7,6 @@ from pathlib import Path
 import httpx2
 import pytest
 from PIL import Image
-from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import write_fake_upscayl
@@ -15,15 +14,15 @@ from yamm.apps.thumbnail_viewer.api import create_app, get_session
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
 from yamm.apps.upscaler import UpscalerSettings
-from yamm.apps.upscaler.models import UpscaleResult
-from yamm.shared.database import DatabaseSettings, create_engine
+from yamm.shared.database import DatabaseSettings
 
-from .conftest import URL
 from .test_catalog import _img
 
 
 @pytest.fixture
-async def client(session: AsyncSession, tmp_path: Path) -> AsyncIterator[httpx2.AsyncClient]:
+async def client(
+    session: AsyncSession, tmp_path: Path, test_database: DatabaseSettings
+) -> AsyncIterator[httpx2.AsyncClient]:
     pics = tmp_path / "pics"
     pics.mkdir()
     for n in (1, 2):
@@ -35,6 +34,7 @@ async def client(session: AsyncSession, tmp_path: Path) -> AsyncIterator[httpx2.
     (tmp_path / "models" / "upscayl-standard-4x.param").touch()
     (tmp_path / "models" / "fast.param").touch()
     settings = ThumbnailViewerSettings(
+        database=test_database,
         roots=(pics,),
         cache_dir=tmp_path / "cache",
         upscaler=UpscalerSettings(
@@ -56,13 +56,6 @@ async def client(session: AsyncSession, tmp_path: Path) -> AsyncIterator[httpx2.
         c.pics = pics  # type: ignore[attr-defined]
         c.out = tmp_path / "upscaled"  # type: ignore[attr-defined]
         yield c
-    # jobs record results in their own committed transactions: remove them again
-    engine = create_engine(DatabaseSettings(url=URL))
-    async with engine.begin() as conn:
-        await conn.execute(
-            delete(UpscaleResult).where(UpscaleResult.output_path.startswith(str(tmp_path)))
-        )
-    await engine.dispose()
 
 
 async def _wait(client: httpx2.AsyncClient, job_id: str) -> dict:

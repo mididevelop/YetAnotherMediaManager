@@ -1,9 +1,14 @@
 """Suite-wide hooks."""
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from sqlalchemy import make_url
+
+import yamm.shared.database
+from tests.db import DISPOSABLE_SUFFIXES
 
 E2E_DIR = Path(__file__).parent / "e2e"
 
@@ -28,3 +33,23 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> pytes
         report.outcome = "failed"
         report.longrepr = f"skipped although YAMM_NO_SKIP=1: {report.longrepr}"
     return report
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _only_disposable_databases() -> Iterator[None]:
+    """Fail any test that would open a YAMM engine on a real database (e.g. ``yamm``).
+
+    All engines are created by :func:`yamm.shared.database.create_engine`; an app built
+    without ``database=`` would silently fall back to the production URL.
+    """
+    original = yamm.shared.database.create_async_engine
+
+    def guarded(url: object, **kwargs: object) -> object:
+        name = make_url(str(url)).database or ""
+        if not name.endswith(DISPOSABLE_SUFFIXES):
+            raise AssertionError(f"test tried to use database {name!r}; pass a test database")
+        return original(url, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(yamm.shared.database, "create_async_engine", guarded)
+        yield

@@ -1,6 +1,5 @@
 """End-to-end API test against the real database with a deterministic fake CNN."""
 
-import asyncio
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -11,10 +10,7 @@ from PIL import Image
 
 from yamm.apps.duplicate_viewer.api import create_app
 from yamm.apps.duplicate_viewer.settings import DuplicateViewerSettings
-from yamm.initdb import create_schema
 from yamm.shared.database import DatabaseSettings
-
-from .conftest import URL
 
 pytest.importorskip("numpy")
 
@@ -22,12 +18,8 @@ from tests.fakes import FakeCNN  # noqa: E402
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> Iterator[TestClient]:
-    db = DatabaseSettings(url=URL)
-    try:
-        asyncio.run(create_schema(db))
-    except OSError as exc:
-        pytest.skip(f"database not reachable: {exc}")
+def client(tmp_path: Path, test_database: DatabaseSettings) -> Iterator[TestClient]:
+    db = test_database
     root = tmp_path / "pics"
     (root / "sub").mkdir(parents=True)
     Image.new("RGB", (64, 48), "red").save(root / "a1.png")

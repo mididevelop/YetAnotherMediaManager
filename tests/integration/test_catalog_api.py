@@ -13,12 +13,15 @@ from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.api import create_app, get_session
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
+from yamm.shared.database import DatabaseSettings
 
 from .test_catalog import _img
 
 
 @pytest.fixture
-async def client(session: AsyncSession, tmp_path: Path) -> AsyncIterator[httpx2.AsyncClient]:
+async def client(
+    session: AsyncSession, tmp_path: Path, test_database: DatabaseSettings
+) -> AsyncIterator[httpx2.AsyncClient]:
     pics = tmp_path / "pics"
     pics.mkdir()
     for n in (1, 2):
@@ -29,7 +32,11 @@ async def client(session: AsyncSession, tmp_path: Path) -> AsyncIterator[httpx2.
     await sync_catalog(session, DarktableData(images=[], tags=[], image_tags=[]))
     await sync_catalog(session, DarktableData(images, tags, links))
 
-    app = create_app(ThumbnailViewerSettings(roots=(tmp_path,), cache_dir=tmp_path / "cache"))
+    app = create_app(
+        ThumbnailViewerSettings(
+            roots=(tmp_path,), cache_dir=tmp_path / "cache", database=test_database
+        )
+    )
 
     async def same_session() -> AsyncIterator[AsyncSession]:
         yield session

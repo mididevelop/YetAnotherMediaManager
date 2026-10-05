@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from tests.db import UNUSED_DATABASE
 from yamm.apps.thumbnail_viewer.api import create_app
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
@@ -21,6 +22,7 @@ def root(tmp_path: Path) -> Path:
 @pytest.fixture
 def client(root: Path, tmp_path: Path) -> TestClient:
     settings = ThumbnailViewerSettings(
+        database=UNUSED_DATABASE,
         roots=(root,),
         cache_dir=tmp_path / "cache",
         upscaler=UpscalerSettings(output_dir=tmp_path / "upscaled"),

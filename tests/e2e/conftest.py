@@ -9,23 +9,18 @@ frontend is not built (``npm run build``) or Chromium cannot start
 Failing tests leave a screenshot in ``var/e2e/``.
 """
 
-import asyncio
 import os
 import socket
 import threading
 import time
-from collections.abc import Callable, Coroutine, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 import uvicorn
 from fastapi import FastAPI
-from sqlalchemy import make_url, text
-from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.integration.conftest import URL as INTEGRATION_URL
-from yamm.initdb import create_schema
+from tests.db import recreate_database, run_async, with_database
 from yamm.shared.database import DatabaseSettings
 
 pytest.importorskip("playwright.sync_api")
@@ -35,37 +30,15 @@ from playwright.sync_api import Browser, Error, Page, sync_playwright  # noqa: E
 SCREENSHOT_DIR = Path(__file__).resolve().parents[2] / "var" / "e2e"
 E2E_URL = os.environ.get(
     "YAMM_E2E_DATABASE_URL",
-    make_url(INTEGRATION_URL).set(database="yamm_e2e").render_as_string(hide_password=False),
+    with_database(DatabaseSettings().url, "yamm_e2e"),
 )
-
-
-def run_async[T](coro: Coroutine[object, object, T]) -> T:
-    """Run ``coro`` to completion in a fresh thread.
-
-    Playwright's sync API keeps an event loop running in the test thread, so
-    ``asyncio.run`` cannot be called there directly.
-    """
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, coro).result()
-
-
-async def _recreate_database(url: str) -> None:
-    target = make_url(url)
-    admin = create_async_engine(target.set(database="postgres"), isolation_level="AUTOCOMMIT")
-    try:
-        async with admin.connect() as conn:
-            await conn.execute(text(f'DROP DATABASE IF EXISTS "{target.database}" WITH (FORCE)'))
-            await conn.execute(text(f'CREATE DATABASE "{target.database}"'))
-    finally:
-        await admin.dispose()
-    await create_schema(DatabaseSettings(url=url))
 
 
 @pytest.fixture(scope="session")
 def e2e_database() -> DatabaseSettings:
     """Return settings for a freshly migrated, empty test database."""
     try:
-        run_async(_recreate_database(E2E_URL))
+        run_async(recreate_database(E2E_URL))
     except OSError as exc:
         pytest.skip(f"database not reachable: {exc}")
     return DatabaseSettings(url=E2E_URL, pool_size=2)

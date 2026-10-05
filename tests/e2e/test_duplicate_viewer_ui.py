@@ -10,7 +10,8 @@ from PIL import Image
 from playwright.sync_api import Page, expect
 from sqlalchemy import select
 
-from tests.e2e.conftest import LiveServer, require_frontend, run_async
+from tests.db import run_async
+from tests.e2e.conftest import LiveServer, require_frontend
 from tests.e2e.test_thumbnail_viewer_ui import _reset_catalog
 from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy

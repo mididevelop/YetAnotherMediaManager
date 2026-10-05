@@ -12,7 +12,8 @@ from PIL import Image
 from playwright.sync_api import Locator, Page, expect
 from sqlalchemy import text
 
-from tests.e2e.conftest import LiveServer, require_frontend, run_async
+from tests.db import run_async
+from tests.e2e.conftest import LiveServer, require_frontend
 from tests.fakes import write_fake_upscayl
 from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
