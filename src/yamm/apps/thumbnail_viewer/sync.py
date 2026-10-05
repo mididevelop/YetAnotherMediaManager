@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import BigInteger, Text, all_, bindparam, delete, select, text, update
 from sqlalchemy.dialects.postgresql import ARRAY, insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.darktable_manager.library import DarktableLibrary, snapshot
 from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
@@ -176,7 +176,10 @@ async def sync_catalog(session: AsyncSession, data: DarktableData) -> SyncReport
     return report
 
 
-async def _main(darktable: DarktableSettings, database: DatabaseSettings) -> SyncReport:
+async def run_sync(
+    darktable: DarktableSettings, session_factory: async_sessionmaker[AsyncSession]
+) -> SyncReport:
+    """Snapshot Darktable, read it (in a thread) and sync the catalog in one transaction."""
     copies = await asyncio.to_thread(snapshot, darktable.files, darktable.snapshot_dir)
 
     def read() -> DarktableData:
@@ -184,10 +187,14 @@ async def _main(darktable: DarktableSettings, database: DatabaseSettings) -> Syn
             return read_darktable(lib)
 
     data = await asyncio.to_thread(read)
+    async with session_factory() as session, session.begin():
+        return await sync_catalog(session, data)
+
+
+async def _main(darktable: DarktableSettings, database: DatabaseSettings) -> SyncReport:
     engine = create_engine(database)
     try:
-        async with create_session_factory(engine)() as session, session.begin():
-            return await sync_catalog(session, data)
+        return await run_sync(darktable, create_session_factory(engine))
     finally:
         await engine.dispose()
 

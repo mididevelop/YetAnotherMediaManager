@@ -1,0 +1,90 @@
+import {
+  fileItems,
+  formatBytes,
+  formatDimensions,
+  Lightbox,
+  mediaApi,
+  thumbnailUrl,
+  type FileInfo,
+} from "@yamm/ui";
+import { useEffect, useState } from "react";
+
+interface Props {
+  folder: string | null;
+  tileSize: number;
+}
+
+/** Plain file system view of one folder (shared media API). */
+export function FolderView({ folder, tileSize }: Props) {
+  const [images, setImages] = useState<FileInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!folder) return;
+    let cancelled = false;
+    setImages(null);
+    setError(null);
+    setLightbox(null);
+    mediaApi
+      .images(folder)
+      .then((files) => !cancelled && setImages(files))
+      .catch((e: Error) => !cancelled && setError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [folder]);
+
+  if (!folder) return <p className="py-16 text-center text-neutral-500">← Links einen Ordner auswählen.</p>;
+  const totalBytes = images?.reduce((sum, f) => sum + f.size, 0) ?? 0;
+
+  return (
+    <>
+      <p className="mb-3 truncate text-sm text-neutral-400" title={folder}>
+        <span className="font-mono">{folder}</span>
+        {images && ` · ${images.length} Bilder · ${formatBytes(totalBytes)}`}
+      </p>
+      {error && (
+        <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>
+      )}
+      {!images && !error && <p className="py-16 text-center text-neutral-500">lädt …</p>}
+      {images?.length === 0 && <p className="py-16 text-center text-neutral-500">Keine Bilder in diesem Ordner.</p>}
+      {images && images.length > 0 && (
+        <ul className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tileSize}px, 1fr))` }}>
+          {images.map((file, i) => (
+            <li key={file.path}>
+              <button
+                type="button"
+                onClick={() => setLightbox(i)}
+                className="flex w-full flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 text-left hover:border-neutral-600"
+                title={file.path}
+              >
+                <span
+                  className="flex items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
+                  style={{ height: tileSize }}
+                >
+                  <img
+                    src={thumbnailUrl(file.path, tileSize <= 256 ? 256 : 512)}
+                    alt={file.name}
+                    loading="lazy"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </span>
+                <span className="flex flex-col gap-0.5 p-2 text-xs">
+                  <span className="truncate text-neutral-100">{file.name}</span>
+                  <span className="flex justify-between text-neutral-500">
+                    <span>{formatDimensions(file.width, file.height)}</span>
+                    <span>{formatBytes(file.size)}</span>
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {lightbox !== null && images && (
+        <Lightbox items={fileItems(images)} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />
+      )}
+    </>
+  );
+}

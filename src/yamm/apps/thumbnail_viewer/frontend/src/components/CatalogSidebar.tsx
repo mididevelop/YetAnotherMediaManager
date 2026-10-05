@@ -1,0 +1,41 @@
+import type { CatalogFolder, Tag } from "../types";
+import { TagTree } from "./TagTree";
+
+interface Props {
+  tags: Tag[];
+  folders: CatalogFolder[];
+  selectedTags: string[];
+  folder: string | null;
+  onToggleTag: (path: string) => void;
+  onFolder: (folder: string | null) => void;
+}
+
+const shortFolder = (folder: string) => folder.split("/").filter(Boolean).slice(-2).join("/");
+
+export function CatalogSidebar({ tags, folders, selectedTags, folder, onToggleTag, onFolder }: Props) {
+  const total = folders.reduce((sum, f) => sum + f.images, 0);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <section className="max-h-[40%] shrink-0 overflow-y-auto border-b border-neutral-800 p-2">
+        <h3 className="px-1 pb-1 text-xs font-semibold tracking-wider text-neutral-500 uppercase">Darktable-Ordner</h3>
+        <ul className="text-sm">
+          {[{ folder: null, images: total }, ...folders].map((f) => (
+            <li key={f.folder ?? "*"}>
+              <button
+                type="button"
+                onClick={() => onFolder(f.folder)}
+                title={f.folder ?? "Alle Ordner"}
+                className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left ${folder === f.folder ? "bg-sky-600/25 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
+              >
+                <span className="truncate">{f.folder ? shortFolder(f.folder) : "Alle Ordner"}</span>
+                <span className="ml-auto font-mono text-xs text-neutral-500">{f.images}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <h3 className="px-4 pt-3 pb-2 text-xs font-semibold tracking-wider text-neutral-500 uppercase">Tags</h3>
+      <TagTree tags={tags} selected={selectedTags} onToggle={onToggleTag} />
+    </div>
+  );
+}

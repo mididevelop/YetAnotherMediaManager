@@ -1,0 +1,123 @@
+import type { Filters, SortOrder } from "../types";
+import { COLOR_LABELS } from "./labels";
+import { Stars } from "./Stars";
+
+interface Props {
+  filters: Filters;
+  onChange: (patch: Partial<Filters>) => void;
+  onReset: () => void;
+}
+
+const ORDERS: { value: SortOrder; label: string }[] = [
+  { value: "taken_desc", label: "Neueste zuerst" },
+  { value: "taken", label: "Älteste zuerst" },
+  { value: "rating", label: "Beste Bewertung" },
+  { value: "name", label: "Ordner / Name" },
+];
+
+const toggleButton = (active: boolean) =>
+  `rounded-md border px-2 py-1 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
+
+export function FilterBar({ filters, onChange, onReset }: Props) {
+  const active =
+    filters.tags.length > 0 || filters.minRating > 0 || filters.colors.length > 0 || filters.rejected || filters.folder;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="flex items-center gap-1 text-neutral-400">
+          ab <Stars value={filters.minRating} onChange={(minRating) => onChange({ minRating })} />
+        </span>
+
+        <span className="flex items-center gap-1" role="group" aria-label="Farblabels">
+          {COLOR_LABELS.map((c) => {
+            const on = filters.colors.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                title={c.name}
+                aria-pressed={on}
+                onClick={() =>
+                  onChange({ colors: on ? filters.colors.filter((x) => x !== c.id) : [...filters.colors, c.id] })
+                }
+                className={`size-4 rounded-full ${c.className} ${on ? "ring-2 ring-white" : "opacity-40 hover:opacity-80"}`}
+              />
+            );
+          })}
+        </span>
+
+        <span className="flex gap-1" role="group" aria-label="Tag-Verknüpfung">
+          <button type="button" className={toggleButton(filters.match === "all")} onClick={() => onChange({ match: "all" })}>
+            alle Tags (UND)
+          </button>
+          <button type="button" className={toggleButton(filters.match === "any")} onClick={() => onChange({ match: "any" })}>
+            ein Tag (ODER)
+          </button>
+        </span>
+        <button
+          type="button"
+          className={toggleButton(filters.children)}
+          aria-pressed={filters.children}
+          onClick={() => onChange({ children: !filters.children })}
+          title="Ein Eltern-Tag findet auch Bilder mit Unter-Tags"
+        >
+          inkl. Unter-Tags
+        </button>
+        <button
+          type="button"
+          className={toggleButton(filters.rejected)}
+          aria-pressed={filters.rejected}
+          onClick={() => onChange({ rejected: !filters.rejected })}
+        >
+          abgelehnte zeigen
+        </button>
+
+        <select
+          value={filters.order}
+          onChange={(e) => onChange({ order: e.target.value as SortOrder })}
+          className="ml-auto rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+          aria-label="Sortierung"
+        >
+          {ORDERS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        {active && (
+          <button type="button" onClick={onReset} className="text-xs text-sky-400 hover:text-sky-300">
+            Filter zurücksetzen
+          </button>
+        )}
+      </div>
+
+      {(filters.tags.length > 0 || filters.folder) && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {filters.folder && (
+            <button
+              type="button"
+              onClick={() => onChange({ folder: null })}
+              className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-200 hover:bg-neutral-700"
+              title={filters.folder}
+            >
+              📁 {filters.folder.split("/").pop()} ✕
+            </button>
+          )}
+          {filters.tags.map((tag, i) => (
+            <span key={tag} className="flex items-center gap-1.5">
+              {i > 0 && <span className="text-neutral-500">{filters.match === "all" ? "UND" : "ODER"}</span>}
+              <button
+                type="button"
+                onClick={() => onChange({ tags: filters.tags.filter((t) => t !== tag) })}
+                className="rounded-full bg-sky-700/60 px-2 py-0.5 text-sky-50 hover:bg-sky-600"
+              >
+                {tag.replaceAll("|", " › ")} ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

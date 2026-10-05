@@ -191,3 +191,44 @@ async def tag_tree(session: AsyncSession) -> list[TagNode]:
         ).order_by(func.lower(CatalogTag.path))
     )
     return [TagNode(*row) for row in rows]
+
+
+@dataclass(frozen=True, slots=True)
+class FolderCount:
+    """A Darktable folder and its number of catalog images."""
+
+    folder: str
+    images: int
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogStats:
+    """Size and freshness of the catalog."""
+
+    images: int
+    tags: int
+    last_synced: datetime | None
+
+
+async def folder_counts(session: AsyncSession) -> list[FolderCount]:
+    """Return all folders with their image counts, sorted by path."""
+    rows = await session.execute(
+        select(CatalogImage.folder, func.count())
+        .group_by(CatalogImage.folder)
+        .order_by(CatalogImage.folder)
+    )
+    return [FolderCount(folder, count) for folder, count in rows]
+
+
+async def catalog_stats(session: AsyncSession) -> CatalogStats:
+    """Return counts and the time of the last sync."""
+    images, last = (
+        await session.execute(select(func.count(), func.max(CatalogImage.synced_at)))
+    ).one()
+    tags = await session.scalar(select(func.count()).select_from(CatalogTag)) or 0
+    return CatalogStats(images=images, tags=tags, last_synced=last)
+
+
+async def get_image(session: AsyncSession, image_id: int) -> CatalogImage | None:
+    """Return one catalog image by id."""
+    return await session.get(CatalogImage, image_id)

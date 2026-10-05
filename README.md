@@ -114,3 +114,15 @@ catalog tables (idempotent full refresh, ~3 s for 40k images):
 `yamm.apps.thumbnail_viewer.catalog.search_images()` filters by several tags in one
 grouped query (AND or OR, optionally including sub-tags via the closure), rating,
 reject state, color labels, folder (optionally recursive) and date range.
+
+### Thumbnail viewer UI
+
+`uv run yamm-thumbnails` (http://127.0.0.1:8001). The left column has two tabs:
+
+* **Katalog** – Darktable folders and the tag tree (checkboxes, hierarchical counts,
+  quick filter). The filter bar combines tags (AND/OR, incl. sub-tags), minimum stars,
+  color labels, rejected images and sort order; filters are remembered per browser.
+  "Mit Darktable abgleichen" runs the sync as a background job. Catalog images are
+  served by id (`/api/catalog/images/{id}/thumbnail|file`), so their folders need not be
+  listed under `<Media> Root`.
+* **Ordner** – plain file system browsing below `<Media> Root`.

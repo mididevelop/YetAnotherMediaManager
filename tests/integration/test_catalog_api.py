@@ -1,0 +1,78 @@
+"""Catalog HTTP API against PostgreSQL, sharing the rolled-back test session."""
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import httpx2
+import pytest
+from PIL import Image
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from yamm.apps.darktable_manager.models import DtTag, ImageTag
+from yamm.apps.darktable_manager.tags import complete_hierarchy
+from yamm.apps.thumbnail_viewer.api import create_app, get_session
+from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
+
+from .test_catalog import _img
+
+
+@pytest.fixture
+async def client(session: AsyncSession, tmp_path: Path) -> AsyncIterator[httpx2.AsyncClient]:
+    pics = tmp_path / "pics"
+    pics.mkdir()
+    for n in (1, 2):
+        Image.new("RGB", (40, 30), "red").save(pics / f"img{n}.jpg")
+    images = [_img(1, str(pics), rating=4), _img(2, str(pics), rating=1), _img(3, "/nowhere")]
+    tags = complete_hierarchy([DtTag(1, "Beach"), DtTag(2, "colors|red")])
+    links = [ImageTag(1, 1), ImageTag(1, 2), ImageTag(2, 1)]
+    await sync_catalog(session, DarktableData(images=[], tags=[], image_tags=[]))
+    await sync_catalog(session, DarktableData(images, tags, links))
+
+    app = create_app(ThumbnailViewerSettings(roots=(tmp_path,), cache_dir=tmp_path / "cache"))
+
+    async def same_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    app.dependency_overrides[get_session] = same_session
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+async def test_search_tags_folders_stats(client: httpx2.AsyncClient) -> None:
+    page = (await client.get("/api/catalog/images", params={"tags": ["beach", "colors"]})).json()
+    assert page["total"] == 1
+    (image,) = page["images"]
+    assert (image["filename"], image["rating"], image["tags"]) == (
+        "img1.jpg",
+        4,
+        ["Beach", "colors|red"],
+    )
+
+    any_page = (
+        await client.get("/api/catalog/images", params={"tags": ["Beach"], "min_rating": 2})
+    ).json()
+    assert [i["filename"] for i in any_page["images"]] == ["img1.jpg"]
+
+    tags = {t["path"]: t for t in (await client.get("/api/catalog/tags")).json()}
+    assert (tags["colors"]["direct"], tags["colors"]["total"]) == (0, 1)
+    folders = (await client.get("/api/catalog/folders")).json()
+    assert sum(f["images"] for f in folders) == 3
+    assert (await client.get("/api/catalog/stats")).json()["images"] == 3
+
+
+async def test_thumbnail_and_file_by_id(client: httpx2.AsyncClient) -> None:
+    page = (await client.get("/api/catalog/images", params={"order": "name"})).json()
+    by_name = {i["filename"]: i["id"] for i in page["images"]}
+    thumb = await client.get(f"/api/catalog/images/{by_name['img1.jpg']}/thumbnail")
+    assert thumb.status_code == 200 and thumb.headers["content-type"] == "image/webp"
+    assert (await client.get(f"/api/catalog/images/{by_name['img1.jpg']}/file")).status_code == 200
+    missing = await client.get(f"/api/catalog/images/{by_name['img3.jpg']}/thumbnail")
+    assert missing.status_code == 404
+
+
+async def test_invalid_parameters(client: httpx2.AsyncClient) -> None:
+    assert (await client.get("/api/catalog/images", params={"match": "x"})).status_code == 422
+    assert (await client.get("/api/catalog/images", params={"min_rating": 9})).status_code == 422
+    assert (await client.get("/api/catalog/sync/unknown")).status_code == 404

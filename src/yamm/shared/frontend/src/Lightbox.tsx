@@ -3,27 +3,45 @@ import { imageUrl } from "./api";
 import { formatBytes, formatDimensions } from "./format";
 import type { FileInfo } from "./types";
 
+/** Anything the lightbox can show: an image URL plus caption texts. */
+export interface LightboxItem {
+  key: string;
+  src: string;
+  title: string;
+  details?: string;
+}
+
+/** Lightbox items for files served by the shared media API (`/api/image`). */
+export function fileItems(files: FileInfo[]): LightboxItem[] {
+  return files.map((f) => ({
+    key: f.path,
+    src: imageUrl(f.path),
+    title: f.path,
+    details: `${formatDimensions(f.width, f.height)} · ${formatBytes(f.size)}`,
+  }));
+}
+
 interface Props {
-  files: FileInfo[];
+  items: LightboxItem[];
   index: number;
   onIndex: (index: number) => void;
   onClose: () => void;
 }
 
-export function Lightbox({ files, index, onIndex, onClose }: Props) {
-  const file = files[index];
+export function Lightbox({ items, index, onIndex, onClose }: Props) {
+  const item = items[index];
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
-      if (event.key === "ArrowRight") onIndex((index + 1) % files.length);
-      if (event.key === "ArrowLeft") onIndex((index - 1 + files.length) % files.length);
+      if (event.key === "ArrowRight") onIndex((index + 1) % items.length);
+      if (event.key === "ArrowLeft") onIndex((index - 1 + items.length) % items.length);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [files.length, index, onClose, onIndex]);
+  }, [items.length, index, onClose, onIndex]);
 
-  if (!file) return null;
+  if (!item) return null;
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col bg-black/95"
@@ -33,18 +51,16 @@ export function Lightbox({ files, index, onIndex, onClose }: Props) {
     >
       <div className="flex items-center gap-4 px-4 py-3 text-sm text-neutral-300">
         <span className="font-mono">
-          {index + 1}/{files.length}
+          {index + 1}/{items.length}
         </span>
-        <span className="truncate font-mono text-neutral-100">{file.path}</span>
-        <span className="ml-auto whitespace-nowrap">
-          {formatDimensions(file.width, file.height)} · {formatBytes(file.size)}
-        </span>
+        <span className="truncate font-mono text-neutral-100">{item.title}</span>
+        {item.details && <span className="ml-auto whitespace-nowrap">{item.details}</span>}
         <span className="whitespace-nowrap text-neutral-500">← → blättern · Esc schließen</span>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center p-4">
         <img
-          src={imageUrl(file.path)}
-          alt={file.name}
+          src={item.src}
+          alt={item.title}
           className="max-h-full max-w-full object-contain"
           onClick={(e) => e.stopPropagation()}
         />

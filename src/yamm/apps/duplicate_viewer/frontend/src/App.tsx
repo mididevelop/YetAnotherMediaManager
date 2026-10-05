@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { DirectoryPicker, formatBytes, Lightbox, SidebarLayout, type FileInfo } from "@yamm/ui";
+import { DirectoryPicker, fileItems, formatBytes, Lightbox, SidebarLayout, type FileInfo } from "@yamm/ui";
 import { api } from "./api";
 import { ImageTile } from "./components/ImageTile";
 import { JobBanner } from "./components/JobBanner";
@@ -236,7 +236,7 @@ export default function App() {
       )}
       {lightbox && (
         <Lightbox
-          files={lightbox.files}
+          items={fileItems(lightbox.files)}
           index={lightbox.index}
           onIndex={(index) => setLightbox((lb) => lb && { ...lb, index })}
           onClose={() => setLightbox(null)}

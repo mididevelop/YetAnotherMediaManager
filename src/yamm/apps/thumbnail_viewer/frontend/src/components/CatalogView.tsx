@@ -1,0 +1,95 @@
+import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { catalogApi, catalogFileUrl } from "../api";
+import type { CatalogImage, Filters } from "../types";
+import { CatalogTile } from "./CatalogTile";
+
+const PAGE_SIZE = 120;
+
+interface Props {
+  filters: Filters;
+  tileSize: number;
+  /** Changes after a sync to force a reload. */
+  reloadKey: number;
+  onTag: (path: string) => void;
+}
+
+export function CatalogView({ filters, tileSize, reloadKey, onTag }: Props) {
+  const [images, setImages] = useState<CatalogImage[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<number | null>(null);
+  const requestId = useRef(0);
+
+  async function load(offset: number) {
+    const id = ++requestId.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await catalogApi.images(filters, offset, PAGE_SIZE);
+      if (id !== requestId.current) return; // a newer filter state won the race
+      setTotal(page.total);
+      setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
+    } catch (e) {
+      if (id === requestId.current) setError((e as Error).message);
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setImages([]);
+    setTotal(null);
+    setLightbox(null);
+    void load(0);
+    // `load` reads the current filters; re-run whenever they (or the data) change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, reloadKey]);
+
+  const items: LightboxItem[] = useMemo(
+    () =>
+      images.map((img) => ({
+        key: String(img.id),
+        src: catalogFileUrl(img.id),
+        title: img.path,
+        details: `${"★".repeat(img.rating)} ${formatDimensions(img.width, img.height)}${img.tags.length ? " · " + img.tags.join(", ") : ""}`,
+      })),
+    [images],
+  );
+
+  return (
+    <>
+      <p className="mb-3 text-sm text-neutral-400">
+        {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Bilder`}
+        {total !== null && images.length < total && ` · ${images.length} geladen`}
+      </p>
+      {error && (
+        <p className="mb-3 rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>
+      )}
+      {total === 0 && <p className="py-16 text-center text-neutral-500">Keine Bilder für diese Filter.</p>}
+      <ul className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tileSize}px, 1fr))` }}>
+        {images.map((image, i) => (
+          <li key={image.id}>
+            <CatalogTile image={image} size={tileSize} onOpen={() => setLightbox(i)} onTag={onTag} />
+          </li>
+        ))}
+      </ul>
+      {total !== null && images.length < total && (
+        <div className="flex justify-center py-6">
+          <button
+            type="button"
+            onClick={() => void load(images.length)}
+            disabled={loading}
+            className="rounded-lg border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-800 disabled:opacity-50"
+          >
+            {loading ? "lädt …" : `Weitere ${Math.min(PAGE_SIZE, total - images.length)} laden`}
+          </button>
+        </div>
+      )}
+      {lightbox !== null && (
+        <Lightbox items={items} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />
+      )}
+    </>
+  );
+}

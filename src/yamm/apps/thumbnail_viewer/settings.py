@@ -1,9 +1,11 @@
 """Settings for the thumbnail viewer, built from the ``<ThumbnailViewer>`` config section."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
 
+from yamm.apps.darktable_manager.settings import DarktableSettings
+from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
 
@@ -16,6 +18,8 @@ class ThumbnailViewerSettings:
     cache_dir: Path = Path("var/cache/thumbnails")
     host: str = "127.0.0.1"
     port: int = 8001
+    database: DatabaseSettings = field(default_factory=DatabaseSettings)
+    darktable: DarktableSettings = field(default_factory=DarktableSettings)
 
     @property
     def media(self) -> MediaSettings:
@@ -24,7 +28,10 @@ class ThumbnailViewerSettings:
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Self:
-        """Build settings from ``<Media> Root``, ``CacheDir`` and ``<ThumbnailViewer>``."""
+        """Build settings from ``<Media>``, ``CacheDir``, ``<Database>``, ``<Darktable>``.
+
+        ``<ThumbnailViewer>`` provides ``Host``, ``Port`` and optionally its own ``Root``.
+        """
         defaults = cls()
         section: dict[str, Any] = config.get("ThumbnailViewer", {})
         cache_dir = config.get("CacheDir")
@@ -33,4 +40,6 @@ class ThumbnailViewerSettings:
             cache_dir=Path(cache_dir) / "thumbnails" if cache_dir else defaults.cache_dir,
             host=str(section.get("Host", defaults.host)),
             port=int(section.get("Port", defaults.port)),
+            database=DatabaseSettings.from_config(config.get("Database", {})),
+            darktable=DarktableSettings.from_config(config),
         )
