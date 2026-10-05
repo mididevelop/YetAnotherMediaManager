@@ -21,5 +21,10 @@
   },
   "ThumbnailViewer": {
     "Port": 8001
+  },
+  "Darktable": {
+    "Library": "darktable/library.db",
+    "Data": "darktable/data.db",
+    "SnapshotDir": "var/cache/darktable"
   }
 }

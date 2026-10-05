@@ -81,3 +81,20 @@ TypeScript source): `DirectoryPicker` (left column folder tree over `/api/dirs`)
 ```bash
 uv run yamm-thumbnails                # thumbnail viewer: http://127.0.0.1:8001
 ```
+
+## Darktable (read-only)
+
+`yamm.apps.darktable_manager` reads Darktable's `library.db` + `data.db` and **never writes
+to them**: both files are first copied via SQLite's backup API from a `mode=ro`
+connection into `SnapshotDir`, the copies are then opened `immutable=1` with
+`PRAGMA query_only`. Configure the paths in `<Darktable>` (for tests: `./darktable/`).
+
+```bash
+uv run yamm-darktable-info                # film rolls, ratings, dates, tag hierarchy
+uv run yamm-darktable-info --check-files  # also verify every image file exists (slow on /mnt/*)
+```
+
+Decoding notes: rating = `images.flags & 7` (6 = legacy reject), reject flag `0x8`;
+timestamps are microseconds since 0001-01-01; Windows paths (`D:\…`) map to `/mnt/d/…`;
+tag hierarchy is encoded in the name (`parent|child`), internal `darktable|…` tags are
+skipped; `tagged_images` lives in `library.db`, tag names in `data.db`.

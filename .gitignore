@@ -22,3 +22,6 @@ node_modules/
 
 # Docker
 .env
+
+# Local Darktable database copies (private, large)
+darktable/

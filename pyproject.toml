@@ -19,6 +19,7 @@ dependencies = [
 yamm-thumbnails = "yamm.apps.thumbnail_viewer.api:run"
 yamm-duplicates = "yamm.apps.duplicate_viewer.api:run"
 yamm-initdb = "yamm.initdb:main"
+yamm-darktable-info = "yamm.apps.darktable_manager.cli:main"
 
 [project.optional-dependencies]
 ml = [

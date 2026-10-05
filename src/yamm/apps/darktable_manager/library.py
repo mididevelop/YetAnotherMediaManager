@@ -1,5 +1,194 @@
-"""Access to the Darktable library database (``library.db``, SQLite)."""
+"""Strictly read-only access to Darktable's ``library.db`` and ``data.db``.
 
+Darktable may be running while we read, so :func:`snapshot` first copies both databases
+via SQLite's online backup API from a ``mode=ro`` connection. :class:`DarktableLibrary`
+then opens the private copies with ``immutable=1``: SQLite neither locks nor writes them.
+Nothing in this module ever opens a Darktable database writable.
+"""
+
+import shutil
+import sqlite3
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
+from types import TracebackType
+from typing import Self
 
-DEFAULT_LIBRARY = Path.home() / ".config" / "darktable" / "library.db"
+from yamm.apps.darktable_manager import queries
+from yamm.apps.darktable_manager.models import ColorLabel, DtImage, DtTag, FilmRoll, ImageTag
+from yamm.apps.darktable_manager.paths import windows_to_local
+from yamm.apps.darktable_manager.tags import is_internal
+from yamm.shared.files import ensure_dir
+from yamm.shared.logging import get_logger
+
+log = get_logger(__name__)
+
+RATING_MASK = 0x7
+LEGACY_REJECTED = 6
+REJECTED_FLAG = 0x8
+_GTIMESPAN_EPOCH = datetime(1, 1, 1)
+_UNIX_SECONDS_LIMIT = 10**11  # anything larger is a GTimeSpan, not unix seconds
+
+
+class DarktableError(RuntimeError):
+    """Raised when a Darktable database is missing or unreadable."""
+
+
+@dataclass(frozen=True, slots=True)
+class DarktableFiles:
+    """Locations of the two Darktable databases."""
+
+    library: Path
+    data: Path
+
+    def check(self) -> None:
+        """Raise :class:`DarktableError` unless both files exist."""
+        for path in (self.library, self.data):
+            if not path.is_file():
+                raise DarktableError(f"Darktable database not found: {path}")
+
+
+def _uri(path: Path, *, immutable: bool) -> str:
+    """Build a read-only SQLite URI for ``path``."""
+    flag = "immutable=1" if immutable else "mode=ro"
+    return f"{path.absolute().as_uri()}?{flag}"
+
+
+def _backup(source: Path, target: Path) -> None:
+    """Copy a (possibly live) database consistently without writing to it."""
+    tmp = target.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    with sqlite3.connect(_uri(source, immutable=False), uri=True) as src:
+        dst = sqlite3.connect(tmp)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    shutil.move(tmp, target)
+
+
+def snapshot(files: DarktableFiles, target_dir: Path) -> DarktableFiles:
+    """Copy both databases into ``target_dir`` and return the copies' locations."""
+    files.check()
+    ensure_dir(target_dir)
+    copies = DarktableFiles(target_dir / "library.db", target_dir / "data.db")
+    _backup(files.library, copies.library)
+    _backup(files.data, copies.data)
+    log.info("darktable snapshot written to %s", target_dir)
+    return copies
+
+
+def decode_timestamp(value: int | None) -> datetime | None:
+    """Convert Darktable timestamps (GTimeSpan µs since year 1, or unix seconds)."""
+    if value is None or value <= 0:
+        return None
+    if value < _UNIX_SECONDS_LIMIT:
+        return datetime.fromtimestamp(value)
+    return _GTIMESPAN_EPOCH + timedelta(microseconds=value)
+
+
+def decode_rating(flags: int | None) -> tuple[int, bool]:
+    """Return ``(stars 0-5, rejected)`` from ``images.flags``."""
+    flags = flags or 0
+    stars = flags & RATING_MASK
+    rejected = bool(flags & REJECTED_FLAG) or stars == LEGACY_REJECTED
+    return (0 if stars > 5 else stars), rejected
+
+
+def _colors(value: str | None) -> tuple[ColorLabel, ...]:
+    if not value:
+        return ()
+    return tuple(sorted(ColorLabel(int(c)) for c in value.split(",") if int(c) in ColorLabel))
+
+
+class DarktableLibrary:
+    """Read-only view on a pair of Darktable databases (use as a context manager).
+
+    Open it on a :func:`snapshot`; opening live databases directly works too, but then
+    ``immutable=False`` must be passed so SQLite honours concurrent changes.
+    """
+
+    def __init__(self, files: DarktableFiles, *, immutable: bool = True) -> None:
+        """Open ``library.db`` read-only and attach ``data.db`` as schema ``data``."""
+        files.check()
+        self.files = files
+        self._conn = sqlite3.connect(_uri(files.library, immutable=immutable), uri=True)
+        self._conn.execute("ATTACH DATABASE ? AS data", (_uri(files.data, immutable=immutable),))
+        # Belt and braces on top of the read-only URIs: reject any write statement.
+        self._conn.execute("PRAGMA query_only = ON")
+
+    def __enter__(self) -> Self:
+        """Return the open library."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Close the connection."""
+        self.close()
+
+    def close(self) -> None:
+        """Close the SQLite connection."""
+        self._conn.close()
+
+    def schema_version(self) -> int:
+        """Return Darktable's library schema version (``db_info``)."""
+        row = self._conn.execute(queries.SCHEMA_VERSION).fetchone()
+        return int(row[0]) if row else 0
+
+    def film_rolls(self) -> list[FilmRoll]:
+        """Return all imported folders."""
+        return [
+            FilmRoll(id=fid, folder=folder, local_folder=windows_to_local(folder))
+            for fid, folder in self._conn.execute(queries.FILM_ROLLS)
+        ]
+
+    def iter_images(self) -> Iterator[DtImage]:
+        """Yield all images with decoded rating, timestamps and color labels."""
+        for row in self._conn.execute(queries.IMAGES):
+            (iid, film_id, filename, version, folder, width, height,
+             taken, imported, changed, flags, colors) = row  # fmt: skip
+            stars, rejected = decode_rating(flags)
+            separator = "\\" if "\\" in folder else "/"
+            source = f"{folder.rstrip(separator)}{separator}{filename}"
+            yield DtImage(
+                id=iid,
+                film_id=film_id,
+                filename=filename,
+                version=version or 0,
+                source_path=source,
+                local_path=windows_to_local(source),
+                width=width or None,
+                height=height or None,
+                taken_at=decode_timestamp(taken),
+                imported_at=decode_timestamp(imported),
+                changed_at=decode_timestamp(changed),
+                rating=stars,
+                rejected=rejected,
+                color_labels=_colors(colors),
+            )
+
+    def tags(self, *, include_internal: bool = False) -> list[DtTag]:
+        """Return the stored tags (without Darktable's automatic ones by default)."""
+        return [
+            DtTag(
+                id=tid,
+                path=name,
+                synonyms=tuple(s.strip() for s in (synonyms or "").split(",") if s.strip()),
+            )
+            for tid, name, synonyms in self._conn.execute(queries.TAGS)
+            if include_internal or not is_internal(name)
+        ]
+
+    def iter_image_tags(self) -> Iterator[ImageTag]:
+        """Yield all tag assignments (including internal tags; filter by tag id)."""
+        for image_id, tag_id in self._conn.execute(queries.IMAGE_TAGS):
+            yield ImageTag(image_id, tag_id)
+
+    def tag_usage(self) -> dict[int, int]:
+        """Return the number of images per tag id."""
+        return dict(self._conn.execute(queries.TAG_USAGE).fetchall())
