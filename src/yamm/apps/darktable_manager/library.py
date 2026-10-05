@@ -69,10 +69,16 @@ def _backup(source: Path, target: Path) -> None:
 
 
 def snapshot(files: DarktableFiles, target_dir: Path) -> DarktableFiles:
-    """Copy both databases into ``target_dir`` and return the copies' locations."""
+    """Copy both databases into ``target_dir`` and return the copies' locations.
+
+    The copies keep the source file names (e.g. ``library-privat.db``), so snapshots of
+    different libraries do not overwrite each other.
+    """
     files.check()
+    if files.library.name == files.data.name:
+        raise DarktableError(f"library and data database share the name {files.library.name!r}")
     ensure_dir(target_dir)
-    copies = DarktableFiles(target_dir / "library.db", target_dir / "data.db")
+    copies = DarktableFiles(target_dir / files.library.name, target_dir / files.data.name)
     _backup(files.library, copies.library)
     _backup(files.data, copies.data)
     log.info("darktable snapshot written to %s", target_dir)

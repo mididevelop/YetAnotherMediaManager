@@ -164,3 +164,23 @@ def test_complete_hierarchy_adds_missing_parents() -> None:
 def test_settings_default_data_next_to_library() -> None:
     settings = DarktableSettings.from_config({"Darktable": {"Library": "/x/library.db"}})
     assert settings.data == Path("/x/data.db")
+
+
+def test_snapshot_keeps_source_file_names(darktable: DarktableFiles, tmp_path: Path) -> None:
+    private = darktable.library.with_name("library-privat.db")
+    darktable.library.rename(private)
+    copies = snapshot(DarktableFiles(private, darktable.data), tmp_path / "snap")
+    assert (copies.library.name, copies.data.name) == ("library-privat.db", "data.db")
+    with DarktableLibrary(copies) as lib:
+        assert len(list(lib.iter_images())) == 3
+
+
+def test_snapshot_rejects_identical_names(darktable: DarktableFiles, tmp_path: Path) -> None:
+    from yamm.apps.darktable_manager.library import DarktableError
+
+    other = tmp_path / "other"
+    other.mkdir()
+    data = other / "library.db"
+    data.write_bytes(darktable.data.read_bytes())
+    with pytest.raises(DarktableError):
+        snapshot(DarktableFiles(darktable.library, data), tmp_path / "snap")
