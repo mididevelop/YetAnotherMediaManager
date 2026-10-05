@@ -98,3 +98,19 @@ Decoding notes: rating = `images.flags & 7` (6 = legacy reject), reject flag `0x
 timestamps are microseconds since 0001-01-01; Windows paths (`D:\…`) map to `/mnt/d/…`;
 tag hierarchy is encoded in the name (`parent|child`), internal `darktable|…` tags are
 skipped; `tagged_images` lives in `library.db`, tag names in `data.db`.
+
+### Catalog (PostgreSQL)
+
+`uv run yamm-darktable-sync` snapshots Darktable and refreshes the thumbnail viewer's
+catalog tables (idempotent full refresh, ~3 s for 40k images):
+
+| table | content | indexes |
+|---|---|---|
+| `catalog_images` | path, folder, size, dates, rating, reject, color labels | `darktable_id` (unique), `folder` (+ prefix), `taken_at`, `rating` |
+| `catalog_tags` | full `path` (`a\|b`), `name`, `parent_id`, `depth`, synonyms | `path` (unique), `lower(name)`, `parent_id` |
+| `catalog_tag_closure` | every (ancestor, descendant) pair incl. self | PK + (descendant, ancestor) |
+| `catalog_image_tags` | M:N image ↔ tag | PK (image, tag) + (tag, image) |
+
+`yamm.apps.thumbnail_viewer.catalog.search_images()` filters by several tags in one
+grouped query (AND or OR, optionally including sub-tags via the closure), rating,
+reject state, color labels, folder (optionally recursive) and date range.

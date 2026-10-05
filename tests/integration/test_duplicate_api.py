@@ -15,7 +15,7 @@ from yamm.apps.duplicate_viewer.settings import DuplicateViewerSettings
 from yamm.initdb import create_schema
 from yamm.shared.database import DatabaseSettings
 
-from .test_duplicate_db import URL
+from .conftest import URL
 
 np = pytest.importorskip("numpy")
 

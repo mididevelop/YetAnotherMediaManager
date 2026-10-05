@@ -1,0 +1,193 @@
+"""Read-only query layer over the catalog: multi-tag filtering, tag tree, image tags.
+
+Multi-tag search runs as one grouped query over ``catalog_image_tags`` joined with the
+tag closure: with ``match_all`` an image must hit *every* requested tag (``Beach`` AND
+``Caribbean``); with ``include_children`` a tag also matches all of its sub-tags.
+"""
+
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+
+from sqlalchemy import Select, distinct, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from yamm.apps.thumbnail_viewer.models import (
+    CatalogImage,
+    CatalogImageTag,
+    CatalogTag,
+    CatalogTagClosure,
+)
+
+
+class SortOrder(StrEnum):
+    """Supported result orders."""
+
+    TAKEN = "taken"
+    TAKEN_DESC = "taken_desc"
+    RATING = "rating"
+    NAME = "name"
+
+
+@dataclass(frozen=True, slots=True)
+class ImageFilter:
+    """Filter criteria; empty fields do not restrict the result."""
+
+    tags: tuple[str, ...] = ()
+    match_all: bool = True
+    include_children: bool = True
+    min_rating: int = 0
+    include_rejected: bool = False
+    color_labels: tuple[int, ...] = ()
+    folder: str | None = None
+    recursive: bool = False
+    taken_from: datetime | None = None
+    taken_to: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TagNode:
+    """A tag with usage counts (``total`` includes images tagged with sub-tags)."""
+
+    id: int
+    path: str
+    name: str
+    depth: int
+    parent_id: int | None
+    direct: int
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class SearchResult:
+    """One page of matching images plus the total count."""
+
+    images: list[CatalogImage]
+    total: int
+    tags: dict[int, list[str]] = field(default_factory=dict)
+
+
+async def _tag_ids(session: AsyncSession, paths: Sequence[str]) -> list[int] | None:
+    """Resolve tag paths (case-insensitive); ``None`` if any of them is unknown."""
+    wanted = {p.casefold() for p in paths}
+    rows = await session.execute(
+        select(CatalogTag.id, CatalogTag.path).where(func.lower(CatalogTag.path).in_(wanted))
+    )
+    found = {path.casefold(): tid for tid, path in rows}
+    return None if set(found) != wanted else list(found.values())
+
+
+def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
+    """Add all non-tag criteria plus the tag sub-query to ``stmt``."""
+    if tag_ids:
+        matched = (
+            select(CatalogImageTag.image_id)
+            .join(CatalogTagClosure, CatalogTagClosure.descendant_id == CatalogImageTag.tag_id)
+            .where(CatalogTagClosure.ancestor_id.in_(tag_ids))
+            .group_by(CatalogImageTag.image_id)
+        )
+        if not f.include_children:
+            matched = matched.where(CatalogTagClosure.depth == 0)
+        if f.match_all:
+            matched = matched.having(
+                func.count(distinct(CatalogTagClosure.ancestor_id)) == len(tag_ids)
+            )
+        stmt = stmt.where(CatalogImage.id.in_(matched))
+    if f.min_rating:
+        stmt = stmt.where(CatalogImage.rating >= f.min_rating)
+    if not f.include_rejected:
+        stmt = stmt.where(CatalogImage.rejected.is_(False))
+    if f.color_labels:
+        stmt = stmt.where(CatalogImage.color_labels.overlap(list(f.color_labels)))
+    if f.folder:
+        folder = f.folder.rstrip("/")
+        if f.recursive:
+            stmt = stmt.where(
+                or_(
+                    CatalogImage.folder == folder,
+                    CatalogImage.folder.startswith(f"{folder}/", autoescape=True),
+                )
+            )
+        else:
+            stmt = stmt.where(CatalogImage.folder == folder)
+    if f.taken_from:
+        stmt = stmt.where(CatalogImage.taken_at >= f.taken_from)
+    if f.taken_to:
+        stmt = stmt.where(CatalogImage.taken_at < f.taken_to)
+    return stmt
+
+
+_ORDER = {
+    SortOrder.TAKEN: (CatalogImage.taken_at.asc().nulls_last(), CatalogImage.id),
+    SortOrder.TAKEN_DESC: (CatalogImage.taken_at.desc().nulls_last(), CatalogImage.id),
+    SortOrder.RATING: (CatalogImage.rating.desc(), CatalogImage.taken_at.desc(), CatalogImage.id),
+    SortOrder.NAME: (CatalogImage.folder, CatalogImage.filename, CatalogImage.id),
+}
+
+
+async def search_images(
+    session: AsyncSession,
+    f: ImageFilter,
+    *,
+    order: SortOrder = SortOrder.TAKEN_DESC,
+    limit: int = 200,
+    offset: int = 0,
+    with_tags: bool = True,
+) -> SearchResult:
+    """Return one page of images matching ``f`` and the total number of matches."""
+    tag_ids: list[int] = []
+    if f.tags:
+        resolved = await _tag_ids(session, f.tags)
+        if resolved is None:
+            return SearchResult(images=[], total=0)
+        tag_ids = resolved
+
+    base = _apply_filters(select(CatalogImage.id), f, tag_ids)
+    total = await session.scalar(select(func.count()).select_from(base.subquery())) or 0
+    page = _apply_filters(select(CatalogImage), f, tag_ids)
+    images = list(
+        (await session.scalars(page.order_by(*_ORDER[order]).limit(limit).offset(offset))).all()
+    )
+    tags = await tags_of_images(session, [i.id for i in images]) if with_tags else {}
+    return SearchResult(images=images, total=total, tags=tags)
+
+
+async def tags_of_images(session: AsyncSession, image_ids: Sequence[int]) -> dict[int, list[str]]:
+    """Return the tag paths of each image (directly assigned tags only)."""
+    if not image_ids:
+        return {}
+    rows = await session.execute(
+        select(CatalogImageTag.image_id, CatalogTag.path)
+        .join(CatalogTag, CatalogTag.id == CatalogImageTag.tag_id)
+        .where(CatalogImageTag.image_id.in_(image_ids))
+        .order_by(CatalogTag.path)
+    )
+    result: dict[int, list[str]] = defaultdict(list)
+    for image_id, path in rows:
+        result[image_id].append(path)
+    return dict(result)
+
+
+async def tag_tree(session: AsyncSession) -> list[TagNode]:
+    """Return all tags ordered by path with direct and hierarchical image counts."""
+    direct = select(func.count()).where(CatalogImageTag.tag_id == CatalogTag.id).scalar_subquery()
+    total = (
+        select(func.count(distinct(CatalogImageTag.image_id)))
+        .join(CatalogTagClosure, CatalogTagClosure.descendant_id == CatalogImageTag.tag_id)
+        .where(CatalogTagClosure.ancestor_id == CatalogTag.id)
+        .scalar_subquery()
+    )
+    rows = await session.execute(
+        select(
+            CatalogTag.id,
+            CatalogTag.path,
+            CatalogTag.name,
+            CatalogTag.depth,
+            CatalogTag.parent_id,
+            direct,
+            total,
+        ).order_by(func.lower(CatalogTag.path))
+    )
+    return [TagNode(*row) for row in rows]

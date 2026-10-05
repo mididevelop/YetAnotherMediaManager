@@ -16,7 +16,10 @@ from yamm.shared.logging import configure_logging, get_logger
 log = get_logger(__name__)
 
 #: Modules defining ORM models; importing them registers their tables on ``Base``.
-MODEL_MODULES = ("yamm.apps.duplicate_viewer.models",)
+MODEL_MODULES = (
+    "yamm.apps.duplicate_viewer.models",
+    "yamm.apps.thumbnail_viewer.models",
+)
 
 
 def load_models() -> list[str]:

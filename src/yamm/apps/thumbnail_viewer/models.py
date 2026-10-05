@@ -1,0 +1,111 @@
+"""Catalog schema of the thumbnail viewer (filled from Darktable, read-only source).
+
+* ``catalog_images``     one row per Darktable image (version), decoded metadata
+* ``catalog_tags``       hierarchical tags: full ``path`` (``a|b``), ``parent_id``, ``depth``
+* ``catalog_tag_closure`` every (ancestor, descendant) pair incl. itself (depth 0), so a
+  filter on ``a`` also matches images tagged ``a|b`` without recursive queries
+* ``catalog_image_tags`` M:N assignment; PK (image, tag) + index (tag, image) serve both
+  "tags of an image" and "images with tag X" as index-only lookups
+"""
+
+from datetime import datetime
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import Mapped, mapped_column
+
+from yamm.shared.database import Base
+
+
+class CatalogImage(Base):
+    """An image known to Darktable."""
+
+    __tablename__ = "catalog_images"
+    __table_args__ = (
+        Index("ix_catalog_images_folder_taken", "folder", "taken_at"),
+        # prefix search for "folder incl. subfolders" (LIKE '/a/b/%') under any collation
+        Index(
+            "ix_catalog_images_folder_pattern",
+            "folder",
+            postgresql_ops={"folder": "varchar_pattern_ops"},
+        ),
+        Index("ix_catalog_images_taken_at", "taken_at"),
+        Index("ix_catalog_images_rating", "rating"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    darktable_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    path: Mapped[str] = mapped_column(String(4096), index=True)
+    source_path: Mapped[str] = mapped_column(String(4096))
+    folder: Mapped[str] = mapped_column(String(4096))
+    filename: Mapped[str] = mapped_column(String(1024))
+    version: Mapped[int] = mapped_column(SmallInteger, default=0)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
+    imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
+    rating: Mapped[int] = mapped_column(SmallInteger, default=0)
+    rejected: Mapped[bool] = mapped_column(Boolean, default=False)
+    color_labels: Mapped[list[int]] = mapped_column(ARRAY(SmallInteger), default=list)
+    synced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class CatalogTag(Base):
+    """A tag; parent levels missing in Darktable are stored with ``darktable_id = NULL``."""
+
+    __tablename__ = "catalog_tags"
+    __table_args__ = (Index("ix_catalog_tags_name_lower", text("lower(name)")),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    darktable_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    path: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_tags.id", ondelete="CASCADE"), index=True
+    )
+    depth: Mapped[int] = mapped_column(SmallInteger, default=0)
+    synonyms: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+
+
+class CatalogTagClosure(Base):
+    """Transitive closure of the tag hierarchy (including self-pairs with depth 0)."""
+
+    __tablename__ = "catalog_tag_closure"
+    __table_args__ = (Index("ix_catalog_tag_closure_descendant", "descendant_id", "ancestor_id"),)
+
+    ancestor_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_tags.id", ondelete="CASCADE"), primary_key=True
+    )
+    descendant_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_tags.id", ondelete="CASCADE"), primary_key=True
+    )
+    depth: Mapped[int] = mapped_column(SmallInteger)
+
+
+class CatalogImageTag(Base):
+    """Assignment of a tag to an image."""
+
+    __tablename__ = "catalog_image_tags"
+    __table_args__ = (Index("ix_catalog_image_tags_tag_image", "tag_id", "image_id"),)
+
+    image_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_images.id", ondelete="CASCADE"), primary_key=True
+    )
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_tags.id", ondelete="CASCADE"), primary_key=True
+    )
