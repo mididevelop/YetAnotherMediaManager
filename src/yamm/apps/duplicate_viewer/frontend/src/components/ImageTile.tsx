@@ -1,6 +1,4 @@
-import { thumbnailUrl } from "../api";
-import { formatBytes, formatDimensions, parentDir } from "../format";
-import type { FileInfo } from "../types";
+import { formatBytes, formatDimensions, parentDir, thumbnailUrl, type FileInfo } from "@yamm/ui";
 
 interface Props {
   file: FileInfo;

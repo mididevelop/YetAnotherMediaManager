@@ -37,3 +37,30 @@ def test_move_to_trash_never_overwrites(tmp_path: Path) -> None:
         targets.append(move_to_trash(src, trash))
     assert [t.name for t in targets] == ["img.png", "img_1.png"]
     assert [t.read_bytes() for t in targets] == [b"a", b"b"]
+
+
+def test_list_dirs_counts_images_and_children(tmp_path: Path) -> None:
+    from yamm.shared.media import list_dirs, list_images
+
+    (tmp_path / "b" / "deep").mkdir(parents=True)
+    (tmp_path / "A").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / "A" / "x.JPG").write_bytes(b"")
+    (tmp_path / "A" / "notes.txt").write_text("")
+    (tmp_path / "top.png").write_bytes(b"")
+
+    entries = list_dirs(tmp_path)
+    assert [(e.name, e.image_count, e.has_children) for e in entries] == [
+        ("A", 1, False),
+        ("b", 0, True),
+    ]
+    assert [p.name for p in list_images(tmp_path)] == ["top.png"]
+
+
+def test_roots_from_config_prefers_app_section() -> None:
+    from yamm.shared.media import roots_from_config
+
+    config = {"Media": {"Root": ["/m1", "/m2"]}, "App": {"Root": "/own"}}
+    assert roots_from_config(config, "App") == (Path("/own"),)
+    assert roots_from_config(config, "Other") == (Path("/m1"), Path("/m2"))
+    assert roots_from_config({}, "App") == (Path.home(),)

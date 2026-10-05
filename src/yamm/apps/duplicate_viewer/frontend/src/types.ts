@@ -1,11 +1,6 @@
-export interface FileInfo {
-  path: string;
-  name: string;
-  size: number;
-  width: number | null;
-  height: number | null;
-  modified: string;
-}
+import type { FileInfo } from "@yamm/ui";
+
+export type { FileInfo };
 
 export interface ScanResult {
   folder: string;

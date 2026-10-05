@@ -11,15 +11,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from PIL import UnidentifiedImageError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_viewer.models import ImageEmbedding
 from yamm.apps.duplicate_viewer.schemas import (
-    FileOut,
     JobOut,
     MatchOut,
     ScanRequest,
@@ -40,14 +37,8 @@ from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory, session_scope
 from yamm.shared.jobs import Job, JobRunner
 from yamm.shared.logging import configure_logging
-from yamm.shared.media import (
-    PathNotAllowedError,
-    file_info,
-    move_to_trash,
-    resolve_allowed,
-    resolve_image,
-)
-from yamm.shared.thumbnails import get_thumbnail
+from yamm.shared.media import file_info, move_to_trash
+from yamm.shared.media_api import FileOut, MediaSettings, allowed_path, create_media_router
 
 if TYPE_CHECKING:
     from imagededup.methods import CNN
@@ -105,15 +96,13 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
 def _allowed(state: AppState, raw: str, *, image: bool = False) -> Path:
-    """Resolve a client-supplied path or raise the matching HTTP error."""
-    try:
-        if image:
-            return resolve_image(raw, state.settings.roots)
-        return resolve_allowed(raw, state.settings.roots)
-    except PathNotAllowedError as exc:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
-    except FileNotFoundError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    """Resolve a client-supplied path below the configured roots."""
+    return allowed_path(state.settings.media, raw, image=image)
+
+
+def get_media(state: Annotated[AppState, Depends(get_state)]) -> MediaSettings:
+    """Return the media settings for the shared browse endpoints."""
+    return state.settings.media
 
 
 def _job_out(job: Job) -> JobOut:
@@ -221,25 +210,6 @@ async def duplicates(
     ]
 
 
-@api.get("/thumbnail")
-def thumbnail(
-    state: StateDep, path: str, size: Annotated[int, Query(ge=32, le=1024)] = 256
-) -> FileResponse:
-    """Return a cached WEBP thumbnail (sync: runs in FastAPI's thread pool)."""
-    image = _allowed(state, path, image=True)
-    try:
-        thumb = get_thumbnail(image, state.settings.cache_dir, (size, size))
-    except (UnidentifiedImageError, OSError) as exc:
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
-    return FileResponse(thumb, media_type="image/webp", headers={"Cache-Control": "max-age=86400"})
-
-
-@api.get("/image")
-def image(state: StateDep, path: str) -> FileResponse:
-    """Return the original image file."""
-    return FileResponse(_allowed(state, path, image=True))
-
-
 @api.post("/trash")
 async def trash(body: TrashRequest, state: StateDep, session: SessionDep) -> TrashResultOut:
     """Move files into the trash folder and drop their embeddings."""
@@ -273,6 +243,7 @@ def create_app(
     app = FastAPI(title="YAMM Duplicate Viewer", lifespan=lifespan)
     app.state.yamm = state
     app.include_router(api)
+    app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():
         app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
     return app

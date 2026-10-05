@@ -5,30 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from yamm.shared.jobs import JobStatus
-from yamm.shared.media import FileInfo
-
-
-class FileOut(BaseModel):
-    """An image file shown in the UI."""
-
-    path: str
-    name: str
-    size: int
-    width: int | None
-    height: int | None
-    modified: datetime
-
-    @classmethod
-    def of(cls, info: FileInfo) -> FileOut:
-        """Convert a :class:`FileInfo`."""
-        return cls(
-            path=str(info.path),
-            name=info.path.name,
-            size=info.size,
-            width=info.width,
-            height=info.height,
-            modified=info.modified,
-        )
+from yamm.shared.media_api import FileOut
 
 
 class ScanRequest(BaseModel):

@@ -1,0 +1,140 @@
+"""Reusable FastAPI router for browsing media below configured roots.
+
+Endpoints (mounted under the app's ``/api`` prefix): ``/dirs`` (folder picker),
+``/images`` (files of one folder), ``/thumbnail`` (cached WEBP) and ``/image`` (original).
+"""
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
+from PIL import UnidentifiedImageError
+from pydantic import BaseModel
+
+from yamm.shared.media import (
+    FileInfo,
+    PathNotAllowedError,
+    describe_dir,
+    file_info,
+    list_dirs,
+    list_images,
+    resolve_allowed,
+    resolve_image,
+)
+from yamm.shared.thumbnails import get_thumbnail
+
+
+@dataclass(frozen=True, slots=True)
+class MediaSettings:
+    """Folders a media app may access and where it caches thumbnails."""
+
+    roots: tuple[Path, ...]
+    cache_dir: Path
+
+
+class DirOut(BaseModel):
+    """A folder in the picker."""
+
+    path: str
+    name: str
+    image_count: int
+    has_children: bool
+
+
+class FileOut(BaseModel):
+    """An image file shown in the UI."""
+
+    path: str
+    name: str
+    size: int
+    width: int | None
+    height: int | None
+    modified: datetime
+
+    @classmethod
+    def of(cls, info: FileInfo) -> FileOut:
+        """Convert a :class:`FileInfo`."""
+        return cls(
+            path=str(info.path),
+            name=info.path.name,
+            size=info.size,
+            width=info.width,
+            height=info.height,
+            modified=info.modified,
+        )
+
+
+def allowed_path(media: MediaSettings, raw: str, *, image: bool = False) -> Path:
+    """Resolve a client-supplied path below the roots or raise the matching HTTP error."""
+    try:
+        if image:
+            return resolve_image(raw, media.roots)
+        return resolve_allowed(raw, media.roots)
+    except PathNotAllowedError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+def create_media_router(get_media: Callable[..., MediaSettings]) -> APIRouter:
+    """Build the media router; ``get_media`` is a FastAPI dependency returning settings."""
+    router = APIRouter()
+    MediaDep = Annotated[MediaSettings, Depends(get_media)]
+
+    @router.get("/dirs")
+    async def dirs(media: MediaDep, path: str | None = None) -> list[DirOut]:
+        """List the roots (no ``path``) or the subfolders of ``path``."""
+        if path is None:
+            roots = [r.expanduser().resolve() for r in media.roots]
+            entries = await asyncio.to_thread(
+                lambda: [describe_dir(r, str(r)) for r in roots if r.is_dir()]
+            )
+        else:
+            folder = allowed_path(media, path)
+            if not folder.is_dir():
+                raise HTTPException(status.HTTP_404_NOT_FOUND, f"no directory: {folder}")
+            entries = await asyncio.to_thread(list_dirs, folder)
+        return [
+            DirOut(
+                path=str(e.path),
+                name=e.name,
+                image_count=e.image_count,
+                has_children=e.has_children,
+            )
+            for e in entries
+        ]
+
+    @router.get("/images")
+    async def images(media: MediaDep, path: str) -> list[FileOut]:
+        """List the images directly inside a folder."""
+        folder = allowed_path(media, path)
+        if not folder.is_dir():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no directory: {folder}")
+        infos = await asyncio.to_thread(lambda: [file_info(p) for p in list_images(folder)])
+        return [FileOut.of(i) for i in infos]
+
+    @router.get("/thumbnail")
+    def thumbnail(
+        media: MediaDep, path: str, size: Annotated[int, Query(ge=32, le=1024)] = 256
+    ) -> FileResponse:
+        """Return a cached WEBP thumbnail (sync: runs in FastAPI's thread pool)."""
+        image = allowed_path(media, path, image=True)
+        try:
+            thumb = get_thumbnail(image, media.cache_dir, (size, size))
+        except (UnidentifiedImageError, OSError) as exc:
+            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
+        return FileResponse(
+            thumb, media_type="image/webp", headers={"Cache-Control": "max-age=86400"}
+        )
+
+    @router.get("/image")
+    def image(media: MediaDep, path: str) -> FileResponse:
+        """Return the original image file."""
+        return FileResponse(allowed_path(media, path, image=True))
+
+    return router

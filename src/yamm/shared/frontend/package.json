@@ -1,0 +1,14 @@
+{
+  "name": "@yamm/ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Shared React components for the YAMM frontends (consumed as TypeScript source).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

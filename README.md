@@ -57,9 +57,9 @@ New model modules must be listed in `MODEL_MODULES` in `src/yamm/initdb.py`.
 ## Duplicate Viewer
 
 ```bash
-# configure <DuplicateViewer> Root ... in config/yamm.conf (only these folders are accessible)
-(cd src/yamm/apps/duplicate_viewer/frontend && npm run build)   # once / after UI changes
-uv run --extra ml yamm-duplicates                                # http://127.0.0.1:8002
+# configure <Media> Root ... in config/yamm.conf (only these folders are accessible)
+npm install && npm run build          # once / after UI changes (builds all frontends)
+uv run --extra ml yamm-duplicates     # http://127.0.0.1:8002
 ```
 
 A scan encodes every image once with ResNet-50 (`layer3` + GeM pooling, 1024-d), stores the
@@ -68,3 +68,16 @@ embeddings in PostgreSQL and groups duplicates via `imagededup`; the default thr
 Deleted files are moved to `TrashDir` (default `var/trash/<date>/`), never removed.
 
 For UI development run `npm run dev` in the frontend folder (port 5174, `/api` is proxied).
+
+## Frontends
+
+The React apps are npm workspaces (root `package.json`, one `node_modules` at the repo
+root). Shared components live in `src/yamm/shared/frontend` (`@yamm/ui`, consumed as
+TypeScript source): `DirectoryPicker` (left column folder tree over `/api/dirs`),
+`SidebarLayout`, `Lightbox`, API and formatting helpers. The matching backend endpoints
+(`/api/dirs`, `/api/images`, `/api/thumbnail`, `/api/image`) come from
+`yamm.shared.media_api.create_media_router` and are restricted to `<Media> Root`.
+
+```bash
+uv run yamm-thumbnails                # thumbnail viewer: http://127.0.0.1:8001
+```

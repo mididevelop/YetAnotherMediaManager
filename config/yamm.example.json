@@ -9,12 +9,17 @@
     "Model": "upscayl-standard-4x",
     "GpuId": 0
   },
-  "DuplicateViewer": {
+  "Media": {
     "Root": [
       "~/Pictures",
       "/mnt/d/Bilder"
-    ],
+    ]
+  },
+  "DuplicateViewer": {
     "TrashDir": "var/trash",
     "Port": 8002
+  },
+  "ThumbnailViewer": {
+    "Port": 8001
   }
 }

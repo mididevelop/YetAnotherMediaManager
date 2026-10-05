@@ -1,22 +1,19 @@
 import { useState, type FormEvent } from "react";
 
 interface Props {
-  roots: string[];
+  /** Folder chosen in the directory picker. */
+  folder: string | null;
   busy: boolean;
   onScan: (folder: string, recursive: boolean, minSimilarity: number) => void;
 }
 
-export function ScanForm({ roots, busy, onScan }: Props) {
-  const [folder, setFolder] = useState(() => localStorage.getItem("yamm.folder") ?? "");
+export function ScanForm({ folder, busy, onScan }: Props) {
   const [recursive, setRecursive] = useState(true);
   const [similarity, setSimilarity] = useState(0.95);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const trimmed = folder.trim();
-    if (!trimmed) return;
-    localStorage.setItem("yamm.folder", trimmed);
-    onScan(trimmed, recursive, similarity);
+    if (folder) onScan(folder, recursive, similarity);
   }
 
   return (
@@ -24,21 +21,18 @@ export function ScanForm({ roots, busy, onScan }: Props) {
       onSubmit={submit}
       className="flex flex-wrap items-end gap-4 rounded-xl border border-neutral-800 bg-neutral-900 p-4"
     >
-      <label className="flex min-w-72 flex-1 flex-col gap-1 text-sm">
+      <div className="flex min-w-72 flex-1 flex-col gap-1 text-sm">
         <span className="text-neutral-400">Ordner</span>
-        <input
-          value={folder}
-          onChange={(e) => setFolder(e.target.value)}
-          list="yamm-roots"
-          placeholder={roots[0] ?? "/pfad/zu/bildern"}
-          className="rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-sm outline-none focus:border-sky-500"
-        />
-        <datalist id="yamm-roots">
-          {roots.map((root) => (
-            <option key={root} value={root} />
-          ))}
-        </datalist>
-      </label>
+        {folder ? (
+          <span className="truncate rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono" title={folder}>
+            {folder}
+          </span>
+        ) : (
+          <span className="rounded-lg border border-dashed border-neutral-700 px-3 py-2 text-neutral-500">
+            ← Links einen Ordner auswählen
+          </span>
+        )}
+      </div>
 
       <label className="flex w-56 flex-col gap-1 text-sm">
         <span className="flex justify-between text-neutral-400">
@@ -67,7 +61,7 @@ export function ScanForm({ roots, busy, onScan }: Props) {
 
       <button
         type="submit"
-        disabled={busy || !folder.trim()}
+        disabled={busy || !folder}
         className="rounded-lg bg-sky-600 px-5 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
       >
         {busy ? "Scan läuft …" : "Scannen"}

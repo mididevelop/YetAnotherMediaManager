@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatDuration } from "../format";
+import { formatDuration } from "@yamm/ui";
 import type { Job } from "../types";
 
 export function JobBanner({ job }: { job: Job }) {

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { imageUrl } from "../api";
-import { formatBytes, formatDimensions } from "../format";
-import type { FileInfo } from "../types";
+import { imageUrl } from "./api";
+import { formatBytes, formatDimensions } from "./format";
+import type { FileInfo } from "./types";
 
 interface Props {
   files: FileInfo[];

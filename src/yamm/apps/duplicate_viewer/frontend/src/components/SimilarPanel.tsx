@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, thumbnailUrl } from "../api";
-import { formatDimensions, parentDir } from "../format";
-import type { FileInfo, Match } from "../types";
+import { formatDimensions, parentDir, thumbnailUrl, type FileInfo } from "@yamm/ui";
+import { api } from "../api";
+import type { Match } from "../types";
 
 interface Props {
   file: FileInfo;

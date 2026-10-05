@@ -4,9 +4,11 @@ import shutil
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from PIL import Image, UnidentifiedImageError
 
+from yamm.shared.config import as_list
 from yamm.shared.files import ensure_dir, is_image
 
 
@@ -67,3 +69,64 @@ def move_to_trash(path: Path, trash_dir: Path) -> Path:
         counter += 1
     shutil.move(path, target)
     return target
+
+
+def roots_from_config(config: dict[str, Any], section: str) -> tuple[Path, ...]:
+    """Return media roots: ``<section> Root`` if given, else ``<Media> Root``, else ``~``.
+
+    ``Root`` may be repeated to allow several folders.
+    """
+    for name in (section, "Media"):
+        if roots := as_list(config.get(name, {}).get("Root")):
+            return tuple(Path(r).expanduser() for r in roots)
+    return (Path.home(),)
+
+
+@dataclass(frozen=True, slots=True)
+class DirEntry:
+    """A directory shown in the folder picker."""
+
+    path: Path
+    name: str
+    image_count: int
+    has_children: bool
+
+
+def _visible_dirs(path: Path) -> list[Path]:
+    """Return non-hidden, readable subdirectories of ``path`` sorted by name."""
+    try:
+        children = [p for p in path.iterdir() if not p.name.startswith(".") and p.is_dir()]
+    except OSError:
+        return []
+    return sorted(children, key=lambda p: p.name.casefold())
+
+
+def describe_dir(path: Path, name: str | None = None) -> DirEntry:
+    """Count direct images and check for subdirectories with a single directory scan."""
+    image_count = 0
+    has_children = False
+    try:
+        for entry in path.iterdir():
+            if entry.name.startswith("."):
+                continue
+            if entry.is_dir():
+                has_children = True
+            elif is_image(entry):
+                image_count += 1
+    except OSError:
+        pass
+    return DirEntry(path, name or path.name, image_count, has_children)
+
+
+def list_dirs(path: Path) -> list[DirEntry]:
+    """Describe the visible subdirectories of ``path``."""
+    return [describe_dir(child) for child in _visible_dirs(path)]
+
+
+def list_images(path: Path) -> list[Path]:
+    """Return image files directly inside ``path`` sorted by name."""
+    try:
+        files = [p for p in path.iterdir() if p.is_file() and is_image(p)]
+    except OSError:
+        return []
+    return sorted(files, key=lambda p: p.name.casefold())

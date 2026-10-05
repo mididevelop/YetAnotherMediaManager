@@ -1,16 +1,33 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DirectoryPicker, formatBytes, Lightbox, SidebarLayout, type FileInfo } from "@yamm/ui";
 import { api } from "./api";
 import { ImageTile } from "./components/ImageTile";
 import { JobBanner } from "./components/JobBanner";
-import { Lightbox } from "./components/Lightbox";
 import { ScanForm } from "./components/ScanForm";
 import { SimilarPanel } from "./components/SimilarPanel";
-import { formatBytes } from "./format";
-import type { FileInfo, Job, ScanResult, Stats } from "./types";
+import type { Job, ScanResult, Stats } from "./types";
 
 const POLL_MS = 1500;
+const FOLDER_KEY = "yamm.duplicates.folder";
+
+function loadFolder(): string | null {
+  try {
+    return localStorage.getItem(FOLDER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveFolder(path: string) {
+  try {
+    localStorage.setItem(FOLDER_KEY, path);
+  } catch {
+    // storage unavailable (private mode): selection just isn't remembered
+  }
+}
 
 export default function App() {
+  const [folder, setFolder] = useState<string | null>(loadFolder);
   const [stats, setStats] = useState<Stats | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -65,6 +82,11 @@ export default function App() {
     [allFiles, selected],
   );
 
+  function selectFolder(path: string) {
+    setFolder(path);
+    saveFolder(path);
+  }
+
   function startScan(folder: string, recursive: boolean, similarity: number) {
     setError(null);
     setMessage(null);
@@ -117,7 +139,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100">
+    <SidebarLayout sidebar={<DirectoryPicker selected={folder} onSelect={selectFolder} />}>
       <header className="sticky top-0 z-30 border-b border-neutral-800 bg-neutral-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-screen-2xl flex-col gap-3 px-6 py-4">
           <div className="flex items-baseline gap-4">
@@ -128,7 +150,7 @@ export default function App() {
               </span>
             )}
           </div>
-          <ScanForm roots={stats?.roots ?? []} busy={busy} onScan={startScan} />
+          <ScanForm folder={folder} busy={busy} onScan={startScan} />
           {job && <JobBanner job={job} />}
           {error && (
             <div className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">
@@ -179,7 +201,7 @@ export default function App() {
         )}
         {!result && !busy && (
           <p className="py-16 text-center text-neutral-500">
-            Ordner wählen und scannen – Bilder werden mit ResNet-50 analysiert und in der Datenbank gespeichert.
+            Links einen Ordner wählen und scannen – Bilder werden mit ResNet-50 analysiert und in der Datenbank gespeichert.
           </p>
         )}
         {result?.groups.map((group, g) => (
@@ -220,6 +242,6 @@ export default function App() {
           onClose={() => setLightbox(null)}
         />
       )}
-    </div>
+    </SidebarLayout>
   );
 }
