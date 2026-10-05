@@ -17,8 +17,8 @@ from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.duplicate_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.duplicate_viewer.settings import DuplicateViewerSettings
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.models import CatalogImage
-from yamm.apps.thumbnail_viewer.sync import DarktableData
 from yamm.shared.database import DatabaseSettings, create_engine
 
 pytest.importorskip("numpy")

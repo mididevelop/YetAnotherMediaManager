@@ -17,13 +17,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import APIRouter, FastAPI, HTTPException, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.thumbnail_viewer import manage_api
 from yamm.apps.thumbnail_viewer.catalog import (
     ImageFilter,
     ImageTags,
@@ -36,7 +37,13 @@ from yamm.apps.thumbnail_viewer.catalog import (
     tag_tree,
     tags_of_images,
 )
-from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
+from yamm.apps.thumbnail_viewer.deps import (
+    AppState,
+    SessionDep,
+    StateDep,
+    get_media,
+    get_session,
+)
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.schemas import (
     CatalogImageOut,
@@ -44,9 +51,6 @@ from yamm.apps.thumbnail_viewer.schemas import (
     FolderOut,
     ImagePageOut,
     ImageTagsOut,
-    MaintenanceJobOut,
-    MaintenanceRequest,
-    SyncJobOut,
     TagCreate,
     TaggingRequest,
     TaggingResultOut,
@@ -59,10 +63,8 @@ from yamm.apps.thumbnail_viewer.schemas import (
     UpscaleRequest,
 )
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
-from yamm.apps.thumbnail_viewer.sync import run_sync
 from yamm.apps.thumbnail_viewer.tagging import (
     TaggingError,
-    TagLockedError,
     TagNotFoundError,
     assign_tags,
     delete_tag,
@@ -83,50 +85,15 @@ from yamm.apps.upscaler.runner import UpscaleError, resolve_binary
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
 from yamm.shared.config import load_default_config, resolve_path
-from yamm.shared.database import create_engine, create_session_factory, session_scope
-from yamm.shared.job_store import SqlJobStore
-from yamm.shared.jobs import ACTIVE, Job, JobRunner, Work
+from yamm.shared.jobs import Job, Work
 from yamm.shared.logging import configure_logging
-from yamm.shared.media_api import MediaSettings, allowed_path, create_media_router
+from yamm.shared.media_api import allowed_path, create_media_router
 from yamm.shared.thumbnails import get_thumbnail
+
+__all__ = ["create_app", "get_session", "run"]
 
 FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
 
-
-class AppState:
-    """Long-lived objects shared by all requests."""
-
-    def __init__(self, settings: ThumbnailViewerSettings) -> None:
-        """Create engine, session factory and job runner (no I/O happens here)."""
-        self.settings = settings
-        self.engine = create_engine(settings.database)
-        self.session_factory = create_session_factory(self.engine)
-        store = SqlJobStore(self.session_factory, "thumbnail_viewer")
-        self.jobs = JobRunner(store=store)
-        #: separate queue so a long upscale run never delays a Darktable sync
-        self.upscale_jobs = JobRunner(store=store)
-
-
-def get_state(request: Request) -> AppState:
-    """Return the application state."""
-    return request.app.state.yamm
-
-
-def get_media(state: Annotated[AppState, Depends(get_state)]) -> MediaSettings:
-    """Return the media settings for the shared browse endpoints."""
-    return state.settings.media
-
-
-async def get_session(
-    state: Annotated[AppState, Depends(get_state)],
-) -> AsyncIterator[AsyncSession]:
-    """Yield a request-scoped session."""
-    async for session in session_scope(state.session_factory):
-        yield session
-
-
-StateDep = Annotated[AppState, Depends(get_state)]
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 api = APIRouter(prefix="/api")
 catalog = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -233,8 +200,6 @@ def _tagging_errors() -> Iterator[None]:
         yield
     except TagNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
-    except TagLockedError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     except TaggingError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 
@@ -352,130 +317,6 @@ async def catalog_thumbnail(
 async def catalog_file(image_id: int, session: SessionDep) -> FileResponse:
     """Return the original file of a catalog image."""
     return FileResponse(await _catalog_file(session, image_id))
-
-
-# Job outputs are built from JSON snapshots, so live jobs and jobs restored from the
-# database after a restart look the same.
-
-
-def _job_out(job: Job) -> SyncJobOut:
-    return SyncJobOut(
-        id=job.id,
-        status=job.status,
-        error=job.error,
-        created_at=job.created_at,
-        finished_at=job.finished_at,
-        result=job.snapshot()[1],
-    )
-
-
-MAINTENANCE_COUNTERS = (
-    "total",
-    "checked",
-    "missing",
-    "newly_missing",
-    "found_again",
-    "thumbnails_created",
-    "thumbnail_errors",
-    "seconds",
-)
-
-
-def _pending(state: AppState, kind: str) -> Job | None:
-    return next((j for j in state.jobs.list() if j.kind == kind and j.status in ACTIVE), None)
-
-
-def _maintenance_out(job: Job) -> MaintenanceJobOut:
-    progress = job.snapshot()[0] or {}
-    return MaintenanceJobOut(
-        id=job.id,
-        status=job.status,
-        error=job.error,
-        created_at=job.created_at,
-        started_at=job.started_at,
-        finished_at=job.finished_at,
-        thumbnails=job.params["thumbnails"],
-        **{k: progress.get(k, 0) for k in MAINTENANCE_COUNTERS},
-    )
-
-
-def _maintenance_work(state: AppState, thumbnails: bool, progress: MaintenanceProgress) -> Work:
-    settings = state.settings
-    return lambda: run_maintenance(
-        state.session_factory,
-        settings.cache_dir,
-        sizes=settings.pregen_sizes if thumbnails else (),
-        workers=settings.maintenance_workers,
-        progress=progress,
-    )
-
-
-def _sync_work(state: AppState) -> Work:
-    return lambda: run_sync(state.settings.darktable, state.session_factory)
-
-
-def _queue_maintenance(state: AppState, thumbnails: bool = True) -> Job:
-    """Queue a maintenance run (reusing a queued/running one)."""
-    if (job := _pending(state, "maintenance")) is not None:
-        return job
-    progress = MaintenanceProgress()
-    return state.jobs.submit(
-        "maintenance",
-        {"thumbnails": thumbnails},
-        _maintenance_work(state, thumbnails, progress),
-        progress=progress,
-    )
-
-
-def _resume_maintenance(state: AppState, job: Job) -> Work:
-    """Restart an interrupted check from scratch (existing thumbnails are skipped)."""
-    job.progress = MaintenanceProgress()
-    return _maintenance_work(state, job.params["thumbnails"], job.progress)
-
-
-@catalog.post("/sync", status_code=status.HTTP_202_ACCEPTED)
-async def start_sync(state: StateDep) -> SyncJobOut:
-    """Start a background sync from Darktable (reuses a sync that is already pending).
-
-    A maintenance run (file check + thumbnails) is queued right behind it.
-    """
-    if (job := _pending(state, "darktable-sync")) is not None:
-        return _job_out(job)
-    job = state.jobs.submit(
-        "darktable-sync", {"library": str(state.settings.darktable.library)}, _sync_work(state)
-    )
-    _queue_maintenance(state)
-    return _job_out(job)
-
-
-@catalog.post("/maintenance", status_code=status.HTTP_202_ACCEPTED)
-async def start_maintenance(state: StateDep, body: MaintenanceRequest) -> MaintenanceJobOut:
-    """Check all catalog files and pre-generate thumbnails in the background."""
-    return _maintenance_out(_queue_maintenance(state, body.thumbnails))
-
-
-@catalog.get("/maintenance")
-async def latest_maintenance(state: StateDep) -> MaintenanceJobOut | None:
-    """Return the newest maintenance job (``null`` if none ran since the server start)."""
-    job = next((j for j in state.jobs.list() if j.kind == "maintenance"), None)
-    return _maintenance_out(job) if job else None
-
-
-@catalog.get("/maintenance/{job_id}")
-async def maintenance_status(job_id: str, state: StateDep) -> MaintenanceJobOut:
-    """Return one maintenance job."""
-    job = state.jobs.get(job_id)
-    if job is None or job.kind != "maintenance":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
-    return _maintenance_out(job)
-
-
-@catalog.get("/sync/{job_id}")
-async def sync_status(job_id: str, state: StateDep) -> SyncJobOut:
-    """Return the state of a sync job."""
-    if (job := state.jobs.get(job_id)) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
-    return _job_out(job)
 
 
 upscale = APIRouter(prefix="/api/upscale", tags=["upscale"])
@@ -678,12 +519,7 @@ def create_app(settings: ThumbnailViewerSettings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # jobs interrupted by the last shutdown continue where possible
-        await state.jobs.restore(
-            {
-                "darktable-sync": lambda job: _sync_work(state),
-                "maintenance": lambda job: _resume_maintenance(state, job),
-            }
-        )
+        await state.jobs.restore(manage_api.resumers(state))
         await state.upscale_jobs.restore({"upscale": lambda job: _resume_upscale(state, job)})
         yield
         await state.jobs.cancel_all()
@@ -694,6 +530,7 @@ def create_app(settings: ThumbnailViewerSettings | None = None) -> FastAPI:
     app.state.yamm = state
     app.include_router(api)
     app.include_router(catalog)
+    app.include_router(manage_api.router)
     app.include_router(upscale)
     app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():

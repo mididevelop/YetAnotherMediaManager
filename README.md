@@ -141,12 +141,16 @@ skipped; `tagged_images` lives in `library.db`, tag names in `data.db`.
 
 ### Catalog (PostgreSQL)
 
-`uv run yamm-darktable-sync` snapshots Darktable and refreshes the thumbnail viewer's
-catalog tables (idempotent full refresh, ~3 s for 40k images):
+The thumbnail viewer's catalog **replaces Darktable**. `uv run yamm-darktable-import`
+(or "⇧ Aus Darktable importieren …" at the bottom of the Katalog tab) snapshots Darktable
+and imports it once. The import is strictly additive and safe to repeat: it only adds
+images whose Darktable id is unknown, plus the tags they need (the first import takes
+all tags); existing images, tags (even renamed or deleted ones) and every edit made in
+YAMM stay untouched. Afterwards YAMM owns all data:
 
 | table | content | indexes |
 |---|---|---|
-| `catalog_images` | path, folder, size, dates, rating, reject, color labels | `darktable_id` (unique), `folder` (+ prefix), `taken_at`, `rating` |
+| `catalog_images` | path, folder, size, dates, rating, reject, color labels, missing | `darktable_id` (unique, `NULL` for folder imports), `folder` (+ prefix), `taken_at`, `rating` |
 | `catalog_tags` | full `path` (`a\|b`), `name`, `parent_id`, `depth`, synonyms | `path` (unique), `lower(name)`, `parent_id` |
 | `catalog_tag_closure` | every (ancestor, descendant) pair incl. self | PK + (descendant, ancestor) |
 | `catalog_image_tags` | M:N image ↔ tag | PK (image, tag) + (tag, image) |
@@ -159,21 +163,34 @@ reject state, color labels, folder (optionally recursive) and date range.
 
 `uv run yamm-thumbnails` (http://127.0.0.1:8001). The left column has two tabs:
 
-* **Katalog** – Darktable folders and the tag tree (checkboxes, hierarchical counts,
+* **Katalog** – catalog folders and the tag tree (checkboxes, hierarchical counts,
   quick filter). The filter bar combines tags (AND/OR, incl. sub-tags), minimum stars,
-  color labels, rejected images and sort order; filters are remembered per browser.
-  "Mit Darktable abgleichen" runs the sync as a background job. Catalog images are
-  served by id (`/api/catalog/images/{id}/thumbnail|file`), so their folders need not be
-  listed under `<Media> Root`.
-* **Ordner** – plain file system browsing below `<Media> Root`.
+  color labels, rejected and missing images and sort order; filters are remembered per
+  browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
+  so their folders need not be listed under `<Media> Root`.
+* **Ordner** – file system browsing below `<Media> Root`; "In Katalog aufnehmen" adds a
+  folder (optionally with sub-folders) to the catalog: size and capture date (EXIF) from
+  the file, rating, color labels, reject and tags from an XMP sidecar if present (so a
+  YAMM export or another DAM tool's data comes back). Known files are skipped.
 
-**Own tags** (stored only in YAMM, never written to Darktable): "+ Tag" in the tag tree
-creates tags (`Urlaub|2025` creates the hierarchy; existing levels are matched
-case-insensitively, so you can nest under Darktable tags). Select images (☐, Ctrl/Shift
-+click) and use the bottom bar to assign or remove tags. YAMM tags are marked ● (green
-chips on tiles); only they can be renamed/deleted, and only YAMM assignments can be
-removed. A Darktable sync keeps all YAMM tags and assignments, even if Darktable deletes
-or renames a parent tag.
+**Editing.** All tags and metadata are editable, imported or not. "+ Tag" in the tag
+tree creates tags (`Urlaub|2025` creates the hierarchy; existing levels are matched
+case-insensitively); every tag can be renamed or deleted (✎ 🗑, own tags are marked ●).
+Select images (☐, Ctrl/Shift+click) and use the bottom bar to assign or remove tags,
+set the rating, toggle color labels and the reject flag. The stars on a tile rate it
+directly; in the full-size view the darktable keys work: `0`–`5` stars, `R` reject,
+`F1`–`F5` color labels.
+
+**Export** ("⇩ Export" in the header for the current filter, in the bottom bar for the
+selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--tag T]`):
+
+* **JSON** download: path, size, dates, rating, reject, color labels, tags, missing flag
+  and the original Darktable path per image.
+* **XMP sidecars** next to the images (`bild.jpg.xmp`, a background job): `xmp:Rating`
+  (`-1` = rejected), `xmp:Label`, `darktable:colorlabels`, `dc:subject`,
+  `lr:hierarchicalSubject` and `digiKam:TagsList`, readable by Lightroom, digiKam,
+  darktable and others. Existing sidecars (e.g. darktable's with its edit history) are
+  merged: only these fields are replaced.
 
 ### Missing files and thumbnail pre-generation
 
@@ -182,7 +199,7 @@ Darktable and therefore in the catalog. The **maintenance job** checks every cat
 file in a thread pool, sets `catalog_images.missing` (cleared again when a file is back)
 and creates the tile thumbnails in advance, so browsing never waits for Pillow:
 
-* runs automatically after every "Mit Darktable abgleichen", or via "🖼 Prüfen &
+* runs automatically after every import, or via "🖼 Prüfen &
   Vorschaubilder" in the header (progress on the button, result in its tooltip);
 * `uv run yamm-catalog-check [--no-thumbnails] [-w THREADS]` does the same headless;
 * `<ThumbnailViewer> PregenSizes 256` (several sizes allowed) and `MaintenanceWorkers`
@@ -201,10 +218,10 @@ and trashed even outside `<Media> Root`; trashed files are flagged missing at on
 
 ### Background jobs
 
-Darktable syncs, catalog checks, upscaling and duplicate scans run as background jobs,
+Imports, catalog checks, XMP exports, upscaling and duplicate scans run as background jobs,
 one at a time per queue. They are stored in the table `jobs` (status, parameters,
 progress and result as JSON; progress is saved every 2 s), so the job lists, progress
 and results survive a server restart. Jobs that were queued or running when the server
 stopped are resumed at the next start: an upscale batch continues with the images that
-were not finished yet, checks, syncs and scans start over (existing thumbnails and
+were not finished yet, imports, checks, exports and scans start over (existing thumbnails and
 embeddings are reused, so that is cheap).

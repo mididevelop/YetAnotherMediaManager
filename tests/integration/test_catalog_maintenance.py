@@ -29,12 +29,13 @@ from yamm.apps.thumbnail_viewer.catalog import (
     mark_missing,
     search_images,
 )
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
-from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
 
+from .catalog_data import load_catalog
 from .test_catalog import _img
 
 pytest.importorskip("numpy")
@@ -67,8 +68,7 @@ async def pics(session: AsyncSession, tmp_path: Path) -> Path:
         }))  # fmt: skip
     tags = complete_hierarchy([DtTag(1, "red"), DtTag(2, "blue")])
     links = [ImageTag(1, 1), ImageTag(2, 1), ImageTag(3, 2), ImageTag(4, 1)]
-    await sync_catalog(session, DarktableData(images=[], tags=[], image_tags=[]))
-    await sync_catalog(session, DarktableData(images, tags, links))
+    await load_catalog(session, DarktableData(images, tags, links))
     return pics
 
 

@@ -1,0 +1,227 @@
+"""One-time import of an existing Darktable library into the YAMM catalog.
+
+YAMM replaces Darktable: after the import the catalog owns all data. The import is
+therefore strictly additive and safe to repeat (e.g. for images added in Darktable
+meanwhile): it inserts images whose Darktable id is unknown, the tags they need and their
+assignments. Existing images, tags (even renamed or deleted ones) and every edit made in
+YAMM are never changed, and nothing is removed. Darktable itself is only read.
+"""
+
+import argparse
+import asyncio
+import time
+from dataclasses import dataclass
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from yamm.apps.darktable_manager.library import DarktableLibrary, snapshot
+from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
+from yamm.apps.darktable_manager.settings import DarktableSettings
+from yamm.apps.darktable_manager.tags import complete_hierarchy
+from yamm.apps.thumbnail_viewer.hierarchy import rebuild_hierarchy
+from yamm.apps.thumbnail_viewer.models import (
+    SOURCE_DARKTABLE,
+    CatalogImage,
+    CatalogImageTag,
+    CatalogTag,
+)
+from yamm.shared.config import load_default_config
+from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+from yamm.shared.logging import configure_logging, get_logger
+
+log = get_logger(__name__)
+
+_CHUNK = 1000
+
+
+@dataclass(frozen=True, slots=True)
+class DarktableData:
+    """Everything read from Darktable for one import."""
+
+    images: list[DtImage]
+    tags: list[DtTag]
+    image_tags: list[ImageTag]
+
+
+@dataclass(frozen=True, slots=True)
+class ImportReport:
+    """Outcome of an import."""
+
+    images: int
+    existing_images: int
+    tags: int
+    image_tags: int
+    seconds: float
+
+
+def read_darktable(lib: DarktableLibrary) -> DarktableData:
+    """Read images, user tags (with completed hierarchy) and assignments (blocking)."""
+    return DarktableData(
+        images=list(lib.iter_images()),
+        tags=complete_hierarchy(lib.tags()),
+        image_tags=list(lib.iter_image_tags()),
+    )
+
+
+def image_row(img: DtImage) -> dict[str, object]:
+    """Return the catalog columns of a Darktable image."""
+    return {
+        "darktable_id": img.id,
+        "path": str(img.local_path),
+        "source_path": img.source_path,
+        "folder": str(img.local_path.parent),
+        "filename": img.filename,
+        "version": img.version,
+        "width": img.width,
+        "height": img.height,
+        "taken_at": img.taken_at,
+        "imported_at": img.imported_at,
+        "changed_at": img.changed_at,
+        "rating": img.rating,
+        "rejected": img.rejected,
+        "color_labels": [int(c) for c in img.color_labels],
+    }
+
+
+async def _import_images(session: AsyncSession, images: list[DtImage]) -> dict[int, int]:
+    """Insert unknown images; return Darktable id -> catalog id of the *new* ones."""
+    new: dict[int, int] = {}
+    for start in range(0, len(images), _CHUNK):
+        rows = [image_row(img) for img in images[start : start + _CHUNK]]
+        inserted = await session.execute(
+            insert(CatalogImage)
+            .values(rows)
+            .on_conflict_do_nothing(index_elements=[CatalogImage.darktable_id])
+            .returning(CatalogImage.darktable_id, CatalogImage.id)
+        )
+        new.update(dict(inserted.all()))
+    return new
+
+
+async def _tag_ids(
+    session: AsyncSession, tags: list[DtTag], needed: set[int], *, all_tags: bool
+) -> tuple[dict[int, int], int]:
+    """Map Darktable tags to catalog tags, creating missing ones; return (map, created).
+
+    A tag is found by its Darktable id first (so renaming it in YAMM is kept), then by
+    path (case-insensitive, so YAMM tags with the same name are reused). Missing tags are
+    created if ``all_tags`` (first import) or if a new assignment needs them (with their
+    parent levels), so tags deleted in YAMM do not come back without reason.
+    """
+    needed_paths = {t.path for t in tags if t.id in needed}
+    wanted = [
+        t
+        for t in tags
+        if all_tags or any(p == t.path or p.startswith(f"{t.path}|") for p in needed_paths)
+    ]
+    rows = await session.execute(
+        select(CatalogTag.darktable_id, CatalogTag.id).where(
+            CatalogTag.darktable_id.in_([t.id for t in wanted if t.id is not None])
+        )
+    )
+    by_dt: dict[int, int] = dict(rows.all())
+    rows = await session.execute(select(func.lower(CatalogTag.path), CatalogTag.id))
+    by_path: dict[str, int] = dict(rows.all())
+    created = 0
+    for tag in wanted:
+        if tag.id is not None and tag.id in by_dt:
+            continue
+        existing = by_path.get(tag.path.casefold())
+        if existing is None:
+            stmt = insert(CatalogTag).values(
+                path=tag.path,
+                name=tag.name,
+                depth=tag.depth,
+                darktable_id=tag.id,
+                synonyms=list(tag.synonyms),
+                user_created=False,
+            )
+            existing = await session.scalar(stmt.returning(CatalogTag.id))
+            by_path[tag.path.casefold()] = existing
+            created += 1
+        if tag.id is not None:
+            by_dt[tag.id] = existing
+    return by_dt, created
+
+
+async def import_darktable(session: AsyncSession, data: DarktableData) -> ImportReport:
+    """Add the new images of ``data`` with their tags to the catalog (caller commits)."""
+    start = time.perf_counter()
+    first = not await session.scalar(
+        select(func.count()).where(CatalogImage.darktable_id.is_not(None))
+    )
+    new_images = await _import_images(session, data.images)
+    links = [link for link in data.image_tags if link.image_id in new_images]
+    tag_map, new_tags = await _tag_ids(
+        session, data.tags, {link.tag_id for link in links}, all_tags=first
+    )
+    if new_tags:
+        await rebuild_hierarchy(session)
+    rows = sorted(
+        {
+            (new_images[link.image_id], tag_map[link.tag_id])
+            for link in links
+            if link.tag_id in tag_map  # skips Darktable's internal tags
+        }
+    )
+    for chunk in range(0, len(rows), _CHUNK):
+        await session.execute(
+            insert(CatalogImageTag).on_conflict_do_nothing(),
+            [
+                {"image_id": i, "tag_id": t, "source": SOURCE_DARKTABLE}
+                for i, t in rows[chunk : chunk + _CHUNK]
+            ],
+        )
+    report = ImportReport(
+        images=len(new_images),
+        existing_images=len(data.images) - len(new_images),
+        tags=new_tags,
+        image_tags=len(rows),
+        seconds=round(time.perf_counter() - start, 2),
+    )
+    log.info("darktable import: %s", report)
+    return report
+
+
+async def run_import(
+    darktable: DarktableSettings, session_factory: async_sessionmaker[AsyncSession]
+) -> ImportReport:
+    """Snapshot Darktable, read it (in a thread) and import it in one transaction."""
+    copies = await asyncio.to_thread(snapshot, darktable.files, darktable.snapshot_dir)
+
+    def read() -> DarktableData:
+        with DarktableLibrary(copies) as lib:
+            return read_darktable(lib)
+
+    data = await asyncio.to_thread(read)
+    async with session_factory() as session:
+        report = await import_darktable(session, data)
+        await session.commit()
+    return report
+
+
+async def _main(darktable: DarktableSettings, database: DatabaseSettings) -> ImportReport:
+    engine = create_engine(database)
+    try:
+        return await run_import(darktable, create_session_factory(engine))
+    finally:
+        await engine.dispose()
+
+
+def main(argv: list[str] | None = None) -> None:
+    """``yamm-darktable-import``: one-time import of the Darktable library (additive)."""
+    argparse.ArgumentParser(description=main.__doc__).parse_args(argv)
+    config = load_default_config()
+    configure_logging(config.get("LogLevel", "INFO"))
+    report = asyncio.run(
+        _main(
+            DarktableSettings.from_config(config),
+            DatabaseSettings.from_config(config.get("Database", {})),
+        )
+    )
+    print(
+        f"{report.images} neue Bilder ({report.existing_images} schon im Katalog), "
+        f"{report.tags} neue Tags, {report.image_tags} Zuordnungen in {report.seconds} s"
+    )

@@ -3,14 +3,18 @@
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.darktable_manager.models import ColorLabel, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter, SortOrder, search_images, tag_tree
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
+from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogTag
-from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
+from yamm.apps.thumbnail_viewer.tagging import rename_tag
+
+from .catalog_data import load_catalog
 
 
 def _img(dt_id: int, folder: str, rating: int = 1, **kw: object) -> DtImage:
@@ -55,9 +59,7 @@ LINKS = [
 
 
 async def _sync(session: AsyncSession, images=IMAGES, tags=TAGS, links=LINKS):  # noqa: ANN001, ANN202
-    # start from an empty catalog inside the rolled-back transaction
-    await sync_catalog(session, DarktableData(images=[], tags=[], image_tags=[]))
-    return await sync_catalog(session, DarktableData(images, complete_hierarchy(tags), links))
+    return await load_catalog(session, DarktableData(images, complete_hierarchy(tags), links))
 
 
 async def _names(session: AsyncSession, f: ImageFilter) -> list[str]:
@@ -114,13 +116,45 @@ async def test_rating_rejected_color_and_folder_filters(session: AsyncSession) -
     assert await _names(session, recursive) == ["img1.jpg", "img2.jpg", "img3.jpg"]
 
 
-async def test_resync_removes_vanished_rows_and_renames_tags(session: AsyncSession) -> None:
+async def test_first_import_keeps_unused_tags(session: AsyncSession) -> None:
+    report = await _sync(session, tags=[*TAGS, DtTag(9, "Unbenutzt")])
+    assert (report.images, report.existing_images, report.image_tags) == (4, 0, 6)
+    paths = set(await session.scalars(select(CatalogTag.path)))
+    assert "Unbenutzt" in paths
+
+
+async def test_reimport_is_additive_and_keeps_yamm_edits(session: AsyncSession) -> None:
     await _sync(session)
-    renamed = [DtTag(1, "Strand"), DtTag(2, "Caribbean")]
-    report = await sync_catalog(
-        session, DarktableData(IMAGES[:2], complete_hierarchy(renamed), LINKS[:3])
+    img1 = await session.scalar(select(CatalogImage).where(CatalogImage.filename == "img1.jpg"))
+    assert img1 is not None
+    await edit_images(session, [img1.id], ImageEdit(rating=5, add_labels=(3,)))
+    beach = await session.scalar(select(CatalogTag).where(CatalogTag.path == "Beach"))
+    assert beach is not None
+    await rename_tag(session, beach.id, "Strand")
+
+    # Darktable meanwhile: img1 re-rated, a new image tagged "Beach", new tags 6 and 7
+    changed = [
+        IMAGES[0].__class__(**{
+            **{f: getattr(IMAGES[0], f) for f in IMAGES[0].__slots__}, "rating": 1
+        }),
+        *IMAGES[1:],
+        _img(5, "/pics/new"),
+    ]  # fmt: skip
+    tags = [*TAGS, DtTag(6, "Neu"), DtTag(7, "Unbenutzt")]
+    report = await import_darktable(
+        session,
+        DarktableData(changed, complete_hierarchy(tags), [*LINKS, ImageTag(5, 1), ImageTag(5, 6)]),
     )
-    assert (report.images, report.removed_images, report.removed_tags) == (2, 2, 4)
-    assert await session.scalar(select(func.count()).select_from(CatalogImage)) == 2
-    assert await _names(session, ImageFilter(tags=("Strand",))) == ["img1.jpg", "img2.jpg"]
-    assert await _names(session, ImageFilter(tags=("Beach",))) == []
+
+    assert (report.images, report.existing_images, report.tags, report.image_tags) == (1, 4, 1, 2)
+    await session.refresh(img1)
+    assert (img1.rating, img1.color_labels) == (5, [0, 3])  # YAMM edits kept
+    paths = set(await session.scalars(select(CatalogTag.path)))
+    assert "Strand" in paths and "Beach" not in paths  # renamed tag reused by Darktable id
+    assert "Neu" in paths and "Unbenutzt" not in paths  # only tags new images need
+    assert await _names(session, ImageFilter(tags=("Strand",))) == [
+        "img1.jpg",
+        "img2.jpg",
+        "img4.jpg",
+        "img5.jpg",
+    ]

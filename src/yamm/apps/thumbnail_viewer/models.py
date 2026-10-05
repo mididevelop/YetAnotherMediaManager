@@ -1,14 +1,15 @@
-"""Catalog schema of the thumbnail viewer (filled from Darktable, read-only source).
+"""Catalog schema of the thumbnail viewer, the primary image catalog of YAMM.
 
-* ``catalog_images``     one row per Darktable image (version), decoded metadata
+* ``catalog_images``     one row per image (per Darktable version for imported ones)
 * ``catalog_tags``       hierarchical tags: full ``path`` (``a|b``), ``parent_id``, ``depth``
 * ``catalog_tag_closure`` every (ancestor, descendant) pair incl. itself (depth 0), so a
   filter on ``a`` also matches images tagged ``a|b`` without recursive queries
 * ``catalog_image_tags`` M:N assignment with its ``source``; PK (image, tag, source) +
   index (tag, image) serve both "tags of an image" and "images with tag X"
 
-Tags and assignments made in YAMM (``user_created`` / ``source = 'user'``) live only here
-and survive every Darktable sync; Darktable itself is never written to.
+Data comes from a one-time Darktable import (``darktable_id`` / ``source = 'darktable'``
+record the origin) and from YAMM itself (folder import, own tags: ``user_created`` /
+``source = 'user'``); both are equal and editable. Darktable is never written to.
 """
 
 from datetime import datetime
@@ -54,7 +55,8 @@ class CatalogImage(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    darktable_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    #: ``NULL`` for images added in YAMM (folder import)
+    darktable_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     path: Mapped[str] = mapped_column(String(4096), index=True)
     source_path: Mapped[str] = mapped_column(String(4096))
     folder: Mapped[str] = mapped_column(String(4096))

@@ -1,8 +1,18 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { catalogApi, catalogFileUrl, upscaleApi } from "../api";
-import type { CatalogImage, Filters, Tag, TaggingResult, UpscaleJob, UpscaleOptions } from "../types";
+import type {
+  CatalogImage,
+  Filters,
+  ImageEdit,
+  Tag,
+  TaggingResult,
+  UpscaleJob,
+  UpscaleOptions,
+} from "../types";
 import { CatalogTile } from "./CatalogTile";
+import { ExportMenu } from "./ExportMenu";
+import { MetaControls } from "./MetaControls";
 import { TagEditor } from "./TagEditor";
 import { UpscaleControls } from "./UpscaleControls";
 
@@ -83,6 +93,42 @@ export function CatalogView({
       .catch((e: Error) => setError(e.message));
   }, [upscaleDoneKey]);
 
+  /** Change rating/labels/reject of `ids` and update the loaded images in place. */
+  async function editImages(ids: number[], change: ImageEdit) {
+    setBusy(true);
+    setError(null);
+    try {
+      const changed = await catalogApi.editImages(ids, change);
+      setImages((current) => current.map((img) => (changed[img.id] ? { ...img, ...changed[img.id] } : img)));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // darktable-like keys in the lightbox: 0-5 stars, R reject, F1-F5 color labels
+  useEffect(() => {
+    if (lightbox === null) return;
+    const image = images[lightbox];
+    if (!image) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.target instanceof HTMLInputElement) return;
+      if (/^[0-5]$/.test(event.key)) void editImages([image.id], { rating: Number(event.key) });
+      else if (event.key === "r" || event.key === "R") void editImages([image.id], { rejected: !image.rejected });
+      else if (/^F[1-5]$/.test(event.key)) {
+        event.preventDefault();
+        const label = Number(event.key.slice(1)) - 1;
+        const has = image.color_labels.includes(label);
+        void editImages([image.id], has ? { remove_labels: [label] } : { add_labels: [label] });
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // editImages only uses setters and the api
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lightbox, images]);
+
   function select(index: number, event: MouseEvent) {
     const id = images[index].id;
     setSelected((current) => {
@@ -128,7 +174,7 @@ export function CatalogView({
         key: String(img.id),
         src: catalogFileUrl(img.id),
         title: img.path,
-        details: `${"★".repeat(img.rating)} ${formatDimensions(img.width, img.height)}${img.tags.length ? " · " + img.tags.join(", ") : ""}`,
+        details: `${img.rejected ? "⊘ abgelehnt" : "★".repeat(img.rating) || "☆"} ${formatDimensions(img.width, img.height)}${img.tags.length ? " · " + img.tags.join(", ") : ""} · 0–5 / R / F1–F5`,
         links: img.upscales.map((u) => ({
           label: `⤢ ${u.scale}× ${u.name}`,
           href: u.url,
@@ -161,6 +207,7 @@ export function CatalogView({
               onSelect={(e) => select(i, e)}
               onOpen={() => setLightbox(i)}
               onTag={onTag}
+              onRate={(rating) => void editImages([image.id], { rating })}
               onRemoveTag={(path) => {
                 const tagId = tagIds.get(path);
                 if (tagId !== undefined) void tagging([image.id], [], [tagId]);
@@ -190,7 +237,13 @@ export function CatalogView({
           onRemove={(tagId) => void tagging([...selected], [], [tagId])}
           onClear={() => setSelected(new Set())}
           onSelectPage={() => setSelected(new Set(images.map((img) => img.id)))}
-          actions={<UpscaleControls imageIds={[...selected]} options={upscaleOptions} onStarted={onUpscaleStarted} />}
+          actions={
+            <>
+              <MetaControls selected={selectedImages} busy={busy} onEdit={(change) => void editImages([...selected], change)} />
+              <UpscaleControls imageIds={[...selected]} options={upscaleOptions} onStarted={onUpscaleStarted} />
+              <ExportMenu target={{ image_ids: [...selected] }} scope={`${selected.size} ausgewählte Bilder`} compact />
+            </>
+          }
         />
       )}
       {lightbox !== null && (

@@ -1,0 +1,178 @@
+"""Add the images of a folder to the catalog (images that never were in Darktable).
+
+Size and capture date come from the file (EXIF ``DateTimeOriginal``), rating, color
+labels, reject flag and tags from an XMP sidecar if one exists, so data exported by YAMM
+or another DAM tool comes back. Files already in the catalog are skipped, which makes a
+repeated import cheap and safe.
+"""
+
+import asyncio
+import time
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime
+from itertools import batched
+from pathlib import Path
+
+from PIL import Image, UnidentifiedImageError
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from yamm.apps.thumbnail_viewer.maintenance import default_workers
+from yamm.apps.thumbnail_viewer.models import SOURCE_USER, CatalogImage, CatalogImageTag
+from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
+from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
+from yamm.shared.files import iter_images
+from yamm.shared.logging import get_logger
+
+log = get_logger(__name__)
+
+CHUNK = 200
+_EXIF_IFD = 0x8769
+_DATE_TIME_ORIGINAL = 36867
+_DATE_TIME = 306
+
+
+@dataclass(slots=True)
+class FolderImportProgress:
+    """Live counters of a folder import."""
+
+    total: int = 0
+    checked: int = 0
+    imported: int = 0
+    already_known: int = 0
+    with_sidecar: int = 0
+    failed: int = 0
+    seconds: float = 0.0
+    current: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _FileMeta:
+    path: Path
+    width: int | None = None
+    height: int | None = None
+    taken_at: datetime | None = None
+    sidecar: XmpMetadata | None = None
+    error: str | None = None
+
+
+def _exif_date(img: Image.Image) -> datetime | None:
+    exif = img.getexif()
+    raw = exif.get_ifd(_EXIF_IFD).get(_DATE_TIME_ORIGINAL) or exif.get(_DATE_TIME)
+    if not isinstance(raw, str):
+        return None
+    try:
+        return datetime.strptime(raw.strip().rstrip("\x00")[:19], "%Y:%m:%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+def read_file_meta(path: Path) -> _FileMeta:
+    """Read size, capture date and sidecar metadata of one image (blocking)."""
+    try:
+        with Image.open(path) as img:
+            width, height = img.size
+            taken = _exif_date(img)
+    except (UnidentifiedImageError, OSError) as exc:
+        return _FileMeta(path, error=f"{type(exc).__name__}: {exc}")
+    return _FileMeta(path, width, height, taken, read_sidecar(path))
+
+
+def _valid_tags(tags: Sequence[str]) -> list[str]:
+    """Normalised sidecar tags; Darktable's internal ``darktable|…`` tags are dropped."""
+    valid = []
+    for tag in tags:
+        try:
+            valid.append(normalize_path(tag))
+        except TaggingError:
+            continue
+    return valid
+
+
+async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
+    """Insert one chunk of images and their sidecar tags."""
+    now = datetime.now()
+    rows = []
+    for meta in metas:
+        side = meta.sidecar or XmpMetadata()
+        rows.append(
+            {
+                "darktable_id": None,
+                "path": str(meta.path),
+                "source_path": str(meta.path),
+                "folder": str(meta.path.parent),
+                "filename": meta.path.name,
+                "version": 0,
+                "width": meta.width,
+                "height": meta.height,
+                "taken_at": meta.taken_at,
+                "imported_at": now,
+                "rating": side.rating,
+                "rejected": side.rejected,
+                "color_labels": list(side.color_labels),
+            }
+        )
+    inserted = await session.execute(
+        insert(CatalogImage).values(rows).returning(CatalogImage.path, CatalogImage.id)
+    )
+    ids = dict(inserted.all())
+    links = []
+    for meta in metas:
+        if meta.sidecar and (tags := _valid_tags(meta.sidecar.tags)):
+            for tag in await ensure_tags(session, tags):
+                links.append({"image_id": ids[str(meta.path)], "tag_id": tag.id})
+    if links:
+        await session.execute(
+            insert(CatalogImageTag).on_conflict_do_nothing(),
+            [link | {"source": SOURCE_USER} for link in links],
+        )
+
+
+async def import_folder(
+    session_factory: async_sessionmaker[AsyncSession],
+    folder: Path,
+    *,
+    recursive: bool = True,
+    workers: int | None = None,
+    progress: FolderImportProgress | None = None,
+) -> FolderImportProgress:
+    """Add all images below ``folder`` that are not in the catalog yet.
+
+    Every chunk is committed on its own, so an interrupted import keeps what it added.
+    """
+    progress = progress or FolderImportProgress()
+    start = time.perf_counter()
+    files = await asyncio.to_thread(lambda: list(iter_images(folder, recursive=recursive)))
+    progress.total = len(files)
+    with ThreadPoolExecutor(workers or default_workers(), "yamm-folder-import") as pool:
+        for chunk in batched(files, CHUNK, strict=False):
+            progress.current = str(chunk[0])
+            async with session_factory() as session:
+                known = set(
+                    await session.scalars(
+                        select(CatalogImage.path).where(
+                            CatalogImage.path.in_([str(p) for p in chunk])
+                        )
+                    )
+                )
+                new = [p for p in chunk if str(p) not in known]
+                metas = await asyncio.to_thread(lambda new=new: list(pool.map(read_file_meta, new)))
+                good = [m for m in metas if m.error is None]
+                for meta in metas:
+                    if meta.error:
+                        log.warning("cannot import %s: %s", meta.path, meta.error)
+                if good:
+                    await _store(session, good)
+                await session.commit()
+            progress.checked += len(chunk)
+            progress.already_known += len(chunk) - len(new)
+            progress.imported += len(good)
+            progress.with_sidecar += sum(m.sidecar is not None for m in good)
+            progress.failed += len(metas) - len(good)
+            progress.seconds = round(time.perf_counter() - start, 1)
+    progress.current = None
+    log.info("folder import of %s done: %s", folder, progress)
+    return progress

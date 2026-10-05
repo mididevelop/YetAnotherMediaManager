@@ -10,7 +10,7 @@ export interface CatalogImage {
   rejected: boolean;
   color_labels: number[];
   tags: string[];
-  /** Subset of `tags` assigned in YAMM (removable). */
+  /** Subset of `tags` assigned in YAMM (the others came from the Darktable import). */
   user_tags: string[];
   /** Upscaled versions (newest first) whose files still exist. */
   upscales: Upscale[];
@@ -44,8 +44,6 @@ export interface Tag {
   direct: number;
   total: number;
   user_created: boolean;
-  /** Neither this tag nor a sub-tag is known to Darktable: rename/delete allowed. */
-  editable: boolean;
 }
 
 export interface TaggingResult {
@@ -86,14 +84,35 @@ export interface MaintenanceJob {
 
 export type MissingMode = "hide" | "show" | "only";
 
-export interface SyncJob {
+/** A catalog job: Darktable/folder import or XMP export. */
+export interface CatalogJob {
   id: string;
+  kind: string;
   status: "queued" | "running" | "done" | "failed";
+  params: Record<string, unknown>;
   error: string | null;
   created_at: string;
+  started_at: string | null;
   finished_at: string | null;
-  result: Record<string, number> | null;
+  progress: Record<string, number | string | null | string[]> | null;
+  result: Record<string, number | string | null | string[]> | null;
 }
+
+export interface ImageMeta {
+  rating: number;
+  rejected: boolean;
+  color_labels: number[];
+}
+
+export interface ImageEdit {
+  rating?: number;
+  rejected?: boolean;
+  add_labels?: number[];
+  remove_labels?: number[];
+}
+
+/** Images to export: the selection (ids) or everything matching the filter. */
+export type ExportTarget = { image_ids: number[] } | { filter: Filters };
 
 export interface UpscaleOptions {
   available: boolean;

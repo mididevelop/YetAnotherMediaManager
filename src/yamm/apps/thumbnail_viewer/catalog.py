@@ -14,7 +14,6 @@ from pathlib import Path
 
 from sqlalchemy import Select, distinct, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from yamm.apps.thumbnail_viewer.models import (
     SOURCE_USER,
@@ -61,11 +60,7 @@ class ImageFilter:
 
 @dataclass(frozen=True, slots=True)
 class TagNode:
-    """A tag with usage counts (``total`` includes images tagged with sub-tags).
-
-    ``editable``: neither the tag nor any sub-tag is known to Darktable, so it may be
-    renamed or deleted in YAMM.
-    """
+    """A tag with usage counts (``total`` includes images tagged with sub-tags)."""
 
     id: int
     path: str
@@ -75,7 +70,6 @@ class TagNode:
     direct: int
     total: int
     user_created: bool
-    editable: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,6 +178,25 @@ async def search_images(
     return SearchResult(images=images, total=total, tags=tags)
 
 
+async def matching_images(
+    session: AsyncSession, f: ImageFilter | None = None, image_ids: Sequence[int] = ()
+) -> list[CatalogImage]:
+    """Return *all* images matching ``f`` (or with ``image_ids``), by folder and name."""
+    stmt = select(CatalogImage)
+    if image_ids:
+        stmt = stmt.where(CatalogImage.id.in_(list(image_ids)))
+    elif f is not None:
+        tag_ids: list[int] = []
+        if f.tags:
+            resolved = await _tag_ids(session, f.tags)
+            if resolved is None:
+                return []
+            tag_ids = resolved
+        stmt = _apply_filters(stmt, f, tag_ids)
+    order = (CatalogImage.folder, CatalogImage.filename, CatalogImage.version)
+    return list((await session.scalars(stmt.order_by(*order))).all())
+
+
 async def image_paths(session: AsyncSession, f: ImageFilter) -> list[Path]:
     """Return the files of *all* images matching ``f`` (no paging), sorted by path."""
     tag_ids: list[int] = []
@@ -238,14 +251,6 @@ async def tag_tree(session: AsyncSession) -> list[TagNode]:
         .where(CatalogImageTag.tag_id == CatalogTag.id)
         .scalar_subquery()
     )
-    descendant = aliased(CatalogTag)
-    managed = (
-        select(CatalogTagClosure.ancestor_id)
-        .join(descendant, descendant.id == CatalogTagClosure.descendant_id)
-        .where(CatalogTagClosure.ancestor_id == CatalogTag.id)
-        .where(descendant.darktable_id.is_not(None))
-        .exists()
-    )
     total = (
         select(func.count(distinct(CatalogImageTag.image_id)))
         .join(CatalogTagClosure, CatalogTagClosure.descendant_id == CatalogImageTag.tag_id)
@@ -262,7 +267,6 @@ async def tag_tree(session: AsyncSession) -> list[TagNode]:
             direct,
             total,
             CatalogTag.user_created,
-            ~managed,
         ).order_by(func.lower(CatalogTag.path))
     )
     return [TagNode(*row) for row in rows]

@@ -1,0 +1,200 @@
+"""Export tags together with the image metadata: as JSON and as XMP sidecar files."""
+
+import argparse
+import asyncio
+import json
+import sys
+import time
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from yamm.apps.thumbnail_viewer.catalog import (
+    ImageFilter,
+    MissingMode,
+    matching_images,
+    tags_of_images,
+)
+from yamm.apps.thumbnail_viewer.maintenance import default_workers
+from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.xmp import LABEL_NAMES, XmpMetadata, write_sidecar
+from yamm.shared.config import load_default_config
+from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+from yamm.shared.logging import configure_logging, get_logger
+
+log = get_logger(__name__)
+
+FORMAT_VERSION = 1
+_TAG_CHUNK = 5000
+MAX_ERRORS = 50
+
+
+async def _tags(session: AsyncSession, images: Sequence[CatalogImage]) -> dict[int, list[str]]:
+    tags: dict[int, list[str]] = {}
+    for start in range(0, len(images), _TAG_CHUNK):
+        chunk = [i.id for i in images[start : start + _TAG_CHUNK]]
+        tags |= {i: t.all for i, t in (await tags_of_images(session, chunk)).items()}
+    return tags
+
+
+def image_record(image: CatalogImage, tags: list[str]) -> dict[str, Any]:
+    """Return the JSON export record of one image."""
+    return {
+        "id": image.id,
+        "path": image.path,
+        "folder": image.folder,
+        "filename": image.filename,
+        "version": image.version,
+        "width": image.width,
+        "height": image.height,
+        "taken_at": image.taken_at.isoformat() if image.taken_at else None,
+        "imported_at": image.imported_at.isoformat() if image.imported_at else None,
+        "rating": image.rating,
+        "rejected": image.rejected,
+        "color_labels": [LABEL_NAMES[c] for c in image.color_labels if 0 <= c < len(LABEL_NAMES)],
+        "tags": tags,
+        "missing": image.missing,
+        "darktable_id": image.darktable_id,
+        "darktable_path": image.source_path if image.darktable_id is not None else None,
+    }
+
+
+async def export_json(
+    session: AsyncSession, f: ImageFilter | None = None, image_ids: Sequence[int] = ()
+) -> dict[str, Any]:
+    """Return the JSON export document of the matching images."""
+    images = await matching_images(session, f, image_ids)
+    tags = await _tags(session, images)
+    return {
+        "format": "yamm-catalog-export",
+        "version": FORMAT_VERSION,
+        "exported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "count": len(images),
+        "images": [image_record(i, tags.get(i.id, [])) for i in images],
+    }
+
+
+@dataclass(slots=True)
+class XmpExportProgress:
+    """Live counters of an XMP export."""
+
+    total: int = 0
+    written: int = 0
+    skipped_missing: int = 0
+    failed: int = 0
+    seconds: float = 0.0
+    errors: list[str] = field(default_factory=list)
+
+
+def _metadata(image: CatalogImage, tags: list[str]) -> XmpMetadata:
+    return XmpMetadata(
+        rating=image.rating,
+        rejected=image.rejected,
+        color_labels=tuple(image.color_labels),
+        tags=tuple(tags),
+    )
+
+
+async def export_xmp(
+    session_factory: async_sessionmaker[AsyncSession],
+    f: ImageFilter | None = None,
+    image_ids: Sequence[int] = (),
+    *,
+    workers: int | None = None,
+    progress: XmpExportProgress | None = None,
+) -> XmpExportProgress:
+    """Write (or merge into) the XMP sidecar of every matching image file.
+
+    Several Darktable versions of one file share one sidecar; the lowest version wins.
+    """
+    progress = progress or XmpExportProgress()
+    start = time.perf_counter()
+    async with session_factory() as session:
+        images = await matching_images(session, f, image_ids)
+        tags = await _tags(session, images)
+    per_file: dict[str, XmpMetadata] = {}
+    for image in sorted(images, key=lambda i: i.version):
+        if not image.missing:
+            per_file.setdefault(image.path, _metadata(image, tags.get(image.id, [])))
+    progress.skipped_missing = len({i.path for i in images if i.missing} - set(per_file))
+    progress.total = len(per_file)
+
+    def write(item: tuple[str, XmpMetadata]) -> str | None:
+        try:
+            write_sidecar(Path(item[0]), item[1])
+        except (OSError, ValueError) as exc:
+            return f"{item[0]}: {exc}"
+        return None
+
+    with ThreadPoolExecutor(workers or default_workers(), "yamm-xmp-export") as pool:
+        items = list(per_file.items())
+        for start_at in range(0, len(items), 200):
+            errors = await asyncio.to_thread(
+                lambda chunk=items[start_at : start_at + 200]: list(pool.map(write, chunk))
+            )
+            for error in errors:
+                if error is None:
+                    progress.written += 1
+                else:
+                    progress.failed += 1
+                    if len(progress.errors) < MAX_ERRORS:
+                        progress.errors.append(error)
+            progress.seconds = round(time.perf_counter() - start, 1)
+    log.info("xmp export done: %s", progress)
+    return progress
+
+
+async def _main(args: argparse.Namespace, database: DatabaseSettings) -> None:
+    engine = create_engine(database)
+    factory = create_session_factory(engine)
+    f = ImageFilter(
+        tags=tuple(args.tag),
+        match_all=not args.any,
+        folder=args.folder,
+        recursive=args.recursive,
+        include_rejected=True,
+        missing=MissingMode.SHOW,  # exported too, flagged with "missing": true
+    )
+    try:
+        if args.json:
+            async with factory() as session:
+                document = await export_json(session, f)
+            text = json.dumps(document, ensure_ascii=False, indent=1)
+            if args.json == "-":
+                sys.stdout.write(text + "\n")
+            else:
+                Path(args.json).write_text(text + "\n", encoding="utf-8")
+                print(f"{document['count']} Bilder → {args.json}", file=sys.stderr)
+        if args.xmp:
+            p = await export_xmp(factory, f)
+            print(
+                f"{p.written} XMP-Dateien geschrieben, {p.failed} Fehler, "
+                f"{p.skipped_missing} fehlende Bilder übersprungen",
+                file=sys.stderr,
+            )
+            for error in p.errors:
+                print(f"  {error}", file=sys.stderr)
+    finally:
+        await engine.dispose()
+
+
+def main(argv: list[str] | None = None) -> None:
+    """``yamm-catalog-export``: export tags and metadata as JSON and/or XMP sidecars."""
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("--json", metavar="FILE", help="write a JSON export ('-' = stdout)")
+    parser.add_argument("--xmp", action="store_true", help="write/merge XMP sidecar files")
+    parser.add_argument("--folder", help="only images in this folder")
+    parser.add_argument("-r", "--recursive", action="store_true", help="include sub-folders")
+    parser.add_argument("--tag", action="append", default=[], help="filter by tag (repeat)")
+    parser.add_argument("--any", action="store_true", help="any of the tags instead of all")
+    args = parser.parse_args(argv)
+    if not args.json and not args.xmp:
+        parser.error("choose --json FILE and/or --xmp")
+    config = load_default_config()
+    configure_logging(config.get("LogLevel", "WARNING"))
+    asyncio.run(_main(args, DatabaseSettings.from_config(config.get("Database", {}))))

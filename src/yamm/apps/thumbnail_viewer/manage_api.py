@@ -1,0 +1,304 @@
+"""Catalog management endpoints: imports, file check, metadata editing and export.
+
+All long-running work runs as persisted background jobs on ``state.jobs`` (one after
+another); :func:`resumers` tells the runner how to continue each kind after a restart.
+"""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import Response
+
+from yamm.apps.thumbnail_viewer.catalog import ImageFilter, MissingMode
+from yamm.apps.thumbnail_viewer.darktable_import import run_import
+from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
+from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
+from yamm.apps.thumbnail_viewer.exporting import XmpExportProgress, export_json, export_xmp
+from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, import_folder
+from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
+from yamm.apps.thumbnail_viewer.schemas import (
+    ExportRequest,
+    FilterIn,
+    FolderImportRequest,
+    ImageEditRequest,
+    ImageMetaOut,
+    JobOut,
+    MaintenanceJobOut,
+    MaintenanceRequest,
+)
+from yamm.apps.thumbnail_viewer.tagging import TaggingError
+from yamm.shared.jobs import Job, Resumer, Work
+from yamm.shared.media_api import allowed_path
+
+router = APIRouter(prefix="/api/catalog", tags=["catalog management"])
+
+DARKTABLE_IMPORT = "darktable-import"
+FOLDER_IMPORT = "folder-import"
+MAINTENANCE = "maintenance"
+XMP_EXPORT = "xmp-export"
+
+MAINTENANCE_COUNTERS = (
+    "total",
+    "checked",
+    "missing",
+    "newly_missing",
+    "found_again",
+    "thumbnails_created",
+    "thumbnail_errors",
+    "seconds",
+)
+
+
+# Outputs are built from JSON snapshots: live jobs and jobs restored after a restart
+# look the same.
+
+
+def job_out(job: Job) -> JobOut:
+    """Return the generic output of a catalog job."""
+    progress, result = job.snapshot()
+    return JobOut(
+        id=job.id,
+        kind=job.kind,
+        status=job.status,
+        params=job.params,
+        error=job.error,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        finished_at=job.finished_at,
+        progress=progress,
+        result=result,
+    )
+
+
+def _maintenance_out(job: Job) -> MaintenanceJobOut:
+    progress = job.snapshot()[0] or {}
+    return MaintenanceJobOut(
+        id=job.id,
+        status=job.status,
+        error=job.error,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        finished_at=job.finished_at,
+        thumbnails=job.params["thumbnails"],
+        **{k: progress.get(k, 0) for k in MAINTENANCE_COUNTERS},
+    )
+
+
+def to_filter(f: FilterIn) -> ImageFilter:
+    """Convert the UI filter into the catalog's :class:`ImageFilter`."""
+    return ImageFilter(
+        tags=tuple(f.tags),
+        match_all=f.match == "all",
+        include_children=f.children,
+        min_rating=f.min_rating,
+        include_rejected=f.rejected,
+        color_labels=tuple(f.colors),
+        folder=f.folder,
+        recursive=f.recursive,
+        missing=MissingMode(f.missing),
+    )
+
+
+# --- work of each job kind (shared by submit and resume) --------------------------------
+
+
+def _maintenance_work(state: AppState, thumbnails: bool, progress: MaintenanceProgress) -> Work:
+    settings = state.settings
+    return lambda: run_maintenance(
+        state.session_factory,
+        settings.cache_dir,
+        sizes=settings.pregen_sizes if thumbnails else (),
+        workers=settings.maintenance_workers,
+        progress=progress,
+    )
+
+
+def _darktable_work(state: AppState) -> Work:
+    return lambda: run_import(state.settings.darktable, state.session_factory)
+
+
+def _folder_work(state: AppState, params: dict, progress: FolderImportProgress) -> Work:
+    return lambda: import_folder(
+        state.session_factory,
+        Path(params["folder"]),
+        recursive=params["recursive"],
+        workers=state.settings.maintenance_workers,
+        progress=progress,
+    )
+
+
+def _xmp_work(state: AppState, params: dict, progress: XmpExportProgress) -> Work:
+    request = ExportRequest.model_validate(params)
+    return lambda: export_xmp(
+        state.session_factory,
+        to_filter(request.filter) if request.filter else None,
+        request.image_ids,
+        workers=state.settings.maintenance_workers,
+        progress=progress,
+    )
+
+
+def queue_maintenance(state: AppState, thumbnails: bool = True) -> Job:
+    """Queue a check + thumbnail run (reusing a queued/running one)."""
+    if (job := state.pending(MAINTENANCE)) is not None:
+        return job
+    progress = MaintenanceProgress()
+    return state.jobs.submit(
+        MAINTENANCE,
+        {"thumbnails": thumbnails},
+        _maintenance_work(state, thumbnails, progress),
+        progress=progress,
+    )
+
+
+def resumers(state: AppState) -> dict[str, Resumer]:
+    """How to continue each catalog job kind after a restart.
+
+    All of them simply start over with fresh progress, which is cheap and safe: imports
+    skip known images, the check skips existing thumbnails, the export rewrites the same
+    sidecars. Jobs of the former ``darktable-sync`` are not resumed.
+    """
+
+    def maintenance(job: Job) -> Work:
+        job.progress = MaintenanceProgress()
+        return _maintenance_work(state, job.params["thumbnails"], job.progress)
+
+    def folder(job: Job) -> Work:
+        job.progress = FolderImportProgress()
+        return _folder_work(state, job.params, job.progress)
+
+    def xmp(job: Job) -> Work:
+        job.progress = XmpExportProgress()
+        return _xmp_work(state, job.params, job.progress)
+
+    return {
+        DARKTABLE_IMPORT: lambda job: _darktable_work(state),
+        "darktable-sync": lambda job: None,
+        MAINTENANCE: maintenance,
+        FOLDER_IMPORT: folder,
+        XMP_EXPORT: xmp,
+    }
+
+
+# --- endpoints ----------------------------------------------------------------------------
+
+
+@router.post("/import/darktable", status_code=status.HTTP_202_ACCEPTED)
+async def start_darktable_import(state: StateDep) -> JobOut:
+    """Import new images of the Darktable library (one-time, additive, never overwrites).
+
+    A check + thumbnail run is queued right behind it.
+    """
+    if (job := state.pending(DARKTABLE_IMPORT)) is not None:
+        return job_out(job)
+    job = state.jobs.submit(
+        DARKTABLE_IMPORT,
+        {"library": str(state.settings.darktable.library)},
+        _darktable_work(state),
+    )
+    queue_maintenance(state)
+    return job_out(job)
+
+
+@router.post("/import/folder", status_code=status.HTTP_202_ACCEPTED)
+async def start_folder_import(body: FolderImportRequest, state: StateDep) -> JobOut:
+    """Add the images of a folder below the media roots to the catalog."""
+    folder = allowed_path(state.settings.media, body.folder)
+    if not folder.is_dir():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no directory: {folder}")
+    params = {"folder": str(folder), "recursive": body.recursive}
+    progress = FolderImportProgress()
+    job = state.jobs.submit(
+        FOLDER_IMPORT, params, _folder_work(state, params, progress), progress=progress
+    )
+    queue_maintenance(state)
+    return job_out(job)
+
+
+@router.get("/jobs")
+async def list_jobs(state: StateDep, kind: str | None = None) -> list[JobOut]:
+    """Return the catalog jobs (optionally of one ``kind``), newest first."""
+    return [job_out(j) for j in state.jobs.list() if kind is None or j.kind == kind]
+
+
+@router.get("/jobs/{job_id}")
+async def get_job(job_id: str, state: StateDep) -> JobOut:
+    """Return one catalog job."""
+    if (job := state.jobs.get(job_id)) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
+    return job_out(job)
+
+
+@router.post("/maintenance", status_code=status.HTTP_202_ACCEPTED)
+async def start_maintenance(state: StateDep, body: MaintenanceRequest) -> MaintenanceJobOut:
+    """Check all catalog files and pre-generate thumbnails in the background."""
+    return _maintenance_out(queue_maintenance(state, body.thumbnails))
+
+
+@router.get("/maintenance")
+async def latest_maintenance(state: StateDep) -> MaintenanceJobOut | None:
+    """Return the newest check job (``null`` if there is none)."""
+    job = next((j for j in state.jobs.list() if j.kind == MAINTENANCE), None)
+    return _maintenance_out(job) if job else None
+
+
+@router.get("/maintenance/{job_id}")
+async def maintenance_status(job_id: str, state: StateDep) -> MaintenanceJobOut:
+    """Return one check job."""
+    job = state.jobs.get(job_id)
+    if job is None or job.kind != MAINTENANCE:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
+    return _maintenance_out(job)
+
+
+@router.patch("/images")
+async def edit(body: ImageEditRequest, session: SessionDep) -> dict[int, ImageMetaOut]:
+    """Set rating / reject flag and add or remove color labels of several images."""
+    edit_ = ImageEdit(
+        rating=body.rating,
+        rejected=body.rejected,
+        add_labels=tuple(body.add_labels),
+        remove_labels=tuple(body.remove_labels),
+    )
+    try:
+        changed = await edit_images(session, body.image_ids, edit_)
+    except TaggingError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return {
+        i: ImageMetaOut(rating=m.rating, rejected=m.rejected, color_labels=m.color_labels)
+        for i, m in changed.items()
+    }
+
+
+def _check_export(body: ExportRequest) -> None:
+    if not body.image_ids and body.filter is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give image_ids or a filter")
+
+
+@router.post("/export/json")
+async def export_as_json(body: ExportRequest, session: SessionDep) -> Response:
+    """Download tags and metadata of the selected/filtered images as a JSON file."""
+    _check_export(body)
+    document = await export_json(
+        session, to_filter(body.filter) if body.filter else None, body.image_ids
+    )
+    name = f"yamm-export-{datetime.now(UTC):%Y%m%d-%H%M%S}.json"
+    return Response(
+        json.dumps(document, ensure_ascii=False, indent=1),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.post("/export/xmp", status_code=status.HTTP_202_ACCEPTED)
+async def start_xmp_export(body: ExportRequest, state: StateDep) -> JobOut:
+    """Write the XMP sidecars of the selected/filtered images in the background."""
+    _check_export(body)
+    params = body.model_dump()
+    progress = XmpExportProgress()
+    job = state.jobs.submit(
+        XMP_EXPORT, params, _xmp_work(state, params, progress), progress=progress
+    )
+    return job_out(job)

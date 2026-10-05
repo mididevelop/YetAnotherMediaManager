@@ -1,0 +1,87 @@
+import { useState } from "react";
+import { catalogApi } from "../api";
+import { useJob } from "../hooks/useJob";
+import type { CatalogJob } from "../types";
+
+const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
+
+interface DarktableProps {
+  onImported: (job: CatalogJob) => void;
+}
+
+/** One-time import of the Darktable library (additive: never overwrites YAMM data). */
+export function DarktableImport({ onImported }: DarktableProps) {
+  const { job, error, start, running } = useJob("darktable-import", onImported);
+  const result = job?.status === "done" ? job.result : null;
+
+  function run() {
+    const ok = window.confirm(
+      "Bilder aus Darktable importieren?\n\nNur Bilder, die noch nicht im Katalog sind, werden hinzugefügt. " +
+        "Bewertungen, Tags und andere Änderungen in YAMM bleiben unverändert; Darktable wird nur gelesen.",
+    );
+    if (ok) start(catalogApi.importDarktable);
+  }
+
+  return (
+    <footer className="border-t border-neutral-800 px-3 py-2 text-xs">
+      <button
+        type="button"
+        onClick={run}
+        disabled={running}
+        className="text-neutral-400 hover:text-neutral-200 disabled:opacity-60"
+        title={job ? `Quelle: ${String(job.params.library ?? "")}` : undefined}
+      >
+        {running ? "Importiere aus Darktable …" : "⇧ Aus Darktable importieren …"}
+      </button>
+      {result && (
+        <p className="text-neutral-500">
+          Letzter Import: {fmt(result.images)} neue Bilder, {fmt(result.tags)} neue Tags
+        </p>
+      )}
+      {error && <p className="truncate text-red-300" title={error}>{error}</p>}
+    </footer>
+  );
+}
+
+interface FolderProps {
+  folder: string;
+  onImported: (job: CatalogJob) => void;
+}
+
+/** Adds the images of a folder to the catalog (with XMP sidecar metadata, if present). */
+export function FolderImport({ folder, onImported }: FolderProps) {
+  const [recursive, setRecursive] = useState(true);
+  const { job, error, start, running } = useJob("folder-import", onImported);
+  const progress = job?.progress;
+  const result = job?.status === "done" && job.params.folder === folder ? job.result : null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-xs">
+      <label className="flex items-center gap-1.5 text-neutral-400">
+        <input
+          type="checkbox"
+          checked={recursive}
+          onChange={(e) => setRecursive(e.target.checked)}
+          className="size-3.5 accent-sky-500"
+        />
+        Unterordner
+      </label>
+      <button
+        type="button"
+        onClick={() => start(() => catalogApi.importFolder(folder, recursive))}
+        disabled={running}
+        className="rounded-md bg-sky-700 px-3 py-1.5 font-medium text-white hover:bg-sky-600 disabled:bg-neutral-700"
+      >
+        {running ? `Nehme auf … ${fmt(progress?.checked)}/${fmt(progress?.total)}` : "In Katalog aufnehmen"}
+      </button>
+      {result && (
+        <span className="text-neutral-400">
+          {fmt(result.imported)} neu · {fmt(result.already_known)} schon im Katalog
+          {Number(result.with_sidecar) > 0 && ` · ${fmt(result.with_sidecar)} mit XMP-Daten`}
+          {Number(result.failed) > 0 && <span className="text-red-300"> · {fmt(result.failed)} nicht lesbar</span>}
+        </span>
+      )}
+      {error && <span className="text-red-300">{error}</span>}
+    </div>
+  );
+}

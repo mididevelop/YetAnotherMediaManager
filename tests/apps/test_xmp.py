@@ -1,0 +1,73 @@
+from pathlib import Path
+
+from yamm.apps.thumbnail_viewer.xmp import (
+    XmpMetadata,
+    parse_sidecar,
+    read_sidecar,
+    render_sidecar,
+    sidecar_path,
+    write_sidecar,
+)
+
+DARKTABLE_SIDECAR = b"""<?xml version="1.0" encoding="UTF-8"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core 4.4.0-Exiv2">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:darktable="http://darktable.sf.net/"
+    xmlns:lr="http://ns.adobe.com/lightroom/1.0/"
+    xmp:Rating="2" darktable:history_end="1">
+   <dc:subject><rdf:Bag><rdf:li>old</rdf:li></rdf:Bag></dc:subject>
+   <lr:hierarchicalSubject><rdf:Bag>
+     <rdf:li>darktable|format|jpg</rdf:li><rdf:li>Alt|Tag</rdf:li>
+   </rdf:Bag></lr:hierarchicalSubject>
+   <darktable:history><rdf:Seq>
+     <rdf:li darktable:operation="exposure"/>
+   </rdf:Seq></darktable:history>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+"""
+
+
+def test_round_trip_new_sidecar() -> None:
+    meta = XmpMetadata(rating=4, color_labels=(3, 0), tags=("Places|City", "Beach"))
+    content = render_sidecar(meta)
+    assert b"<rdf:li>Places|City</rdf:li>" in content
+    assert b"<rdf:li>Places/City</rdf:li>" in content  # digiKam
+    assert b'xmp:Label="Red"' in content
+    parsed = parse_sidecar(content)
+    assert parsed == XmpMetadata(rating=4, color_labels=(0, 3), tags=("Beach", "Places|City"))
+
+
+def test_rejected_is_rating_minus_one() -> None:
+    content = render_sidecar(XmpMetadata(rating=3, rejected=True))
+    assert b'xmp:Rating="-1"' in content
+    assert parse_sidecar(content) == XmpMetadata(rating=0, rejected=True)
+
+
+def test_merge_keeps_foreign_data() -> None:
+    merged = render_sidecar(XmpMetadata(rating=5, tags=("Neu",)), DARKTABLE_SIDECAR)
+    assert b"darktable:history_end" in merged and b'darktable:operation="exposure"' in merged
+    assert b"Alt|Tag" not in merged and b">old<" not in merged  # managed fields replaced
+    assert b"ns0:" not in merged  # prefixes kept
+    assert parse_sidecar(merged) == XmpMetadata(rating=5, tags=("Neu",))
+
+
+def test_parse_darktable_sidecar() -> None:
+    meta = parse_sidecar(DARKTABLE_SIDECAR)
+    assert (meta.rating, meta.tags) == (2, ("darktable|format|jpg", "Alt|Tag"))
+
+
+def test_write_and_read_files(tmp_path: Path) -> None:
+    image = tmp_path / "a.jpg"
+    image.touch()
+    assert read_sidecar(image) is None
+    (tmp_path / "a.xmp").write_bytes(render_sidecar(XmpMetadata(rating=1)))  # Adobe naming
+    assert read_sidecar(image) == XmpMetadata(rating=1)
+
+    written = write_sidecar(image, XmpMetadata(rating=3, tags=("x",)))
+    assert written == sidecar_path(image) == tmp_path / "a.jpg.xmp"
+    assert read_sidecar(image) == XmpMetadata(rating=3, tags=("x",))  # a.jpg.xmp first
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.jpg", "a.jpg.xmp", "a.xmp"]

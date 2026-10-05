@@ -13,19 +13,16 @@ interface Props {
   actions?: ReactNode;
 }
 
-/** Bottom bar for the current selection: add tags, remove YAMM assignments. */
+/** Bottom bar for the current selection: add and remove tags (plus `actions`). */
 export function TagEditor({ selected, tags, busy, onAdd, onRemove, onClear, onSelectPage, actions }: Props) {
   const [input, setInput] = useState("");
   const byPath = useMemo(() => new Map(tags.map((t) => [t.path, t])), [tags]);
 
-  // tag path -> [images having it, images where it is a YAMM assignment]
+  // tag path -> number of selected images having it
   const usage = useMemo(() => {
-    const map = new Map<string, [number, number]>();
+    const map = new Map<string, number>();
     for (const img of selected) {
-      for (const tag of img.tags) {
-        const [n, u] = map.get(tag) ?? [0, 0];
-        map.set(tag, [n + 1, u + (img.user_tags.includes(tag) ? 1 : 0)]);
-      }
+      for (const tag of img.tags) map.set(tag, (map.get(tag) ?? 0) + 1);
     }
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b, "de"));
   }, [selected]);
@@ -78,19 +75,19 @@ export function TagEditor({ selected, tags, busy, onAdd, onRemove, onClear, onSe
 
       {usage.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
-          {usage.map(([path, [count, userCount]]) => {
+          {usage.map(([path, count]) => {
             const tag = byPath.get(path);
             return (
               <span
                 key={path}
-                className={`flex items-center gap-1 rounded-full px-2 py-0.5 ${userCount ? "bg-emerald-800/70 text-emerald-50" : "bg-neutral-800 text-neutral-300"}`}
-                title={userCount ? `${userCount}× in YAMM vergeben` : "aus Darktable (hier nicht entfernbar)"}
+                className="flex items-center gap-1 rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-200"
+                title={`${count} von ${selected.length} ausgewählten Bildern`}
               >
                 {path.replaceAll("|", " › ")}
                 <span className="opacity-70">
                   {count}/{selected.length}
                 </span>
-                {userCount > 0 && tag ? (
+                {tag && (
                   <button
                     type="button"
                     disabled={busy}
@@ -100,8 +97,6 @@ export function TagEditor({ selected, tags, busy, onAdd, onRemove, onClear, onSe
                   >
                     ✕
                   </button>
-                ) : (
-                  <span aria-hidden>🔒</span>
                 )}
               </span>
             );

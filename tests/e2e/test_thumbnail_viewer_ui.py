@@ -18,8 +18,9 @@ from tests.fakes import write_fake_upscayl
 from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
-from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
+from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 
@@ -70,7 +71,7 @@ async def _reset_catalog(db: DatabaseSettings, data: DarktableData) -> None:
     try:
         async with create_session_factory(engine)() as session, session.begin():
             await session.execute(text(f"TRUNCATE {', '.join(CATALOG_TABLES)}"))
-            await sync_catalog(session, data)
+            await import_darktable(session, data)
     finally:
         await engine.dispose()
 
@@ -167,10 +168,14 @@ def test_assign_and_remove_own_tag(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
 
 
-def test_darktable_tags_cannot_be_removed(app: Page) -> None:
+def test_imported_tags_can_be_removed(app: Page) -> None:
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
-    expect(app.get_by_title("aus Darktable (hier nicht entfernbar)")).to_have_count(2)
-    expect(app.get_by_role("button", name=re.compile("entfernen$"))).to_have_count(0)
+    app.get_by_role("button", name="Caribbean von der Auswahl entfernen").click()
+    expect(app.get_by_role("button", name="Caribbean von der Auswahl entfernen")).to_have_count(0)
+    app.reload()
+    expect(_tag_checkbox(app, "Caribbean")).to_be_visible()  # the tag itself stays
+    _tag_checkbox(app, "Caribbean").check()
+    expect(_count(app)).to_have_text(re.compile(r"^0 Bilder"))
 
 
 def test_folder_view_browses_media_root(app: Page, media_root: Path) -> None:
@@ -231,3 +236,44 @@ def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
         expect(app.get_by_text("Datei fehlt")).to_be_visible()
     finally:
         hidden.rename(beach2)
+
+
+def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> None:
+    # a folder that never was in Darktable, below the media root
+    new = media_root / "neu"
+    new.mkdir(exist_ok=True)
+    Image.new("RGB", (30, 20), "purple").save(new / "fresh.png")
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(new), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("1 neu · 0 schon im Katalog")).to_be_visible()
+
+        app.get_by_role("tab", name="Katalog").click()
+        expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
+
+        # rate in the lightbox with the keyboard (darktable keys)
+        app.get_by_role("img", name="fresh.png").click()
+        app.keyboard.press("4")
+        expect(app.get_by_role("dialog")).to_contain_text("★★★★ ")
+        app.keyboard.press("Escape")
+
+        # label + export via the selection bar
+        app.get_by_role("checkbox", name="fresh.png auswählen").click()
+        app.get_by_role("button", name="Lila setzen").click()
+        expect(app.get_by_role("button", name="Lila entfernen")).to_be_visible()
+        app.once("dialog", lambda dialog: dialog.accept())
+        app.get_by_role("button", name="⇩ Export").last.click()
+        app.get_by_role("button", name="XMP-Dateien schreiben").click()
+        expect(app.get_by_role("button", name="⇩ Export").last).to_be_visible()
+        for _ in range(100):
+            if (meta := read_sidecar(new / "fresh.png")) is not None:
+                break
+            app.wait_for_timeout(100)
+        assert meta == XmpMetadata(rating=4, color_labels=(4,))
+    finally:
+        for file in new.iterdir():
+            file.unlink()
+        new.rmdir()

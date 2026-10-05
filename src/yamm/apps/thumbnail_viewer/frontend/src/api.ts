@@ -1,10 +1,13 @@
 import { request } from "@yamm/ui";
 import type {
   CatalogFolder,
+  CatalogJob,
+  ExportTarget,
+  ImageEdit,
+  ImageMeta,
   CatalogStats,
   Filters,
   ImagePage,
-  SyncJob,
   Tag,
   MaintenanceJob,
   TaggingResult,
@@ -12,6 +15,25 @@ import type {
   UpscaleJob,
   UpscaleOptions,
 } from "./types";
+
+/** The filter in the shape of the API's `FilterIn`. */
+function filterBody(filters: Filters) {
+  return {
+    tags: filters.tags,
+    match: filters.match,
+    children: filters.children,
+    min_rating: filters.minRating,
+    rejected: filters.rejected,
+    colors: filters.colors,
+    folder: filters.folder,
+    recursive: false,
+    missing: filters.missing,
+  };
+}
+
+function exportBody(target: ExportTarget) {
+  return "filter" in target ? { filter: filterBody(target.filter) } : { image_ids: target.image_ids };
+}
 
 function searchParams(filters: Filters, offset: number, limit: number): string {
   const params = new URLSearchParams();
@@ -35,8 +57,35 @@ export const catalogApi = {
   tags: () => request<Tag[]>("/api/catalog/tags"),
   folders: () => request<CatalogFolder[]>("/api/catalog/folders"),
   stats: () => request<CatalogStats>("/api/catalog/stats"),
-  startSync: () => request<SyncJob>("/api/catalog/sync", { method: "POST" }),
-  sync: (id: string) => request<SyncJob>(`/api/catalog/sync/${id}`),
+  importDarktable: () => request<CatalogJob>("/api/catalog/import/darktable", { method: "POST" }),
+  importFolder: (folder: string, recursive: boolean) =>
+    request<CatalogJob>("/api/catalog/import/folder", {
+      method: "POST",
+      body: JSON.stringify({ folder, recursive }),
+    }),
+  job: (id: string) => request<CatalogJob>(`/api/catalog/jobs/${id}`),
+  jobs: (kind: string) => request<CatalogJob[]>(`/api/catalog/jobs?kind=${encodeURIComponent(kind)}`),
+  editImages: (imageIds: number[], edit: ImageEdit) =>
+    request<Record<string, ImageMeta>>("/api/catalog/images", {
+      method: "PATCH",
+      body: JSON.stringify({ image_ids: imageIds, ...edit }),
+    }),
+  exportXmp: (target: ExportTarget) =>
+    request<CatalogJob>("/api/catalog/export/xmp", { method: "POST", body: JSON.stringify(exportBody(target)) }),
+  /** Fetch the JSON export and hand it to the browser as a download. */
+  exportJson: async (target: ExportTarget) => {
+    const response = await fetch("/api/catalog/export/json", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(exportBody(target)),
+    });
+    if (!response.ok) throw new Error(`Export fehlgeschlagen: ${response.status} ${await response.text()}`);
+    const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    const url = URL.createObjectURL(await response.blob());
+    const link = Object.assign(document.createElement("a"), { href: url, download: name ?? "yamm-export.json" });
+    link.click();
+    URL.revokeObjectURL(url);
+  },
   createTag: (path: string) =>
     request<Tag[]>("/api/catalog/tags", { method: "POST", body: JSON.stringify({ path }) }),
   renameTag: (id: number, name: string) =>

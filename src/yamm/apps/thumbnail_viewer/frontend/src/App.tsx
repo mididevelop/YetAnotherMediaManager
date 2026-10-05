@@ -6,7 +6,7 @@ import { CatalogView } from "./components/CatalogView";
 import { FilterBar } from "./components/FilterBar";
 import { FolderView } from "./components/FolderView";
 import { MaintenanceButton } from "./components/MaintenanceButton";
-import { SyncButton } from "./components/SyncButton";
+import { ExportMenu } from "./components/ExportMenu";
 import { UpscaleQueue } from "./components/UpscaleQueue";
 import { load, loadValue, save } from "./storage";
 import {
@@ -55,10 +55,11 @@ export default function App() {
     upscaleApi.options().then(setUpscaleOptions).catch((e: Error) => setError(e.message));
   }, []);
 
-  const onSynced = useCallback(() => {
+  // an import adds images and queues a check + thumbnail run
+  const onImported = useCallback(() => {
     loadCatalogMeta();
     setReloadKey((k) => k + 1);
-    setMaintenanceKey((k) => k + 1); // the sync queued a maintenance run
+    setMaintenanceKey((k) => k + 1);
   }, [loadCatalogMeta]);
 
   const onMaintenanceChanged = useCallback(() => {
@@ -153,6 +154,7 @@ export default function App() {
           onCreateTag={createTag}
           onRenameTag={renameTag}
           onDeleteTag={deleteTag}
+          onImported={onImported}
         />
       ) : (
         <DirectoryPicker
@@ -217,9 +219,7 @@ export default function App() {
           {mode === "catalog" && (
             <MaintenanceButton refreshKey={maintenanceKey} onChanged={onMaintenanceChanged} />
           )}
-          {mode === "catalog" && (
-            <SyncButton stats={stats} onSynced={onSynced} onStarted={() => setMaintenanceKey((k) => k + 1)} />
-          )}
+          {mode === "catalog" && <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" />}
         </div>
         {mode === "catalog" && (
           <FilterBar filters={filters} onChange={updateFilters} onReset={() => updateFilters(DEFAULT_FILTERS)} />
@@ -241,7 +241,7 @@ export default function App() {
             upscaleDoneKey={upscaleDoneKey}
           />
         ) : (
-          <FolderView folder={folder} tileSize={tileSize} />
+          <FolderView folder={folder} tileSize={tileSize} onImported={onImported} />
         )}
       </main>
     </SidebarLayout>

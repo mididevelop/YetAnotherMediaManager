@@ -22,9 +22,11 @@ Follow all architectural guidelines, technical stacks, and implementation instru
 1. `prompt_manager`:
    - Parse, store, and manage prompts from diverse sources (e.g., SDXL/VLM prompt examples in `json_prompt_examples/`).
 2. `darktable_manager`:
-   - Read/write Darktable metadata (XMP sidecar files, DB records).
+   - Strictly read-only access to Darktable's `library.db` / `data.db` for a one-time import of the existing data into the YAMM catalog. Never write to Darktable (neither its databases nor its XMP files on its behalf); there is no ongoing synchronisation.
 3. `thumbnail_viewer`:
-   - FastAPI + React UI to browse images, serve cached thumbnails, and execute tagging workflows.
+   - The primary image catalog, replacing Darktable: FastAPI + React UI to browse images, serve cached thumbnails, import folders and edit metadata (tags, rating, color labels, reject).
+   - After the import YAMM owns all catalog data; imported and own tags/metadata are equal and editable. A repeated Darktable import only adds new images and never overwrites changes made in YAMM.
+   - Exports tags together with the image metadata as XMP sidecar files (readable by other DAM tools) and as JSON.
 4. `upscaler`:
    - Standalone module calling `Upscayl CLI` / Vulkan binaries via Python `subprocess`.
    - MUST NOT rely on direct PyTorch/ROCm execution due to AMD RX 5500 Vulkan execution model.

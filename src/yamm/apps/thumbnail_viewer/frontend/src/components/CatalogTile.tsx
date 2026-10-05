@@ -13,11 +13,14 @@ interface Props {
   onOpen: () => void;
   onTag: (path: string) => void;
   onRemoveTag: (path: string) => void;
+  onRate: (rating: number) => void;
 }
+
+const rateTitle = (n: number, active: boolean) => (active ? "Bewertung entfernen" : `${n} Sterne vergeben`);
 
 const dateFormat = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
 
-export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, onRemoveTag }: Props) {
+export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, onRemoveTag, onRate }: Props) {
   return (
     <figure
       className={`group relative flex flex-col overflow-hidden rounded-lg border bg-neutral-900 ${
@@ -79,7 +82,8 @@ export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, on
       </label>
       <figcaption className="flex flex-col gap-1 p-2 text-xs">
         <div className="flex items-center gap-2">
-          <Stars value={image.rating} />
+          <Stars value={image.rating} onChange={onRate} title={rateTitle} className="-ml-0.5 [&_button]:text-sm" />
+          {image.rejected && <span className="text-red-400" title="abgelehnt">⊘</span>}
           {image.color_labels.map((c) => (
             <span key={c} className={`size-2.5 rounded-full ${COLOR_LABELS[c]?.className ?? ""}`} />
           ))}
@@ -104,20 +108,18 @@ export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, on
                     type="button"
                     onClick={() => onTag(tag)}
                     className="rounded px-1.5 py-0.5 hover:bg-sky-700 hover:text-white"
-                    title={`${tag}${own ? " (in YAMM vergeben)" : " (aus Darktable)"} – nach diesem Tag filtern`}
+                    title={`${tag}${own ? "" : " (aus dem Darktable-Import)"} – nach diesem Tag filtern`}
                   >
                     {tag.split("|").pop()}
                   </button>
-                  {own && (
-                    <button
-                      type="button"
-                      onClick={() => onRemoveTag(tag)}
-                      className="pr-1.5 opacity-60 hover:opacity-100"
-                      aria-label={`${tag} entfernen`}
-                    >
-                      ✕
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onRemoveTag(tag)}
+                    className="pr-1.5 opacity-60 hover:opacity-100"
+                    aria-label={`${tag} entfernen`}
+                  >
+                    ✕
+                  </button>
                 </span>
               );
             })}

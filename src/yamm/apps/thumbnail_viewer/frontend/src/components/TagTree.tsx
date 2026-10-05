@@ -12,7 +12,7 @@ interface Props {
 
 /**
  * Hierarchical tag list with checkboxes, hierarchical counts and a quick filter.
- * Tags created in YAMM are marked (●) and, if Darktable doesn't know them, editable.
+ * Every tag can be renamed and deleted; tags created in YAMM are marked (●).
  */
 export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete }: Props) {
   const [query, setQuery] = useState("");
@@ -99,21 +99,19 @@ export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete
                   </span>
                 )}
               </label>
-              {tag.editable && (
                 <span className="hidden shrink-0 gap-1 text-xs text-neutral-400 group-hover/tag:flex">
-                  <button
-                    type="button"
-                    onClick={() => setEditing({ id: tag.id, name: tag.name })}
-                    className="hover:text-white"
-                    title="Umbenennen"
-                  >
-                    ✎
-                  </button>
-                  <button type="button" onClick={() => onDelete(tag)} className="hover:text-red-400" title="Löschen">
-                    🗑
-                  </button>
-                </span>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setEditing({ id: tag.id, name: tag.name })}
+                  className="hover:text-white"
+                  title="Umbenennen"
+                >
+                  ✎
+                </button>
+                <button type="button" onClick={() => onDelete(tag)} className="hover:text-red-400" title="Löschen">
+                  🗑
+                </button>
+              </span>
               <span className="ml-1 shrink-0 font-mono text-xs text-neutral-500">{tag.total}</span>
             </>
           )}

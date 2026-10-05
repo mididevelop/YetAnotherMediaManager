@@ -8,14 +8,17 @@ import {
   type FileInfo,
 } from "@yamm/ui";
 import { useEffect, useState } from "react";
+import type { CatalogJob } from "../types";
+import { FolderImport } from "./ImportControls";
 
 interface Props {
   folder: string | null;
   tileSize: number;
+  onImported: (job: CatalogJob) => void;
 }
 
 /** Plain file system view of one folder (shared media API). */
-export function FolderView({ folder, tileSize }: Props) {
+export function FolderView({ folder, tileSize, onImported }: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -40,10 +43,15 @@ export function FolderView({ folder, tileSize }: Props) {
 
   return (
     <>
-      <p className="mb-3 truncate text-sm text-neutral-400" title={folder}>
-        <span className="font-mono">{folder}</span>
-        {images && ` · ${images.length} Bilder · ${formatBytes(totalBytes)}`}
-      </p>
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="min-w-0 truncate text-sm text-neutral-400" title={folder}>
+          <span className="font-mono">{folder}</span>
+          {images && ` · ${images.length} Bilder · ${formatBytes(totalBytes)}`}
+        </p>
+        <span className="ml-auto">
+          <FolderImport folder={folder} onImported={onImported} />
+        </span>
+      </div>
       {error && (
         <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>
       )}

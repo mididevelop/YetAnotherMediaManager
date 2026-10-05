@@ -1,17 +1,13 @@
-"""YAMM tags: create/rename/delete/assign and survival across Darktable syncs."""
+"""Tags: create, rename, delete, assign; imported and own tags are equally editable."""
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.darktable_manager.models import DtTag
-from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter, search_images, tag_tree, tags_of_images
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogTag
-from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
 from yamm.apps.thumbnail_viewer.tagging import (
     TaggingError,
-    TagLockedError,
     assign_tags,
     delete_tag,
     ensure_tags,
@@ -20,7 +16,7 @@ from yamm.apps.thumbnail_viewer.tagging import (
     unassign_tags,
 )
 
-from .test_catalog import IMAGES, LINKS, _sync
+from .test_catalog import _sync
 
 
 async def _ids(session: AsyncSession) -> dict[str, int]:
@@ -69,21 +65,18 @@ async def test_assign_filter_and_unassign(session: AsyncSession) -> None:
     found = await search_images(session, ImageFilter(tags=("Urlaub",)))
     assert sorted(i.filename for i in found.images) == ["img1.jpg", "img2.jpg"]
     nodes = {n.path: n for n in await tag_tree(session)}
-    assert (nodes["Urlaub"].total, nodes["Urlaub"].editable, nodes["Beach"].editable) == (
-        2,
-        True,
-        False,
-    )
+    assert nodes["Urlaub"].total == 2
     assert nodes["Beach"].direct == 3  # img1 counted once despite two sources
 
+    # every assignment can be removed, the imported one included
     beach = await _tag(session, "Beach")
     removed = await unassign_tags(session, [ids["img1.jpg"]], [beach.id])
-    assert removed == 1
+    assert removed == 2  # imported + own
     after = (await tags_of_images(session, [ids["img1.jpg"]]))[ids["img1.jpg"]]
-    assert "Beach" in after.all and "Beach" not in after.user  # Darktable's stays
+    assert "Beach" not in after.all
 
 
-async def test_rename_and_delete_only_yamm_tags(session: AsyncSession) -> None:
+async def test_rename_and_delete_any_tag(session: AsyncSession) -> None:
     await _sync(session)
     ids = await _ids(session)
     await assign_tags(session, [ids["img1.jpg"]], ["Urlaub|2025"])
@@ -94,33 +87,14 @@ async def test_rename_and_delete_only_yamm_tags(session: AsyncSession) -> None:
     found = await search_images(session, ImageFilter(tags=("Reisen",)))
     assert [i.filename for i in found.images] == ["img1.jpg"]
 
-    with pytest.raises(TagLockedError):
-        await rename_tag(session, (await _tag(session, "Beach")).id, "Strand")
-    with pytest.raises(TagLockedError):
-        await delete_tag(session, (await _tag(session, "bikini")).id)  # Darktable children
+    # imported tags are editable as well
+    await rename_tag(session, (await _tag(session, "Beach")).id, "Strand")
+    found = await search_images(session, ImageFilter(tags=("Strand",)))
+    assert len(found.images) == 3
+    assert await delete_tag(session, (await _tag(session, "bikini")).id) == 3
+    assert await search_images(session, ImageFilter(tags=("bikini",))) == found.__class__([], 0)
     with pytest.raises(TaggingError):
-        await rename_tag(session, urlaub.id, "Beach")  # name clash
+        await rename_tag(session, urlaub.id, "Strand")  # name clash
 
     assert await delete_tag(session, urlaub.id) == 2
     assert (await tags_of_images(session, [ids["img1.jpg"]]))[ids["img1.jpg"]].user == []
-
-
-async def test_yamm_tags_survive_darktable_sync(session: AsyncSession) -> None:
-    await _sync(session)
-    ids = await _ids(session)
-    await assign_tags(session, [ids["img1.jpg"]], ["Urlaub", "Caribbean|Jamaica"])
-    await ensure_tags(session, ["Leer"])
-
-    # Darktable drops "Caribbean" (parent of a YAMM tag) and renames tag 1 "Beach" -> "Strand"
-    renamed = [DtTag(1, "Strand"), DtTag(3, "bikini|black"), DtTag(4, "bikini|red")]
-    await sync_catalog(session, DarktableData(IMAGES, complete_hierarchy(renamed), LINKS))
-
-    paths = set(await session.scalars(select(CatalogTag.path)))
-    assert {"Urlaub", "Leer", "Caribbean", "Caribbean|Jamaica", "Strand"} <= paths
-    assert "Beach" not in paths  # no YAMM usage -> removed
-    caribbean = await _tag(session, "Caribbean")
-    assert (caribbean.darktable_id, caribbean.user_created) == (None, True)
-    tags = (await tags_of_images(session, [ids["img1.jpg"]]))[ids["img1.jpg"]]
-    assert {"Urlaub", "Caribbean|Jamaica"} <= set(tags.user)
-    found = await search_images(session, ImageFilter(tags=("Caribbean",)))
-    assert [i.filename for i in found.images] == ["img1.jpg"]

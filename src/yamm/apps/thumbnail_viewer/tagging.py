@@ -1,20 +1,20 @@
-"""Create, rename, delete and assign tags inside YAMM (never written to Darktable).
+"""Create, rename, delete and assign tags of the catalog.
 
-Rules:
-* New tags are matched case-insensitively against existing ones per hierarchy level, so
-  typing ``beach|Sunset`` reuses Darktable's ``Beach`` and creates ``Beach|Sunset``.
-* Only tags whose whole subtree is unknown to Darktable can be renamed or deleted.
-* Only YAMM assignments (``source = 'user'``) can be removed; Darktable's stay.
+YAMM owns all tags after the Darktable import: imported and own tags are equal, every
+tag can be renamed or deleted and every assignment removed. New tags are matched
+case-insensitively against existing ones per hierarchy level, so typing
+``beach|Sunset`` reuses ``Beach`` and creates ``Beach|Sunset``.
 """
 
 import re
 from collections.abc import Sequence
 
-from sqlalchemy import delete, exists, func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
+from yamm.apps.thumbnail_viewer.hierarchy import rebuild_hierarchy
 from yamm.apps.thumbnail_viewer.models import (
     SOURCE_USER,
     CatalogImage,
@@ -22,7 +22,6 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
     CatalogTagClosure,
 )
-from yamm.apps.thumbnail_viewer.sync import rebuild_hierarchy
 
 MAX_PART_LENGTH = 100
 MAX_DEPTH = 8
@@ -31,10 +30,6 @@ _SPACES = re.compile(r"\s+")
 
 class TaggingError(ValueError):
     """Invalid tag name or request."""
-
-
-class TagLockedError(PermissionError):
-    """The tag (or one of its sub-tags) is managed by Darktable."""
 
 
 class TagNotFoundError(LookupError):
@@ -89,27 +84,16 @@ async def ensure_tags(session: AsyncSession, raw_paths: Sequence[str]) -> list[C
     return result
 
 
-async def _editable_tag(session: AsyncSession, tag_id: int) -> CatalogTag:
-    """Return the tag if neither it nor a sub-tag is known to Darktable."""
+async def _get_tag(session: AsyncSession, tag_id: int) -> CatalogTag:
     tag = await session.get(CatalogTag, tag_id)
     if tag is None:
         raise TagNotFoundError(f"unknown tag {tag_id}")
-    managed = await session.scalar(
-        select(
-            exists()
-            .where(CatalogTagClosure.ancestor_id == tag_id)
-            .where(CatalogTagClosure.descendant_id == CatalogTag.id)
-            .where(CatalogTag.darktable_id.is_not(None))
-        )
-    )
-    if managed:
-        raise TagLockedError(f"tag {tag.path!r} is managed by Darktable")
     return tag
 
 
 async def rename_tag(session: AsyncSession, tag_id: int, new_name: str) -> CatalogTag:
-    """Rename one level of a YAMM tag; its sub-tags move along."""
-    tag = await _editable_tag(session, tag_id)
+    """Rename one level of a tag; its sub-tags move along."""
+    tag = await _get_tag(session, tag_id)
     name = normalize_path(new_name)
     if "|" in name:
         raise TaggingError("a tag name must not contain '|'")
@@ -136,8 +120,8 @@ async def rename_tag(session: AsyncSession, tag_id: int, new_name: str) -> Catal
 
 
 async def delete_tag(session: AsyncSession, tag_id: int) -> int:
-    """Delete a YAMM tag with its sub-tags and assignments; return the number of tags."""
-    await _editable_tag(session, tag_id)
+    """Delete a tag with its sub-tags and assignments; return the number of tags."""
+    await _get_tag(session, tag_id)
     count = await session.scalar(
         select(func.count()).where(CatalogTagClosure.ancestor_id == tag_id)
     )
@@ -159,7 +143,7 @@ async def _check_images(session: AsyncSession, image_ids: Sequence[int]) -> list
 async def assign_tags(
     session: AsyncSession, image_ids: Sequence[int], raw_paths: Sequence[str]
 ) -> list[CatalogTag]:
-    """Assign tags (created if needed) to images as YAMM assignments."""
+    """Assign tags (created if needed) to images."""
     ids = await _check_images(session, image_ids)
     tags = await ensure_tags(session, raw_paths)
     rows = [{"image_id": i, "tag_id": t.id, "source": SOURCE_USER} for i in ids for t in tags]
@@ -171,13 +155,12 @@ async def assign_tags(
 async def unassign_tags(
     session: AsyncSession, image_ids: Sequence[int], tag_ids: Sequence[int]
 ) -> int:
-    """Remove YAMM assignments; Darktable's are left alone. Returns the number removed."""
+    """Remove assignments, imported or own; returns the number removed."""
     ids = await _check_images(session, image_ids)
     result = await session.execute(
         delete(CatalogImageTag).where(
             CatalogImageTag.image_id.in_(ids),
             CatalogImageTag.tag_id.in_(list(tag_ids)),
-            CatalogImageTag.source == SOURCE_USER,
         )
     )
     return result.rowcount or 0

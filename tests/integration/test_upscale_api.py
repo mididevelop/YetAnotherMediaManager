@@ -11,11 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import write_fake_upscayl
 from yamm.apps.thumbnail_viewer.api import create_app, get_session
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
-from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
 
+from .catalog_data import load_catalog
 from .test_catalog import _img
 
 
@@ -28,8 +29,7 @@ async def client(
     for n in (1, 2):
         Image.new("RGB", (40, 30), "red").save(pics / f"img{n}.jpg")
     Image.new("RGB", (10, 10), "red").save(pics / "broken.png")
-    await sync_catalog(session, DarktableData(images=[], tags=[], image_tags=[]))
-    await sync_catalog(session, DarktableData([_img(1, str(pics)), _img(2, str(pics))], [], []))
+    await load_catalog(session, DarktableData([_img(1, str(pics)), _img(2, str(pics))], [], []))
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / "upscayl-standard-4x.param").touch()
     (tmp_path / "models" / "fast.param").touch()

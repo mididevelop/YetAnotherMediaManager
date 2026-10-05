@@ -11,10 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.darktable_manager.models import DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.api import create_app, get_session
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
-from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
 from yamm.shared.database import DatabaseSettings
 
+from .catalog_data import load_catalog
 from .test_catalog import _img
 
 
@@ -29,8 +30,7 @@ async def client(
     images = [_img(1, str(pics), rating=4), _img(2, str(pics), rating=1), _img(3, "/nowhere")]
     tags = complete_hierarchy([DtTag(1, "Beach"), DtTag(2, "colors|red")])
     links = [ImageTag(1, 1), ImageTag(1, 2), ImageTag(2, 1)]
-    await sync_catalog(session, DarktableData(images=[], tags=[], image_tags=[]))
-    await sync_catalog(session, DarktableData(images, tags, links))
+    await load_catalog(session, DarktableData(images, tags, links))
 
     app = create_app(
         ThumbnailViewerSettings(
@@ -82,14 +82,14 @@ async def test_thumbnail_and_file_by_id(client: httpx2.AsyncClient) -> None:
 async def test_invalid_parameters(client: httpx2.AsyncClient) -> None:
     assert (await client.get("/api/catalog/images", params={"match": "x"})).status_code == 422
     assert (await client.get("/api/catalog/images", params={"min_rating": 9})).status_code == 422
-    assert (await client.get("/api/catalog/sync/unknown")).status_code == 404
+    assert (await client.get("/api/catalog/jobs/unknown")).status_code == 404
 
 
 async def test_create_assign_remove_via_api(client: httpx2.AsyncClient) -> None:
     created = await client.post("/api/catalog/tags", json={"path": "Urlaub|2025"})
     assert created.status_code == 201
     tree = {t["path"]: t for t in created.json()}
-    assert tree["Urlaub|2025"]["editable"] and not tree["Beach"]["editable"]
+    assert tree["Urlaub|2025"]["user_created"] and not tree["Beach"]["user_created"]
 
     page = (await client.get("/api/catalog/images", params={"order": "name"})).json()
     img1 = next(i["id"] for i in page["images"] if i["filename"] == "img1.jpg")
@@ -106,9 +106,9 @@ async def test_create_assign_remove_via_api(client: httpx2.AsyncClient) -> None:
     ).json()
     assert result["images"][str(img1)]["user_tags"] == []
 
-    assert (
-        await client.patch(f"/api/catalog/tags/{tree['Beach']['id']}", json={"name": "x"})
-    ).status_code == 409
+    # imported tags can be renamed too
+    renamed = await client.patch(f"/api/catalog/tags/{tree['Beach']['id']}", json={"name": "x"})
+    assert renamed.status_code == 200 and "x" in {t["path"] for t in renamed.json()}
     assert (await client.post("/api/catalog/tags", json={"path": "a||b"})).status_code == 422
     assert (
         await client.post("/api/catalog/tagging", json={"image_ids": [img1]})

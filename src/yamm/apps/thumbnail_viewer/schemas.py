@@ -1,6 +1,7 @@
 """Pydantic response models of the thumbnail viewer catalog API."""
 
 from datetime import datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -61,7 +62,6 @@ class TagOut(BaseModel):
     direct: int
     total: int
     user_created: bool
-    editable: bool
 
 
 class FolderOut(BaseModel):
@@ -81,15 +81,19 @@ class CatalogStatsOut(BaseModel):
     missing: int = 0
 
 
-class SyncJobOut(BaseModel):
-    """State of a Darktable sync job."""
+class JobOut(BaseModel):
+    """A catalog job (Darktable/folder import, XMP export) with progress and result."""
 
     id: str
+    kind: str
     status: JobStatus
+    params: dict[str, Any]
     error: str | None
     created_at: datetime
+    started_at: datetime | None
     finished_at: datetime | None
-    result: dict[str, float | int] | None
+    progress: dict[str, Any] | None
+    result: dict[str, Any] | None
 
 
 class TagCreate(BaseModel):
@@ -203,3 +207,49 @@ class MaintenanceJobOut(BaseModel):
     thumbnails_created: int
     thumbnail_errors: int
     seconds: float
+
+
+class FolderImportRequest(BaseModel):
+    """A folder below the media roots to add to the catalog."""
+
+    folder: str
+    recursive: bool = True
+
+
+class FilterIn(BaseModel):
+    """The catalog filter of the UI (same meaning as the ``/images`` query parameters)."""
+
+    tags: list[str] = Field(default_factory=list)
+    match: Literal["all", "any"] = "all"
+    children: bool = True
+    min_rating: int = Field(0, ge=0, le=5)
+    rejected: bool = False
+    colors: list[int] = Field(default_factory=list)
+    folder: str | None = None
+    recursive: bool = False
+    missing: Literal["hide", "show", "only"] = "hide"
+
+
+class ExportRequest(BaseModel):
+    """Images to export: explicit ids (e.g. the selection) or a filter (all matches)."""
+
+    image_ids: list[int] = Field(default_factory=list, max_length=100_000)
+    filter: FilterIn | None = None
+
+
+class ImageEditRequest(BaseModel):
+    """Metadata changes for several images; omitted fields stay unchanged."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=10_000)
+    rating: int | None = Field(None, ge=0, le=5)
+    rejected: bool | None = None
+    add_labels: list[int] = Field(default_factory=list)
+    remove_labels: list[int] = Field(default_factory=list)
+
+
+class ImageMetaOut(BaseModel):
+    """Editable metadata of one image after an edit."""
+
+    rating: int
+    rejected: bool
+    color_labels: list[int]
