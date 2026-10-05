@@ -1,0 +1,52 @@
+"""Upscaler settings from the ``<Upscaler>`` config section."""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Self
+
+from yamm.apps.upscaler.commands import UpscaleCommand, command_from_config
+from yamm.shared.config import resolve_path
+
+DEFAULT_OUTPUT_DIR = Path("var/upscaled")
+DEFAULT_TIMEOUT = 600.0
+
+
+@dataclass(frozen=True, slots=True)
+class UpscalerSettings:
+    """Binary/model defaults (``section``) plus where results go.
+
+    ``section`` holds the raw ``<Upscaler>`` keys understood by
+    :func:`~yamm.apps.upscaler.commands.command_from_config`; ``OutputDir`` and
+    ``Timeout`` (seconds per image) are read here.
+    """
+
+    section: dict[str, Any] = field(default_factory=dict)
+    output_dir: Path = DEFAULT_OUTPUT_DIR
+    timeout: float | None = DEFAULT_TIMEOUT
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> Self:
+        """Build settings from the full YAMM config."""
+        section: dict[str, Any] = dict(config.get("Upscaler", {}))
+        timeout = section.pop("Timeout", None)
+        return cls(
+            section=section,
+            output_dir=resolve_path(config, section.pop("OutputDir", DEFAULT_OUTPUT_DIR)),
+            timeout=float(timeout) if timeout is not None else DEFAULT_TIMEOUT,
+        )
+
+    def command(self, input_path: Path, output_path: Path, **overrides: Any) -> UpscaleCommand:
+        """Return the command for one file (``overrides`` use dataclass field names)."""
+        return command_from_config(self.section, input_path, output_path, **overrides)
+
+    @property
+    def defaults(self) -> UpscaleCommand:
+        """Return the configured command template (paths are placeholders)."""
+        return self.command(Path(), Path())
+
+    def models(self) -> list[str]:
+        """Return the models found in ``ModelsDir`` (empty if unknown)."""
+        models_dir = self.defaults.models_dir
+        if models_dir is None or not models_dir.is_dir():
+            return []
+        return sorted(p.stem for p in models_dir.glob("*.param"))

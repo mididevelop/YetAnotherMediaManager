@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from yamm.apps.darktable_manager.settings import DarktableSettings
+from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.shared.config import resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
@@ -21,17 +22,25 @@ class ThumbnailViewerSettings:
     port: int = 8001
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     darktable: DarktableSettings = field(default_factory=DarktableSettings)
+    upscaler: UpscalerSettings = field(default_factory=UpscalerSettings)
 
     @property
     def media(self) -> MediaSettings:
-        """Return the settings of the shared media endpoints."""
-        return MediaSettings(roots=self.roots, cache_dir=self.cache_dir)
+        """Return the settings of the shared media endpoints.
+
+        The upscaler's output folder is browsable too (listed once it exists).
+        """
+        roots = self.roots
+        if self.upscaler.output_dir not in roots:
+            roots = (*roots, self.upscaler.output_dir)
+        return MediaSettings(roots=roots, cache_dir=self.cache_dir)
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Self:
-        """Build settings from ``<Media>``, ``CacheDir``, ``<Database>``, ``<Darktable>``.
+        """Build settings from ``<Media>``, ``CacheDir`` and the app sections.
 
-        ``<ThumbnailViewer>`` provides ``Host``, ``Port`` and optionally its own ``Root``.
+        Reads ``<Database>``, ``<Darktable>`` and ``<Upscaler>``; ``<ThumbnailViewer>``
+        provides ``Host``, ``Port`` and optionally its own ``Root``.
         """
         defaults = cls()
         section: dict[str, Any] = config.get("ThumbnailViewer", {})
@@ -45,4 +54,5 @@ class ThumbnailViewerSettings:
             port=int(section.get("Port", defaults.port)),
             database=DatabaseSettings.from_config(config.get("Database", {})),
             darktable=DarktableSettings.from_config(config),
+            upscaler=UpscalerSettings.from_config(config),
         )

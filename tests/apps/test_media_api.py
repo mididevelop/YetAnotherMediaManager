@@ -6,6 +6,7 @@ from PIL import Image
 
 from yamm.apps.thumbnail_viewer.api import create_app
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.upscaler import UpscalerSettings
 
 
 @pytest.fixture
@@ -19,7 +20,11 @@ def root(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def client(root: Path, tmp_path: Path) -> TestClient:
-    settings = ThumbnailViewerSettings(roots=(root,), cache_dir=tmp_path / "cache")
+    settings = ThumbnailViewerSettings(
+        roots=(root,),
+        cache_dir=tmp_path / "cache",
+        upscaler=UpscalerSettings(output_dir=tmp_path / "upscaled"),
+    )
     return TestClient(create_app(settings))
 
 

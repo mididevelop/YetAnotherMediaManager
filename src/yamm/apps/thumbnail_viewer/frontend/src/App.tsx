@@ -1,13 +1,21 @@
 import { DirectoryPicker, SidebarLayout } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
-import { catalogApi } from "./api";
+import { catalogApi, upscaleApi } from "./api";
 import { CatalogSidebar } from "./components/CatalogSidebar";
 import { CatalogView } from "./components/CatalogView";
 import { FilterBar } from "./components/FilterBar";
 import { FolderView } from "./components/FolderView";
 import { SyncButton } from "./components/SyncButton";
+import { UpscaleQueue } from "./components/UpscaleQueue";
 import { load, loadValue, save } from "./storage";
-import { DEFAULT_FILTERS, type CatalogFolder, type CatalogStats, type Filters, type Tag } from "./types";
+import {
+  DEFAULT_FILTERS,
+  type CatalogFolder,
+  type CatalogStats,
+  type Filters,
+  type Tag,
+  type UpscaleOptions,
+} from "./types";
 
 type Mode = "catalog" | "folders";
 
@@ -24,6 +32,10 @@ export default function App() {
   const [stats, setStats] = useState<CatalogStats | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [upscaleOptions, setUpscaleOptions] = useState<UpscaleOptions | null>(null);
+  const [upscaleKey, setUpscaleKey] = useState(0);
+  const [upscaleDoneKey, setUpscaleDoneKey] = useState(0);
+  const onUpscaleItemsDone = useCallback(() => setUpscaleDoneKey((k) => k + 1), []);
 
   const loadCatalogMeta = useCallback(() => {
     Promise.all([catalogApi.tags(), catalogApi.folders(), catalogApi.stats()])
@@ -36,6 +48,10 @@ export default function App() {
   }, []);
 
   useEffect(loadCatalogMeta, [loadCatalogMeta]);
+
+  useEffect(() => {
+    upscaleApi.options().then(setUpscaleOptions).catch((e: Error) => setError(e.message));
+  }, []);
 
   const onSynced = useCallback(() => {
     loadCatalogMeta();
@@ -102,6 +118,12 @@ export default function App() {
     save("yamm.thumbnails.mode", next);
   }
 
+  function openFolder(path: string) {
+    setFolder(path);
+    save("yamm.thumbnails.folder", path);
+    changeMode("folders");
+  }
+
   const sidebar = (
     <>
       <div className="flex border-b border-neutral-800" role="tablist">
@@ -161,6 +183,7 @@ export default function App() {
               className="w-28 accent-sky-500"
             />
           </label>
+          <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
           {mode === "catalog" && <SyncButton stats={stats} onSynced={onSynced} />}
         </div>
         {mode === "catalog" && (
@@ -178,6 +201,9 @@ export default function App() {
             tags={tags}
             onTag={(path) => !filters.tags.includes(path) && toggleTag(path)}
             onTagsChanged={setTags}
+            upscaleOptions={upscaleOptions}
+            onUpscaleStarted={() => setUpscaleKey((k) => k + 1)}
+            upscaleDoneKey={upscaleDoneKey}
           />
         ) : (
           <FolderView folder={folder} tileSize={tileSize} />

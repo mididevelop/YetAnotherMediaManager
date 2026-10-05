@@ -1,9 +1,10 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { catalogApi, catalogFileUrl } from "../api";
-import type { CatalogImage, Filters, Tag, TaggingResult } from "../types";
+import { catalogApi, catalogFileUrl, upscaleApi } from "../api";
+import type { CatalogImage, Filters, Tag, TaggingResult, UpscaleJob, UpscaleOptions } from "../types";
 import { CatalogTile } from "./CatalogTile";
 import { TagEditor } from "./TagEditor";
+import { UpscaleControls } from "./UpscaleControls";
 
 const PAGE_SIZE = 120;
 
@@ -15,9 +16,23 @@ interface Props {
   tags: Tag[];
   onTag: (path: string) => void;
   onTagsChanged: (tags: Tag[]) => void;
+  upscaleOptions: UpscaleOptions | null;
+  onUpscaleStarted: (job: UpscaleJob) => void;
+  /** Changes when upscaled images were finished: refresh the marks of loaded images. */
+  upscaleDoneKey: number;
 }
 
-export function CatalogView({ filters, tileSize, reloadKey, tags, onTag, onTagsChanged }: Props) {
+export function CatalogView({
+  filters,
+  tileSize,
+  reloadKey,
+  tags,
+  onTag,
+  onTagsChanged,
+  upscaleOptions,
+  onUpscaleStarted,
+  upscaleDoneKey,
+}: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -53,6 +68,20 @@ export function CatalogView({ filters, tileSize, reloadKey, tags, onTag, onTagsC
     // `load` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, reloadKey]);
+
+  // Refresh only the upscale marks: a full reload would drop the selection.
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+  useEffect(() => {
+    const ids = imagesRef.current.map((img) => img.id);
+    if (!upscaleDoneKey || !ids.length) return;
+    upscaleApi
+      .ofImages(ids)
+      .then((byId) =>
+        setImages((current) => current.map((img) => (byId[img.id] ? { ...img, upscales: byId[img.id] } : img))),
+      )
+      .catch((e: Error) => setError(e.message));
+  }, [upscaleDoneKey]);
 
   function select(index: number, event: MouseEvent) {
     const id = images[index].id;
@@ -100,6 +129,11 @@ export function CatalogView({ filters, tileSize, reloadKey, tags, onTag, onTagsC
         src: catalogFileUrl(img.id),
         title: img.path,
         details: `${"★".repeat(img.rating)} ${formatDimensions(img.width, img.height)}${img.tags.length ? " · " + img.tags.join(", ") : ""}`,
+        links: img.upscales.map((u) => ({
+          label: `⤢ ${u.scale}× ${u.name}`,
+          href: u.url,
+          title: `Hochskaliert mit ${u.model} – in neuem Tab öffnen`,
+        })),
       })),
     [images],
   );
@@ -156,6 +190,7 @@ export function CatalogView({ filters, tileSize, reloadKey, tags, onTag, onTagsC
           onRemove={(tagId) => void tagging([...selected], [], [tagId])}
           onClear={() => setSelected(new Set())}
           onSelectPage={() => setSelected(new Set(images.map((img) => img.id)))}
+          actions={<UpscaleControls imageIds={[...selected]} options={upscaleOptions} onStarted={onUpscaleStarted} />}
         />
       )}
       {lightbox !== null && (

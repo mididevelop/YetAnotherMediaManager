@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urljoin
 
 import pytest
 from fastapi import FastAPI
@@ -12,11 +13,13 @@ from playwright.sync_api import Locator, Page, expect
 from sqlalchemy import text
 
 from tests.e2e.conftest import LiveServer, require_frontend, run_async
+from tests.fakes import write_fake_upscayl
 from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
+from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 
 # file -> (darktable id, rating, color)
@@ -26,7 +29,13 @@ FILES = {
     "b/city.png": (3, 5, "gray"),
 }
 TAGS = [DtTag(1, "Beach"), DtTag(2, "Caribbean"), DtTag(3, "Places|City")]
-CATALOG_TABLES = ("catalog_image_tags", "catalog_tag_closure", "catalog_tags", "catalog_images")
+CATALOG_TABLES = (
+    "catalog_image_tags",
+    "catalog_tag_closure",
+    "catalog_tags",
+    "catalog_images",
+    "upscale_results",
+)
 LINKS = [ImageTag(1, 1), ImageTag(1, 2), ImageTag(2, 1), ImageTag(3, 3)]
 
 
@@ -82,10 +91,15 @@ def server(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> LiveServer:
     require_frontend(FRONTEND_DIST)
+    tools = tmp_path_factory.mktemp("tools")
     settings = ThumbnailViewerSettings(
         roots=(media_root,),
         cache_dir=tmp_path_factory.mktemp("thumbs"),
         database=e2e_database,
+        upscaler=UpscalerSettings(
+            section={"Binary": str(write_fake_upscayl(tools))},
+            output_dir=tools / "upscaled",
+        ),
     )
     return live_server(create_app(settings))
 
@@ -165,3 +179,33 @@ def test_folder_view_browses_media_root(app: Page, media_root: Path) -> None:
     picker.get_by_title(str(media_root / "a"), exact=True).click()
     expect(app.get_by_text(re.compile(r"2 Bilder · "))).to_be_visible()
     expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
+
+
+def test_upscale_selection_and_open_results(app: Page) -> None:
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_label("Faktor").select_option("2")
+    app.get_by_role("button", name="⤢ Hochskalieren").click()
+
+    queue = app.get_by_role("button", name=re.compile("1 fertig"))
+    expect(queue).to_be_visible()
+
+    # the source is marked without reloading (selection stays) ...
+    badge = app.get_by_role("link", name="beach1.png hochskaliert öffnen")
+    expect(badge).to_have_text("⤢ 2×")
+    expect(app.get_by_text("1 ausgewählt")).to_be_visible()
+    # ... and the info bar of the lightbox links the result
+    app.get_by_role("img", name="beach1.png").click()
+    link = app.get_by_role("dialog").get_by_role("link", name="⤢ 2× beach1_x2.png")
+    expect(link).to_be_visible()
+    href = link.get_attribute("href")
+    assert href is not None
+    assert app.request.get(urljoin(app.url, href)).headers["content-type"] == "image/png"
+    app.keyboard.press("Escape")
+    expect(app.get_by_role("link", name="beach2.png hochskaliert öffnen")).to_have_count(0)
+
+    queue.click()
+    app.get_by_role("button", name="Ergebnisse ansehen →").click()
+
+    expect(app.get_by_role("tab", name="Ordner")).to_have_attribute("aria-selected", "true")
+    expect(app.get_by_role("img", name="beach1_x2.png")).to_be_visible()
+    expect(app.get_by_text("240 × 160")).to_be_visible()  # 120 × 80 doubled

@@ -4,7 +4,18 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from yamm.apps.upscaler.batch import ItemStatus
 from yamm.shared.jobs import JobStatus
+
+
+class UpscaleOut(BaseModel):
+    """An existing upscaled version of an image (``url`` serves the file)."""
+
+    id: int
+    name: str
+    model: str
+    scale: int
+    url: str
 
 
 class CatalogImageOut(BaseModel):
@@ -23,6 +34,8 @@ class CatalogImageOut(BaseModel):
     tags: list[str]
     #: subset of ``tags`` assigned in YAMM (these can be removed again)
     user_tags: list[str]
+    #: upscaled versions whose files still exist, newest first
+    upscales: list[UpscaleOut] = Field(default_factory=list)
 
 
 class ImagePageOut(BaseModel):
@@ -106,3 +119,56 @@ class TaggingResultOut(BaseModel):
 
     images: dict[int, ImageTagsOut]
     tags: list[TagOut]
+
+
+class UpscaleOptionsOut(BaseModel):
+    """What the upscaler can do; ``reason`` explains why it is unavailable."""
+
+    available: bool
+    reason: str | None
+    models: list[str]
+    model: str
+    scale: int
+    scales: list[int]
+    output_dir: str
+
+
+class UpscaleRequest(BaseModel):
+    """Images to upscale: catalog ids and/or files below the media roots."""
+
+    image_ids: list[int] = Field(default_factory=list, max_length=5_000)
+    paths: list[str] = Field(default_factory=list, max_length=5_000)
+    model: str | None = None
+    scale: int | None = None
+    overwrite: bool = False
+
+
+class UpscaleItemOut(BaseModel):
+    """One file of an upscale job."""
+
+    input: str
+    output: str
+    status: ItemStatus
+    error: str | None
+    seconds: float | None
+
+
+class UpscaleJobOut(BaseModel):
+    """An upscale job with live progress."""
+
+    id: str
+    status: JobStatus
+    error: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    model: str
+    scale: int
+    output_dir: str
+    total: int
+    finished: int
+    done: int
+    skipped: int
+    failed: int
+    current: str | None
+    items: list[UpscaleItemOut]

@@ -44,6 +44,8 @@ class Job:
     finished_at: datetime | None = None
     error: str | None = None
     result: Any = None
+    #: optional live state the work function updates while running (e.g. a batch)
+    progress: Any = None
 
 
 class JobRunner:

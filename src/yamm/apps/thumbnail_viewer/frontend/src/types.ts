@@ -12,6 +12,17 @@ export interface CatalogImage {
   tags: string[];
   /** Subset of `tags` assigned in YAMM (removable). */
   user_tags: string[];
+  /** Upscaled versions (newest first) whose files still exist. */
+  upscales: Upscale[];
+}
+
+export interface Upscale {
+  id: number;
+  name: string;
+  model: string;
+  scale: number;
+  /** Serves the upscaled file. */
+  url: string;
 }
 
 export interface ImagePage {
@@ -57,6 +68,43 @@ export interface SyncJob {
   created_at: string;
   finished_at: string | null;
   result: Record<string, number> | null;
+}
+
+export interface UpscaleOptions {
+  available: boolean;
+  reason: string | null;
+  models: string[];
+  model: string;
+  scale: number;
+  scales: number[];
+  output_dir: string;
+}
+
+export interface UpscaleItem {
+  input: string;
+  output: string;
+  status: "pending" | "running" | "done" | "skipped" | "failed";
+  error: string | null;
+  seconds: number | null;
+}
+
+export interface UpscaleJob {
+  id: string;
+  status: "queued" | "running" | "done" | "failed";
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  model: string;
+  scale: number;
+  output_dir: string;
+  total: number;
+  finished: number;
+  done: number;
+  skipped: number;
+  failed: number;
+  current: string | null;
+  items: UpscaleItem[];
 }
 
 export type SortOrder = "taken_desc" | "taken" | "rating" | "name";

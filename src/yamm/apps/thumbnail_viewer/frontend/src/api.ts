@@ -1,5 +1,16 @@
 import { request } from "@yamm/ui";
-import type { CatalogFolder, CatalogStats, Filters, ImagePage, SyncJob, Tag, TaggingResult } from "./types";
+import type {
+  CatalogFolder,
+  CatalogStats,
+  Filters,
+  ImagePage,
+  SyncJob,
+  Tag,
+  TaggingResult,
+  Upscale,
+  UpscaleJob,
+  UpscaleOptions,
+} from "./types";
 
 function searchParams(filters: Filters, offset: number, limit: number): string {
   const params = new URLSearchParams();
@@ -34,6 +45,18 @@ export const catalogApi = {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds, add, remove }),
     }),
+};
+
+export const upscaleApi = {
+  options: () => request<UpscaleOptions>("/api/upscale/options"),
+  start: (imageIds: number[], model: string, scale: number) =>
+    request<UpscaleJob>("/api/upscale", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, model, scale }),
+    }),
+  jobs: () => request<UpscaleJob[]>("/api/upscale"),
+  ofImages: (ids: number[]) =>
+    request<Record<string, Upscale[]>>(`/api/upscale/images?${ids.map((id) => `ids=${id}`).join("&")}`),
 };
 
 export const catalogThumbnailUrl = (id: number, size = 256) =>

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import type { CatalogImage, Tag } from "../types";
 
 interface Props {
@@ -9,10 +9,12 @@ interface Props {
   onRemove: (tagId: number) => void;
   onClear: () => void;
   onSelectPage: () => void;
+  /** Further actions for the selection (e.g. upscaling). */
+  actions?: ReactNode;
 }
 
 /** Bottom bar for the current selection: add tags, remove YAMM assignments. */
-export function TagEditor({ selected, tags, busy, onAdd, onRemove, onClear, onSelectPage }: Props) {
+export function TagEditor({ selected, tags, busy, onAdd, onRemove, onClear, onSelectPage, actions }: Props) {
   const [input, setInput] = useState("");
   const byPath = useMemo(() => new Map(tags.map((t) => [t.path, t])), [tags]);
 
@@ -48,6 +50,7 @@ export function TagEditor({ selected, tags, busy, onAdd, onRemove, onClear, onSe
         <button type="button" onClick={onClear} className="text-xs text-neutral-400 hover:text-neutral-200">
           Auswahl aufheben
         </button>
+        {actions}
 
         <form onSubmit={submit} className="ml-auto flex items-center gap-2">
           <input

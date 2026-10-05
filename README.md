@@ -86,6 +86,24 @@ Deleted files are moved to `TrashDir` (default `var/trash/<date>/`), never remov
 
 For UI development run `npm run dev` in the frontend folder (port 5174, `/api` is proxied).
 
+## Upscaler
+
+Calls Upscayl's Vulkan binary (`<Upscaler>` in `config/yamm.conf`; a Windows `.exe` gets
+Windows paths via `wslpath`). Results are written as `<name>_x<scale>.<format>` to
+`OutputDir` (default `var/upscaled/`); existing results are skipped, equal names from
+different folders are numbered.
+
+```bash
+uv run yamm-upscale bild.jpg                    # one image with the configured defaults
+uv run yamm-upscale ordner/ -r -s 2 -n remacri-4x   # folder incl. sub-folders
+uv run yamm-upscale ordner/ --dry-run           # only print the commands
+```
+
+In the thumbnail viewer select images (☐ / Ctrl+click), pick model and factor in the
+bottom bar and click "Hochskalieren". Jobs queue up and run one image at a time; the
+header shows progress, the list per file and "Ergebnisse ansehen" opens `OutputDir` in
+the folder view.
+
 ## Frontends
 
 The React apps are npm workspaces (root `package.json`, one `node_modules` at the repo

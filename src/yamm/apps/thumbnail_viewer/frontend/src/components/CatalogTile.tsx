@@ -42,6 +42,18 @@ export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, on
           className="max-h-full max-w-full object-contain"
         />
       </button>
+      {image.upscales.length > 0 && (
+        <a
+          href={image.upscales[0].url}
+          target="_blank"
+          rel="noreferrer"
+          className="absolute top-2 right-2 rounded-md bg-violet-700/90 px-1.5 py-0.5 text-xs font-medium text-white hover:bg-violet-600"
+          title={`Hochskaliert:\n${image.upscales.map((u) => `${u.name} (${u.model}, ${u.scale}×)`).join("\n")}`}
+          aria-label={`${image.filename} hochskaliert öffnen`}
+        >
+          ⤢ {image.upscales[0].scale}×{image.upscales.length > 1 ? ` +${image.upscales.length - 1}` : ""}
+        </a>
+      )}
       <label
         className={`absolute top-2 left-2 flex cursor-pointer items-center rounded-md bg-black/70 p-1.5 ${selected ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
         onClick={(e) => {

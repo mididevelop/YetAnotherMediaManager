@@ -1,6 +1,7 @@
 """FastAPI application for the thumbnail viewer.
 
 * ``/api/dirs|images|thumbnail|image``: file system browsing below ``<Media> Root``
+* ``/api/upscale``: queue catalog images or files for Upscayl (one image at a time)
 * ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync) plus YAMM's
   own tags (create/rename/delete, assign/remove); catalog images are served by id, so
   their folders need not be configured as media roots
@@ -19,6 +20,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import UnidentifiedImageError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer.catalog import (
@@ -45,6 +47,11 @@ from yamm.apps.thumbnail_viewer.schemas import (
     TaggingResultOut,
     TagOut,
     TagRename,
+    UpscaleItemOut,
+    UpscaleJobOut,
+    UpscaleOptionsOut,
+    UpscaleOut,
+    UpscaleRequest,
 )
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.sync import run_sync
@@ -58,11 +65,23 @@ from yamm.apps.thumbnail_viewer.tagging import (
     rename_tag,
     unassign_tags,
 )
+from yamm.apps.upscaler.batch import (
+    ItemStatus,
+    UpscaleBatch,
+    UpscaleItem,
+    plan_batch,
+    run_batch_async,
+)
+from yamm.apps.upscaler.commands import SCALES
+from yamm.apps.upscaler.models import UpscaleResult
+from yamm.apps.upscaler.runner import UpscaleError, resolve_binary
+from yamm.apps.upscaler.settings import UpscalerSettings
+from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
 from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.database import create_engine, create_session_factory, session_scope
 from yamm.shared.jobs import Job, JobRunner, JobStatus
 from yamm.shared.logging import configure_logging
-from yamm.shared.media_api import MediaSettings, create_media_router
+from yamm.shared.media_api import MediaSettings, allowed_path, create_media_router
 from yamm.shared.thumbnails import get_thumbnail
 
 FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
@@ -77,6 +96,8 @@ class AppState:
         self.engine = create_engine(settings.database)
         self.session_factory = create_session_factory(self.engine)
         self.jobs = JobRunner()
+        #: separate queue so a long upscale run never delays a Darktable sync
+        self.upscale_jobs = JobRunner()
 
 
 def get_state(request: Request) -> AppState:
@@ -110,7 +131,28 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def _image_out(image: CatalogImage, tags: ImageTags) -> CatalogImageOut:
+def _upscale_out(result: UpscaleResult) -> UpscaleOut:
+    return UpscaleOut(
+        id=result.id,
+        name=Path(result.output_path).name,
+        model=result.model,
+        scale=result.scale,
+        url=f"/api/upscale/results/{result.id}/file",
+    )
+
+
+async def _upscales_by_image(
+    session: AsyncSession, images: list[CatalogImage]
+) -> dict[int, list[UpscaleOut]]:
+    """Return the existing upscaled versions of ``images`` by image id."""
+    found = await upscales_of(session, [i.path for i in images])
+    found = await asyncio.to_thread(existing, found)
+    return {i.id: [_upscale_out(r) for r in found.get(i.path, [])] for i in images}
+
+
+def _image_out(
+    image: CatalogImage, tags: ImageTags, upscales: list[UpscaleOut] | None = None
+) -> CatalogImageOut:
     return CatalogImageOut(
         id=image.id,
         path=image.path,
@@ -124,6 +166,7 @@ def _image_out(image: CatalogImage, tags: ImageTags) -> CatalogImageOut:
         color_labels=list(image.color_labels),
         tags=tags.all,
         user_tags=tags.user,
+        upscales=upscales or [],
     )
 
 
@@ -158,10 +201,13 @@ async def images(
         taken_to=taken_to,
     )
     result = await search_images(session, image_filter, order=order, limit=limit, offset=offset)
+    upscales = await _upscales_by_image(session, result.images)
     return ImagePageOut(
         total=result.total,
         offset=offset,
-        images=[_image_out(i, result.tags.get(i.id, ImageTags())) for i in result.images],
+        images=[
+            _image_out(i, result.tags.get(i.id, ImageTags()), upscales[i.id]) for i in result.images
+        ],
     )
 
 
@@ -317,6 +363,165 @@ async def sync_status(job_id: str, state: StateDep) -> SyncJobOut:
     return _job_out(job)
 
 
+upscale = APIRouter(prefix="/api/upscale", tags=["upscale"])
+
+
+def _upscale_options(settings: UpscalerSettings) -> UpscaleOptionsOut:
+    """Check binary and model (blocking: touches the file system)."""
+    defaults = settings.defaults
+    models = settings.models()
+    reason = None
+    try:
+        resolve_binary(defaults.binary)
+    except UpscaleError as exc:
+        reason = str(exc)
+    if reason is None and models and defaults.model not in models:
+        reason = f"model {defaults.model!r} not found in {defaults.models_dir}"
+    return UpscaleOptionsOut(
+        available=reason is None,
+        reason=reason,
+        models=models or [defaults.model],
+        model=defaults.model,
+        scale=defaults.scale,
+        scales=sorted(SCALES),
+        output_dir=str(settings.output_dir),
+    )
+
+
+def _upscale_job_out(job: Job) -> UpscaleJobOut:
+    batch: UpscaleBatch = job.progress
+    current = batch.current
+    return UpscaleJobOut(
+        id=job.id,
+        status=job.status,
+        error=job.error,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        finished_at=job.finished_at,
+        model=job.params["model"],
+        scale=job.params["scale"],
+        output_dir=job.params["output_dir"],
+        total=len(batch.items),
+        finished=batch.finished,
+        done=batch.count(ItemStatus.DONE),
+        skipped=batch.count(ItemStatus.SKIPPED),
+        failed=batch.count(ItemStatus.FAILED),
+        current=str(current.input_path) if current else None,
+        items=[
+            UpscaleItemOut(
+                input=str(item.input_path),
+                output=str(item.output_path),
+                status=item.status,
+                error=item.error,
+                seconds=item.seconds,
+            )
+            for item in batch.items
+        ],
+    )
+
+
+async def _upscale_inputs(
+    state: AppState, session: AsyncSession, body: UpscaleRequest
+) -> list[Path]:
+    """Resolve catalog ids and media paths to files (404/403 for unknown or foreign ones)."""
+    inputs: list[Path] = []
+    if body.image_ids:
+        rows = await session.execute(
+            select(CatalogImage.id, CatalogImage.path).where(CatalogImage.id.in_(body.image_ids))
+        )
+        by_id = {image_id: Path(path) for image_id, path in rows}
+        if missing := sorted(set(body.image_ids) - set(by_id)):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown images: {missing}")
+        inputs += [by_id[i] for i in body.image_ids]
+    media = state.settings.media
+    inputs += [allowed_path(media, raw, image=True) for raw in body.paths]
+    if not inputs:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "no images given")
+    return inputs
+
+
+@upscale.get("/options")
+async def upscale_options(state: StateDep) -> UpscaleOptionsOut:
+    """Return models, defaults and whether Upscayl can run at all."""
+    return await asyncio.to_thread(_upscale_options, state.settings.upscaler)
+
+
+@upscale.post("", status_code=status.HTTP_202_ACCEPTED)
+async def start_upscale(
+    body: UpscaleRequest, state: StateDep, session: SessionDep
+) -> UpscaleJobOut:
+    """Queue images for upscaling; jobs run one after another, one image at a time."""
+    settings = state.settings.upscaler
+    inputs = await _upscale_inputs(state, session, body)
+    overrides = {k: v for k, v in (("model", body.model), ("scale", body.scale)) if v is not None}
+    if body.model is not None:
+        models = await asyncio.to_thread(settings.models)
+        if models and body.model not in models:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"unknown model {body.model!r}"
+            )
+    try:
+        batch = await asyncio.to_thread(
+            lambda: plan_batch(inputs, settings, overwrite=body.overwrite, **overrides)
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    template = batch.items[0].command
+
+    async def record(item: UpscaleItem) -> None:
+        if item.status is ItemStatus.DONE:
+            async with state.session_factory() as s, s.begin():
+                await record_upscales(s, [item])
+
+    job = state.upscale_jobs.submit(
+        "upscale",
+        {
+            "images": len(batch.items),
+            "model": template.model,
+            "scale": template.scale,
+            "output_dir": str(template.output_path.parent),
+        },
+        lambda: run_batch_async(batch, settings.timeout, on_item=record),
+    )
+    job.progress = batch  # the task starts after this request returns control
+    return _upscale_job_out(job)
+
+
+@upscale.get("")
+async def upscale_jobs(state: StateDep) -> list[UpscaleJobOut]:
+    """Return known upscale jobs, newest first."""
+    return [_upscale_job_out(job) for job in state.upscale_jobs.list()]
+
+
+@upscale.get("/images")
+async def upscales_of_images(
+    session: SessionDep,
+    ids: Annotated[list[int], Query(max_length=1000)] = [],  # noqa: B006
+) -> dict[int, list[UpscaleOut]]:
+    """Return the upscaled versions of catalog images (to refresh marks after a job)."""
+    images = list(
+        (await session.scalars(select(CatalogImage).where(CatalogImage.id.in_(ids)))).all()
+    )
+    return await _upscales_by_image(session, images)
+
+
+@upscale.get("/results/{result_id}/file")
+async def upscale_file(result_id: int, session: SessionDep) -> FileResponse:
+    """Return an upscaled image (wherever it was written, e.g. by ``yamm-upscale -o``)."""
+    result = await session.get(UpscaleResult, result_id)
+    if result is None or not await asyncio.to_thread(Path(result.output_path).is_file):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "upscaled file not found")
+    return FileResponse(result.output_path)
+
+
+@upscale.get("/{job_id}")
+async def upscale_job(job_id: str, state: StateDep) -> UpscaleJobOut:
+    """Return one upscale job with per-file progress."""
+    if (job := state.upscale_jobs.get(job_id)) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
+    return _upscale_job_out(job)
+
+
 def create_app(settings: ThumbnailViewerSettings | None = None) -> FastAPI:
     """Create the thumbnail viewer app (API + built frontend, if present)."""
     state = AppState(settings or ThumbnailViewerSettings())
@@ -325,12 +530,14 @@ def create_app(settings: ThumbnailViewerSettings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
         await state.jobs.cancel_all()
+        await state.upscale_jobs.cancel_all()
         await state.engine.dispose()
 
     app = FastAPI(title="YAMM Thumbnail Viewer", lifespan=lifespan)
     app.state.yamm = state
     app.include_router(api)
     app.include_router(catalog)
+    app.include_router(upscale)
     app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():
         app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")

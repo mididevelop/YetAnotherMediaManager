@@ -21,6 +21,7 @@ yamm-duplicates = "yamm.apps.duplicate_viewer.api:run"
 yamm-initdb = "yamm.initdb:main"
 yamm-darktable-info = "yamm.apps.darktable_manager.cli:main"
 yamm-darktable-sync = "yamm.apps.thumbnail_viewer.sync:main"
+yamm-upscale = "yamm.apps.upscaler.cli:run"
 
 [project.optional-dependencies]
 ml = [
