@@ -6,6 +6,7 @@ import type {
   ImagePage,
   SyncJob,
   Tag,
+  MaintenanceJob,
   TaggingResult,
   Upscale,
   UpscaleJob,
@@ -21,6 +22,7 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   params.set("min_rating", String(filters.minRating));
   params.set("rejected", String(filters.rejected));
   params.set("order", filters.order);
+  params.set("missing", filters.missing);
   if (filters.folder) params.set("folder", filters.folder);
   params.set("offset", String(offset));
   params.set("limit", String(limit));
@@ -46,6 +48,17 @@ export const catalogApi = {
       body: JSON.stringify({ image_ids: imageIds, add, remove }),
     }),
 };
+
+export const maintenanceApi = {
+  start: (thumbnails = true) =>
+    request<MaintenanceJob>("/api/catalog/maintenance", {
+      method: "POST",
+      body: JSON.stringify({ thumbnails }),
+    }),
+  latest: () => request<MaintenanceJob | null>("/api/catalog/maintenance"),
+};
+
+export const MISSING_LIST_URL = "/api/catalog/missing.txt";
 
 export const upscaleApi = {
   options: () => request<UpscaleOptions>("/api/upscale/options"),

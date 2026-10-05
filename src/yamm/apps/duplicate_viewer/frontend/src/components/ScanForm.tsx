@@ -1,19 +1,19 @@
 import { useState, type FormEvent } from "react";
 
 interface Props {
-  /** Folder chosen in the directory picker. */
-  folder: string | null;
+  /** Description of the chosen source (folder or catalog selection), `null` if none. */
+  source: string | null;
   busy: boolean;
-  onScan: (folder: string, recursive: boolean, minSimilarity: number) => void;
+  onScan: (recursive: boolean, minSimilarity: number) => void;
 }
 
-export function ScanForm({ folder, busy, onScan }: Props) {
+export function ScanForm({ source, busy, onScan }: Props) {
   const [recursive, setRecursive] = useState(true);
   const [similarity, setSimilarity] = useState(0.95);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (folder) onScan(folder, recursive, similarity);
+    if (source) onScan(recursive, similarity);
   }
 
   return (
@@ -22,10 +22,10 @@ export function ScanForm({ folder, busy, onScan }: Props) {
       className="flex flex-wrap items-end gap-4 rounded-xl border border-neutral-800 bg-neutral-900 p-4"
     >
       <div className="flex min-w-72 flex-1 flex-col gap-1 text-sm">
-        <span className="text-neutral-400">Ordner</span>
-        {folder ? (
-          <span className="truncate rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono" title={folder}>
-            {folder}
+        <span className="text-neutral-400">Quelle</span>
+        {source ? (
+          <span className="truncate rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono" title={source}>
+            {source}
           </span>
         ) : (
           <span className="rounded-lg border border-dashed border-neutral-700 px-3 py-2 text-neutral-500">
@@ -61,7 +61,7 @@ export function ScanForm({ folder, busy, onScan }: Props) {
 
       <button
         type="submit"
-        disabled={busy || !folder}
+        disabled={busy || !source}
         className="rounded-lg bg-sky-600 px-5 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
       >
         {busy ? "Scan läuft …" : "Scannen"}

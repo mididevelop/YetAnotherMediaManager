@@ -8,6 +8,7 @@ does not import torch unless the folder functions (method C) are used.
 import asyncio
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,9 +17,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_viewer.models import ImageEmbedding
+from yamm.shared.logging import get_logger
 
 if TYPE_CHECKING:
     from imagededup.methods import CNN
+
+log = get_logger(__name__)
 
 DEFAULT_MAX_DISTANCE = 0.05  # cosine distance; equals imagededup similarity 0.95
 _UPSERT_CHUNK = 1000
@@ -228,3 +232,81 @@ async def scan_and_index(
         num_sim_workers=1,
     )
     return len(encodings), _to_matches(root, result)
+
+
+# --- Method C on a file list (e.g. catalog filter): reuse stored embeddings ---------------
+
+_LOOKUP_CHUNK = 5000
+
+
+async def stored_embeddings(
+    session: AsyncSession, files: Sequence[Path], model_name: str
+) -> dict[Path, tuple[list[float], datetime]]:
+    """Return the stored embeddings (and their time) of ``files`` for ``model_name``."""
+    found: dict[Path, tuple[list[float], datetime]] = {}
+    keys = [str(f) for f in files]
+    for start in range(0, len(keys), _LOOKUP_CHUNK):
+        rows = await session.execute(
+            select(ImageEmbedding.file_path, ImageEmbedding.embedding, ImageEmbedding.updated_at)
+            .where(ImageEmbedding.file_path.in_(keys[start : start + _LOOKUP_CHUNK]))
+            .where(ImageEmbedding.model_name == model_name)
+        )
+        found.update({Path(path): (list(vec), updated) for path, vec, updated in rows})
+    return found
+
+
+def _outdated(files: Sequence[Path], stored: Mapping[Path, tuple[object, datetime]]) -> list[Path]:
+    """Files without an embedding or changed after it was computed (blocking: stats)."""
+    todo = []
+    for file in files:
+        entry = stored.get(file)
+        if entry is None or file.stat().st_mtime > entry[1].timestamp():
+            todo.append(file)
+    return todo
+
+
+def _encode_files(cnn: CNN, files: Sequence[Path]) -> dict[Path, list[float]]:
+    """Encode single files; unreadable ones are logged and skipped (blocking)."""
+    from yamm.apps.duplicate_viewer.features import to_vector
+
+    encoded = {}
+    for file in files:
+        try:
+            encoded[file] = to_vector(cnn.encode_image(image_file=file))
+        except (OSError, ValueError) as exc:
+            log.warning("cannot encode %s: %s", file, exc)
+    return encoded
+
+
+async def scan_files(
+    session: AsyncSession,
+    cnn: CNN,
+    files: Sequence[Path],
+    *,
+    min_similarity: float = 1 - DEFAULT_MAX_DISTANCE,
+) -> tuple[int, int, ScanResult]:
+    """Find duplicates among ``files``; only new or changed files are encoded.
+
+    Returns ``(images compared, images newly encoded, matches)``.
+    """
+    import numpy as np
+
+    from yamm.apps.duplicate_viewer.features import MODEL_NAME
+
+    stored = await stored_embeddings(session, files, MODEL_NAME)
+    todo = await asyncio.to_thread(_outdated, files, stored)
+    encoded = await asyncio.to_thread(_encode_files, cnn, todo)
+    await upsert_embeddings(session, encoded, MODEL_NAME)
+
+    vectors = {path: vec for path, (vec, _) in stored.items()} | encoded
+    if len(vectors) < 2:
+        return len(vectors), len(encoded), {}
+    encoding_map = {str(p): np.asarray(v, dtype=np.float32) for p, v in vectors.items()}
+    result = await asyncio.to_thread(
+        cnn.find_duplicates,
+        encoding_map=encoding_map,
+        min_similarity_threshold=min_similarity,
+        scores=True,
+        num_sim_workers=1,
+    )
+    return len(vectors), len(encoded), _to_matches(Path("/"), result)

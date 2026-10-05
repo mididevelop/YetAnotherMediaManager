@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import UnidentifiedImageError
 from sqlalchemy import select
@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.thumbnail_viewer.catalog import (
     ImageFilter,
     ImageTags,
+    MissingMode,
     SortOrder,
     catalog_stats,
     folder_counts,
@@ -34,6 +35,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
     tag_tree,
     tags_of_images,
 )
+from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.schemas import (
     CatalogImageOut,
@@ -41,6 +43,8 @@ from yamm.apps.thumbnail_viewer.schemas import (
     FolderOut,
     ImagePageOut,
     ImageTagsOut,
+    MaintenanceJobOut,
+    MaintenanceRequest,
     SyncJobOut,
     TagCreate,
     TaggingRequest,
@@ -167,6 +171,8 @@ def _image_out(
         tags=tags.all,
         user_tags=tags.user,
         upscales=upscales or [],
+        missing=image.missing,
+        source_path=image.source_path,
     )
 
 
@@ -183,6 +189,7 @@ async def images(
     recursive: bool = False,
     taken_from: datetime | None = None,
     taken_to: datetime | None = None,
+    missing: MissingMode = MissingMode.HIDE,
     order: SortOrder = SortOrder.TAKEN_DESC,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -199,6 +206,7 @@ async def images(
         recursive=recursive,
         taken_from=taken_from,
         taken_to=taken_to,
+        missing=missing,
     )
     result = await search_images(session, image_filter, order=order, limit=limit, offset=offset)
     upscales = await _upscales_by_image(session, result.images)
@@ -294,7 +302,20 @@ async def stats(state: StateDep, session: SessionDep) -> CatalogStatsOut:
         tags=s.tags,
         last_synced=s.last_synced,
         darktable_library=str(state.settings.darktable.library),
+        missing=s.missing,
     )
+
+
+@catalog.get("/missing.txt", response_class=PlainTextResponse)
+async def missing_list(session: SessionDep) -> str:
+    """List the Darktable paths of missing images, one per line (to remove them there)."""
+    rows = await session.scalars(
+        select(CatalogImage.source_path)
+        .where(CatalogImage.missing.is_(True))
+        .distinct()
+        .order_by(CatalogImage.source_path)
+    )
+    return "".join(f"{path}\n" for path in rows)
 
 
 async def _catalog_file(session: AsyncSession, image_id: int) -> Path:
@@ -341,18 +362,96 @@ def _job_out(job: Job) -> SyncJobOut:
     )
 
 
+_ACTIVE = {JobStatus.QUEUED, JobStatus.RUNNING}
+
+MAINTENANCE_COUNTERS = (
+    "total",
+    "checked",
+    "missing",
+    "newly_missing",
+    "found_again",
+    "thumbnails_created",
+    "thumbnail_errors",
+    "seconds",
+)
+
+
+def _pending(state: AppState, kind: str) -> Job | None:
+    return next((j for j in state.jobs.list() if j.kind == kind and j.status in _ACTIVE), None)
+
+
+def _maintenance_out(job: Job) -> MaintenanceJobOut:
+    progress: MaintenanceProgress = job.progress
+    return MaintenanceJobOut(
+        id=job.id,
+        status=job.status,
+        error=job.error,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        finished_at=job.finished_at,
+        thumbnails=job.params["thumbnails"],
+        **{k: getattr(progress, k) for k in MAINTENANCE_COUNTERS},
+    )
+
+
+def _queue_maintenance(state: AppState, thumbnails: bool = True) -> Job:
+    """Queue a maintenance run (reusing a queued/running one)."""
+    if (job := _pending(state, "maintenance")) is not None:
+        return job
+    settings = state.settings
+    progress = MaintenanceProgress()
+    job = state.jobs.submit(
+        "maintenance",
+        {"thumbnails": thumbnails},
+        lambda: run_maintenance(
+            state.session_factory,
+            settings.cache_dir,
+            sizes=settings.pregen_sizes if thumbnails else (),
+            workers=settings.maintenance_workers,
+            progress=progress,
+        ),
+    )
+    job.progress = progress
+    return job
+
+
 @catalog.post("/sync", status_code=status.HTTP_202_ACCEPTED)
 async def start_sync(state: StateDep) -> SyncJobOut:
-    """Start a background sync from Darktable (reuses a sync that is already pending)."""
-    for job in state.jobs.list():
-        if job.kind == "darktable-sync" and job.status in {JobStatus.QUEUED, JobStatus.RUNNING}:
-            return _job_out(job)
+    """Start a background sync from Darktable (reuses a sync that is already pending).
+
+    A maintenance run (file check + thumbnails) is queued right behind it.
+    """
+    if (job := _pending(state, "darktable-sync")) is not None:
+        return _job_out(job)
     job = state.jobs.submit(
         "darktable-sync",
         {"library": str(state.settings.darktable.library)},
         lambda: run_sync(state.settings.darktable, state.session_factory),
     )
+    _queue_maintenance(state)
     return _job_out(job)
+
+
+@catalog.post("/maintenance", status_code=status.HTTP_202_ACCEPTED)
+async def start_maintenance(state: StateDep, body: MaintenanceRequest) -> MaintenanceJobOut:
+    """Check all catalog files and pre-generate thumbnails in the background."""
+    return _maintenance_out(_queue_maintenance(state, body.thumbnails))
+
+
+@catalog.get("/maintenance")
+async def latest_maintenance(state: StateDep) -> MaintenanceJobOut | None:
+    """Return the newest maintenance job (``null`` if none ran since the server start)."""
+    job = next((j for j in state.jobs.list() if j.kind == "maintenance"), None)
+    return _maintenance_out(job) if job else None
+
+
+@catalog.get("/maintenance/{job_id}")
+async def maintenance_status(job_id: str, state: StateDep) -> MaintenanceJobOut:
+    """Return one maintenance job."""
+    job = state.jobs.get(job_id)
+    if job is None or job.kind != "maintenance":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
+    return _maintenance_out(job)
 
 
 @catalog.get("/sync/{job_id}")

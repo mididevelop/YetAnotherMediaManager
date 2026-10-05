@@ -35,12 +35,20 @@ export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, on
         className="flex items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
         style={{ height: size }}
       >
-        <img
-          src={catalogThumbnailUrl(image.id, size <= 256 ? 256 : 512)}
-          alt={image.filename}
-          loading="lazy"
-          className="max-h-full max-w-full object-contain"
-        />
+        {image.missing ? (
+          <span className="flex flex-col items-center gap-1 px-3 text-center text-xs text-red-300" title={image.source_path}>
+            <span className="text-2xl">⚠</span>
+            Datei fehlt
+            <span className="break-all text-neutral-500">{image.source_path}</span>
+          </span>
+        ) : (
+          <img
+            src={catalogThumbnailUrl(image.id, size <= 256 ? 256 : 512)}
+            alt={image.filename}
+            loading="lazy"
+            className="max-h-full max-w-full object-contain"
+          />
+        )}
       </button>
       {image.upscales.length > 0 && (
         <a

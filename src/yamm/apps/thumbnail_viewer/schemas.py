@@ -36,6 +36,10 @@ class CatalogImageOut(BaseModel):
     user_tags: list[str]
     #: upscaled versions whose files still exist, newest first
     upscales: list[UpscaleOut] = Field(default_factory=list)
+    #: the file was not found by the last check
+    missing: bool = False
+    #: path as stored in Darktable (e.g. ``C:\\...``), to remove the image there
+    source_path: str = ""
 
 
 class ImagePageOut(BaseModel):
@@ -74,6 +78,7 @@ class CatalogStatsOut(BaseModel):
     tags: int
     last_synced: datetime | None
     darktable_library: str
+    missing: int = 0
 
 
 class SyncJobOut(BaseModel):
@@ -172,3 +177,29 @@ class UpscaleJobOut(BaseModel):
     failed: int
     current: str | None
     items: list[UpscaleItemOut]
+
+
+class MaintenanceRequest(BaseModel):
+    """Options of a maintenance run."""
+
+    thumbnails: bool = True
+
+
+class MaintenanceJobOut(BaseModel):
+    """A maintenance job: file check plus thumbnail pre-generation."""
+
+    id: str
+    status: JobStatus
+    error: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    thumbnails: bool
+    total: int
+    checked: int
+    missing: int
+    newly_missing: int
+    found_again: int
+    thumbnails_created: int
+    thumbnail_errors: int
+    seconds: float

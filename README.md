@@ -169,3 +169,27 @@ case-insensitively, so you can nest under Darktable tags). Select images (☐, C
 chips on tiles); only they can be renamed/deleted, and only YAMM assignments can be
 removed. A Darktable sync keeps all YAMM tags and assignments, even if Darktable deletes
 or renames a parent tag.
+
+### Missing files and thumbnail pre-generation
+
+Files moved or deleted outside Darktable (e.g. by the duplicate viewer's trash) stay in
+Darktable and therefore in the catalog. The **maintenance job** checks every catalog
+file in a thread pool, sets `catalog_images.missing` (cleared again when a file is back)
+and creates the tile thumbnails in advance, so browsing never waits for Pillow:
+
+* runs automatically after every "Mit Darktable abgleichen", or via "🖼 Prüfen &
+  Vorschaubilder" in the header (progress on the button, result in its tooltip);
+* `uv run yamm-catalog-check [--no-thumbnails] [-w THREADS]` does the same headless;
+* `<ThumbnailViewer> PregenSizes 256` (several sizes allowed) and `MaintenanceWorkers`
+  (default: half the CPUs) configure it.
+
+Missing images are hidden by default; the filter bar offers "fehlende zeigen" / "nur
+fehlende" (tiles show the Darktable path), the header shows "N fehlen" and links
+`/api/catalog/missing.txt`: the Darktable paths, one per line, to remove them there.
+
+### Duplicates within the catalog
+
+The duplicate viewer's **Katalog** tab scans a Darktable folder (or all) and/or tags
+(AND/OR, incl. sub-tags) instead of a file system folder. Embeddings stored by earlier
+scans are reused; only new or changed files are analysed. Catalog files can be viewed
+and trashed even outside `<Media> Root`; trashed files are flagged missing at once.

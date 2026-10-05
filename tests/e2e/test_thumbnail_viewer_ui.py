@@ -209,3 +209,24 @@ def test_upscale_selection_and_open_results(app: Page) -> None:
     expect(app.get_by_role("tab", name="Ordner")).to_have_attribute("aria-selected", "true")
     expect(app.get_by_role("img", name="beach1_x2.png")).to_be_visible()
     expect(app.get_by_text("240 × 160")).to_be_visible()  # 120 × 80 doubled
+
+
+def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
+    beach2 = media_root / "a" / "beach2.png"
+    hidden = beach2.with_name("beach2.moved")
+    beach2.rename(hidden)
+    try:
+        app.get_by_role("button", name="🖼 Prüfen & Vorschaubilder").click()
+        missing = app.get_by_role("button", name="1 fehlen")
+        expect(missing).to_be_visible()
+        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))  # hidden by default
+        expect(app.get_by_role("link", name="(Liste)")).to_have_attribute(
+            "href", "/api/catalog/missing.txt"
+        )
+
+        missing.click()  # switches the filter to "nur fehlende"
+        expect(app.get_by_label("Fehlende Dateien")).to_have_value("only")
+        expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+        expect(app.get_by_text("Datei fehlt")).to_be_visible()
+    finally:
+        hidden.rename(beach2)

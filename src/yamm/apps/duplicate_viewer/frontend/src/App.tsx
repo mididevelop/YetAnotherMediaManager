@@ -1,33 +1,58 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DirectoryPicker, fileItems, formatBytes, Lightbox, SidebarLayout, type FileInfo } from "@yamm/ui";
-import { api } from "./api";
+import { api, type ScanSource } from "./api";
+import { CatalogPicker } from "./components/CatalogPicker";
 import { ImageTile } from "./components/ImageTile";
 import { JobBanner } from "./components/JobBanner";
 import { ScanForm } from "./components/ScanForm";
 import { SimilarPanel } from "./components/SimilarPanel";
-import type { Job, ScanResult, Stats } from "./types";
+import type { CatalogScope, Job, ScanResult, Stats } from "./types";
 
 const POLL_MS = 1500;
 const FOLDER_KEY = "yamm.duplicates.folder";
+const MODE_KEY = "yamm.duplicates.mode";
+const SCOPE_KEY = "yamm.duplicates.catalog";
+const EMPTY_SCOPE: CatalogScope = { folder: null, tags: [], match_all: true };
 
-function loadFolder(): string | null {
+type Mode = "folders" | "catalog";
+
+function load(key: string): string | null {
   try {
-    return localStorage.getItem(FOLDER_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function saveFolder(path: string) {
+function store(key: string, value: string) {
   try {
-    localStorage.setItem(FOLDER_KEY, path);
+    localStorage.setItem(key, value);
   } catch {
     // storage unavailable (private mode): selection just isn't remembered
   }
 }
 
+function loadScope(): CatalogScope {
+  try {
+    return { ...EMPTY_SCOPE, ...JSON.parse(load(SCOPE_KEY) ?? "{}") };
+  } catch {
+    return EMPTY_SCOPE;
+  }
+}
+
+function describeScope(scope: CatalogScope): string {
+  const folder = scope.folder ?? "alle Ordner";
+  const tags = scope.tags.length ? ` · Tags: ${scope.tags.join(scope.match_all ? " + " : " | ")}` : "";
+  return `Katalog: ${folder}${tags}`;
+}
+
+const tabClass = (active: boolean) =>
+  `flex-1 py-2.5 text-sm font-medium ${active ? "border-b-2 border-sky-500 text-white" : "text-neutral-400 hover:text-neutral-200"}`;
+
 export default function App() {
-  const [folder, setFolder] = useState<string | null>(loadFolder);
+  const [folder, setFolder] = useState<string | null>(() => load(FOLDER_KEY));
+  const [mode, setMode] = useState<Mode>(() => (load(MODE_KEY) === "catalog" ? "catalog" : "folders"));
+  const [scope, setScope] = useState<CatalogScope>(loadScope);
   const [stats, setStats] = useState<Stats | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -84,15 +109,29 @@ export default function App() {
 
   function selectFolder(path: string) {
     setFolder(path);
-    saveFolder(path);
+    store(FOLDER_KEY, path);
   }
 
-  function startScan(folder: string, recursive: boolean, similarity: number) {
+  function changeMode(next: Mode) {
+    setMode(next);
+    store(MODE_KEY, next);
+  }
+
+  function changeScope(next: CatalogScope) {
+    setScope(next);
+    store(SCOPE_KEY, JSON.stringify(next));
+  }
+
+  const source: ScanSource | null = mode === "catalog" ? { catalog: scope } : folder ? { folder } : null;
+  const sourceLabel = mode === "catalog" ? describeScope(scope) : folder;
+
+  function startScan(recursive: boolean, similarity: number) {
+    if (!source) return;
     setError(null);
     setMessage(null);
     setMinSimilarity(similarity);
     api
-      .scan(folder, recursive, similarity)
+      .scan(source, recursive, similarity)
       .then(setJob)
       .catch((e: Error) => setError(e.message));
   }
@@ -139,7 +178,25 @@ export default function App() {
   }
 
   return (
-    <SidebarLayout sidebar={<DirectoryPicker selected={folder} onSelect={selectFolder} />}>
+    <SidebarLayout
+      sidebar={
+        <>
+          <div className="flex border-b border-neutral-800" role="tablist">
+            <button type="button" role="tab" aria-selected={mode === "folders"} className={tabClass(mode === "folders")} onClick={() => changeMode("folders")}>
+              Ordner
+            </button>
+            <button type="button" role="tab" aria-selected={mode === "catalog"} className={tabClass(mode === "catalog")} onClick={() => changeMode("catalog")}>
+              Katalog
+            </button>
+          </div>
+          {mode === "folders" ? (
+            <DirectoryPicker selected={folder} onSelect={selectFolder} />
+          ) : (
+            <CatalogPicker scope={scope} onChange={changeScope} />
+          )}
+        </>
+      }
+    >
       <header className="sticky top-0 z-30 border-b border-neutral-800 bg-neutral-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-screen-2xl flex-col gap-3 px-6 py-4">
           <div className="flex items-baseline gap-4">
@@ -150,7 +207,7 @@ export default function App() {
               </span>
             )}
           </div>
-          <ScanForm folder={folder} busy={busy} onScan={startScan} />
+          <ScanForm source={sourceLabel} busy={busy} onScan={startScan} />
           {job && <JobBanner job={job} />}
           {error && (
             <div className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">
@@ -161,7 +218,9 @@ export default function App() {
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span className="text-neutral-300">
                 <strong>{result.groups.length}</strong> Gruppen · {allFiles.length} Dateien ·{" "}
-                {result.image_count} Bilder gescannt in <span className="font-mono">{result.folder}</span>
+                {result.image_count} Bilder gescannt
+                {result.encoded !== null && ` (${result.encoded} neu analysiert)`} in{" "}
+                <span className="font-mono">{result.folder}</span>
               </span>
               {message && <span className="text-emerald-400">{message}</span>}
               <div className="ml-auto flex gap-2">
@@ -201,7 +260,7 @@ export default function App() {
         )}
         {!result && !busy && (
           <p className="py-16 text-center text-neutral-500">
-            Links einen Ordner wählen und scannen – Bilder werden mit ResNet-50 analysiert und in der Datenbank gespeichert.
+            Links einen Ordner oder im Tab „Katalog“ Darktable-Ordner und Tags wählen und scannen – Bilder werden mit ResNet-50 analysiert, bereits gespeicherte Analysen werden wiederverwendet.
           </p>
         )}
         {result?.groups.map((group, g) => (

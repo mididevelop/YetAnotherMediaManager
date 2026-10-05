@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse
 from PIL import UnidentifiedImageError
 from pydantic import BaseModel
 
+from yamm.shared.files import is_image
 from yamm.shared.media import (
     FileInfo,
     PathNotAllowedError,
@@ -31,10 +32,15 @@ from yamm.shared.thumbnails import get_thumbnail
 
 @dataclass(frozen=True, slots=True)
 class MediaSettings:
-    """Folders a media app may access and where it caches thumbnails."""
+    """Folders a media app may access and where it caches thumbnails.
+
+    ``file_dirs`` are further folders (exact paths, e.g. the catalog's Darktable folders)
+    whose *files* may be served, without being listed or browsable like ``roots``.
+    """
 
     roots: tuple[Path, ...]
     cache_dir: Path
+    file_dirs: frozenset[str] = frozenset()
 
 
 class DirOut(BaseModel):
@@ -76,6 +82,12 @@ def allowed_path(media: MediaSettings, raw: str, *, image: bool = False) -> Path
             return resolve_image(raw, media.roots)
         return resolve_allowed(raw, media.roots)
     except PathNotAllowedError as exc:
+        candidate = Path(raw)
+        # exact folder match on the unresolved path: "..", "~" or relative paths never match
+        if image and candidate.is_absolute() and str(candidate.parent) in media.file_dirs:
+            if candidate.is_file() and is_image(candidate):
+                return candidate
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no image file: {raw}") from exc
         raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc

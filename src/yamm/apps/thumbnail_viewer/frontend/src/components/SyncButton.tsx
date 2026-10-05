@@ -5,12 +5,14 @@ import type { CatalogStats, SyncJob } from "../types";
 interface Props {
   stats: CatalogStats | null;
   onSynced: () => void;
+  /** Called after a sync was queued (it queues a maintenance run as well). */
+  onStarted?: () => void;
 }
 
 const timeFormat = new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short" });
 
 /** Starts a Darktable → catalog sync and polls it until it finishes. */
-export function SyncButton({ stats, onSynced }: Props) {
+export function SyncButton({ stats, onSynced, onStarted }: Props) {
   const [job, setJob] = useState<SyncJob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const running = job?.status === "queued" || job?.status === "running";
@@ -32,7 +34,13 @@ export function SyncButton({ stats, onSynced }: Props) {
 
   function start() {
     setError(null);
-    catalogApi.startSync().then(setJob).catch((e: Error) => setError(e.message));
+    catalogApi
+      .startSync()
+      .then((next) => {
+        setJob(next);
+        onStarted?.();
+      })
+      .catch((e: Error) => setError(e.message));
   }
 
   return (

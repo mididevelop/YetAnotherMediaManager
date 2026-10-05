@@ -22,6 +22,7 @@ yamm-initdb = "yamm.initdb:main"
 yamm-darktable-info = "yamm.apps.darktable_manager.cli:main"
 yamm-darktable-sync = "yamm.apps.thumbnail_viewer.sync:main"
 yamm-upscale = "yamm.apps.upscaler.cli:run"
+yamm-catalog-check = "yamm.apps.thumbnail_viewer.maintenance:main"
 
 [project.optional-dependencies]
 ml = [

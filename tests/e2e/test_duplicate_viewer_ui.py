@@ -8,11 +8,17 @@ import pytest
 from fastapi import FastAPI
 from PIL import Image
 from playwright.sync_api import Page, expect
+from sqlalchemy import select
 
-from tests.e2e.conftest import LiveServer, require_frontend
+from tests.e2e.conftest import LiveServer, require_frontend, run_async
+from tests.e2e.test_thumbnail_viewer_ui import _reset_catalog
+from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
+from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.duplicate_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.duplicate_viewer.settings import DuplicateViewerSettings
-from yamm.shared.database import DatabaseSettings
+from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.sync import DarktableData
+from yamm.shared.database import DatabaseSettings, create_engine
 
 pytest.importorskip("numpy")
 
@@ -69,3 +75,62 @@ def test_scan_and_trash_duplicates(page: Page, server: LiveServer, media_root: P
     expect(page.get_by_text("Keine Duplikate gefunden.")).to_be_visible()
     assert not (media_root / "sub" / "a2.png").exists()
     assert (media_root / "a1.png").exists()
+
+
+def test_scan_catalog_selection_and_trash_marks_missing(
+    page: Page, server: LiveServer, media_root: Path, e2e_database: DatabaseSettings
+) -> None:
+    files = {1: media_root / "a1.png", 2: media_root / "sub" / "a2.png", 3: media_root / "b1.png"}
+    images = [
+        DtImage(
+            id=dt_id,
+            film_id=1,
+            filename=path.name,
+            version=0,
+            source_path=str(path),
+            local_path=path,
+            width=None,
+            height=None,
+            taken_at=None,
+            imported_at=None,
+            changed_at=None,
+            rating=0,
+            rejected=False,
+            color_labels=(),
+        )
+        for dt_id, path in files.items()
+    ]
+    tags = complete_hierarchy([DtTag(1, "Farben|rot")])
+    data = DarktableData(images, tags, [ImageTag(1, 1), ImageTag(2, 1)])
+    run_async(_reset_catalog(e2e_database, data))
+
+    page.goto(server.url)
+    page.get_by_role("tab", name="Katalog").click()
+    catalog = page.get_by_role("navigation", name="Katalog")
+    catalog.get_by_role("checkbox").first.check()  # Farben (incl. Farben|rot)
+    expect(page.get_by_text("Katalog: alle Ordner · Tags: Farben")).to_be_visible()
+
+    page.get_by_role("button", name="Scannen").click()
+    summary = page.get_by_text(re.compile(r"1 Gruppen · 2 Dateien · 2 Bilder gescannt"))
+    expect(summary).to_be_visible(timeout=30_000)
+    expect(page.get_by_text("(2 neu analysiert)")).to_be_visible()
+
+    page.get_by_role("button", name="Alle außer bester markieren").click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name=re.compile(r"^1 in Papierkorb")).click()
+    expect(page.get_by_text("1 Datei(en) verschoben.")).to_be_visible()
+
+    assert run_async(_missing_names(e2e_database)) == ["a2.png"]
+    run_async(_reset_catalog(e2e_database, DarktableData([], [], [])))
+
+
+async def _missing_names(db: DatabaseSettings) -> list[str]:
+    engine = create_engine(db)
+    try:
+        async with engine.connect() as conn:
+            rows = await conn.execute(
+                select(CatalogImage.filename).where(CatalogImage.missing.is_(True))
+            )
+            return sorted(rows.scalars())
+    finally:
+        await engine.dispose()

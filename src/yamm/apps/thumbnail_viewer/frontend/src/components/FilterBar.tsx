@@ -1,4 +1,4 @@
-import type { Filters, SortOrder } from "../types";
+import type { Filters, MissingMode, SortOrder } from "../types";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
 
@@ -15,12 +15,23 @@ const ORDERS: { value: SortOrder; label: string }[] = [
   { value: "name", label: "Ordner / Name" },
 ];
 
+const MISSING: { value: MissingMode; label: string }[] = [
+  { value: "hide", label: "fehlende ausblenden" },
+  { value: "show", label: "fehlende zeigen" },
+  { value: "only", label: "nur fehlende" },
+];
+
 const toggleButton = (active: boolean) =>
   `rounded-md border px-2 py-1 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
 
 export function FilterBar({ filters, onChange, onReset }: Props) {
   const active =
-    filters.tags.length > 0 || filters.minRating > 0 || filters.colors.length > 0 || filters.rejected || filters.folder;
+    filters.tags.length > 0 ||
+    filters.minRating > 0 ||
+    filters.colors.length > 0 ||
+    filters.rejected ||
+    filters.folder ||
+    filters.missing !== "hide";
 
   return (
     <div className="flex flex-col gap-2">
@@ -72,6 +83,20 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
         >
           abgelehnte zeigen
         </button>
+
+        <select
+          value={filters.missing}
+          onChange={(e) => onChange({ missing: e.target.value as MissingMode })}
+          className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.missing === "hide" ? "border-neutral-700" : "border-red-700 text-red-200"}`}
+          aria-label="Fehlende Dateien"
+          title="Bilder, deren Datei bei der letzten Prüfung nicht gefunden wurde"
+        >
+          {MISSING.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
 
         <select
           value={filters.order}

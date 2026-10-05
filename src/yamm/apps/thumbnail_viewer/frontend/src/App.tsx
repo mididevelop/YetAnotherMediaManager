@@ -1,10 +1,11 @@
 import { DirectoryPicker, SidebarLayout } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
-import { catalogApi, upscaleApi } from "./api";
+import { catalogApi, MISSING_LIST_URL, upscaleApi } from "./api";
 import { CatalogSidebar } from "./components/CatalogSidebar";
 import { CatalogView } from "./components/CatalogView";
 import { FilterBar } from "./components/FilterBar";
 import { FolderView } from "./components/FolderView";
+import { MaintenanceButton } from "./components/MaintenanceButton";
 import { SyncButton } from "./components/SyncButton";
 import { UpscaleQueue } from "./components/UpscaleQueue";
 import { load, loadValue, save } from "./storage";
@@ -35,6 +36,7 @@ export default function App() {
   const [upscaleOptions, setUpscaleOptions] = useState<UpscaleOptions | null>(null);
   const [upscaleKey, setUpscaleKey] = useState(0);
   const [upscaleDoneKey, setUpscaleDoneKey] = useState(0);
+  const [maintenanceKey, setMaintenanceKey] = useState(0);
   const onUpscaleItemsDone = useCallback(() => setUpscaleDoneKey((k) => k + 1), []);
 
   const loadCatalogMeta = useCallback(() => {
@@ -54,6 +56,12 @@ export default function App() {
   }, []);
 
   const onSynced = useCallback(() => {
+    loadCatalogMeta();
+    setReloadKey((k) => k + 1);
+    setMaintenanceKey((k) => k + 1); // the sync queued a maintenance run
+  }, [loadCatalogMeta]);
+
+  const onMaintenanceChanged = useCallback(() => {
     loadCatalogMeta();
     setReloadKey((k) => k + 1);
   }, [loadCatalogMeta]);
@@ -166,6 +174,28 @@ export default function App() {
           {mode === "catalog" && stats && (
             <span className="text-sm text-neutral-400">
               {stats.images.toLocaleString("de-DE")} Bilder · {stats.tags} Tags
+              {stats.missing > 0 && (
+                <>
+                  {" · "}
+                  <button
+                    type="button"
+                    onClick={() => updateFilters({ missing: "only" })}
+                    className="text-red-300 hover:text-red-200"
+                    title="Fehlende Bilder anzeigen"
+                  >
+                    {stats.missing.toLocaleString("de-DE")} fehlen
+                  </button>{" "}
+                  <a
+                    href={MISSING_LIST_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-neutral-500 hover:text-neutral-300"
+                    title="Darktable-Pfade der fehlenden Bilder (zum Entfernen in Darktable)"
+                  >
+                    (Liste)
+                  </a>
+                </>
+              )}
             </span>
           )}
           <label className="ml-auto flex items-center gap-2 text-sm text-neutral-400">
@@ -184,7 +214,12 @@ export default function App() {
             />
           </label>
           <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
-          {mode === "catalog" && <SyncButton stats={stats} onSynced={onSynced} />}
+          {mode === "catalog" && (
+            <MaintenanceButton refreshKey={maintenanceKey} onChanged={onMaintenanceChanged} />
+          )}
+          {mode === "catalog" && (
+            <SyncButton stats={stats} onSynced={onSynced} onStarted={() => setMaintenanceKey((k) => k + 1)} />
+          )}
         </div>
         {mode === "catalog" && (
           <FilterBar filters={filters} onChange={updateFilters} onReset={() => updateFilters(DEFAULT_FILTERS)} />

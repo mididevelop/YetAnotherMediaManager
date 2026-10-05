@@ -14,6 +14,10 @@ export interface CatalogImage {
   user_tags: string[];
   /** Upscaled versions (newest first) whose files still exist. */
   upscales: Upscale[];
+  /** The file was not found by the last check (moved/deleted). */
+  missing: boolean;
+  /** Path as stored in Darktable. */
+  source_path: string;
 }
 
 export interface Upscale {
@@ -59,7 +63,28 @@ export interface CatalogStats {
   tags: number;
   last_synced: string | null;
   darktable_library: string;
+  missing: number;
 }
+
+export interface MaintenanceJob {
+  id: string;
+  status: "queued" | "running" | "done" | "failed";
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  thumbnails: boolean;
+  total: number;
+  checked: number;
+  missing: number;
+  newly_missing: number;
+  found_again: number;
+  thumbnails_created: number;
+  thumbnail_errors: number;
+  seconds: number;
+}
+
+export type MissingMode = "hide" | "show" | "only";
 
 export interface SyncJob {
   id: string;
@@ -118,6 +143,7 @@ export interface Filters {
   colors: number[];
   folder: string | null;
   order: SortOrder;
+  missing: MissingMode;
 }
 
 export const DEFAULT_FILTERS: Filters = {
@@ -129,4 +155,5 @@ export const DEFAULT_FILTERS: Filters = {
   colors: [],
   folder: null,
   order: "taken_desc",
+  missing: "hide",
 };

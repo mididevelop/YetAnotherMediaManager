@@ -6,12 +6,13 @@ tag closure: with ``match_all`` an image must hit *every* requested tag (``Beach
 """
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 
-from sqlalchemy import Select, distinct, func, or_, select
+from sqlalchemy import Select, distinct, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -33,6 +34,14 @@ class SortOrder(StrEnum):
     NAME = "name"
 
 
+class MissingMode(StrEnum):
+    """How images whose file is gone are treated."""
+
+    HIDE = "hide"
+    SHOW = "show"
+    ONLY = "only"
+
+
 @dataclass(frozen=True, slots=True)
 class ImageFilter:
     """Filter criteria; empty fields do not restrict the result."""
@@ -47,6 +56,7 @@ class ImageFilter:
     recursive: bool = False
     taken_from: datetime | None = None
     taken_to: datetime | None = None
+    missing: MissingMode = MissingMode.HIDE
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +123,10 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.id.in_(matched))
     if f.min_rating:
         stmt = stmt.where(CatalogImage.rating >= f.min_rating)
+    if f.missing is MissingMode.HIDE:
+        stmt = stmt.where(CatalogImage.missing.is_(False))
+    elif f.missing is MissingMode.ONLY:
+        stmt = stmt.where(CatalogImage.missing.is_(True))
     if not f.include_rejected:
         stmt = stmt.where(CatalogImage.rejected.is_(False))
     if f.color_labels:
@@ -168,6 +182,33 @@ async def search_images(
     )
     tags = await tags_of_images(session, [i.id for i in images]) if with_tags else {}
     return SearchResult(images=images, total=total, tags=tags)
+
+
+async def image_paths(session: AsyncSession, f: ImageFilter) -> list[Path]:
+    """Return the files of *all* images matching ``f`` (no paging), sorted by path."""
+    tag_ids: list[int] = []
+    if f.tags:
+        resolved = await _tag_ids(session, f.tags)
+        if resolved is None:
+            return []
+        tag_ids = resolved
+    stmt = _apply_filters(select(CatalogImage.path).distinct(), f, tag_ids)
+    return [Path(p) for p in (await session.scalars(stmt.order_by(CatalogImage.path))).all()]
+
+
+async def mark_missing(
+    session: AsyncSession, paths: Iterable[Path | str], missing: bool = True
+) -> int:
+    """Set the ``missing`` flag of the catalog images stored at ``paths``."""
+    wanted = sorted({str(p) for p in paths})
+    if not wanted:
+        return 0
+    result = await session.execute(
+        update(CatalogImage)
+        .where(CatalogImage.path.in_(wanted), CatalogImage.missing.is_not(missing))
+        .values(missing=missing)
+    )
+    return result.rowcount or 0
 
 
 async def tags_of_images(session: AsyncSession, image_ids: Sequence[int]) -> dict[int, ImageTags]:
@@ -242,12 +283,14 @@ class CatalogStats:
     images: int
     tags: int
     last_synced: datetime | None
+    missing: int = 0
 
 
 async def folder_counts(session: AsyncSession) -> list[FolderCount]:
-    """Return all folders with their image counts, sorted by path."""
+    """Return all folders with their counts of present images, sorted by path."""
     rows = await session.execute(
         select(CatalogImage.folder, func.count())
+        .where(CatalogImage.missing.is_(False))
         .group_by(CatalogImage.folder)
         .order_by(CatalogImage.folder)
     )
@@ -256,11 +299,17 @@ async def folder_counts(session: AsyncSession) -> list[FolderCount]:
 
 async def catalog_stats(session: AsyncSession) -> CatalogStats:
     """Return counts and the time of the last sync."""
-    images, last = (
-        await session.execute(select(func.count(), func.max(CatalogImage.synced_at)))
+    images, last, missing = (
+        await session.execute(
+            select(
+                func.count(),
+                func.max(CatalogImage.synced_at),
+                func.count().filter(CatalogImage.missing),
+            )
+        )
     ).one()
     tags = await session.scalar(select(func.count()).select_from(CatalogTag)) or 0
-    return CatalogStats(images=images, tags=tags, last_synced=last)
+    return CatalogStats(images=images, tags=tags, last_synced=last, missing=missing)
 
 
 async def get_image(session: AsyncSession, image_id: int) -> CatalogImage | None:

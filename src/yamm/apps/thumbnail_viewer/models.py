@@ -68,6 +68,8 @@ class CatalogImage(Base):
     rating: Mapped[int] = mapped_column(SmallInteger, default=0)
     rejected: Mapped[bool] = mapped_column(Boolean, default=False)
     color_labels: Mapped[list[int]] = mapped_column(ARRAY(SmallInteger), default=list)
+    #: the file was not found by the last check (moved/deleted outside Darktable)
+    missing: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     synced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

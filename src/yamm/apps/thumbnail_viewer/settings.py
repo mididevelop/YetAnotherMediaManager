@@ -6,7 +6,7 @@ from typing import Any, Self
 
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.upscaler.settings import UpscalerSettings
-from yamm.shared.config import resolve_path
+from yamm.shared.config import as_list, resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
@@ -23,6 +23,10 @@ class ThumbnailViewerSettings:
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     darktable: DarktableSettings = field(default_factory=DarktableSettings)
     upscaler: UpscalerSettings = field(default_factory=UpscalerSettings)
+    #: thumbnail sizes created in advance by the maintenance job
+    pregen_sizes: tuple[int, ...] = (256,)
+    #: threads of the maintenance job (``None``: half of the CPUs)
+    maintenance_workers: int | None = None
 
     @property
     def media(self) -> MediaSettings:
@@ -40,7 +44,8 @@ class ThumbnailViewerSettings:
         """Build settings from ``<Media>``, ``CacheDir`` and the app sections.
 
         Reads ``<Database>``, ``<Darktable>`` and ``<Upscaler>``; ``<ThumbnailViewer>``
-        provides ``Host``, ``Port`` and optionally its own ``Root``.
+        provides ``Host``, ``Port``, ``PregenSizes``, ``MaintenanceWorkers`` and optionally
+        its own ``Root``.
         """
         defaults = cls()
         section: dict[str, Any] = config.get("ThumbnailViewer", {})
@@ -55,4 +60,11 @@ class ThumbnailViewerSettings:
             database=DatabaseSettings.from_config(config.get("Database", {})),
             darktable=DarktableSettings.from_config(config),
             upscaler=UpscalerSettings.from_config(config),
+            pregen_sizes=tuple(
+                int(size)
+                for value in as_list(section.get("PregenSizes"))
+                for size in str(value).split()
+            )
+            or defaults.pregen_sizes,
+            maintenance_workers=int(w) if (w := section.get("MaintenanceWorkers")) else None,
         )

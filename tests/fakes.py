@@ -14,6 +14,9 @@ class FakeCNN:
         files = sorted(p for p in Path(image_dir).rglob("*.png"))
         return {str(p.relative_to(image_dir)): self._vec(p.name[0]) for p in files}
 
+    def encode_image(self, image_file: Path) -> object:
+        return self._vec(Path(image_file).name[0])
+
     @staticmethod
     def _vec(letter: str) -> object:
         import numpy as np
