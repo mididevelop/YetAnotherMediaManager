@@ -9,6 +9,7 @@
 """
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
@@ -83,7 +84,8 @@ from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
 from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.database import create_engine, create_session_factory, session_scope
-from yamm.shared.jobs import Job, JobRunner, JobStatus
+from yamm.shared.job_store import SqlJobStore
+from yamm.shared.jobs import ACTIVE, Job, JobRunner, Work
 from yamm.shared.logging import configure_logging
 from yamm.shared.media_api import MediaSettings, allowed_path, create_media_router
 from yamm.shared.thumbnails import get_thumbnail
@@ -99,9 +101,10 @@ class AppState:
         self.settings = settings
         self.engine = create_engine(settings.database)
         self.session_factory = create_session_factory(self.engine)
-        self.jobs = JobRunner()
+        store = SqlJobStore(self.session_factory, "thumbnail_viewer")
+        self.jobs = JobRunner(store=store)
         #: separate queue so a long upscale run never delays a Darktable sync
-        self.upscale_jobs = JobRunner()
+        self.upscale_jobs = JobRunner(store=store)
 
 
 def get_state(request: Request) -> AppState:
@@ -351,6 +354,10 @@ async def catalog_file(image_id: int, session: SessionDep) -> FileResponse:
     return FileResponse(await _catalog_file(session, image_id))
 
 
+# Job outputs are built from JSON snapshots, so live jobs and jobs restored from the
+# database after a restart look the same.
+
+
 def _job_out(job: Job) -> SyncJobOut:
     return SyncJobOut(
         id=job.id,
@@ -358,11 +365,9 @@ def _job_out(job: Job) -> SyncJobOut:
         error=job.error,
         created_at=job.created_at,
         finished_at=job.finished_at,
-        result=asdict(job.result) if job.result is not None else None,
+        result=job.snapshot()[1],
     )
 
-
-_ACTIVE = {JobStatus.QUEUED, JobStatus.RUNNING}
 
 MAINTENANCE_COUNTERS = (
     "total",
@@ -377,11 +382,11 @@ MAINTENANCE_COUNTERS = (
 
 
 def _pending(state: AppState, kind: str) -> Job | None:
-    return next((j for j in state.jobs.list() if j.kind == kind and j.status in _ACTIVE), None)
+    return next((j for j in state.jobs.list() if j.kind == kind and j.status in ACTIVE), None)
 
 
 def _maintenance_out(job: Job) -> MaintenanceJobOut:
-    progress: MaintenanceProgress = job.progress
+    progress = job.snapshot()[0] or {}
     return MaintenanceJobOut(
         id=job.id,
         status=job.status,
@@ -390,29 +395,42 @@ def _maintenance_out(job: Job) -> MaintenanceJobOut:
         started_at=job.started_at,
         finished_at=job.finished_at,
         thumbnails=job.params["thumbnails"],
-        **{k: getattr(progress, k) for k in MAINTENANCE_COUNTERS},
+        **{k: progress.get(k, 0) for k in MAINTENANCE_COUNTERS},
     )
+
+
+def _maintenance_work(state: AppState, thumbnails: bool, progress: MaintenanceProgress) -> Work:
+    settings = state.settings
+    return lambda: run_maintenance(
+        state.session_factory,
+        settings.cache_dir,
+        sizes=settings.pregen_sizes if thumbnails else (),
+        workers=settings.maintenance_workers,
+        progress=progress,
+    )
+
+
+def _sync_work(state: AppState) -> Work:
+    return lambda: run_sync(state.settings.darktable, state.session_factory)
 
 
 def _queue_maintenance(state: AppState, thumbnails: bool = True) -> Job:
     """Queue a maintenance run (reusing a queued/running one)."""
     if (job := _pending(state, "maintenance")) is not None:
         return job
-    settings = state.settings
     progress = MaintenanceProgress()
-    job = state.jobs.submit(
+    return state.jobs.submit(
         "maintenance",
         {"thumbnails": thumbnails},
-        lambda: run_maintenance(
-            state.session_factory,
-            settings.cache_dir,
-            sizes=settings.pregen_sizes if thumbnails else (),
-            workers=settings.maintenance_workers,
-            progress=progress,
-        ),
+        _maintenance_work(state, thumbnails, progress),
+        progress=progress,
     )
-    job.progress = progress
-    return job
+
+
+def _resume_maintenance(state: AppState, job: Job) -> Work:
+    """Restart an interrupted check from scratch (existing thumbnails are skipped)."""
+    job.progress = MaintenanceProgress()
+    return _maintenance_work(state, job.params["thumbnails"], job.progress)
 
 
 @catalog.post("/sync", status_code=status.HTTP_202_ACCEPTED)
@@ -424,9 +442,7 @@ async def start_sync(state: StateDep) -> SyncJobOut:
     if (job := _pending(state, "darktable-sync")) is not None:
         return _job_out(job)
     job = state.jobs.submit(
-        "darktable-sync",
-        {"library": str(state.settings.darktable.library)},
-        lambda: run_sync(state.settings.darktable, state.session_factory),
+        "darktable-sync", {"library": str(state.settings.darktable.library)}, _sync_work(state)
     )
     _queue_maintenance(state)
     return _job_out(job)
@@ -488,8 +504,9 @@ def _upscale_options(settings: UpscalerSettings) -> UpscaleOptionsOut:
 
 
 def _upscale_job_out(job: Job) -> UpscaleJobOut:
-    batch: UpscaleBatch = job.progress
-    current = batch.current
+    items = (job.snapshot()[0] or {}).get("items", [])
+    counts = Counter(item["status"] for item in items)
+    current = next((i for i in items if i["status"] == ItemStatus.RUNNING), None)
     return UpscaleJobOut(
         id=job.id,
         status=job.status,
@@ -500,23 +517,62 @@ def _upscale_job_out(job: Job) -> UpscaleJobOut:
         model=job.params["model"],
         scale=job.params["scale"],
         output_dir=job.params["output_dir"],
-        total=len(batch.items),
-        finished=batch.finished,
-        done=batch.count(ItemStatus.DONE),
-        skipped=batch.count(ItemStatus.SKIPPED),
-        failed=batch.count(ItemStatus.FAILED),
-        current=str(current.input_path) if current else None,
+        total=len(items),
+        finished=sum(counts[s] for s in FINISHED_ITEMS),
+        done=counts[ItemStatus.DONE],
+        skipped=counts[ItemStatus.SKIPPED],
+        failed=counts[ItemStatus.FAILED],
+        current=current["command"]["input_path"] if current else None,
         items=[
             UpscaleItemOut(
-                input=str(item.input_path),
-                output=str(item.output_path),
-                status=item.status,
-                error=item.error,
-                seconds=item.seconds,
+                input=item["command"]["input_path"],
+                output=item["command"]["output_path"],
+                status=item["status"],
+                error=item["error"],
+                seconds=item["seconds"],
             )
-            for item in batch.items
+            for item in items
         ],
     )
+
+
+FINISHED_ITEMS = (ItemStatus.DONE, ItemStatus.SKIPPED, ItemStatus.FAILED)
+
+
+def _upscale_work(state: AppState, batch: UpscaleBatch) -> Work:
+    """Run ``batch`` and record every finished image (marks/links in the catalog)."""
+
+    async def record(item: UpscaleItem) -> None:
+        if item.status is ItemStatus.DONE:
+            async with state.session_factory() as s, s.begin():
+                await record_upscales(s, [item])
+
+    return lambda: run_batch_async(batch, state.settings.upscaler.timeout, on_item=record)
+
+
+def _resume_upscale(state: AppState, job: Job) -> Work:
+    """Continue an interrupted batch: only images that were not finished run again."""
+    settings = state.settings.upscaler
+    items = []
+    for stored in (job.progress or {}).get("items", []):
+        cmd = stored["command"]
+        status_ = ItemStatus(stored["status"])
+        items.append(
+            UpscaleItem(
+                settings.command(
+                    Path(cmd["input_path"]),
+                    Path(cmd["output_path"]),
+                    model=cmd["model"],
+                    scale=cmd["scale"],
+                    output_format=cmd["output_format"],
+                ),
+                status=ItemStatus.PENDING if status_ is ItemStatus.RUNNING else status_,
+                error=stored["error"],
+                seconds=stored["seconds"],
+            )
+        )
+    job.progress = UpscaleBatch(items)
+    return _upscale_work(state, job.progress)
 
 
 async def _upscale_inputs(
@@ -566,12 +622,6 @@ async def start_upscale(
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     template = batch.items[0].command
-
-    async def record(item: UpscaleItem) -> None:
-        if item.status is ItemStatus.DONE:
-            async with state.session_factory() as s, s.begin():
-                await record_upscales(s, [item])
-
     job = state.upscale_jobs.submit(
         "upscale",
         {
@@ -580,9 +630,9 @@ async def start_upscale(
             "scale": template.scale,
             "output_dir": str(template.output_path.parent),
         },
-        lambda: run_batch_async(batch, settings.timeout, on_item=record),
+        _upscale_work(state, batch),
+        progress=batch,
     )
-    job.progress = batch  # the task starts after this request returns control
     return _upscale_job_out(job)
 
 
@@ -627,6 +677,14 @@ def create_app(settings: ThumbnailViewerSettings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # jobs interrupted by the last shutdown continue where possible
+        await state.jobs.restore(
+            {
+                "darktable-sync": lambda job: _sync_work(state),
+                "maintenance": lambda job: _resume_maintenance(state, job),
+            }
+        )
+        await state.upscale_jobs.restore({"upscale": lambda job: _resume_upscale(state, job)})
         yield
         await state.jobs.cancel_all()
         await state.upscale_jobs.cancel_all()

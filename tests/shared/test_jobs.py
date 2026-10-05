@@ -1,6 +1,8 @@
 import asyncio
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
 
-from yamm.shared.jobs import JobRunner, JobStatus
+from yamm.shared.jobs import Job, JobRunner, JobStatus
 
 
 async def test_jobs_run_sequentially_and_capture_errors() -> None:
@@ -28,3 +30,131 @@ async def test_jobs_run_sequentially_and_capture_errors() -> None:
     assert [j.result for j in jobs] == [42, 42]
     assert failed.status is JobStatus.FAILED and failed.error == "ValueError: kaputt"
     assert runner.list()[0] is failed
+
+
+@dataclass(slots=True)
+class Progress:
+    done: int = 0
+
+
+class MemoryStore:
+    """Keeps JSON snapshots like the SQL store does."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, dict] = {}
+        self.saves: list[tuple[str, str, object]] = []
+
+    async def save(self, job: Job) -> None:
+        progress, result = job.snapshot()
+        self.saves.append((job.id, job.status.value, progress))
+        self.rows[job.id] = {
+            "kind": job.kind,
+            "params": job.params,
+            "id": job.id,
+            "status": job.status,
+            "created_at": job.created_at,
+            "started_at": job.started_at,
+            "finished_at": job.finished_at,
+            "error": job.error,
+            "result": result,
+            "progress": progress,
+        }
+
+    async def load(self, kinds: Iterable[str], limit: int) -> list[Job]:
+        jobs = [Job(**row) for row in self.rows.values() if row["kind"] in set(kinds)]
+        return sorted(jobs, key=lambda j: j.created_at)[-limit:]
+
+
+async def _until(predicate: Callable[[], bool]) -> None:
+    for _ in range(500):
+        if predicate():
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError("condition not reached")
+
+
+async def test_jobs_are_saved_with_progress_snapshots() -> None:
+    store = MemoryStore()
+    runner = JobRunner(store=store, save_interval=0.01)
+    progress = Progress()
+
+    async def work() -> dict[str, int]:
+        for _ in range(5):
+            progress.done += 1
+            await asyncio.sleep(0.01)
+        return {"n": progress.done}
+
+    job = runner.submit("count", {"x": 1}, work, progress=progress)
+    await _until(lambda: job.finished_at is not None)
+
+    statuses = [status for _, status, _ in store.saves]
+    assert statuses[:2] == ["queued", "running"] and statuses[-1] == "done"
+    assert any(0 < p["done"] < 5 for _, _, p in store.saves)  # saved while running
+    row = store.rows[job.id]
+    assert (row["progress"], row["result"]) == ({"done": 5}, {"n": 5})
+
+
+async def test_shutdown_keeps_jobs_resumable_and_restore_resumes_them() -> None:
+    store = MemoryStore()
+    runner = JobRunner(store=store)
+    started = asyncio.Event()
+
+    async def forever() -> None:
+        started.set()
+        await asyncio.sleep(3600)
+
+    async def quick() -> str:
+        return "ok"
+
+    finished = runner.submit("other", {}, quick)
+    await _until(lambda: finished.finished_at is not None)
+    running = runner.submit("work", {"n": 1}, forever, progress=Progress(2))
+    queued = runner.submit("work", {"n": 2}, forever)
+    lost = runner.submit("legacy", {}, forever)
+    await started.wait()
+    await runner.cancel_all()  # server shutdown
+    assert [store.rows[j.id]["status"] for j in (running, queued, lost)] == [
+        "running",
+        "queued",
+        "queued",
+    ]
+    assert store.rows[running.id]["progress"] == {"done": 2}
+
+    restarted = JobRunner(store=store)
+    seen: list[tuple[int, object]] = []
+
+    def resume(job: Job) -> Callable[[], Awaitable[str]]:
+        seen.append((job.params["n"], job.progress))
+
+        async def work() -> str:
+            return f"resumed {job.params['n']}"
+
+        return work
+
+    count = await restarted.restore({"work": resume, "other": resume, "legacy": lambda job: None})
+    assert count == 2
+    assert seen == [(1, {"done": 2}), (2, None)]  # oldest first, with stored progress
+    await _until(lambda: all(j.finished_at for j in restarted.list()))
+
+    by_id = {j.id: j for j in restarted.list()}
+    assert by_id[running.id].result == "resumed 1"
+    assert by_id[queued.id].status is JobStatus.DONE
+    assert by_id[finished.id].result == "ok"  # history survives, not rerun
+    assert by_id[lost.id].status is JobStatus.FAILED
+    assert by_id[lost.id].error == "interrupted by a server restart"
+    assert store.rows[running.id]["status"] == "done"
+
+
+async def test_storage_errors_do_not_fail_jobs() -> None:
+    class Broken(MemoryStore):
+        async def save(self, job: Job) -> None:
+            raise OSError("db down")
+
+    runner = JobRunner(store=Broken())
+
+    async def work() -> int:
+        return 1
+
+    job = runner.submit("x", {}, work)
+    await _until(lambda: job.finished_at is not None)
+    assert job.status is JobStatus.DONE

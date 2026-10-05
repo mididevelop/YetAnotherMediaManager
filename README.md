@@ -198,3 +198,13 @@ The duplicate viewer's **Katalog** tab scans a Darktable folder (or all) and/or 
 (AND/OR, incl. sub-tags) instead of a file system folder. Embeddings stored by earlier
 scans are reused; only new or changed files are analysed. Catalog files can be viewed
 and trashed even outside `<Media> Root`; trashed files are flagged missing at once.
+
+### Background jobs
+
+Darktable syncs, catalog checks, upscaling and duplicate scans run as background jobs,
+one at a time per queue. They are stored in the table `jobs` (status, parameters,
+progress and result as JSON; progress is saved every 2 s), so the job lists, progress
+and results survive a server restart. Jobs that were queued or running when the server
+stopped are resumed at the next start: an upscale batch continues with the images that
+were not finished yet, checks, syncs and scans start over (existing thumbnails and
+embeddings are reused, so that is cheap).

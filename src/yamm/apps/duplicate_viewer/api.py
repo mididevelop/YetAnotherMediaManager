@@ -49,7 +49,8 @@ from yamm.apps.thumbnail_viewer.catalog import (
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.database import create_engine, create_session_factory, session_scope
-from yamm.shared.jobs import Job, JobRunner
+from yamm.shared.job_store import SqlJobStore
+from yamm.shared.jobs import Job, JobRunner, Work
 from yamm.shared.logging import configure_logging
 from yamm.shared.media import file_info, move_to_trash
 from yamm.shared.media_api import FileOut, MediaSettings, allowed_path, create_media_router
@@ -81,7 +82,7 @@ class AppState:
         self.settings = settings
         self.engine = create_engine(settings.database)
         self.session_factory = create_session_factory(self.engine)
-        self.jobs = JobRunner()
+        self.jobs = JobRunner(store=SqlJobStore(self.session_factory, "duplicate_viewer"))
         self._cnn_factory = cnn_factory
         self._cnn: CNN | None = None
         self._cnn_lock = asyncio.Lock()
@@ -146,7 +147,7 @@ def _job_out(job: Job) -> JobOut:
         started_at=job.started_at,
         finished_at=job.finished_at,
         error=job.error,
-        result=job.result,
+        result=job.snapshot()[1],  # live result or one restored from the database
     )
 
 
@@ -233,8 +234,18 @@ async def start_scan(body: ScanRequest, state: StateDep) -> JobOut:
         if not folder.is_dir():
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no directory: {folder}")
         params["folder"] = str(folder)
-    job = state.jobs.submit("scan", params, lambda: _run_scan(state, folder, body))
+    job = state.jobs.submit("scan", params, _scan_work(state, folder, body))
     return _job_out(job)
+
+
+def _scan_work(state: AppState, folder: Path | None, request: ScanRequest) -> Work:
+    return lambda: _run_scan(state, folder, request)
+
+
+def _resume_scan(state: AppState, job: Job) -> Work:
+    """Rerun an interrupted scan (stored embeddings of catalog files are reused)."""
+    request = ScanRequest.model_validate(job.params)
+    return _scan_work(state, Path(request.folder) if request.folder else None, request)
 
 
 @api.get("/catalog/folders")
@@ -317,6 +328,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await state.jobs.restore({"scan": lambda job: _resume_scan(state, job)})
         yield
         await state.jobs.cancel_all()
         await state.engine.dispose()

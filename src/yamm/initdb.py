@@ -20,6 +20,7 @@ MODEL_MODULES = (
     "yamm.apps.duplicate_viewer.models",
     "yamm.apps.thumbnail_viewer.models",
     "yamm.apps.upscaler.models",
+    "yamm.shared.job_store",
 )
 
 
