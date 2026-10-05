@@ -36,3 +36,37 @@ def test_parse_apache_unclosed_section() -> None:
 def test_example_configs_load(name: str) -> None:
     cfg = load_config(CONFIG_DIR / name)
     assert "Database" in cfg and "Upscaler" in cfg
+
+
+def test_config_found_from_subdirectory_and_paths_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yamm.apps.darktable_manager.settings import DarktableSettings
+    from yamm.shared.config import config_path, load_default_config
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "yamm.conf").write_text(
+        "<Darktable>\n    Library darktable/library-privat.db\n</Darktable>\n"
+    )
+    sub = tmp_path / "src" / "yamm" / "apps"
+    sub.mkdir(parents=True)
+    monkeypatch.delenv("YAMM_CONFIG", raising=False)
+    monkeypatch.chdir(sub)
+
+    assert config_path() == tmp_path / "config" / "yamm.conf"
+    settings = DarktableSettings.from_config(load_default_config())
+    assert settings.library == tmp_path / "darktable" / "library-privat.db"
+    assert settings.data == tmp_path / "darktable" / "data.db"
+    assert settings.snapshot_dir == tmp_path / "var" / "cache" / "darktable"
+
+
+def test_yamm_config_env_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from yamm.shared.config import config_path, load_config, resolve_path
+
+    conf = tmp_path / "elsewhere.conf"
+    conf.write_text("LogDir logs\n")
+    monkeypatch.setenv("YAMM_CONFIG", str(conf))
+    assert config_path() == conf
+    config = load_config(conf)
+    assert resolve_path(config, config["LogDir"]) == tmp_path / "logs"
+    assert resolve_path(config, "/abs/x") == Path("/abs/x")

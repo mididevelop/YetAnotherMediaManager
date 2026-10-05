@@ -16,6 +16,7 @@ Sections may be nested and are returned as nested dictionaries.
 """
 
 import json
+import logging
 import os
 import shlex
 from pathlib import Path
@@ -94,27 +95,74 @@ def parse_json(text: str) -> ConfigDict:
 
 
 def load_config(path: Path) -> ConfigDict:
-    """Load a configuration file, choosing the parser by file suffix."""
+    """Load a configuration file, choosing the parser by file suffix.
+
+    The result carries :data:`BASE_DIR_KEY`, so :func:`resolve_path` can resolve relative
+    paths independent of the working directory.
+    """
     text = path.read_text(encoding="utf-8")
-    if path.suffix.lower() == ".json":
-        return parse_json(text)
-    if path.suffix.lower() in APACHE_SUFFIXES:
-        return parse_apache(text)
-    raise ConfigError(f"unsupported config format: {path.suffix!r}")
+    suffix = path.suffix.lower()
+    if suffix == ".json":
+        config = parse_json(text)
+    elif suffix in APACHE_SUFFIXES:
+        config = parse_apache(text)
+    else:
+        raise ConfigError(f"unsupported config format: {path.suffix!r}")
+    config[BASE_DIR_KEY] = str(base_dir_for(path))
+    log.info("config loaded from %s", path.resolve())
+    return config
 
 
 DEFAULT_CONFIG_PATH = Path("config/yamm.conf")
 
+#: Key added by :func:`load_config`: directory that relative paths in the config refer to.
+BASE_DIR_KEY = "_base_dir"
+
+#: Repository root of a ``src/`` layout checkout (``src/yamm/shared/config.py`` → root).
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+log = logging.getLogger("yamm.config")
+
 
 def config_path() -> Path:
-    """Return the active config file: ``$YAMM_CONFIG`` or ``config/yamm.conf``."""
-    return Path(os.environ.get("YAMM_CONFIG", DEFAULT_CONFIG_PATH))
+    """Return the active config file, independent of the working directory.
+
+    Order: ``$YAMM_CONFIG``; ``config/yamm.conf`` in the working directory or one of its
+    parents; ``config/yamm.conf`` in the project the package was installed from.
+    """
+    if env := os.environ.get("YAMM_CONFIG"):
+        return Path(env).expanduser().resolve()
+    cwd = Path.cwd()
+    for directory in (cwd, *cwd.parents):
+        if (candidate := directory / DEFAULT_CONFIG_PATH).is_file():
+            return candidate
+    return PROJECT_ROOT / DEFAULT_CONFIG_PATH
+
+
+def base_dir_for(path: Path) -> Path:
+    """Return the directory relative config paths refer to (``config/`` → its parent)."""
+    path = path.resolve()
+    return path.parent.parent if path.parent.name == "config" else path.parent
+
+
+def base_dir(config: ConfigDict) -> Path:
+    """Return the base directory of a loaded config (working directory if unknown)."""
+    return Path(config.get(BASE_DIR_KEY) or Path.cwd())
+
+
+def resolve_path(config: ConfigDict, raw: str | Path) -> Path:
+    """Expand ``~`` and make a config path absolute relative to the config's base."""
+    path = Path(raw).expanduser()
+    return path if path.is_absolute() else base_dir(config) / path
 
 
 def load_default_config() -> ConfigDict:
-    """Load the active config file, or return an empty config if it does not exist."""
+    """Load the active config file; warn and use the defaults if there is none."""
     path = config_path()
-    return load_config(path) if path.is_file() else {}
+    if path.is_file():
+        return load_config(path)
+    log.warning("no config file found (looked for %s); using defaults", path)
+    return {BASE_DIR_KEY: str(PROJECT_ROOT)}
 
 
 def as_list(value: Any) -> list[Any]:

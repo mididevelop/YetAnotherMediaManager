@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from yamm.apps.darktable_manager.settings import DarktableSettings
+from yamm.shared.config import resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
@@ -37,7 +38,9 @@ class ThumbnailViewerSettings:
         cache_dir = config.get("CacheDir")
         return cls(
             roots=roots_from_config(config, "ThumbnailViewer"),
-            cache_dir=Path(cache_dir) / "thumbnails" if cache_dir else defaults.cache_dir,
+            cache_dir=resolve_path(config, cache_dir) / "thumbnails"
+            if cache_dir
+            else resolve_path(config, defaults.cache_dir),
             host=str(section.get("Host", defaults.host)),
             port=int(section.get("Port", defaults.port)),
             database=DatabaseSettings.from_config(config.get("Database", {})),

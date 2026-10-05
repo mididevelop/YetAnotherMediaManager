@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
 
+from yamm.shared.config import resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
@@ -38,8 +39,10 @@ class DuplicateViewerSettings:
         return cls(
             database=DatabaseSettings.from_config(config.get("Database", {})),
             roots=roots_from_config(config, "DuplicateViewer"),
-            cache_dir=Path(cache_dir) / "thumbnails" if cache_dir else defaults.cache_dir,
-            trash_dir=Path(section.get("TrashDir", defaults.trash_dir)).expanduser(),
+            cache_dir=resolve_path(config, cache_dir) / "thumbnails"
+            if cache_dir
+            else resolve_path(config, defaults.cache_dir),
+            trash_dir=resolve_path(config, section.get("TrashDir", defaults.trash_dir)),
             host=str(section.get("Host", defaults.host)),
             port=int(section.get("Port", defaults.port)),
         )

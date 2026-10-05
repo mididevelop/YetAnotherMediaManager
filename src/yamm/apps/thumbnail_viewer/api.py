@@ -58,7 +58,7 @@ from yamm.apps.thumbnail_viewer.tagging import (
     rename_tag,
     unassign_tags,
 )
-from yamm.shared.config import load_default_config
+from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.database import create_engine, create_session_factory, session_scope
 from yamm.shared.jobs import Job, JobRunner, JobStatus
 from yamm.shared.logging import configure_logging
@@ -345,7 +345,7 @@ def run() -> None:
     log_dir = config.get("LogDir")
     configure_logging(
         config.get("LogLevel", "INFO"),
-        Path(log_dir) if log_dir else None,
+        resolve_path(config, log_dir) if log_dir else None,
         filename="thumbnail_viewer.log",
     )
     settings = ThumbnailViewerSettings.from_config(config)

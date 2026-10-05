@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from yamm.apps.darktable_manager.library import DarktableFiles
+from yamm.shared.config import resolve_path
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,10 +29,10 @@ class DarktableSettings:
         """
         defaults = cls()
         section: dict[str, Any] = config.get("Darktable", {})
-        library = Path(section.get("Library", defaults.library)).expanduser()
+        library = resolve_path(config, section.get("Library", defaults.library))
         data = section.get("Data")
         return cls(
             library=library,
-            data=Path(data).expanduser() if data else library.with_name("data.db"),
-            snapshot_dir=Path(section.get("SnapshotDir", defaults.snapshot_dir)).expanduser(),
+            data=resolve_path(config, data) if data else library.with_name("data.db"),
+            snapshot_dir=resolve_path(config, section.get("SnapshotDir", defaults.snapshot_dir)),
         )

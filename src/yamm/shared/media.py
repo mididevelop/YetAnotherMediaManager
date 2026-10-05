@@ -8,7 +8,7 @@ from typing import Any
 
 from PIL import Image, UnidentifiedImageError
 
-from yamm.shared.config import as_list
+from yamm.shared.config import as_list, resolve_path
 from yamm.shared.files import ensure_dir, is_image
 
 
@@ -78,7 +78,7 @@ def roots_from_config(config: dict[str, Any], section: str) -> tuple[Path, ...]:
     """
     for name in (section, "Media"):
         if roots := as_list(config.get(name, {}).get("Root")):
-            return tuple(Path(r).expanduser() for r in roots)
+            return tuple(resolve_path(config, r) for r in roots)
     return (Path.home(),)
 
 
