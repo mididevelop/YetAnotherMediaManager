@@ -2,7 +2,7 @@
 
 Database functions take an :class:`AsyncSession`; the caller owns the transaction
 (e.g. :func:`yamm.shared.database.session_scope`). The CNN is injected, so this module
-does not import torch unless :func:`scan_folder` / :func:`index_folder` are used.
+does not import torch unless the folder functions (method C) are used.
 """
 
 import asyncio
@@ -20,7 +20,7 @@ from yamm.apps.duplicate_viewer.models import ImageEmbedding
 if TYPE_CHECKING:
     from imagededup.methods import CNN
 
-DEFAULT_MAX_DISTANCE = 0.1  # cosine distance; equals imagededup similarity 0.9
+DEFAULT_MAX_DISTANCE = 0.05  # cosine distance; equals imagededup similarity 0.95
 _UPSERT_CHUNK = 1000
 
 
@@ -30,6 +30,9 @@ class Match:
 
     file_path: Path
     distance: float
+
+
+type ScanResult = dict[Path, list[Match]]
 
 
 # --- Method A: store / update ------------------------------------------------------------
@@ -82,8 +85,12 @@ async def find_similar(
     max_distance: float = DEFAULT_MAX_DISTANCE,
     limit: int = 20,
     exclude: Path | None = None,
+    model_name: str | None = None,
 ) -> list[Match]:
-    """Return stored images within ``max_distance`` of ``embedding``, nearest first."""
+    """Return stored images within ``max_distance`` of ``embedding``, nearest first.
+
+    Pass ``model_name`` to ignore embeddings computed by a different extractor.
+    """
     distance = ImageEmbedding.embedding.cosine_distance(embedding)
     stmt = (
         select(ImageEmbedding.file_path, distance.label("distance"))
@@ -93,6 +100,8 @@ async def find_similar(
     )
     if exclude is not None:
         stmt = stmt.where(ImageEmbedding.file_path != str(exclude))
+    if model_name is not None:
+        stmt = stmt.where(ImageEmbedding.model_name == model_name)
     rows = await session.execute(stmt)
     return [Match(Path(path), float(dist)) for path, dist in rows]
 
@@ -105,17 +114,34 @@ async def find_duplicates_of(
     limit: int = 20,
 ) -> list[Match]:
     """Find duplicates of an already indexed file; raise ``KeyError`` if it is unknown."""
-    embedding = await session.scalar(
-        select(ImageEmbedding.embedding).where(ImageEmbedding.file_path == str(file_path))
+    row = await session.execute(
+        select(ImageEmbedding.embedding, ImageEmbedding.model_name).where(
+            ImageEmbedding.file_path == str(file_path)
+        )
     )
-    if embedding is None:
+    if (found := row.first()) is None:
         raise KeyError(f"no embedding stored for {file_path}")
+    embedding, model_name = found
     return await find_similar(
-        session, embedding, max_distance=max_distance, limit=limit, exclude=file_path
+        session,
+        embedding,
+        max_distance=max_distance,
+        limit=limit,
+        exclude=file_path,
+        model_name=model_name,
     )
 
 
 # --- Method C: batch folder scan ---------------------------------------------------------
+
+
+def _to_matches(root: Path, result: Mapping[str, Sequence[tuple[str, float]]]) -> ScanResult:
+    """Convert ``find_duplicates(scores=True)`` output into absolute paths and distances."""
+    return {
+        root / name: [Match(root / dup, 1 - float(score)) for dup, score in dups]
+        for name, dups in result.items()
+        if dups
+    }
 
 
 def scan_folder(
@@ -124,20 +150,43 @@ def scan_folder(
     *,
     min_similarity: float = 1 - DEFAULT_MAX_DISTANCE,
     recursive: bool = True,
-) -> dict[Path, list[Match]]:
+    sim_workers: int = 1,
+) -> ScanResult:
     """Run ``cnn.find_duplicates()`` over ``folder``; only files with matches are returned.
 
-    CPU-bound and blocking: call it via ``run_in_threadpool`` from async code.
+    CPU-bound and blocking: call it via ``asyncio.to_thread`` from async code. Keep
+    ``sim_workers=1`` inside a threaded server, as imagededup forks worker processes.
     """
     root = folder.absolute()
     result = cnn.find_duplicates(
-        image_dir=root, min_similarity_threshold=min_similarity, scores=True, recursive=recursive
+        image_dir=root,
+        min_similarity_threshold=min_similarity,
+        scores=True,
+        recursive=recursive,
+        num_sim_workers=sim_workers,
     )
-    return {
-        root / name: [Match(root / dup, 1 - float(score)) for dup, score in dups]
-        for name, dups in result.items()
-        if dups
-    }
+    return _to_matches(root, result)
+
+
+def group_duplicates(result: ScanResult) -> list[list[Path]]:
+    """Merge pairwise matches into groups (connected components), largest group first."""
+    parent: dict[Path, Path] = {}
+
+    def find(path: Path) -> Path:
+        parent.setdefault(path, path)
+        while parent[path] != path:
+            parent[path] = parent[parent[path]]
+            path = parent[path]
+        return path
+
+    for path, matches in result.items():
+        for match in matches:
+            parent[find(match.file_path)] = find(path)
+
+    groups: dict[Path, list[Path]] = {}
+    for path in parent:
+        groups.setdefault(find(path), []).append(path)
+    return sorted((sorted(g) for g in groups.values()), key=lambda g: (-len(g), g[0]))
 
 
 async def index_folder(
@@ -148,3 +197,34 @@ async def index_folder(
 
     embeddings = await asyncio.to_thread(encode_folder, cnn, folder, recursive=recursive)
     return await upsert_embeddings(session, embeddings, MODEL_NAME)
+
+
+async def scan_and_index(
+    session: AsyncSession,
+    cnn: CNN,
+    folder: Path,
+    *,
+    min_similarity: float = 1 - DEFAULT_MAX_DISTANCE,
+    recursive: bool = True,
+) -> tuple[int, ScanResult]:
+    """Encode ``folder`` once, store the embeddings (A) and batch-scan them (C).
+
+    Returns the number of encoded images and the duplicate matches.
+    """
+    from yamm.apps.duplicate_viewer.features import MODEL_NAME, to_vector
+
+    root = folder.absolute()
+    encodings = await asyncio.to_thread(cnn.encode_images, image_dir=root, recursive=recursive)
+    if not encodings:
+        return 0, {}
+    await upsert_embeddings(
+        session, {root / name: to_vector(vec) for name, vec in encodings.items()}, MODEL_NAME
+    )
+    result = await asyncio.to_thread(
+        cnn.find_duplicates,
+        encoding_map=encodings,
+        min_similarity_threshold=min_similarity,
+        scores=True,
+        num_sim_workers=1,
+    )
+    return len(encodings), _to_matches(root, result)

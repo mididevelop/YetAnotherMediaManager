@@ -9,7 +9,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect
 
-from yamm.shared.config import load_config
+from yamm.shared.config import config_path, load_config
 from yamm.shared.database import Base, DatabaseSettings, create_engine
 from yamm.shared.logging import configure_logging, get_logger
 
@@ -17,7 +17,6 @@ log = get_logger(__name__)
 
 #: Modules defining ORM models; importing them registers their tables on ``Base``.
 MODEL_MODULES = ("yamm.apps.duplicate_viewer.models",)
-DEFAULT_CONFIG = Path("config/yamm.conf")
 
 
 def load_models() -> list[str]:
@@ -50,7 +49,7 @@ async def create_schema(settings: DatabaseSettings, revision: str = "head") -> l
 def main(argv: list[str] | None = None) -> None:
     """Command-line entry point."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-c", "--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("-c", "--config", type=Path, default=config_path())
     args = parser.parse_args(argv)
 
     configure_logging("INFO")

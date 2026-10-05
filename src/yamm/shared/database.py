@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase
 
+from yamm.shared.config import as_bool
+
 
 class Base(DeclarativeBase):
     """Declarative base class for all YAMM ORM models."""
@@ -31,7 +33,7 @@ class DatabaseSettings:
         defaults = cls()
         return cls(
             url=str(section.get("Url", defaults.url)),
-            echo=str(section.get("Echo", defaults.echo)).lower() in {"1", "true", "yes", "on"},
+            echo=as_bool(section.get("Echo"), defaults.echo),
             pool_size=int(section.get("PoolSize", defaults.pool_size)),
         )
 

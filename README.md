@@ -53,3 +53,18 @@ uv run alembic check                                          # models == migrat
 ```
 
 New model modules must be listed in `MODEL_MODULES` in `src/yamm/initdb.py`.
+
+## Duplicate Viewer
+
+```bash
+# configure <DuplicateViewer> Root ... in config/yamm.conf (only these folders are accessible)
+(cd src/yamm/apps/duplicate_viewer/frontend && npm run build)   # once / after UI changes
+uv run --extra ml yamm-duplicates                                # http://127.0.0.1:8002
+```
+
+A scan encodes every image once with ResNet-50 (`layer3` + GeM pooling, 1024-d), stores the
+embeddings in PostgreSQL and groups duplicates via `imagededup`; the default threshold is
+95 % similarity (cosine distance 0.05). "Ähnliche in DB suchen" queries pgvector directly.
+Deleted files are moved to `TrashDir` (default `var/trash/<date>/`), never removed.
+
+For UI development run `npm run dev` in the frontend folder (port 5174, `/api` is proxied).

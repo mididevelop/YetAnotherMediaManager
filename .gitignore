@@ -18,6 +18,7 @@ var/
 # Frontend
 node_modules/
 **/frontend/dist/
+*.tsbuildinfo
 
 # Docker
 .env

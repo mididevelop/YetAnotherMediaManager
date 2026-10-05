@@ -7,7 +7,12 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM, ImageEmbedding
-from yamm.apps.duplicate_viewer.service import find_similar, upsert_embeddings
+from yamm.apps.duplicate_viewer.service import (
+    Match,
+    find_similar,
+    group_duplicates,
+    upsert_embeddings,
+)
 
 DIALECT = postgresql.dialect()
 
@@ -72,3 +77,15 @@ def test_scan_folder_finds_resized_copy(tmp_path: Path) -> None:
     result = scan_folder(cnn, tmp_path)
     assert [m.file_path.name for m in result[tmp_path / "a.png"]] == ["a_small.jpg"]
     assert tmp_path / "b.png" not in result
+
+
+def test_group_duplicates_merges_transitive_matches() -> None:
+    a, b, c, d, e = (Path(f"/{n}.png") for n in "abcde")
+    result = {
+        a: [Match(b, 0.05)],
+        b: [Match(a, 0.05), Match(c, 0.08)],
+        c: [Match(b, 0.08)],
+        d: [Match(e, 0.01)],
+        e: [Match(d, 0.01)],
+    }
+    assert group_duplicates(result) == [[a, b, c], [d, e]]

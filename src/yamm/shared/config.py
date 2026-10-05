@@ -16,6 +16,7 @@ Sections may be nested and are returned as nested dictionaries.
 """
 
 import json
+import os
 import shlex
 from pathlib import Path
 from typing import Any
@@ -100,3 +101,31 @@ def load_config(path: Path) -> ConfigDict:
     if path.suffix.lower() in APACHE_SUFFIXES:
         return parse_apache(text)
     raise ConfigError(f"unsupported config format: {path.suffix!r}")
+
+
+DEFAULT_CONFIG_PATH = Path("config/yamm.conf")
+
+
+def config_path() -> Path:
+    """Return the active config file: ``$YAMM_CONFIG`` or ``config/yamm.conf``."""
+    return Path(os.environ.get("YAMM_CONFIG", DEFAULT_CONFIG_PATH))
+
+
+def load_default_config() -> ConfigDict:
+    """Load the active config file, or return an empty config if it does not exist."""
+    path = config_path()
+    return load_config(path) if path.is_file() else {}
+
+
+def as_list(value: Any) -> list[Any]:
+    """Normalise a config value that may be given once or repeated into a list."""
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def as_bool(value: Any, default: bool = False) -> bool:
+    """Interpret config flags such as ``true``/``yes``/``on``/``1``."""
+    if value is None:
+        return default
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}

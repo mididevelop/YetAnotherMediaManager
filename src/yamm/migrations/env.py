@@ -7,15 +7,13 @@ programmatically (see :mod:`yamm.initdb`), otherwise from the ``<Database>`` sec
 
 import asyncio
 import logging
-import os
-from pathlib import Path
 
 from alembic import context
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from yamm.initdb import load_models
-from yamm.shared.config import load_config
+from yamm.shared.config import load_default_config
 from yamm.shared.database import Base, DatabaseSettings
 from yamm.shared.logging import configure_logging
 
@@ -28,8 +26,7 @@ def database_url() -> str:
     """Resolve the database URL for this migration run."""
     if url := config.attributes.get("database_url"):
         return url
-    path = Path(os.environ.get("YAMM_CONFIG", "config/yamm.conf"))
-    return DatabaseSettings.from_config(load_config(path).get("Database", {})).url
+    return DatabaseSettings.from_config(load_default_config().get("Database", {})).url
 
 
 def run_migrations_offline() -> None:
