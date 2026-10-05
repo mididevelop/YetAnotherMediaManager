@@ -1,0 +1,167 @@
+"""Thumbnail viewer in the browser: tag filter, own tags, folder view."""
+
+import re
+from collections.abc import Callable, Iterator
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from PIL import Image
+from playwright.sync_api import Locator, Page, expect
+from sqlalchemy import text
+
+from tests.e2e.conftest import LiveServer, require_frontend, run_async
+from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
+from yamm.apps.darktable_manager.tags import complete_hierarchy
+from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
+from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.sync import DarktableData, sync_catalog
+from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+
+# file -> (darktable id, rating, color)
+FILES = {
+    "a/beach1.png": (1, 3, "gold"),
+    "a/beach2.png": (2, 1, "orange"),
+    "b/city.png": (3, 5, "gray"),
+}
+TAGS = [DtTag(1, "Beach"), DtTag(2, "Caribbean"), DtTag(3, "Places|City")]
+CATALOG_TABLES = ("catalog_image_tags", "catalog_tag_closure", "catalog_tags", "catalog_images")
+LINKS = [ImageTag(1, 1), ImageTag(1, 2), ImageTag(2, 1), ImageTag(3, 3)]
+
+
+def _catalog_data(root: Path) -> DarktableData:
+    images = []
+    for rel, (dt_id, rating, _) in FILES.items():
+        path = root / rel
+        images.append(
+            DtImage(
+                id=dt_id,
+                film_id=1,
+                filename=path.name,
+                version=0,
+                source_path=str(path),
+                local_path=path,
+                width=120,
+                height=80,
+                taken_at=datetime(2025, 6, dt_id),
+                imported_at=None,
+                changed_at=None,
+                rating=rating,
+                rejected=False,
+                color_labels=(),
+            )
+        )
+    return DarktableData(images, complete_hierarchy(TAGS), LINKS)
+
+
+async def _reset_catalog(db: DatabaseSettings, data: DarktableData) -> None:
+    engine = create_engine(db)
+    try:
+        async with create_session_factory(engine)() as session, session.begin():
+            await session.execute(text(f"TRUNCATE {', '.join(CATALOG_TABLES)}"))
+            await sync_catalog(session, data)
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def media_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("media")
+    for rel, (_, _, color) in FILES.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (120, 80), color).save(root / rel)
+    return root
+
+
+@pytest.fixture(scope="module")
+def server(
+    e2e_database: DatabaseSettings,
+    live_server: Callable[[FastAPI], LiveServer],
+    media_root: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> LiveServer:
+    require_frontend(FRONTEND_DIST)
+    settings = ThumbnailViewerSettings(
+        roots=(media_root,),
+        cache_dir=tmp_path_factory.mktemp("thumbs"),
+        database=e2e_database,
+    )
+    return live_server(create_app(settings))
+
+
+@pytest.fixture
+def app(
+    page: Page, server: LiveServer, e2e_database: DatabaseSettings, media_root: Path
+) -> Iterator[Page]:
+    """Open the viewer on a freshly synced catalog."""
+    run_async(_reset_catalog(e2e_database, _catalog_data(media_root)))
+    page.goto(server.url)
+    yield page
+
+
+def _count(page: Page) -> Locator:
+    return page.locator("main p").first
+
+
+def _tag_checkbox(page: Page, path: str) -> Locator:
+    return page.get_by_title(path, exact=True).get_by_role("checkbox")
+
+
+def test_catalog_lists_images_and_filters_by_several_tags(app: Page) -> None:
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    expect(app.get_by_text("3 Bilder · 4 Tags")).to_be_visible()
+
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+
+    _tag_checkbox(app, "Caribbean").check()  # Beach AND Caribbean
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    expect(app.get_by_role("img", name="beach1.png")).to_be_visible()
+
+    # a parent tag matches images tagged with its sub-tags
+    _tag_checkbox(app, "Beach").uncheck()
+    _tag_checkbox(app, "Caribbean").uncheck()
+    _tag_checkbox(app, "Places").check()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    expect(app.get_by_role("img", name="city.png")).to_be_visible()
+
+
+def test_assign_and_remove_own_tag(app: Page) -> None:
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_role("checkbox", name="beach2.png auswählen").click()
+    expect(app.get_by_text("2 ausgewählt")).to_be_visible()
+
+    app.get_by_label("Tag hinzufügen").fill("Urlaub|2025")
+    app.get_by_role("button", name="Neu anlegen & vergeben").click()
+
+    remove = app.get_by_role("button", name="Urlaub|2025 entfernen")
+    expect(remove).to_have_count(2)
+    expect(_tag_checkbox(app, "Urlaub|2025")).to_be_visible()
+    expect(app.get_by_title("in YAMM angelegt")).to_have_count(2)  # Urlaub + Urlaub|2025
+
+    app.reload()  # persisted in the database
+    expect(remove).to_have_count(2)
+    _tag_checkbox(app, "Urlaub").check()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+
+    remove.first.click()
+    expect(remove).to_have_count(1)
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))  # list refreshes on filter change
+    app.reload()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+
+
+def test_darktable_tags_cannot_be_removed(app: Page) -> None:
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    expect(app.get_by_title("aus Darktable (hier nicht entfernbar)")).to_have_count(2)
+    expect(app.get_by_role("button", name=re.compile("entfernen$"))).to_have_count(0)
+
+
+def test_folder_view_browses_media_root(app: Page, media_root: Path) -> None:
+    app.get_by_role("tab", name="Ordner").click()
+    picker = app.get_by_role("navigation", name="Ordner")
+    picker.get_by_role("button", name="Aufklappen").first.click()
+    picker.get_by_title(str(media_root / "a"), exact=True).click()
+    expect(app.get_by_text(re.compile(r"2 Bilder · "))).to_be_visible()
+    expect(app.get_by_role("img", name="beach2.png")).to_be_visible()

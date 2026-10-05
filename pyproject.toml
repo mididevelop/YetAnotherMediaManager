@@ -34,6 +34,10 @@ ml = [
 torch = [{ index = "pytorch-cpu" }]
 torchvision = [{ index = "pytorch-cpu" }]
 
+[tool.uv]
+# `uv run` keeps Playwright installed; the Chromium binary is installed separately.
+default-groups = ["dev", "e2e"]
+
 [[tool.uv.index]]
 # CPU-only wheels: the AMD RX 5500 gets no CUDA/ROCm, so CUDA/triton would be dead weight.
 name = "pytorch-cpu"
@@ -53,6 +57,9 @@ dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "ruff>=0.16.10",
+]
+e2e = [
+    "playwright>=1.63.0",
 ]
 
 [tool.ruff]
@@ -84,6 +91,7 @@ convention = "pep257"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = ["e2e: browser tests (Playwright/Chromium, built frontends, PostgreSQL)"]
 
 
 [tool.alembic]

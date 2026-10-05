@@ -1,0 +1,74 @@
+# Lint, type-check/build the frontends and run all tests (incl. browser tests)
+# against PostgreSQL + pgvector on every push and pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: yamm
+          POSTGRES_PASSWORD: yamm
+          POSTGRES_DB: yamm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U yamm -d yamm"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      # A skipped test (database, Chromium or frontend missing) fails the build.
+      YAMM_NO_SKIP: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build frontends (tsc + vite)
+        run: |
+          npm ci
+          npm run build
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - name: Install Python dependencies (CPU-only torch)
+        run: uv sync --frozen --extra ml
+      - name: Install Chromium for Playwright
+        run: uv run --frozen --extra ml playwright install --with-deps chromium
+
+      - name: Run tests
+        run: uv run --frozen --extra ml pytest -q -ra
+
+      - name: Upload screenshots of failed browser tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-screenshots
+          path: var/e2e/
+          if-no-files-found: ignore

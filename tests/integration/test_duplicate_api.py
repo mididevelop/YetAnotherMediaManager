@@ -10,38 +10,15 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from yamm.apps.duplicate_viewer.api import create_app
-from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM
 from yamm.apps.duplicate_viewer.settings import DuplicateViewerSettings
 from yamm.initdb import create_schema
 from yamm.shared.database import DatabaseSettings
 
 from .conftest import URL
 
-np = pytest.importorskip("numpy")
+pytest.importorskip("numpy")
 
-
-class FakeCNN:
-    """Files sharing the first letter of their name get identical embeddings."""
-
-    def encode_images(self, image_dir: Path, recursive: bool = False) -> dict[str, object]:
-        files = sorted(p for p in image_dir.rglob("*.png"))
-        return {str(p.relative_to(image_dir)): self._vec(p.name[0]) for p in files}
-
-    @staticmethod
-    def _vec(letter: str) -> object:
-        vec = np.zeros(EMBEDDING_DIM, dtype=np.float32)
-        vec[ord(letter) % EMBEDDING_DIM] = 1.0
-        return vec
-
-    def find_duplicates(self, encoding_map: dict[str, object], **_: object) -> dict:
-        return {
-            name: [
-                (other, 1.0)
-                for other, v in encoding_map.items()
-                if other != name and (v == vec).all()
-            ]
-            for name, vec in encoding_map.items()
-        }
+from tests.fakes import FakeCNN  # noqa: E402
 
 
 @pytest.fixture

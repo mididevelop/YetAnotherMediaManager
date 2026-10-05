@@ -27,6 +27,23 @@ uv run pytest
 uv run ruff format . && uv run ruff check .
 ```
 
+## Tests
+
+- `tests/` unit tests; `tests/integration/` need PostgreSQL (skipped if unreachable).
+- `tests/e2e/` drive both UIs with Playwright/Chromium against real servers, the built
+  frontends and a throw-away database `yamm_e2e`. They run last and are skipped unless:
+
+  ```bash
+  npm run build
+  uv run playwright install --with-deps chromium   # system libs need sudo once
+  ```
+
+  Only browser tests: `uv run pytest -m e2e`; without them: `-m "not e2e"`.
+  Failing browser tests leave a screenshot in `var/e2e/`.
+- `YAMM_NO_SKIP=1` turns every skip into a failure (used by CI).
+- CI (`.github/workflows/ci.yml`) runs ruff, the frontend builds and all tests with a
+  `pgvector/pgvector:pg18` service on every push and pull request.
+
 ## Database
 
 PostgreSQL 18 with `pgvector` runs in Docker; the defaults match `<Database> Url` in
