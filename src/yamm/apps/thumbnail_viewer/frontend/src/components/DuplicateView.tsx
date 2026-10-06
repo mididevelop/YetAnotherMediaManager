@@ -1,0 +1,369 @@
+import { formatBytes, formatDimensions, formatDuration, Lightbox, parentDir, type LightboxItem } from "@yamm/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
+import { loadValue, save } from "../storage";
+import type { DuplicateFile, DuplicateJob, DuplicateScope, ScanResult } from "../types";
+
+const POLL_MS = 1500;
+const SIMILARITY_KEY = "yamm.thumbnails.duplicateSimilarity";
+
+interface Props {
+  scope: DuplicateScope;
+  /** Show the files of one group in the catalog (to rate, tag or reject them there). */
+  onShowGroup: (paths: string[]) => void;
+  /** Show the catalog images visually similar to a file. */
+  onSimilar: (file: DuplicateFile) => void;
+  /** Images were deleted: folder/tag counts and stats changed. */
+  onCatalogChanged: () => void;
+}
+
+/** Description of a scope, e.g. "Katalog: /pics · Tags: a + b" (as the server writes it). */
+export function describeScope(scope: DuplicateScope): string {
+  const tags = scope.tags.length ? ` · Tags: ${scope.tags.join(scope.match_all ? " + " : " | ")}` : "";
+  return `Katalog: ${scope.folder ?? "alle Ordner"}${tags}`;
+}
+
+function JobBanner({ job }: { job: DuplicateJob }) {
+  const [now, setNow] = useState(() => Date.now());
+  const active = job.status === "queued" || job.status === "running";
+
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+
+  if (job.status === "failed") {
+    return (
+      <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-3 text-sm text-red-200">
+        Scan fehlgeschlagen: <span className="font-mono">{job.error}</span>
+      </p>
+    );
+  }
+  if (!active) return null;
+  const start = Date.parse(job.started_at ?? job.created_at);
+  return (
+    <p className="flex items-center gap-3 rounded-lg border border-sky-900 bg-sky-950/50 px-4 py-3 text-sm text-sky-100" role="status">
+      <span className="size-3 animate-pulse rounded-full bg-sky-400" />
+      {job.status === "queued" ? "Wartet" : "Analysiere"}
+      <span className="font-mono">{describeScope({ folder: null, recursive: true, tags: [], match_all: true, ...job.params })}</span>
+      <span className="ml-auto font-mono text-sky-300">{formatDuration(now - start)}</span>
+      <span className="text-sky-300/70">(erster Scan lädt das ResNet-50-Modell)</span>
+    </p>
+  );
+}
+
+interface TileProps {
+  file: DuplicateFile;
+  keep: boolean;
+  selected: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+  onSimilar: () => void;
+}
+
+function DuplicateTile({ file, keep, selected, onToggle, onOpen, onSimilar }: TileProps) {
+  return (
+    <figure
+      className={`relative flex w-56 flex-col overflow-hidden rounded-lg border bg-neutral-950 transition ${
+        selected ? "border-red-500 ring-2 ring-red-500/40" : "border-neutral-800 hover:border-neutral-600"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex h-44 items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
+        title="Vergrößern"
+      >
+        <img
+          src={catalogThumbnailUrl(file.image_id)}
+          alt={file.name}
+          loading="lazy"
+          className={`max-h-44 max-w-full object-contain ${selected ? "opacity-50" : ""}`}
+        />
+      </button>
+      <label className="absolute top-2 left-2 flex cursor-pointer items-center rounded-md bg-black/70 p-1.5">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={onToggle}
+          className="size-4 accent-red-500"
+          aria-label={`${file.name} zum Löschen markieren`}
+        />
+      </label>
+      {keep && (
+        <span className="absolute top-2 right-2 rounded-md bg-emerald-600/90 px-2 py-0.5 text-xs font-medium text-white">
+          Beste Qualität
+        </span>
+      )}
+      <figcaption className="flex flex-col gap-0.5 p-2 text-xs">
+        <span className="truncate font-medium text-neutral-100" title={file.name}>
+          {file.name}
+        </span>
+        <span className="truncate font-mono text-neutral-500" title={file.path}>
+          {parentDir(file.path)}
+        </span>
+        <span className="flex justify-between text-neutral-400">
+          <span>{formatDimensions(file.width, file.height)}</span>
+          <span>{formatBytes(file.size)}</span>
+        </span>
+        <button type="button" onClick={onSimilar} className="mt-1 self-start text-sky-400 hover:text-sky-300">
+          ≈ Ähnliche im Katalog
+        </button>
+      </figcaption>
+    </figure>
+  );
+}
+
+/**
+ * Duplicate finder: scans the chosen catalog images (CNN embeddings, stored ones are
+ * reused), shows the groups best-to-keep first and deletes the marked copies through the
+ * catalog (files with their sidecars into the trash folder).
+ */
+export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged }: Props) {
+  const [similarity, setSimilarity] = useState(() => loadValue(SIMILARITY_KEY, 0.95));
+  const [embeddings, setEmbeddings] = useState<number | null>(null);
+  const [job, setJob] = useState<DuplicateJob | null>(null);
+  const [result, setResult] = useState<ScanResult | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [lightbox, setLightbox] = useState<{ files: DuplicateFile[]; index: number } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refreshStats = useCallback(() => {
+    duplicatesApi
+      .stats()
+      .then((s) => setEmbeddings(s.embeddings))
+      .catch((e: Error) => setError(e.message));
+  }, []);
+
+  // restore the latest scan (and its result) after a reload or a tab change
+  useEffect(() => {
+    refreshStats();
+    duplicatesApi
+      .jobs()
+      .then((jobs) => {
+        const latest = jobs[0];
+        if (!latest) return;
+        setJob(latest);
+        if (latest.result) setResult(latest.result);
+      })
+      .catch((e: Error) => setError(e.message));
+  }, [refreshStats]);
+
+  // poll the active scan until it finishes
+  useEffect(() => {
+    if (!job || job.status === "done" || job.status === "failed") return;
+    const timer = setTimeout(() => {
+      duplicatesApi
+        .job(job.id)
+        .then((next) => {
+          setJob(next);
+          if (next.status === "done" && next.result) {
+            setResult(next.result);
+            setSelected(new Set());
+            refreshStats();
+          }
+        })
+        .catch((e: Error) => setError(e.message));
+    }, POLL_MS);
+    return () => clearTimeout(timer);
+  }, [job, refreshStats]);
+
+  const busy = job?.status === "queued" || job?.status === "running";
+  const allFiles = useMemo(() => result?.groups.flat() ?? [], [result]);
+  const selectedBytes = useMemo(
+    () => allFiles.filter((f) => selected.has(f.image_id)).reduce((sum, f) => sum + f.size, 0),
+    [allFiles, selected],
+  );
+  const items: LightboxItem[] = useMemo(
+    () =>
+      (lightbox?.files ?? []).map((f) => ({
+        key: f.path,
+        src: catalogFileUrl(f.image_id),
+        title: f.path,
+        details: `${formatDimensions(f.width, f.height)} · ${formatBytes(f.size)}`,
+      })),
+    [lightbox],
+  );
+
+  function startScan() {
+    setError(null);
+    setMessage(null);
+    duplicatesApi
+      .scan(scope, similarity)
+      .then(setJob)
+      .catch((e: Error) => setError(e.message));
+  }
+
+  function toggle(id: number) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function deleteSelected() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const ok = window.confirm(
+      `${ids.length} Bild(er) (${formatBytes(selectedBytes)}) löschen? Die Dateien kommen mit ihren XMP- und Prompt-Dateien in den Papierkorb-Ordner und verlassen den Katalog.`,
+    );
+    if (!ok) return;
+    try {
+      const res = await catalogApi.deleteImages(ids);
+      const failed = new Set(Object.keys(res.failed));
+      const gone = new Set(allFiles.filter((f) => selected.has(f.image_id) && !failed.has(f.path)).map((f) => f.image_id));
+      setResult(
+        (current) =>
+          current && {
+            ...current,
+            groups: current.groups
+              .map((group) => group.filter((f) => !gone.has(f.image_id)))
+              .filter((group) => group.length > 1),
+          },
+      );
+      setSelected(new Set(ids.filter((id) => !gone.has(id))));
+      setMessage(`${gone.size} Bild(er) in ${res.trash_dir} verschoben.`);
+      setError(failed.size ? `Fehlgeschlagen: ${Object.entries(res.failed).map(([p, e]) => `${p}: ${e}`).join("; ")}` : null);
+      refreshStats();
+      onCatalogChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          startScan();
+        }}
+        className="flex flex-wrap items-end gap-4 rounded-xl border border-neutral-800 bg-neutral-900 p-4"
+      >
+        <div className="flex min-w-72 flex-1 flex-col gap-1 text-sm">
+          <span className="text-neutral-400">
+            Auswahl (links){embeddings !== null && ` · ${embeddings.toLocaleString("de-DE")} Bilder bereits analysiert`}
+          </span>
+          <span className="truncate rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono" title={describeScope(scope)}>
+            {describeScope(scope)}
+            {scope.folder && !scope.recursive && " (ohne Unterordner)"}
+          </span>
+        </div>
+        <label className="flex w-56 flex-col gap-1 text-sm">
+          <span className="flex justify-between text-neutral-400">
+            Ähnlichkeit <span className="font-mono text-neutral-200">{(similarity * 100).toFixed(1)} %</span>
+          </span>
+          <input
+            type="range"
+            min={0.85}
+            max={0.995}
+            step={0.005}
+            value={similarity}
+            onChange={(e) => {
+              setSimilarity(Number(e.target.value));
+              save(SIMILARITY_KEY, Number(e.target.value));
+            }}
+            className="accent-sky-500"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-sky-600 px-5 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
+        >
+          {busy ? "Scan läuft …" : "Scannen"}
+        </button>
+      </form>
+
+      {job && <JobBanner job={job} />}
+      {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
+
+      {result && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-neutral-300">
+            <strong>{result.groups.length}</strong> Gruppen · {allFiles.length} Dateien · {result.image_count} Bilder
+            verglichen ({result.encoded} neu analysiert) in <span className="font-mono">{result.scope}</span>
+          </span>
+          {message && <span className="text-emerald-400">{message}</span>}
+          <div className="ml-auto flex gap-2">
+            <button
+              type="button"
+              onClick={() => setSelected(new Set(result.groups.flatMap((group) => group.slice(1).map((f) => f.image_id))))}
+              disabled={!result.groups.length}
+              className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800 disabled:opacity-40"
+            >
+              Alle außer bester markieren
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelected(new Set())}
+              disabled={!selected.size}
+              className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800 disabled:opacity-40"
+            >
+              Auswahl aufheben
+            </button>
+            <button
+              type="button"
+              onClick={deleteSelected}
+              disabled={!selected.size}
+              className="rounded-lg bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-500 disabled:bg-neutral-800 disabled:text-neutral-500"
+            >
+              {selected.size} löschen ({formatBytes(selectedBytes)})
+            </button>
+          </div>
+        </div>
+      )}
+
+      {result && result.groups.length === 0 && (
+        <p className="py-16 text-center text-neutral-400">Keine Duplikate gefunden. 🎉</p>
+      )}
+      {!result && !busy && (
+        <p className="py-16 text-center text-neutral-500">
+          Links einen Katalog-Ordner und Tags wählen und scannen – Bilder werden mit ResNet-50 analysiert, bereits
+          gespeicherte Analysen werden wiederverwendet. Ordner außerhalb des Katalogs vorher im Tab „Ordner“ aufnehmen.
+        </p>
+      )}
+      {result?.groups.map((group, g) => (
+        <section key={group[0].path} className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-4">
+          <h2 className="mb-3 flex items-center gap-3 text-sm text-neutral-400">
+            Gruppe {g + 1} · {group.length} Bilder
+            <button
+              type="button"
+              onClick={() => onShowGroup(group.map((f) => f.path))}
+              className="text-xs text-sky-400 hover:text-sky-300"
+              title="Im Katalog bewerten, taggen oder ablehnen"
+            >
+              Im Katalog zeigen →
+            </button>
+          </h2>
+          <div className="flex flex-wrap gap-3">
+            {group.map((file, i) => (
+              <DuplicateTile
+                key={file.path}
+                file={file}
+                keep={i === 0}
+                selected={selected.has(file.image_id)}
+                onToggle={() => toggle(file.image_id)}
+                onOpen={() => setLightbox({ files: group, index: i })}
+                onSimilar={() => onSimilar(file)}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
+
+      {lightbox && (
+        <Lightbox
+          items={items}
+          index={lightbox.index}
+          onIndex={(index) => setLightbox((lb) => lb && { ...lb, index })}
+          onClose={() => setLightbox(null)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,117 @@
+"""Duplicates tab of the thumbnail viewer: scan catalog images, show a group, delete copies."""
+
+import re
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from PIL import Image
+from playwright.sync_api import Page, expect
+
+from tests.db import run_async
+from tests.e2e.conftest import LiveServer, require_frontend
+from tests.e2e.test_thumbnail_viewer_ui import _reset_catalog, _set_embeddings
+from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
+from yamm.apps.darktable_manager.tags import complete_hierarchy
+from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
+from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.database import DatabaseSettings
+
+pytest.importorskip("numpy")
+
+from tests.fakes import FakeCNN  # noqa: E402
+
+
+@pytest.fixture
+def media_root(tmp_path: Path) -> Path:
+    """a1/a2 look alike for the FakeCNN (same first letter), a1 is larger; b1 differs."""
+    root = tmp_path / "media"
+    (root / "sub").mkdir(parents=True)
+    Image.new("RGB", (160, 120), "red").save(root / "a1.png")
+    Image.new("RGB", (80, 60), "red").save(root / "sub" / "a2.png")
+    Image.new("RGB", (160, 120), "blue").save(root / "b1.png")
+    return root
+
+
+@pytest.fixture
+def app(
+    page: Page,
+    e2e_database: DatabaseSettings,
+    live_server: Callable[[FastAPI], LiveServer],
+    media_root: Path,
+    tmp_path: Path,
+) -> Iterator[Page]:
+    require_frontend(FRONTEND_DIST)
+    files = [media_root / "a1.png", media_root / "sub" / "a2.png", media_root / "b1.png"]
+    images = [
+        DtImage(
+            id=dt_id,
+            film_id=1,
+            filename=path.name,
+            version=0,
+            source_path=str(path),
+            local_path=path,
+            width=None,
+            height=None,
+            taken_at=None,
+            imported_at=None,
+            changed_at=None,
+            rating=0,
+            rejected=False,
+            color_labels=(),
+        )
+        for dt_id, path in enumerate(files, start=1)
+    ]
+    tags = complete_hierarchy([DtTag(1, "Farben|rot")])
+    run_async(_reset_catalog(e2e_database, DarktableData(images, tags, [ImageTag(1, 1)])))
+    settings = ThumbnailViewerSettings(
+        roots=(tmp_path / "elsewhere",),  # catalog files need not lie below a root
+        cache_dir=tmp_path / "cache",
+        trash_dir=tmp_path / "trash",
+        database=e2e_database,
+        upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+    )
+    server = live_server(create_app(settings, cnn_factory=FakeCNN))  # type: ignore[arg-type]
+    page.goto(server.url)
+    yield page
+    run_async(_set_embeddings(e2e_database, dict.fromkeys(files)))
+    run_async(_reset_catalog(e2e_database, DarktableData([], [], [])))
+
+
+def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_path: Path) -> None:
+    # the catalog's "check for duplicates" presets the scan with the current folder and tags
+    app.get_by_title("Farben", exact=True).get_by_role("checkbox").check()
+    app.get_by_role("button", name="⧉ Duplikate prüfen").click()
+    expect(app.get_by_role("tab", name="Duplikate")).to_have_attribute("aria-selected", "true")
+    expect(app.get_by_text("Katalog: alle Ordner · Tags: Farben", exact=True)).to_be_visible()
+
+    # the whole catalog instead: untick the tag in the scan selection
+    selection = app.get_by_role("navigation", name="Scan-Auswahl")
+    selection.get_by_role("checkbox", name="Farben").uncheck()
+    app.get_by_role("button", name="Scannen").click()
+    summary = app.get_by_text(re.compile(r"1 Gruppen · 2 Dateien · 3 Bilder verglichen"))
+    expect(summary).to_be_visible(timeout=30_000)
+    expect(app.get_by_text("(3 neu analysiert)", exact=False)).to_be_visible()
+    expect(app.get_by_text("Beste Qualität")).to_have_count(1)
+    expect(app.get_by_role("img", name="a1.png")).to_be_visible()  # served by catalog id
+
+    # the group opens in the catalog tab, other filters reset
+    app.get_by_role("button", name="Im Katalog zeigen →").click()
+    expect(app.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
+    expect(app.get_by_role("button", name="Duplikatgruppe (2) ✕")).to_be_visible()
+    expect(app.locator("main p").first).to_have_text(re.compile(r"^2 Bilder"))
+
+    # back in the duplicates tab the result is still there; delete the smaller copy
+    app.get_by_role("tab", name="Duplikate").click()
+    app.get_by_role("button", name="Alle außer bester markieren").click()
+    expect(app.get_by_role("checkbox", name="a2.png zum Löschen markieren")).to_be_checked()
+    app.once("dialog", lambda dialog: dialog.accept())
+    app.get_by_role("button", name=re.compile(r"^1 löschen")).click()
+    expect(app.get_by_text(re.compile(r"1 Bild\(er\) in .* verschoben\."))).to_be_visible()
+    expect(app.get_by_text("Keine Duplikate gefunden.")).to_be_visible()
+    assert not (media_root / "sub" / "a2.png").exists()
+    assert (media_root / "a1.png").exists()
+    assert list((tmp_path / "trash").rglob("a2.png"))

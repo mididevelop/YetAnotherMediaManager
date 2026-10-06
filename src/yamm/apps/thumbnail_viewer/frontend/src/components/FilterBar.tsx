@@ -339,7 +339,7 @@ export function FilterBar({ filters, onChange, onReset, cameras = null }: Props)
               className="rounded-full bg-amber-800/60 px-2 py-0.5 text-amber-50 hover:bg-amber-700"
               title={filters.paths.join("\n")}
             >
-              Aus Duplicate Viewer ({filters.paths.length}) ✕
+              Duplikatgruppe ({filters.paths.length}) ✕
             </button>
           )}
           {filters.promptHash && (

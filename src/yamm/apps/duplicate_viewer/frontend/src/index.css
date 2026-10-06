@@ -1,3 +1,0 @@
-@import "tailwindcss";
-/* Shared components live outside this package; let Tailwind scan them too. */
-@source "../../../../shared/frontend/src";

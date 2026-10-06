@@ -3,8 +3,7 @@
   "private": true,
   "workspaces": [
     "src/yamm/shared/frontend",
-    "src/yamm/apps/thumbnail_viewer/frontend",
-    "src/yamm/apps/duplicate_viewer/frontend"
+    "src/yamm/apps/thumbnail_viewer/frontend"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present"

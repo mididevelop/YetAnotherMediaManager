@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote_plus, urljoin
+from urllib.parse import urljoin
 
 import pytest
 from fastapi import FastAPI
@@ -389,8 +389,8 @@ def _unit(x: float, y: float) -> list[float]:
     return v
 
 
-def test_similar_images_and_links_to_the_duplicate_viewer(
-    app: Page, server: LiveServer, media_root: Path, e2e_database: DatabaseSettings
+def test_similar_images_and_the_duplicates_tab(
+    app: Page, media_root: Path, e2e_database: DatabaseSettings
 ) -> None:
     beach1, beach2, city = (media_root / rel for rel in FILES)
     # beach2 close to beach1 (distance ≈ 0.04), city not analysed yet
@@ -410,24 +410,13 @@ def test_similar_images_and_links_to_the_duplicate_viewer(
         app.get_by_role("button", name="≈ Ähnlich zu beach1.png ✕").click()
         expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
 
-        # not analysed: hint with a link that presets the scan in the duplicate viewer
+        # not analysed: hint with a button that presets the scan in the duplicates tab
         app.get_by_role("checkbox", name="city.png auswählen").click()
         app.get_by_role("button", name="≈ Ähnliche", exact=True).click()
         expect(app.get_by_role("status")).to_contain_text("wurde noch nicht analysiert")
-        scan = app.get_by_role("link", name="Im Duplicate Viewer scannen ↗")
-        expect(scan).to_have_attribute(
-            "href", f"http://127.0.0.1:8002/?catalog_folder={quote_plus(str(city.parent))}"
-        )
-        app.get_by_role("button", name="≈ Ähnlich zu city.png ✕").click()
-        expect(app.get_by_role("link", name="⧉ Duplikate prüfen")).to_have_attribute(
-            "href", "http://127.0.0.1:8002/?"
-        )
-
-        # a duplicate group opened from the duplicate viewer
-        app.goto(f"{server.url}?path={quote_plus(str(beach2))}&path={quote_plus(str(city))}")
-        expect(app.get_by_role("button", name="Aus Duplicate Viewer (2) ✕")).to_be_visible()
-        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
-        assert "?" not in app.url
+        app.get_by_role("button", name="Ordner auf Duplikate scannen →").click()
+        expect(app.get_by_role("tab", name="Duplikate")).to_have_attribute("aria-selected", "true")
+        expect(app.get_by_text(f"Katalog: {city.parent}", exact=True)).to_be_visible()
     finally:
         run_async(_set_embeddings(e2e_database, dict.fromkeys(vectors)))
 

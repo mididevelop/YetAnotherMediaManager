@@ -10,9 +10,9 @@ src/yamm/
 └── apps/
     ├── prompt_manager/     # prompt sidecars (*.json next to the images): parse, store, link
     ├── darktable_manager/  # read-only access to the Darktable library DB
-    ├── thumbnail_viewer/   # FastAPI + React thumbnail browser & tagging
+    ├── thumbnail_viewer/   # FastAPI + React catalog (hosts prompts and duplicates)
     ├── upscaler/           # Upscayl / Vulkan CLI wrapper (subprocess, no PyTorch)
-    └── duplicate_viewer/   # imagededup CNN features in pgvector, FastAPI + React UI
+    └── duplicate_viewer/   # imagededup CNN features in pgvector (router, no own app)
 config/                     # example configs (Apache key-value / JSON)
 tests/
 ```
@@ -21,7 +21,7 @@ tests/
 
 ```bash
 uv sync
-uv sync --extra ml        # imagededup + CPU-only torch (duplicate_viewer)
+uv sync --extra ml        # imagededup + CPU-only torch (duplicate scans)
 cp config/yamm.example.conf config/yamm.conf
 uv run pytest
 uv run ruff format . && uv run ruff check .
@@ -76,21 +76,6 @@ uv run alembic check                                          # models == migrat
 
 New model modules must be listed in `MODEL_MODULES` in `src/yamm/initdb.py`.
 
-## Duplicate Viewer
-
-```bash
-# configure <Media> Root ... in config/yamm.conf (only these folders are accessible)
-npm install && npm run build          # once / after UI changes (builds all frontends)
-uv run --extra ml yamm-duplicates     # http://127.0.0.1:8002
-```
-
-A scan encodes every image once with ResNet-50 (`layer3` + GeM pooling, 1024-d), stores the
-embeddings in PostgreSQL and groups duplicates via `imagededup`; the default threshold is
-95 % similarity (cosine distance 0.05). "Ähnliche in DB suchen" queries pgvector directly.
-Deleted files are moved to `TrashDir` (default `var/trash/<date>/`), never removed.
-
-For UI development run `npm run dev` in the frontend folder (port 5174, `/api` is proxied).
-
 ## Upscaler
 
 Calls Upscayl's Vulkan binary (`<Upscaler>` in `config/yamm.conf`; a Windows `.exe` gets
@@ -112,7 +97,7 @@ it to the catalog to rate or tag the results.
 
 ## Frontends
 
-The React apps are npm workspaces (root `package.json`, one `node_modules` at the repo
+The React app is an npm workspace (root `package.json`, one `node_modules` at the repo
 root). Shared components live in `src/yamm/shared/frontend` (`@yamm/ui`, consumed as
 TypeScript source): `DirectoryPicker` (left column folder tree over `/api/dirs`),
 `SidebarLayout`, `Lightbox`, API and formatting helpers. The matching backend endpoints
@@ -120,8 +105,11 @@ TypeScript source): `DirectoryPicker` (left column folder tree over `/api/dirs`)
 `yamm.shared.media_api.create_media_router` and are restricted to `<Media> Root`.
 
 ```bash
-uv run yamm-thumbnails                # thumbnail viewer: http://127.0.0.1:8001
+npm install && npm run build          # once / after UI changes
+uv run --extra ml yamm-thumbnails     # http://127.0.0.1:8001 (without the ml extra: no scans)
 ```
+
+For UI development run `npm run dev` in the frontend folder (`/api` is proxied).
 
 ## Darktable (read-only)
 
@@ -163,7 +151,7 @@ reject state, color labels, folder (optionally recursive) and date range.
 
 ### Thumbnail viewer UI
 
-`uv run yamm-thumbnails` (http://127.0.0.1:8001). The left column has three tabs:
+`uv run yamm-thumbnails` (http://127.0.0.1:8001). The left column has four tabs:
 
 * **Katalog** – catalog folders and the tag tree (checkboxes, hierarchical counts,
   quick filter). The filter bar combines tags (AND/OR, incl. sub-tags), stars like in
@@ -178,7 +166,7 @@ reject state, color labels, folder (optionally recursive) and date range.
   is available in every browser); a click applies it again, ✎ renames, 🗑 deletes. The
   entry matching the current filter is highlighted. "Zuletzt verwendet" lists the last
   eight filters that stayed unchanged for a moment (kept per browser). A similarity
-  search or a duplicate group from the duplicate viewer is never saved.
+  search or a duplicate group is never saved.
 * **Ordner** – read-only file system browsing below `<Media> Root` (tiles and full-size
   view). Rating, color labels, reject, tags, upscaling, similar images and prompts work
   on catalog images only: "In Katalog aufnehmen" adds a folder (optionally with
@@ -187,6 +175,7 @@ reject state, color labels, folder (optionally recursive) and date range.
   another DAM tool's data comes back), plus the prompt sidecars next to the images (see
   *Prompts*). Known files are skipped.
 * **Prompts** – search the prompts, see below.
+* **Duplikate** – duplicate scans of catalog images, see *Duplicates*.
 
 **Editing.** All tags and metadata are editable, imported or not. "+ Tag" in the tag
 tree creates tags (`Urlaub|2025` creates the hierarchy; existing levels are matched
@@ -238,7 +227,7 @@ editor):
   `a.jpg`) stays, as does a prompt still linked to such an image. All catalog rows of the
   file (every Darktable version), its embedding and its prompt go. Missing files can be
   deleted too (their sidecars are moved). `<ThumbnailViewer> TrashDir` sets the folder
-  (default: the duplicate viewer's `TrashDir`, else `var/trash`).
+  (default: an old `<DuplicateViewer> TrashDir`, else `var/trash`).
 
 **Export** ("⇩ Export" in the header for the current filter, in the bottom bar for the
 selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--tag T]`):
@@ -288,8 +277,7 @@ work for generated images too.
 
 ### Missing files and thumbnail pre-generation
 
-Files moved or deleted outside Darktable (e.g. by the duplicate viewer's trash) stay in
-Darktable and therefore in the catalog. The **maintenance job** checks every catalog
+Files moved or deleted outside YAMM stay in the catalog. The **maintenance job** checks every catalog
 file in a thread pool, sets `catalog_images.missing` (cleared again when a file is back)
 and creates the tile thumbnails in advance, so browsing never waits for Pillow:
 
@@ -303,27 +291,35 @@ Missing images are hidden by default; the filter bar offers "fehlende zeigen" / 
 fehlende" (tiles show the Darktable path), the header shows "N fehlen" and links
 `/api/catalog/missing.txt`: the Darktable paths, one per line, to remove them there.
 
-### Duplicates within the catalog
+### Duplicates
 
-The duplicate viewer's **Katalog** tab scans a Darktable folder (or all) and/or tags
-(AND/OR, incl. sub-tags) instead of a file system folder. Embeddings stored by earlier
-scans are reused; only new or changed files are analysed. Catalog files can be viewed
-and trashed even outside `<Media> Root`; trashed files are flagged missing at once.
+The **Duplikate** tab (module `duplicate_viewer`, router `/api/duplicates`, hosted by the
+thumbnail viewer) compares catalog images: a catalog folder (or all, optionally without
+sub-folders) and/or tags (AND/OR, incl. sub-tags) chosen in the left column. Folders
+outside the catalog are added in the *Ordner* tab first.
 
-### Similar images and links between the viewers
+* A scan encodes each image once with ResNet-50 (`layer3` + GeM pooling, 1024-d), stores
+  the embeddings in PostgreSQL (pgvector) and groups duplicates via `imagededup`; the
+  default threshold is 95 % similarity (cosine distance 0.05). Stored embeddings are
+  reused, only new or changed files are analysed. The CNN is loaded on the first scan;
+  without `--extra ml` the scan job fails with a hint, everything else works.
+* Each group is sorted best-to-keep first (most pixels, then largest file). "Alle außer
+  bester markieren" and "N löschen" delete the marked copies like the catalog's delete:
+  files with their XMP and prompt sidecars into `TrashDir`, out of the catalog.
+* **"Im Katalog zeigen →"** shows exactly the files of a group in the catalog (chip
+  "Duplikatgruppe") to rate, tag or reject them; "≈ Ähnliche im Katalog" on a tile starts
+  the similarity search.
+* **"⧉ Duplikate prüfen"** in the catalog header opens the tab with the current folder and
+  tags preset.
 
-* **"≈ Ähnliche Bilder"** (full-size view, or "≈ Ähnliche" in the bottom bar with one
-  image selected) shows the visually similar catalog images, nearest first with their
-  similarity on the tile; the slider next to the "≈ Ähnlich zu …" chip sets the threshold
-  (default 85 %). The thumbnail viewer only reads the embeddings stored by duplicate
-  scans (SQL cosine distance, no ML libraries): an image not analysed yet shows a link
-  that opens the duplicate viewer with its folder preset.
-* **"⧉ Duplikate prüfen"** in the header opens the duplicate viewer's *Katalog* tab with
-  the current folder and tags preset (`?catalog_folder=…&tag=…`).
-* **"Im Katalog zeigen ↗"** on a duplicate group opens exactly these files in the
-  thumbnail viewer (`?path=…`) to rate, tag or reject them.
-* The apps find each other via the other app's `Port` on the current host name;
-  `<ThumbnailViewer> DuplicateViewerUrl` / `<DuplicateViewer> ThumbnailViewerUrl` override it.
+### Similar images
+
+**"≈ Ähnliche Bilder"** (full-size view, or "≈ Ähnliche" in the bottom bar with one image
+selected) shows the visually similar catalog images, nearest first with their similarity
+on the tile; the slider next to the "≈ Ähnlich zu …" chip sets the threshold (default
+85 %). It only reads the embeddings stored by duplicate scans (SQL cosine distance, no ML
+libraries): an image not analysed yet offers "Ordner auf Duplikate scannen →", which opens
+the *Duplikate* tab with its folder preset.
 
 ### Background jobs
 

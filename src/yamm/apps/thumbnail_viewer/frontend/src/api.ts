@@ -15,7 +15,8 @@ import type {
   PromptQuery,
   PromptStats,
   SimilarPage,
-  AppLink,
+  DuplicateJob,
+  DuplicateScope,
   DeleteResult,
   Collection,
   MetadataClipboard,
@@ -228,24 +229,16 @@ export const collectionsApi = {
   remove: (id: number) => request<void>(`/api/catalog/collections/${id}`, { method: "DELETE" }),
 };
 
-export const linksApi = {
-  get: () => request<{ duplicate_viewer: AppLink }>("/api/links"),
+export const duplicatesApi = {
+  stats: () => request<{ embeddings: number }>("/api/duplicates/stats"),
+  jobs: () => request<DuplicateJob[]>("/api/duplicates/jobs"),
+  job: (id: string) => request<DuplicateJob>(`/api/duplicates/jobs/${id}`),
+  scan: (scope: DuplicateScope, minSimilarity: number) =>
+    request<DuplicateJob>("/api/duplicates/scan", {
+      method: "POST",
+      body: JSON.stringify({ ...scope, min_similarity: minSimilarity }),
+    }),
 };
-
-/** Address of another YAMM app plus `path` (current host name unless a URL is configured). */
-export function appUrl(link: AppLink, path: string): string {
-  const base = link.url ?? `${window.location.protocol}//${window.location.hostname}:${link.port}`;
-  return base + path;
-}
-
-/** Duplicate viewer opened on its catalog tab with this folder and these tags preset. */
-export function duplicateScanUrl(link: AppLink, folder: string | null, tags: string[] = [], matchAll = true) {
-  const params = new URLSearchParams();
-  if (folder) params.set("catalog_folder", folder);
-  tags.forEach((t) => params.append("tag", t));
-  if (!matchAll) params.set("match", "any");
-  return appUrl(link, `/?${params}`);
-}
 
 export const MISSING_LIST_URL = "/api/catalog/missing.txt";
 

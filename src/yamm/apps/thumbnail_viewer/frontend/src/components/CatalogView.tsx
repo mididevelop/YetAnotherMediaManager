@@ -1,9 +1,8 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicateScanUrl, upscaleApi } from "../api";
+import { catalogApi, catalogFileUrl, catalogThumbnailUrl, upscaleApi } from "../api";
 import {
   DEFAULT_PASTE,
-  type AppLink,
   type CatalogImage,
   type MetadataClipboard,
   type PasteOptions,
@@ -45,8 +44,8 @@ interface Props {
   onShowPromptImages: (hash: string, label: string) => void;
   /** Show the images visually similar to `image`. */
   onSimilar: (image: CatalogImage) => void;
-  /** The duplicate viewer (for the "not analysed yet" hint). */
-  duplicateViewer: AppLink | null;
+  /** Open the duplicate scan preset to `folder` (for the "not analysed yet" hint). */
+  onScanDuplicates: (folder: string) => void;
   /** Images were removed or deleted: folder/tag counts and stats changed. */
   onCatalogChanged: () => void;
 }
@@ -63,7 +62,7 @@ export function CatalogView({
   upscaleDoneKey,
   onShowPromptImages,
   onSimilar,
-  duplicateViewer,
+  onScanDuplicates,
   onCatalogChanged,
 }: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
@@ -489,16 +488,13 @@ export function CatalogView({
             <span>
               <strong>{similar.source.filename}</strong> wurde noch nicht analysiert – ähnliche Bilder findet erst ein
               Duplikat-Scan seines Ordners.{" "}
-              {duplicateViewer && (
-                <a
-                  href={duplicateScanUrl(duplicateViewer, similar.source.folder)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sky-400 hover:text-sky-300"
-                >
-                  Im Duplicate Viewer scannen ↗
-                </a>
-              )}
+              <button
+                type="button"
+                onClick={() => onScanDuplicates(similar.source.folder)}
+                className="text-sky-400 hover:text-sky-300"
+              >
+                Ordner auf Duplikate scannen →
+              </button>
             </span>
           )}
         </div>

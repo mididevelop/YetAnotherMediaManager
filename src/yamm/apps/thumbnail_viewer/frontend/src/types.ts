@@ -1,3 +1,5 @@
+import type { FileInfo } from "@yamm/ui";
+
 /** Descriptive fields (Darktable's metadata editor); `""` = cleared. */
 export interface TextFields {
   title: string | null;
@@ -67,10 +69,39 @@ export interface SimilarPage {
   images: CatalogImage[];
 }
 
-/** Another YAMM app: explicit `url` or `port` on the current host. */
-export interface AppLink {
-  port: number;
-  url: string | null;
+/** Catalog images a duplicate scan compares: one folder (or all) and optional tags. */
+export interface DuplicateScope {
+  folder: string | null;
+  recursive: boolean;
+  tags: string[];
+  match_all: boolean;
+}
+
+/** A file of a duplicate group with its catalog image. */
+export interface DuplicateFile extends FileInfo {
+  image_id: number;
+}
+
+export interface ScanResult {
+  /** Description of the scanned images. */
+  scope: string;
+  image_count: number;
+  /** Groups sorted best-to-keep first (most pixels, then largest file). */
+  groups: DuplicateFile[][];
+  /** Newly computed embeddings (stored ones are reused). */
+  encoded: number;
+}
+
+export interface DuplicateJob {
+  id: string;
+  kind: string;
+  status: "queued" | "running" | "done" | "failed";
+  params: Partial<DuplicateScope> & { min_similarity?: number };
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  result: ScanResult | null;
 }
 
 export interface Upscale {
@@ -236,7 +267,7 @@ export interface Filters {
   /** Start of that prompt text, shown in the filter chip. */
   promptLabel: string | null;
   hasPrompt: PromptPresence;
-  /** Only these files (a duplicate group opened from the duplicate viewer). */
+  /** Only these files (a duplicate group shown in the catalog). */
   paths: string[];
   /** Date range (`YYYY-MM-DD`, both days included); empty: open end. */
   takenFrom: string;

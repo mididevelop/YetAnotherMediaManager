@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { api } from "../api";
-import type { CatalogFolder, CatalogScope, CatalogTag } from "../types";
+import { useMemo, useState } from "react";
+import type { CatalogFolder, DuplicateScope, Tag } from "../types";
 
 interface Props {
-  scope: CatalogScope;
-  onChange: (scope: CatalogScope) => void;
+  folders: CatalogFolder[];
+  tags: Tag[];
+  scope: DuplicateScope;
+  onChange: (scope: DuplicateScope) => void;
 }
 
 const shortFolder = (path: string) => {
@@ -15,28 +16,15 @@ const shortFolder = (path: string) => {
 const toggle = (active: boolean) =>
   `rounded-md border px-2 py-0.5 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
 
-/** Darktable catalog as scan source: one folder (or all) and optional tags. */
-export function CatalogPicker({ scope, onChange }: Props) {
-  const [folders, setFolders] = useState<CatalogFolder[] | null>(null);
-  const [tags, setTags] = useState<CatalogTag[]>([]);
+/** What a duplicate scan compares: one catalog folder (or all) and optional tags. */
+export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
   const [query, setQuery] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    Promise.all([api.catalogFolders(), api.catalogTags()])
-      .then(([f, t]) => {
-        setFolders(f);
-        setTags(t);
-      })
-      .catch((e: Error) => setError(e.message));
-  }, []);
-
   const needle = query.trim().toLocaleLowerCase("de");
   const visibleTags = useMemo(
     () => tags.filter((t) => !needle || t.path.toLocaleLowerCase("de").includes(needle)),
     [tags, needle],
   );
-  const total = folders?.reduce((n, f) => n + f.images, 0) ?? 0;
+  const total = folders.reduce((n, f) => n + f.images, 0);
 
   function toggleTag(path: string) {
     const next = scope.tags.includes(path) ? scope.tags.filter((t) => t !== path) : [...scope.tags, path];
@@ -49,6 +37,7 @@ export function CatalogPicker({ scope, onChange }: Props) {
         type="button"
         onClick={() => onChange({ ...scope, folder })}
         title={folder ?? "alle Ordner"}
+        aria-pressed={scope.folder === folder}
         className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm ${scope.folder === folder ? "bg-sky-600/30 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
       >
         <span className="truncate">{label}</span>
@@ -58,15 +47,22 @@ export function CatalogPicker({ scope, onChange }: Props) {
   );
 
   return (
-    <nav className="flex min-h-0 flex-1 flex-col" aria-label="Katalog">
-      {error && <p className="m-2 rounded bg-red-950/60 p-2 text-xs text-red-200">{error}</p>}
-      <h2 className="px-3 pt-3 pb-1 text-xs font-semibold tracking-wider text-neutral-400 uppercase">
-        Darktable-Ordner
-      </h2>
+    <nav className="flex min-h-0 flex-1 flex-col" aria-label="Scan-Auswahl">
+      <div className="flex items-center gap-2 px-3 pt-3 pb-1">
+        <h2 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">Ordner</h2>
+        <label className="ml-auto flex items-center gap-1.5 text-xs text-neutral-400">
+          <input
+            type="checkbox"
+            checked={scope.recursive}
+            onChange={(e) => onChange({ ...scope, recursive: e.target.checked })}
+            className="size-3.5 accent-sky-500"
+          />
+          Unterordner
+        </label>
+      </div>
       <ul className="max-h-[40%] min-h-16 overflow-y-auto px-2">
-        {folders === null && !error && <li className="p-2 text-sm text-neutral-500">lädt …</li>}
-        {folders && folderButton(null, "Alle Ordner", total)}
-        {folders?.map((f) => folderButton(f.folder, shortFolder(f.folder), f.images))}
+        {folderButton(null, "Alle Ordner", total)}
+        {folders.map((f) => folderButton(f.folder, shortFolder(f.folder), f.images))}
       </ul>
 
       <div className="flex items-center gap-2 border-t border-neutral-800 px-3 pt-3 pb-1">
@@ -109,9 +105,7 @@ export function CatalogPicker({ scope, onChange }: Props) {
             </label>
           </li>
         ))}
-        {tags.length === 0 && folders !== null && (
-          <li className="p-2 text-sm text-neutral-500">Keine Tags im Katalog.</li>
-        )}
+        {tags.length === 0 && <li className="p-2 text-sm text-neutral-500">Keine Tags im Katalog.</li>}
       </ul>
     </nav>
   );

@@ -1,8 +1,10 @@
 import { DirectoryPicker, SidebarLayout } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
-import { catalogApi, duplicateScanUrl, linksApi, MISSING_LIST_URL, upscaleApi } from "./api";
+import { catalogApi, MISSING_LIST_URL, upscaleApi } from "./api";
 import { CatalogSidebar } from "./components/CatalogSidebar";
 import { CatalogView } from "./components/CatalogView";
+import { DuplicateSidebar } from "./components/DuplicateSidebar";
+import { DuplicateView } from "./components/DuplicateView";
 import { FilterBar } from "./components/FilterBar";
 import { FolderView } from "./components/FolderView";
 import { MaintenanceButton } from "./components/MaintenanceButton";
@@ -14,22 +16,26 @@ import { filterKey, isUnfiltered, restore, savable } from "./filters";
 import { load, loadValue, save } from "./storage";
 import {
   DEFAULT_FILTERS,
-  type AppLink,
   type CatalogFolder,
   type CatalogImage,
   type CatalogStats,
   type Cameras,
+  type DuplicateFile,
+  type DuplicateScope,
   type Filters,
   type PromptQuery,
   type Tag,
   type UpscaleOptions,
 } from "./types";
 
-type Mode = "catalog" | "folders" | "prompts";
+type Mode = "catalog" | "folders" | "prompts" | "duplicates";
 
 const RECENT_KEY = "yamm.thumbnails.recent";
 const RECENT_MAX = 8;
 const RECENT_DELAY_MS = 1500;
+
+const SCOPE_KEY = "yamm.thumbnails.duplicateScope";
+const DEFAULT_SCOPE: DuplicateScope = { folder: null, recursive: true, tags: [], match_all: true };
 
 const DEFAULT_PROMPT_QUERY: PromptQuery = { q: "", favorites: false, linkedOnly: false, order: "newest" };
 
@@ -55,7 +61,7 @@ export default function App() {
   const [upscaleKey, setUpscaleKey] = useState(0);
   const [upscaleDoneKey, setUpscaleDoneKey] = useState(0);
   const [maintenanceKey, setMaintenanceKey] = useState(0);
-  const [duplicateViewer, setDuplicateViewer] = useState<AppLink | null>(null);
+  const [duplicateScope, setDuplicateScope] = useState<DuplicateScope>(() => load(SCOPE_KEY, DEFAULT_SCOPE));
   const [recentFilters, setRecentFilters] = useState<Partial<Filters>[]>(() =>
     loadValue<Partial<Filters>[]>(RECENT_KEY, []),
   );
@@ -90,10 +96,6 @@ export default function App() {
 
   useEffect(() => {
     upscaleApi.options().then(setUpscaleOptions).catch((e: Error) => setError(e.message));
-    linksApi
-      .get()
-      .then((links) => setDuplicateViewer(links.duplicate_viewer))
-      .catch(() => undefined);
   }, []);
 
   // an import adds images (and their prompts) and queues a check + thumbnail run
@@ -182,22 +184,26 @@ export default function App() {
     save("yamm.thumbnails.mode", next);
   }
 
-  // "?path=…" (from the duplicate viewer): show exactly these files, then clean the URL
-  useEffect(() => {
-    const paths = new URLSearchParams(window.location.search).getAll("path");
-    if (!paths.length) return;
-    setFilters((current) => {
-      const next = { ...DEFAULT_FILTERS, order: current.order, rejected: true, missing: "show" as const, paths };
-      save("yamm.thumbnails.filters", next);
-      return next;
-    });
-    setMode("catalog");
-    window.history.replaceState(null, "", window.location.pathname);
-  }, []);
+  function changeScope(next: DuplicateScope) {
+    setDuplicateScope(next);
+    save(SCOPE_KEY, next);
+  }
+
+  /** Open the duplicate scan with this selection (from the catalog). */
+  function scanDuplicates(patch: Partial<DuplicateScope>) {
+    changeScope({ ...DEFAULT_SCOPE, recursive: duplicateScope.recursive, ...patch });
+    changeMode("duplicates");
+  }
+
+  /** Show exactly these files in the catalog (a duplicate group), other filters reset. */
+  function showFiles(paths: string[]) {
+    updateFilters({ ...DEFAULT_FILTERS, order: filters.order, rejected: true, missing: "show", paths });
+    changeMode("catalog");
+  }
 
   /** Show the images visually similar to `image` (other filters reset, like for prompts). */
   const showSimilar = useCallback(
-    (image: CatalogImage) => {
+    (image: Pick<CatalogImage, "id" | "filename" | "folder">) => {
       updateFilters({
         ...DEFAULT_FILTERS,
         order: filters.order,
@@ -207,6 +213,11 @@ export default function App() {
     },
     [updateFilters, filters.order, filters.maxDistance],
   );
+
+  function showSimilarFile(file: DuplicateFile) {
+    showSimilar({ id: file.image_id, filename: file.name, folder: file.path.slice(0, file.path.lastIndexOf("/")) });
+    changeMode("catalog");
+  }
 
   /**
    * Show the catalog images generated from one prompt text: all other filters are reset
@@ -243,8 +254,13 @@ export default function App() {
         <button type="button" role="tab" aria-selected={mode === "prompts"} className={tabClass(mode === "prompts")} onClick={() => changeMode("prompts")}>
           Prompts
         </button>
+        <button type="button" role="tab" aria-selected={mode === "duplicates"} className={tabClass(mode === "duplicates")} onClick={() => changeMode("duplicates")}>
+          Duplikate
+        </button>
       </div>
-      {mode === "prompts" ? (
+      {mode === "duplicates" ? (
+        <DuplicateSidebar folders={folders} tags={tags} scope={duplicateScope} onChange={changeScope} />
+      ) : mode === "prompts" ? (
         <PromptSidebar onImported={onPromptsImported} />
       ) : mode === "catalog" ? (
         <CatalogSidebar
@@ -325,16 +341,17 @@ export default function App() {
           {mode === "catalog" && (
             <MaintenanceButton refreshKey={maintenanceKey} onChanged={onMaintenanceChanged} />
           )}
-          {mode === "catalog" && duplicateViewer && (
-            <a
-              href={duplicateScanUrl(duplicateViewer, filters.folder, filters.tags, filters.match === "all")}
-              target="_blank"
-              rel="noreferrer"
+          {mode === "catalog" && (
+            <button
+              type="button"
+              onClick={() =>
+                scanDuplicates({ folder: filters.folder, tags: filters.tags, match_all: filters.match === "all" })
+              }
               className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
-              title="Duplicate Viewer mit dem aktuellen Ordner und den Tags öffnen"
+              title="Duplikat-Scan mit dem aktuellen Ordner und den Tags vorbereiten"
             >
               ⧉ Duplikate prüfen
-            </a>
+            </button>
           )}
           {mode === "catalog" && <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" />}
         </div>
@@ -363,8 +380,15 @@ export default function App() {
             upscaleDoneKey={upscaleDoneKey}
             onShowPromptImages={showPromptImages}
             onSimilar={showSimilar}
-            duplicateViewer={duplicateViewer}
+            onScanDuplicates={(folder) => scanDuplicates({ folder })}
             onCatalogChanged={loadCatalogMeta}
+          />
+        ) : mode === "duplicates" ? (
+          <DuplicateView
+            scope={duplicateScope}
+            onShowGroup={showFiles}
+            onSimilar={showSimilarFile}
+            onCatalogChanged={onMaintenanceChanged}
           />
         ) : mode === "prompts" ? (
           <PromptView
