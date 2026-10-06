@@ -605,6 +605,17 @@ def test_lighttable_keys_and_compare_view(app: Page) -> None:
     expect(current).to_contain_text("beach1.png")
     app.keyboard.press("Enter")  # opens the image under the cursor
     expect(app.get_by_role("dialog")).to_contain_text("beach1.png")
+    app.keyboard.press("Escape")
+
+    # a tile opened by click keeps the focus: Enter must still open the cursor's image
+    app.get_by_role("img", name="city.png").click()
+    expect(app.get_by_role("dialog")).to_contain_text("city.png")
+    app.keyboard.press("Escape")
+    app.mouse.move(5, 5)
+    app.keyboard.press("ArrowRight")
+    expect(current).to_contain_text("beach2.png")
+    app.keyboard.press("Enter")
+    expect(app.get_by_role("dialog")).to_contain_text("beach2.png")
 
 
 def test_copy_and_paste_metadata(app: Page) -> None:

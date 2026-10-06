@@ -87,6 +87,8 @@ export function useGridKeys({
           return next;
         });
       } else if (event.key === "Enter" && cursor !== null) {
+        // a focused tile button (the last one clicked) would open its own image too
+        event.preventDefault();
         onOpen(cursor);
       } else if (event.key === "Escape") {
         setSelected(new Set());
