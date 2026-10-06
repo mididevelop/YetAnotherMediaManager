@@ -1,0 +1,355 @@
+"""Database backups with ``pg_dump`` / ``pg_restore`` (``yamm-backup``, ``yamm-restore``).
+
+The PostgreSQL client tools run inside the database container (``docker exec``, the
+``pgvector/pgvector`` image ships them), so nothing has to be installed next to YAMM; the
+archive is streamed into the backup folder on this machine. Without a container the local
+binaries are used. Backups are ``pg_dump`` custom-format archives (compressed), named
+``yamm-YYYY-MM-DD_HHMMSS.dump``; the oldest beyond ``keep`` are deleted.
+
+The thumbnail viewer runs them on a schedule; the folder, the number kept, the interval
+and whether the CNN embeddings are included can be changed in its UI (stored in a small
+JSON state file, so restoring an old backup does not change them).
+"""
+
+import argparse
+import asyncio
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Self
+
+from sqlalchemy import make_url
+
+from yamm.shared.config import PROJECT_ROOT, config_path, load_config, resolve_path
+from yamm.shared.database import DatabaseSettings
+from yamm.shared.logging import configure_logging, get_logger
+
+log = get_logger(__name__)
+
+DEFAULT_DIR = Path("var/backups")
+DEFAULT_STATE_FILE = Path("var/backup.json")
+DEFAULT_CONTAINER = "yamm-postgres"
+PREFIX = "yamm-"
+SUFFIX = ".dump"
+#: table whose data ``--no-embeddings`` leaves out (recomputable, but slow on a CPU)
+EMBEDDINGS_TABLE = "image_embeddings"
+#: docker CLIs tried in this order (``docker.exe``: Docker Desktop from WSL)
+DOCKER_CANDIDATES = ("docker", "docker.exe")
+
+
+class BackupError(RuntimeError):
+    """``pg_dump`` / ``pg_restore`` failed or is not available."""
+
+
+@dataclass(frozen=True, slots=True)
+class BackupOptions:
+    """What the UI may change: folder, number of backups kept, interval, embeddings."""
+
+    directory: Path = PROJECT_ROOT / DEFAULT_DIR
+    keep: int = 10
+    #: hours between scheduled backups; 0 disables the schedule
+    interval_hours: int = 24
+    embeddings: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class BackupSettings:
+    """``<Backup>`` config: tools and default options.
+
+    The dataclass defaults are inert (no schedule, no state file), so apps built in tests
+    never back up on their own; :meth:`from_config` enables both.
+    """
+
+    defaults: BackupOptions = field(default_factory=lambda: BackupOptions(interval_hours=0))
+    #: JSON file with the options chosen in the UI (``None``: not persisted)
+    state_file: Path | None = None
+    #: container running PostgreSQL with the client tools; empty: local binaries
+    container: str = DEFAULT_CONTAINER
+    #: docker CLI; ``None``: the first of :data:`DOCKER_CANDIDATES` that works
+    docker: str | None = None
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> Self:
+        """Read ``<Backup>`` from the full config.
+
+        Keys: ``Dir``, ``Keep``, ``IntervalHours``, ``Embeddings``, ``StateFile``,
+        ``Container`` and ``Docker``.
+        """
+        section: dict[str, Any] = config.get("Backup", {})
+        base = BackupOptions()
+        embeddings = str(section.get("Embeddings", "true")).lower() not in {"0", "false", "no"}
+        return cls(
+            defaults=BackupOptions(
+                directory=resolve_path(config, section.get("Dir", DEFAULT_DIR)),
+                keep=int(section.get("Keep", base.keep)),
+                interval_hours=int(section.get("IntervalHours", base.interval_hours)),
+                embeddings=embeddings,
+            ),
+            state_file=resolve_path(config, section.get("StateFile", DEFAULT_STATE_FILE)),
+            container=str(section.get("Container", DEFAULT_CONTAINER)),
+            docker=str(section["Docker"]) if section.get("Docker") else None,
+        )
+
+    def options(self) -> BackupOptions:
+        """Return the options chosen in the UI, or the configured defaults."""
+        if self.state_file is None or not self.state_file.is_file():
+            return self.defaults
+        try:
+            stored = json.loads(self.state_file.read_text())
+            return replace(
+                self.defaults,
+                directory=Path(stored.get("directory", self.defaults.directory)),
+                keep=int(stored.get("keep", self.defaults.keep)),
+                interval_hours=int(stored.get("interval_hours", self.defaults.interval_hours)),
+                embeddings=bool(stored.get("embeddings", self.defaults.embeddings)),
+            )
+        except (OSError, ValueError, TypeError) as exc:
+            log.warning("ignoring unreadable %s: %s", self.state_file, exc)
+            return self.defaults
+
+    def save_options(self, options: BackupOptions) -> None:
+        """Persist ``options`` (no-op without a state file)."""
+        if self.state_file is None:
+            return
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        data = asdict(options) | {"directory": str(options.directory)}
+        self.state_file.write_text(json.dumps(data, indent=2) + "\n")
+
+
+@dataclass(frozen=True, slots=True)
+class BackupFile:
+    """A backup archive in the backup folder."""
+
+    path: Path
+    size: int
+    created: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PgTools:
+    """How to run the PostgreSQL client tools: in a container (``docker``) or locally."""
+
+    container: str | None = None
+    docker: str = "docker"
+
+    def command(
+        self,
+        tool: str,
+        db: DatabaseSettings,
+        *args: str,
+        database: str | None = None,
+        connect: bool = True,
+    ) -> tuple[list[str], dict[str, str]]:
+        """Return the command line and environment running ``tool`` against ``db``.
+
+        ``database`` overrides the database name (e.g. a restore into another database);
+        ``connect=False`` leaves out the connection options (``pg_restore --list``).
+        """
+        url = make_url(db.url)
+        target = ["-U", url.username or "postgres", "-d", database or url.database or "yamm"]
+        if not connect:
+            target = []
+        if self.container:
+            prefix = [self.docker, "exec", "-i"]
+            if url.password and connect:
+                prefix += ["-e", f"PGPASSWORD={url.password}"]
+            return [*prefix, self.container, tool, *target, *args], dict(os.environ)
+        env = dict(os.environ)
+        if url.password:
+            env["PGPASSWORD"] = url.password
+        server = []
+        if connect and url.host:
+            server += ["-h", url.host]
+        if connect and url.port:
+            server += ["-p", str(url.port)]
+        return [tool, *server, *target, *args], env
+
+
+def find_tools(settings: BackupSettings) -> PgTools:
+    """Return working client tools or raise :class:`BackupError` saying what is missing."""
+    if not settings.container:
+        if shutil.which("pg_dump") is None:
+            raise BackupError("pg_dump not found (set <Backup> Container or install it)")
+        return PgTools()
+    candidates = (settings.docker,) if settings.docker else DOCKER_CANDIDATES
+    errors = []
+    for docker in candidates:
+        if shutil.which(docker) is None:
+            continue
+        probe = [docker, "exec", settings.container, "pg_dump", "--version"]
+        try:
+            done = subprocess.run(probe, capture_output=True, text=True, timeout=30, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            errors.append(f"{docker}: {exc}")
+            continue
+        if done.returncode == 0:
+            return PgTools(container=settings.container, docker=docker)
+        errors.append(f"{docker}: {(done.stderr or done.stdout).strip()}")
+    detail = "; ".join(errors) or "no docker CLI found"
+    raise BackupError(f"pg_dump in container {settings.container!r} not reachable: {detail}")
+
+
+def _file(path: Path) -> BackupFile:
+    stat = path.stat()
+    return BackupFile(path, stat.st_size, datetime.fromtimestamp(stat.st_mtime).astimezone())
+
+
+def list_backups(directory: Path) -> list[BackupFile]:
+    """Return the backups in ``directory``, newest first."""
+    if not directory.is_dir():
+        return []
+    found = [_file(path) for path in directory.glob(f"{PREFIX}*{SUFFIX}")]
+    return sorted(found, key=lambda b: (b.created, b.path.name), reverse=True)
+
+
+def prune(directory: Path, keep: int) -> list[Path]:
+    """Delete all but the newest ``keep`` backups; return the deleted files."""
+    gone = [b.path for b in list_backups(directory)[max(keep, 1) :]]
+    for path in gone:
+        path.unlink(missing_ok=True)
+    return gone
+
+
+def _run(cmd: list[str], env: dict[str, str], *, stdin: Path | None, stdout: Path | None) -> None:
+    """Run a client tool with files as stdin/stdout; raise :class:`BackupError` on failure."""
+    log.info("running %s", " ".join(c for c in cmd if not c.startswith("PGPASSWORD=")))
+    with (
+        open(stdin, "rb") if stdin else open(os.devnull, "rb") as source,
+        open(stdout, "wb") if stdout else open(os.devnull, "wb") as target,
+    ):
+        done = subprocess.run(
+            cmd, stdin=source, stdout=target, stderr=subprocess.PIPE, env=env, check=False
+        )
+    if done.returncode != 0:
+        message = done.stderr.decode(errors="replace").strip()
+        raise BackupError(f"{Path(cmd[0]).name} failed ({done.returncode}): {message}")
+
+
+def create_backup(
+    tools: PgTools, db: DatabaseSettings, directory: Path, *, embeddings: bool = True
+) -> BackupFile:
+    """Dump ``db`` into a new archive in ``directory`` (blocking: use a thread)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    target = directory / f"{PREFIX}{stamp}{SUFFIX}"
+    partial = target.with_name(target.name + ".part")
+    args = ["-Fc", "--no-owner"]
+    if not embeddings:
+        args.append(f"--exclude-table-data={EMBEDDINGS_TABLE}")
+    cmd, env = tools.command("pg_dump", db, *args)
+    try:
+        _run(cmd, env, stdin=None, stdout=partial)
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
+    backup = _file(target)
+    log.info("backup written: %s (%d bytes)", target, backup.size)
+    return backup
+
+
+def restore_backup(
+    tools: PgTools, db: DatabaseSettings, archive: Path, *, database: str | None = None
+) -> None:
+    """Replace the contents of ``db`` (or ``database``) by ``archive`` in one transaction."""
+    args = ["--clean", "--if-exists", "--no-owner", "--single-transaction"]
+    cmd, env = tools.command("pg_restore", db, *args, database=database)
+    _run(cmd, env, stdin=archive, stdout=None)
+
+
+def list_archive(tools: PgTools, db: DatabaseSettings, archive: Path) -> str:
+    """Return the table of contents of ``archive`` (``pg_restore --list``)."""
+    cmd, env = tools.command("pg_restore", db, "--list", connect=False)
+    with open(archive, "rb") as source:
+        done = subprocess.run(cmd, stdin=source, capture_output=True, env=env, check=False)
+    if done.returncode != 0:
+        raise BackupError(done.stderr.decode(errors="replace").strip())
+    return done.stdout.decode(errors="replace")
+
+
+# --- command line --------------------------------------------------------------------------
+
+
+def _load(config_file: Path) -> tuple[dict[str, Any], DatabaseSettings, BackupSettings]:
+    config = load_config(config_file)
+    db = DatabaseSettings.from_config(config.get("Database", {}))
+    return config, db, BackupSettings.from_config(config)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """``yamm-backup``: write a backup now (the server does this on a schedule too)."""
+    parser = argparse.ArgumentParser(description="Back up the YAMM database (pg_dump).")
+    parser.add_argument("-c", "--config", type=Path, default=config_path())
+    parser.add_argument("--dir", type=Path, help="backup folder (default: the chosen one)")
+    parser.add_argument("--no-embeddings", action="store_true", help="leave out CNN embeddings")
+    args = parser.parse_args(argv)
+    configure_logging("INFO")
+    _, db, settings = _load(args.config)
+    options = settings.options()
+    directory = args.dir.absolute() if args.dir else options.directory
+    try:
+        backup = create_backup(
+            find_tools(settings),
+            db,
+            directory,
+            embeddings=options.embeddings and not args.no_embeddings,
+        )
+    except BackupError as exc:
+        sys.exit(f"backup failed: {exc}")
+    for path in prune(directory, options.keep):
+        log.info("deleted old backup %s", path.name)
+    print(backup.path)
+
+
+def _server_running(config: dict[str, Any]) -> bool:
+    section = config.get("ThumbnailViewer", {})
+    host, port = str(section.get("Host", "127.0.0.1")), int(section.get("Port", 8001))
+    try:
+        with socket.create_connection((host, port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def restore_main(argv: list[str] | None = None) -> None:
+    """``yamm-restore``: replace the database by a backup (a safety backup comes first)."""
+    parser = argparse.ArgumentParser(description="Restore the YAMM database from a backup.")
+    parser.add_argument("archive", type=Path, help="a yamm-*.dump file")
+    parser.add_argument("-c", "--config", type=Path, default=config_path())
+    parser.add_argument("--list", action="store_true", help="only show the archive's contents")
+    parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
+    parser.add_argument("--force", action="store_true", help="even if the server seems running")
+    args = parser.parse_args(argv)
+    configure_logging("INFO")
+    config, db, settings = _load(args.config)
+    if not args.archive.is_file():
+        sys.exit(f"no such file: {args.archive}")
+    try:
+        tools = find_tools(settings)
+        if args.list:
+            print(list_archive(tools, db, args.archive))
+            return
+        if _server_running(config) and not args.force:
+            sys.exit("yamm-thumbnails is running: stop it first (or pass --force)")
+        name = make_url(db.url).database
+        if not args.yes:
+            answer = input(f"Replace database {name!r} by {args.archive.name}? [ja/NEIN] ")
+            if answer.strip().lower() not in {"ja", "j", "yes", "y"}:
+                sys.exit("aborted")
+        options = settings.options()
+        safety = create_backup(tools, db, options.directory, embeddings=True)
+        print(f"safety backup of the current state: {safety.path}")
+        restore_backup(tools, db, args.archive)
+    except BackupError as exc:
+        sys.exit(f"restore failed: {exc}")
+
+    from yamm.initdb import create_schema
+
+    # an older backup gets the migrations added since
+    asyncio.run(create_schema(db))
+    print(f"restored {args.archive.name} into {name!r}")

@@ -31,6 +31,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - Editing, upscaling, similar-image search and prompts work on catalog images only. The folder view (file system below the media roots) stays read-only: it shows images and adds folders to the catalog.
    - After the import YAMM owns all catalog data; imported and own tags/metadata are equal and editable. A repeated Darktable import only adds new images and never overwrites changes made in YAMM.
    - Exports tags together with the image metadata as XMP sidecar files (readable by other DAM tools) and as JSON.
+   - Backs up the database itself (`pg_dump` inside the PostgreSQL container via `docker exec`), on a schedule and on demand, into a folder chosen in the UI (default `var/backups`); restoring is the command `yamm-restore`.
 4. `upscaler`:
    - Standalone module calling `Upscayl CLI` / Vulkan binaries via Python `subprocess`.
    - MUST NOT rely on direct PyTorch/ROCm execution due to AMD RX 5500 Vulkan execution model.

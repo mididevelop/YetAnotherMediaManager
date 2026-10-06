@@ -411,3 +411,50 @@ class ImageMetaOut(TextFields):
     rating: int
     rejected: bool
     color_labels: list[int]
+
+
+class BackupOptionsIn(BaseModel):
+    """Backup options chosen in the UI."""
+
+    directory: str = Field(min_length=1)
+    keep: int = Field(ge=1, le=1000)
+    #: hours between scheduled backups; 0 disables the schedule
+    interval_hours: int = Field(ge=0, le=24 * 365)
+    embeddings: bool = True
+
+
+class BackupOptionsOut(BaseModel):
+    """Backup options in effect."""
+
+    directory: str
+    keep: int
+    interval_hours: int
+    embeddings: bool
+
+
+class BackupFileOut(BaseModel):
+    """An existing backup archive."""
+
+    name: str
+    size: int
+    created: datetime
+
+
+class BackupStateOut(BaseModel):
+    """Options, existing backups (newest first) and the latest backup job.
+
+    ``persisted`` is false when options cannot be saved (no state file configured).
+    """
+
+    options: BackupOptionsOut
+    backups: list[BackupFileOut]
+    job: JobOut | None
+    persisted: bool
+
+
+class BackupDirsOut(BaseModel):
+    """Sub-folders of ``path`` (folder chooser of the backup target)."""
+
+    path: str
+    parent: str | None
+    dirs: list[str]

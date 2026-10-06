@@ -321,13 +321,38 @@ on the tile; the slider next to the "≈ Ähnlich zu …" chip sets the threshol
 libraries): an image not analysed yet offers "Ordner auf Duplikate scannen →", which opens
 the *Duplikate* tab with its folder preset.
 
+### Backups
+
+Since YAMM owns all catalog data, the thumbnail viewer backs up the database itself:
+
+* **"💾 Gesichert vor …"** in the header (amber when the newest backup is older than twice
+  the interval, red after a failure) opens the dialog: target folder (typed or chosen with
+  "Durchsuchen …" in the server's file system, created if missing; default `var/backups`),
+  schedule (off, every 6/12 h, daily, every 3 days, weekly), number of backups kept,
+  whether the CNN embeddings are included (the largest part; without them a restore
+  needs new duplicate scans), "Jetzt sichern" and the list of existing backups. The
+  choice is stored in `var/backup.json`, so restoring an old backup does not change it.
+* A backup is a catalog job running `pg_dump -Fc` **inside the PostgreSQL container**
+  (`docker exec yamm-postgres`, the `pgvector/pgvector` image ships the client tools; from
+  WSL `docker.exe` of Docker Desktop is used when `docker` does not work). The archive is
+  streamed into `yamm-YYYY-MM-DD_HHMMSS.dump`; older ones beyond the number kept are
+  deleted. The schedule is checked at server start and every 10 minutes.
+* `uv run yamm-backup [--dir D] [--no-embeddings]` does the same from the command line.
+* **Restore:** stop `yamm-thumbnails`, then `uv run yamm-restore var/backups/yamm-….dump`
+  (`--list` shows the contents). It asks for confirmation, first backs up the current
+  state, replaces the database in one transaction (`pg_restore --clean`) and applies newer
+  migrations afterwards.
+* `<Backup>` in `config/yamm.conf` sets the defaults, `Container` (empty: local
+  `pg_dump`) and `Docker`.
+
 ### Background jobs
 
-Imports (images and prompts), catalog checks, XMP exports, upscaling and duplicate scans
+Imports (images and prompts), catalog checks, XMP exports, backups, upscaling and duplicate scans
 run as background jobs, one at a time per queue. They are stored in the table `jobs`
 (status, parameters,
 progress and result as JSON; progress is saved every 2 s), so the job lists, progress
 and results survive a server restart. Jobs that were queued or running when the server
 stopped are resumed at the next start: an upscale batch continues with the images that
 were not finished yet, imports, checks, exports and scans start over (existing thumbnails and
-embeddings are reused, so that is cheap).
+embeddings are reused, so that is cheap). An interrupted backup is marked failed; the
+schedule makes a new one.

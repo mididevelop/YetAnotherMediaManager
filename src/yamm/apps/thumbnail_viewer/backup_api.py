@@ -1,0 +1,189 @@
+"""Database backups run by the server (``/api/backup``) and their schedule.
+
+A backup is a catalog job (kind ``backup``): :func:`yamm.backup.create_backup` writes a
+``pg_dump`` archive into the folder chosen in the UI, then old archives are pruned. The
+scheduler checks every few minutes whether the newest backup is older than the interval.
+Restoring stays a command (``yamm-restore``), as it replaces the database the server uses.
+"""
+
+import asyncio
+import os
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Query, status
+
+from yamm.apps.thumbnail_viewer.deps import AppState, StateDep
+from yamm.apps.thumbnail_viewer.manage_api import job_out
+from yamm.apps.thumbnail_viewer.schemas import (
+    BackupDirsOut,
+    BackupFileOut,
+    BackupOptionsIn,
+    BackupOptionsOut,
+    BackupStateOut,
+    JobOut,
+)
+from yamm.backup import (
+    BackupFile,
+    BackupOptions,
+    create_backup,
+    find_tools,
+    list_backups,
+    prune,
+)
+from yamm.shared.jobs import ACTIVE, Job, Resumer
+from yamm.shared.logging import get_logger
+
+log = get_logger(__name__)
+
+router = APIRouter(prefix="/api/backup", tags=["backup"])
+
+BACKUP = "backup"
+#: seconds between two checks of the schedule
+CHECK_SECONDS = 600
+#: a failed backup is retried after this long at the earliest
+RETRY_AFTER = timedelta(hours=1)
+
+
+async def _run_backup(state: AppState) -> dict[str, object]:
+    """Work of a backup job: dump, then prune the oldest archives."""
+    options = state.settings.backup.options()
+    tools = await asyncio.to_thread(find_tools, state.settings.backup)
+    backup = await asyncio.to_thread(
+        create_backup,
+        tools,
+        state.settings.database,
+        options.directory,
+        embeddings=options.embeddings,
+    )
+    deleted = await asyncio.to_thread(prune, options.directory, options.keep)
+    return {
+        "file": str(backup.path),
+        "size": backup.size,
+        "embeddings": options.embeddings,
+        "deleted": [p.name for p in deleted],
+    }
+
+
+def submit_backup(state: AppState) -> Job:
+    """Queue a backup unless one is already queued or running."""
+    if (job := state.pending(BACKUP)) is not None:
+        return job
+    options = state.settings.backup.options()
+    params = {"directory": str(options.directory), "embeddings": options.embeddings}
+    return state.jobs.submit(BACKUP, params, lambda: _run_backup(state))
+
+
+def resumers() -> dict[str, Resumer]:
+    """Fail interrupted backups instead of resuming them: the schedule makes a new one."""
+    return {BACKUP: lambda job: None}
+
+
+def _last_job(state: AppState) -> Job | None:
+    return next((j for j in state.jobs.list() if j.kind == BACKUP), None)
+
+
+def backup_due(
+    options: BackupOptions, backups: list[BackupFile], last: Job | None, now: datetime
+) -> bool:
+    """Whether the schedule asks for a backup now."""
+    if options.interval_hours <= 0:
+        return False
+    if last is not None and (last.status in ACTIVE or now - last.created_at < RETRY_AFTER):
+        return False
+    return not backups or now - backups[0].created >= timedelta(hours=options.interval_hours)
+
+
+async def run_scheduler(state: AppState, check_seconds: float = CHECK_SECONDS) -> None:
+    """Start a backup whenever it is due (at server start, then every ``check_seconds``)."""
+    while True:
+        try:
+            options = state.settings.backup.options()
+            backups = await asyncio.to_thread(list_backups, options.directory)
+            if backup_due(options, backups, _last_job(state), datetime.now(UTC)):
+                log.info("scheduled backup into %s", options.directory)
+                submit_backup(state)
+        except Exception:
+            log.exception("backup schedule check failed")
+        await asyncio.sleep(check_seconds)
+
+
+def _state_out(state: AppState) -> BackupStateOut:
+    options = state.settings.backup.options()
+    backups = list_backups(options.directory)
+    last = _last_job(state)
+    return BackupStateOut(
+        options=BackupOptionsOut(
+            directory=str(options.directory),
+            keep=options.keep,
+            interval_hours=options.interval_hours,
+            embeddings=options.embeddings,
+        ),
+        backups=[BackupFileOut(name=b.path.name, size=b.size, created=b.created) for b in backups],
+        job=job_out(last) if last else None,
+        persisted=state.settings.backup.state_file is not None,
+    )
+
+
+@router.get("")
+async def backup_state(state: StateDep) -> BackupStateOut:
+    """Return the backup options, the existing backups and the latest backup job."""
+    return await asyncio.to_thread(_state_out, state)
+
+
+@router.post("", status_code=status.HTTP_202_ACCEPTED)
+async def start_backup(state: StateDep) -> JobOut:
+    """Back up the database now."""
+    return job_out(submit_backup(state))
+
+
+def _writable_dir(raw: str) -> Path:
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give an absolute folder")
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    if not os.access(path, os.W_OK):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"not writable: {path}")
+    return path
+
+
+@router.put("/options")
+async def save_options(body: BackupOptionsIn, state: StateDep) -> BackupStateOut:
+    """Change folder, number kept, interval and embeddings (the folder is created)."""
+    directory = await asyncio.to_thread(_writable_dir, body.directory)
+    options = replace(
+        state.settings.backup.options(),
+        directory=directory,
+        keep=body.keep,
+        interval_hours=body.interval_hours,
+        embeddings=body.embeddings,
+    )
+    await asyncio.to_thread(state.settings.backup.save_options, options)
+    return await asyncio.to_thread(_state_out, state)
+
+
+def _list_dirs(path: Path) -> BackupDirsOut:
+    while not path.is_dir() and path != path.parent:
+        path = path.parent  # a folder that does not exist yet: show its nearest parent
+    try:
+        dirs = sorted(
+            (e.name for e in os.scandir(path) if e.is_dir() and not e.name.startswith(".")),
+            key=str.casefold,
+        )
+    except OSError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    parent = None if path == path.parent else str(path.parent)
+    return BackupDirsOut(path=str(path), parent=parent, dirs=dirs)
+
+
+@router.get("/dirs")
+async def backup_dirs(state: StateDep, path: str | None = Query(None)) -> BackupDirsOut:
+    """List the sub-folders of ``path`` (default: the backup folder) to choose a target."""
+    start = Path(path).expanduser() if path else state.settings.backup.options().directory
+    if not start.is_absolute():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give an absolute folder")
+    return await asyncio.to_thread(_list_dirs, start)

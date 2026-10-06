@@ -1,6 +1,7 @@
 import { DirectoryPicker, SidebarLayout } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { catalogApi, MISSING_LIST_URL, upscaleApi } from "./api";
+import { BackupButton } from "./components/BackupButton";
 import { CatalogSidebar } from "./components/CatalogSidebar";
 import { CatalogView } from "./components/CatalogView";
 import { DuplicateSidebar } from "./components/DuplicateSidebar";
@@ -338,6 +339,7 @@ export default function App() {
             />
           </label>
           <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
+          <BackupButton />
           {mode === "catalog" && (
             <MaintenanceButton refreshKey={maintenanceKey} onChanged={onMaintenanceChanged} />
           )}

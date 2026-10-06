@@ -6,6 +6,7 @@ from typing import Any, Self
 
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.upscaler.settings import UpscalerSettings
+from yamm.backup import BackupSettings
 from yamm.shared.config import PROJECT_ROOT, as_list, resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
@@ -29,6 +30,8 @@ class ThumbnailViewerSettings:
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     darktable: DarktableSettings = field(default_factory=DarktableSettings)
     upscaler: UpscalerSettings = field(default_factory=UpscalerSettings)
+    #: database backups (scheduled only when built from the config)
+    backup: BackupSettings = field(default_factory=BackupSettings)
     #: thumbnail sizes created in advance by the maintenance job
     pregen_sizes: tuple[int, ...] = (256,)
     #: threads of the maintenance job (``None``: half of the CPUs)
@@ -49,10 +52,10 @@ class ThumbnailViewerSettings:
     def from_config(cls, config: dict[str, Any]) -> Self:
         """Build settings from ``<Media>``, ``CacheDir`` and the app sections.
 
-        Reads ``<Database>``, ``<Darktable>`` and ``<Upscaler>``; ``<ThumbnailViewer>``
-        provides ``Host``, ``Port``, ``PregenSizes``, ``MaintenanceWorkers``,
-        ``TrashDir`` (default: the old ``<DuplicateViewer> TrashDir``) and optionally its own
-        ``Root``.
+        Reads ``<Database>``, ``<Darktable>``, ``<Upscaler>`` and ``<Backup>``;
+        ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
+        ``MaintenanceWorkers``, ``TrashDir`` (default: the old ``<DuplicateViewer>
+        TrashDir``) and optionally its own ``Root``.
         """
         defaults = cls()
         section: dict[str, Any] = config.get("ThumbnailViewer", {})
@@ -73,6 +76,7 @@ class ThumbnailViewerSettings:
             database=DatabaseSettings.from_config(config.get("Database", {})),
             darktable=DarktableSettings.from_config(config),
             upscaler=UpscalerSettings.from_config(config),
+            backup=BackupSettings.from_config(config),
             pregen_sizes=tuple(
                 int(size)
                 for value in as_list(section.get("PregenSizes"))

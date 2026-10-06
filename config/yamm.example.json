@@ -19,6 +19,12 @@
     "TrashDir": "var/trash",
     "Port": 8001
   },
+  "Backup": {
+    "Dir": "var/backups",
+    "Keep": 10,
+    "IntervalHours": 24,
+    "Container": "yamm-postgres"
+  },
   "Darktable": {
     "Library": "darktable/library.db",
     "Data": "darktable/data.db",

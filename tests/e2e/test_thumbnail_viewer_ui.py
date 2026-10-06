@@ -23,6 +23,7 @@ from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_da
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.apps.upscaler import UpscalerSettings
+from yamm.backup import BackupError, BackupOptions, BackupSettings, find_tools
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 
 # file -> (darktable id, rating, color)
@@ -102,6 +103,7 @@ def server(
 ) -> LiveServer:
     require_frontend(FRONTEND_DIST)
     tools = tmp_path_factory.mktemp("tools")
+    backups = tmp_path_factory.mktemp("backups")
     settings = ThumbnailViewerSettings(
         roots=(media_root,),
         cache_dir=tmp_path_factory.mktemp("thumbs"),
@@ -110,6 +112,11 @@ def server(
         upscaler=UpscalerSettings(
             section={"Binary": str(write_fake_upscayl(tools))},
             output_dir=tools / "upscaled",
+        ),
+        # no schedule: backups only on demand, into a temp folder
+        backup=BackupSettings(
+            defaults=BackupOptions(directory=backups / "default", interval_hours=0),
+            state_file=backups / "backup.json",
         ),
     )
     return live_server(create_app(settings))
@@ -696,3 +703,41 @@ def test_camera_data_and_descriptive_fields(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
     app.get_by_label("Name oder Text enthält").fill("skyline")
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+
+
+def test_backup_dialog_chooses_folder_and_backs_up(app: Page, tmp_path: Path) -> None:
+    try:
+        find_tools(BackupSettings())
+    except BackupError as exc:
+        pytest.skip(f"no pg_dump: {exc}")
+    target = tmp_path / "Sicherung"
+    target.mkdir()
+    header = app.locator("header")
+    expect(header.get_by_role("button", name="💾 Keine Sicherung")).to_be_visible()
+    header.get_by_role("button", name="💾 Keine Sicherung").click()
+    dialog = app.get_by_role("dialog", name="Datenbank-Sicherung")
+
+    # choose the folder in the server's file system
+    dialog.get_by_label("Zielordner").fill(str(tmp_path))
+    dialog.get_by_role("button", name="Durchsuchen …").click()
+    browser = dialog.get_by_label("Ordnerauswahl")
+    browser.get_by_role("button", name="📁 Sicherung").click()
+    expect(browser.get_by_text(str(target), exact=True)).to_be_visible()
+    browser.get_by_role("button", name="Diesen Ordner wählen").click()
+    expect(dialog.get_by_label("Zielordner")).to_have_value(str(target))
+    dialog.get_by_label("Automatisch").select_option("täglich")
+    expect(dialog.get_by_role("button", name="Jetzt sichern")).to_be_disabled()  # save first
+    dialog.get_by_role("button", name="Speichern").click()
+
+    dialog.get_by_role("button", name="Jetzt sichern").click()
+    expect(dialog.get_by_text("Vorhandene Sicherungen (1)")).to_be_visible(timeout=20_000)
+    expect(header.get_by_role("button", name=re.compile(r"💾 Gesichert vor 0 min"))).to_be_visible()
+    (archive,) = target.glob("yamm-*.dump")
+    assert archive.stat().st_size > 0
+
+    # the choice is kept by the server
+    app.reload()
+    app.locator("header").get_by_role("button", name=re.compile("💾 Gesichert")).click()
+    dialog = app.get_by_role("dialog", name="Datenbank-Sicherung")
+    expect(dialog.get_by_label("Zielordner")).to_have_value(str(target))
+    expect(dialog.get_by_label("Automatisch")).to_have_value("24")

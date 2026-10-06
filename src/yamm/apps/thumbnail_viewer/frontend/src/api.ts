@@ -15,6 +15,9 @@ import type {
   PromptQuery,
   PromptStats,
   SimilarPage,
+  BackupDirs,
+  BackupOptions,
+  BackupState,
   DuplicateJob,
   DuplicateScope,
   DeleteResult,
@@ -238,6 +241,15 @@ export const duplicatesApi = {
       method: "POST",
       body: JSON.stringify({ ...scope, min_similarity: minSimilarity }),
     }),
+};
+
+export const backupApi = {
+  state: () => request<BackupState>("/api/backup"),
+  start: () => request<CatalogJob>("/api/backup", { method: "POST" }),
+  saveOptions: (options: BackupOptions) =>
+    request<BackupState>("/api/backup/options", { method: "PUT", body: JSON.stringify(options) }),
+  dirs: (path?: string) =>
+    request<BackupDirs>(`/api/backup/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
 };
 
 export const MISSING_LIST_URL = "/api/catalog/missing.txt";

@@ -18,6 +18,8 @@ dependencies = [
 [project.scripts]
 yamm-thumbnails = "yamm.apps.thumbnail_viewer.api:run"
 yamm-initdb = "yamm.initdb:main"
+yamm-backup = "yamm.backup:main"
+yamm-restore = "yamm.backup:restore_main"
 yamm-darktable-info = "yamm.apps.darktable_manager.cli:main"
 yamm-darktable-import = "yamm.apps.thumbnail_viewer.darktable_import:main"
 yamm-upscale = "yamm.apps.upscaler.cli:run"

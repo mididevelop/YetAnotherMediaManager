@@ -438,3 +438,33 @@ export interface Cameras {
   cameras: CameraCount[];
   lenses: CameraCount[];
 }
+
+export interface BackupOptions {
+  directory: string;
+  keep: number;
+  /** Hours between scheduled backups; 0: no schedule. */
+  interval_hours: number;
+  embeddings: boolean;
+}
+
+export interface BackupFile {
+  name: string;
+  size: number;
+  created: string;
+}
+
+export interface BackupState {
+  options: BackupOptions;
+  /** Newest first. */
+  backups: BackupFile[];
+  job: CatalogJob | null;
+  /** False: options cannot be saved (no state file configured). */
+  persisted: boolean;
+}
+
+/** Sub-folders of `path` (folder chooser). */
+export interface BackupDirs {
+  path: string;
+  parent: string | null;
+  dirs: string[];
+}

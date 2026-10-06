@@ -4,12 +4,14 @@
 * ``/api/upscale``: queue catalog images or files for Upscayl (one image at a time)
 * ``/api/prompts/...``: the prompt manager's router (prompt sidecars of catalog images)
 * ``/api/duplicates/...``: the duplicate finder's router (CNN scans of catalog images)
+* ``/api/backup``: database backups (``pg_dump``), also on a schedule
 * ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync) plus YAMM's
   own tags (create/rename/delete, assign/remove); catalog images are served by id, so
   their folders need not be configured as media roots
 * ``/``: the built React UI (``frontend/dist``), if present
 """
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from yamm.apps.duplicate_finder.api import CnnFactory, default_cnn_factory
 from yamm.apps.duplicate_finder.api import create_router as create_duplicate_router
 from yamm.apps.prompt_manager.api import create_router as create_prompt_router
-from yamm.apps.thumbnail_viewer import catalog_api, manage_api, upscale_api
+from yamm.apps.thumbnail_viewer import backup_api, catalog_api, manage_api, upscale_api
 from yamm.apps.thumbnail_viewer.deps import (
     AppState,
     get_duplicates,
@@ -62,10 +64,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # jobs interrupted by the last shutdown continue where possible
-        await state.jobs.restore(manage_api.resumers(state))
+        await state.jobs.restore(manage_api.resumers(state) | backup_api.resumers())
         await state.upscale_jobs.restore(upscale_api.resumers(state))
         await state.duplicates.jobs.restore(state.duplicates.resumers())
+        scheduler = asyncio.create_task(backup_api.run_scheduler(state))
         yield
+        scheduler.cancel()
         await state.jobs.cancel_all()
         await state.upscale_jobs.cancel_all()
         await state.duplicates.jobs.cancel_all()
@@ -76,6 +80,7 @@ def create_app(
     app.include_router(api)
     app.include_router(catalog_api.router)
     app.include_router(manage_api.router)
+    app.include_router(backup_api.router)
     app.include_router(create_prompt_router(get_session))
     app.include_router(create_duplicate_router(get_session, get_duplicates))
     app.include_router(upscale_api.router)
