@@ -1,4 +1,5 @@
-import type { CatalogFolder, CatalogJob, Tag } from "../types";
+import type { CatalogFolder, CatalogJob, Filters, Tag } from "../types";
+import { CollectionsPanel } from "./CollectionsPanel";
 import { DarktableImport } from "./ImportControls";
 import { TagTree } from "./TagTree";
 
@@ -13,6 +14,9 @@ interface Props {
   onRenameTag: (tag: Tag, name: string) => Promise<boolean>;
   onDeleteTag: (tag: Tag) => void;
   onImported: (job: CatalogJob) => void;
+  filters: Filters;
+  recentFilters: Partial<Filters>[];
+  onApplyFilters: (filters: Partial<Filters>) => void;
 }
 
 const shortFolder = (folder: string) => folder.split("/").filter(Boolean).slice(-2).join("/");
@@ -28,11 +32,15 @@ export function CatalogSidebar({
   onRenameTag,
   onDeleteTag,
   onImported,
+  filters,
+  recentFilters,
+  onApplyFilters,
 }: Props) {
   const total = folders.reduce((sum, f) => sum + f.images, 0);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <section className="max-h-[40%] shrink-0 overflow-y-auto border-b border-neutral-800 p-2">
+      <CollectionsPanel filters={filters} recent={recentFilters} onApply={onApplyFilters} />
+      <section className="max-h-[30%] shrink-0 overflow-y-auto border-b border-neutral-800 p-2">
         <h3 className="px-1 pb-1 text-xs font-semibold tracking-wider text-neutral-500 uppercase">Katalog-Ordner</h3>
         <ul className="text-sm">
           {[{ folder: null, images: total }, ...folders].map((f) => (

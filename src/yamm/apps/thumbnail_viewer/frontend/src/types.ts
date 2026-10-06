@@ -297,3 +297,11 @@ export interface DeleteResult {
   prompts: number;
   trash_dir: string;
 }
+
+/** A saved filter ("collection"). */
+export interface Collection {
+  id: number;
+  name: string;
+  filter: Partial<Filters>;
+  updated_at: string;
+}

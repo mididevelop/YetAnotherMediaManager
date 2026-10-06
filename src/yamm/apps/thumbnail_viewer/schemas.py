@@ -240,6 +240,30 @@ class FolderImportRequest(BaseModel):
     recursive: bool = True
 
 
+class CollectionOut(BaseModel):
+    """A saved filter."""
+
+    id: int
+    name: str
+    filter: dict[str, Any]
+    updated_at: datetime
+
+
+class CollectionCreate(BaseModel):
+    """Save the UI filter under ``name`` (``overwrite`` replaces one with that name)."""
+
+    name: str
+    filter: dict[str, Any]
+    overwrite: bool = False
+
+
+class CollectionUpdate(BaseModel):
+    """Rename a collection and/or replace its filter."""
+
+    name: str | None = None
+    filter: dict[str, Any] | None = None
+
+
 class ImageIdsRequest(BaseModel):
     """Catalog images to act on."""
 

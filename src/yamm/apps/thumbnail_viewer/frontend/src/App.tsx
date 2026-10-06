@@ -10,6 +10,7 @@ import { PromptSidebar } from "./components/PromptSidebar";
 import { PromptView } from "./components/PromptView";
 import { ExportMenu } from "./components/ExportMenu";
 import { UpscaleQueue } from "./components/UpscaleQueue";
+import { filterKey, isUnfiltered, restore, savable } from "./filters";
 import { load, loadValue, save } from "./storage";
 import {
   DEFAULT_FILTERS,
@@ -24,6 +25,10 @@ import {
 } from "./types";
 
 type Mode = "catalog" | "folders" | "prompts";
+
+const RECENT_KEY = "yamm.thumbnails.recent";
+const RECENT_MAX = 8;
+const RECENT_DELAY_MS = 1500;
 
 const DEFAULT_PROMPT_QUERY: PromptQuery = { q: "", favorites: false, linkedOnly: false, order: "newest" };
 
@@ -49,6 +54,23 @@ export default function App() {
   const [upscaleDoneKey, setUpscaleDoneKey] = useState(0);
   const [maintenanceKey, setMaintenanceKey] = useState(0);
   const [duplicateViewer, setDuplicateViewer] = useState<AppLink | null>(null);
+  const [recentFilters, setRecentFilters] = useState<Partial<Filters>[]>(() =>
+    loadValue<Partial<Filters>[]>(RECENT_KEY, []),
+  );
+
+  // remember a filter once it has stayed unchanged for a moment (not every keystroke)
+  useEffect(() => {
+    if (isUnfiltered(filters) || filters.similarTo || filters.paths.length) return;
+    const timer = setTimeout(() => {
+      const entry = savable(filters);
+      setRecentFilters((current) => {
+        const next = [entry, ...current.filter((f) => filterKey(f) !== filterKey(entry))].slice(0, RECENT_MAX);
+        save(RECENT_KEY, next);
+        return next;
+      });
+    }, RECENT_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [filters]);
   const onUpscaleItemsDone = useCallback(() => setUpscaleDoneKey((k) => k + 1), []);
 
   const loadCatalogMeta = useCallback(() => {
@@ -233,6 +255,9 @@ export default function App() {
           onRenameTag={renameTag}
           onDeleteTag={deleteTag}
           onImported={onImported}
+          filters={filters}
+          recentFilters={recentFilters}
+          onApplyFilters={(saved) => updateFilters(restore(saved))}
         />
       ) : (
         <DirectoryPicker

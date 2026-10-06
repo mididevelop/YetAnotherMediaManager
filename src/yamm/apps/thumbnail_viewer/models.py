@@ -8,6 +8,7 @@
   index (tag, image) serve both "tags of an image" and "images with tag X"
 * ``catalog_removed``    Darktable images removed or deleted in YAMM, so a repeated
   Darktable import does not bring them back
+* ``catalog_collections`` saved filters ("collections" in Darktable), by name
 
 Data comes from a one-time Darktable import (``darktable_id`` / ``source = 'darktable'``
 record the origin) and from YAMM itself (folder import, own tags: ``user_created`` /
@@ -15,6 +16,7 @@ record the origin) and from YAMM itself (folder import, own tags: ``user_created
 """
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -31,7 +33,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.database import Base
@@ -156,3 +158,18 @@ class CatalogRemoved(Base):
     #: ``remove`` (catalog only) or ``delete`` (file moved to the trash)
     action: Mapped[str] = mapped_column(String(16))
     removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CatalogCollection(Base):
+    """A saved filter of the catalog UI, applied again by name."""
+
+    __tablename__ = "catalog_collections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    #: the UI's filter object (tags, rating, labels, folder, dates, prompt, order, …)
+    filter: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

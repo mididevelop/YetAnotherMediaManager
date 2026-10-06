@@ -169,6 +169,12 @@ reject state, color labels, folder (optionally recursive) and date range.
   color labels, a date range (von–bis, both days included), rejected and missing images
   and sort order; filters are remembered per browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
   so their folders need not be listed under `<Media> Root`.
+  **Sammlungen** at the top of the column, like Darktable's collections: "+ Filter
+  speichern" stores the current filter under a name (table `catalog_collections`, so it
+  is available in every browser); a click applies it again, ✎ renames, 🗑 deletes. The
+  entry matching the current filter is highlighted. "Zuletzt verwendet" lists the last
+  eight filters that stayed unchanged for a moment (kept per browser). A similarity
+  search or a duplicate group from the duplicate viewer is never saved.
 * **Ordner** – read-only file system browsing below `<Media> Root` (tiles and full-size
   view). Rating, color labels, reject, tags, upscaling, similar images and prompts work
   on catalog images only: "In Katalog aufnehmen" adds a folder (optionally with

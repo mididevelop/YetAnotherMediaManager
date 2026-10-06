@@ -1,0 +1,102 @@
+"""Saved filters ("collections"): store, rename and delete the UI's filter under a name.
+
+The filter is kept as the UI sends it (JSON), so new filter fields need no migration.
+Names are unique regardless of case.
+"""
+
+from collections.abc import Sequence
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from yamm.apps.thumbnail_viewer.models import CatalogCollection
+
+MAX_NAME = 200
+
+
+class CollectionError(ValueError):
+    """Invalid collection request."""
+
+
+class CollectionExistsError(CollectionError):
+    """Another collection already has this name."""
+
+
+def clean_name(name: str) -> str:
+    """Return the trimmed name; raise :class:`CollectionError` if it is unusable."""
+    name = " ".join(name.split())
+    if not name:
+        raise CollectionError("name must not be empty")
+    if len(name) > MAX_NAME:
+        raise CollectionError(f"name longer than {MAX_NAME} characters")
+    return name
+
+
+async def list_collections(session: AsyncSession) -> Sequence[CatalogCollection]:
+    """Return all collections ordered by name."""
+    stmt = select(CatalogCollection).order_by(func.lower(CatalogCollection.name))
+    return (await session.scalars(stmt)).all()
+
+
+async def _by_name(session: AsyncSession, name: str) -> CatalogCollection | None:
+    return await session.scalar(
+        select(CatalogCollection).where(func.lower(CatalogCollection.name) == name.lower())
+    )
+
+
+async def save_collection(
+    session: AsyncSession, name: str, filter_: dict[str, Any], *, overwrite: bool = False
+) -> tuple[CatalogCollection, bool]:
+    """Store ``filter_`` as ``name``; return the collection and whether it is new.
+
+    An existing collection of that name is replaced only with ``overwrite``.
+    """
+    name = clean_name(name)
+    existing = await _by_name(session, name)
+    if existing is not None:
+        if not overwrite:
+            raise CollectionExistsError(f"collection {existing.name!r} exists")
+        existing.filter = filter_
+        await session.commit()
+        await session.refresh(existing)
+        return existing, False
+    collection = CatalogCollection(name=name, filter=filter_)
+    session.add(collection)
+    await session.commit()
+    await session.refresh(collection)
+    return collection, True
+
+
+async def update_collection(
+    session: AsyncSession,
+    collection_id: int,
+    *,
+    name: str | None = None,
+    filter_: dict[str, Any] | None = None,
+) -> CatalogCollection | None:
+    """Rename a collection and/or replace its filter; ``None`` if it does not exist."""
+    collection = await session.get(CatalogCollection, collection_id)
+    if collection is None:
+        return None
+    if name is not None:
+        name = clean_name(name)
+        other = await _by_name(session, name)
+        if other is not None and other.id != collection.id:
+            raise CollectionExistsError(f"collection {other.name!r} exists")
+        collection.name = name
+    if filter_ is not None:
+        collection.filter = filter_
+    await session.commit()
+    await session.refresh(collection)
+    return collection
+
+
+async def delete_collection(session: AsyncSession, collection_id: int) -> bool:
+    """Delete a collection; ``False`` if it does not exist."""
+    collection = await session.get(CatalogCollection, collection_id)
+    if collection is None:
+        return False
+    await session.delete(collection)
+    await session.commit()
+    return True

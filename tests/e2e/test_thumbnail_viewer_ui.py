@@ -33,6 +33,8 @@ FILES = {
 }
 TAGS = [DtTag(1, "Beach"), DtTag(2, "Caribbean"), DtTag(3, "Places|City")]
 CATALOG_TABLES = (
+    "catalog_collections",
+    "catalog_removed",
     "prompt_images",
     "prompts",
     "prompt_favorites",
@@ -479,3 +481,39 @@ def test_date_range_filter(app: Page) -> None:
     expect(app.get_by_title(re.compile(r"^Aufnahmedatum \(Darktable\)"))).to_have_count(1)
     app.get_by_role("button", name="Filter zurücksetzen").click()
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+
+def test_save_apply_rename_and_delete_collections(app: Page) -> None:
+    panel = app.get_by_role("region", name="Sammlungen")
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    app.once("dialog", lambda dialog: dialog.accept("Strände"))
+    panel.get_by_role("button", name="+ Filter speichern").click()
+    saved = panel.get_by_role("button", name="Strände", exact=True)
+    expect(saved).to_have_class(re.compile("bg-sky-600"))  # matches the current filter
+
+    # another filter is remembered under "Zuletzt verwendet" once it stays a moment
+    _tag_checkbox(app, "Beach").uncheck()
+    _tag_checkbox(app, "Places").check()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    app.wait_for_timeout(1800)
+    app.get_by_role("button", name="Filter zurücksetzen").click()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+    saved.click()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    expect(_tag_checkbox(app, "Beach")).to_be_checked()
+
+    panel.get_by_text("Zuletzt verwendet (1)").click()
+    panel.get_by_role("list", name="Zuletzt verwendet").get_by_role("button", name="Places").click()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+
+    app.reload()  # saved in the database, recent ones in the browser
+    app.once("dialog", lambda dialog: dialog.accept("Meer"))
+    panel.get_by_role("button", name="Strände umbenennen").click()
+    expect(panel.get_by_role("button", name="Meer", exact=True)).to_be_visible()
+    app.once("dialog", lambda dialog: dialog.accept())
+    panel.get_by_role("button", name="Meer löschen").click()
+    expect(panel.get_by_text("Noch keine")).to_be_visible()
+    # never kept long enough, the Beach filter is not among the recent ones
+    expect(panel.get_by_text("Zuletzt verwendet (1)")).to_be_visible()

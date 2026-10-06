@@ -1,6 +1,16 @@
 import type { DirEntry, FileInfo } from "./types";
 
 /** Fetch JSON, turning FastAPI error responses into exceptions with their `detail`. */
+/** A failed API request; `status` is the HTTP status code. */
+export class HttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -9,8 +19,9 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const detail = body?.detail;
-    throw new Error(typeof detail === "string" ? detail : `HTTP ${response.status}`);
+    throw new HttpError(typeof detail === "string" ? detail : `HTTP ${response.status}`, response.status);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 

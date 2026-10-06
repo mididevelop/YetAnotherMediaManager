@@ -17,6 +17,7 @@ import type {
   SimilarPage,
   AppLink,
   DeleteResult,
+  Collection,
   TaggingResult,
   Upscale,
   UpscaleJob,
@@ -175,6 +176,18 @@ export const promptApi = {
     request<{ effective_hash: string; favorite: boolean }>(`/api/prompts/favorites/${hash}`, {
       method: favorite ? "PUT" : "DELETE",
     }),
+};
+
+export const collectionsApi = {
+  list: () => request<Collection[]>("/api/catalog/collections"),
+  save: (name: string, filter: Partial<Filters>, overwrite = false) =>
+    request<Collection>("/api/catalog/collections", {
+      method: "POST",
+      body: JSON.stringify({ name, filter, overwrite }),
+    }),
+  update: (id: number, change: { name?: string; filter?: Partial<Filters> }) =>
+    request<Collection>(`/api/catalog/collections/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
+  remove: (id: number) => request<void>(`/api/catalog/collections/${id}`, { method: "DELETE" }),
 };
 
 export const linksApi = {
