@@ -598,6 +598,11 @@ def test_lighttable_keys_and_compare_view(app: Page) -> None:
     app.keyboard.press("Control+a")
     expect(app.get_by_text("3 ausgewählt")).to_be_visible()
     app.keyboard.press("Escape")
+    # up/down jump a whole row (all three tiles share one row here)
+    app.keyboard.press("ArrowUp")
+    expect(current).to_contain_text("city.png")
+    app.keyboard.press("ArrowDown")
+    expect(current).to_contain_text("beach1.png")
     app.keyboard.press("Enter")  # opens the image under the cursor
     expect(app.get_by_role("dialog")).to_contain_text("beach1.png")
 

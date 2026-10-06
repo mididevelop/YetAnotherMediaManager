@@ -365,7 +365,7 @@ export function CatalogView({
           {similar ? "Keine ähnlichen Bilder – Schwelle in der Filterleiste lockern." : "Keine Bilder für diese Filter."}
         </p>
       )}
-      <ul className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tileSize}px, 1fr))` }}>
+      <ul ref={gridRef} className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tileSize}px, 1fr))` }}>
         {images.map((image, i) => (
           <li key={image.id}>
             <CatalogTile
