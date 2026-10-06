@@ -1,6 +1,7 @@
 """Duplicates tab of the thumbnail viewer: scan catalog images, show a group, delete copies."""
 
 import re
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -36,8 +37,20 @@ def media_root(tmp_path: Path) -> Path:
     return root
 
 
+class SlowCNN(FakeCNN):
+    def encode_image(self, image_file: Path) -> object:
+        time.sleep(1.0)
+        return super().encode_image(image_file)
+
+
+@pytest.fixture
+def cnn_factory() -> type[FakeCNN]:
+    return FakeCNN
+
+
 @pytest.fixture
 def app(
+    cnn_factory: type[FakeCNN],
     page: Page,
     e2e_database: DatabaseSettings,
     live_server: Callable[[FastAPI], LiveServer],
@@ -74,7 +87,7 @@ def app(
         database=e2e_database,
         upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
     )
-    server = live_server(create_app(settings, cnn_factory=FakeCNN))  # type: ignore[arg-type]
+    server = live_server(create_app(settings, cnn_factory=cnn_factory))  # type: ignore[arg-type]
     page.goto(server.url)
     yield page
     server.stop()  # frees the database for the next server (instance lock)
@@ -116,3 +129,17 @@ def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_
     assert not (media_root / "sub" / "a2.png").exists()
     assert (media_root / "a1.png").exists()
     assert list((tmp_path / "trash").rglob("a2.png"))
+
+
+@pytest.mark.parametrize("cnn_factory", [SlowCNN])
+def test_scan_shows_progress_and_can_be_cancelled(app: Page) -> None:
+    app.get_by_role("tab", name="Duplikate").click()
+    app.get_by_role("button", name="Scannen").click()
+    banner = app.get_by_role("status").filter(has_text="Analysiert")
+    expect(banner).to_contain_text(re.compile(r"Analysiert \d / 3 Bilder"), timeout=15_000)
+    expect(app.get_by_role("progressbar", name="Analysefortschritt")).to_be_visible()
+    expect(banner).to_contain_text("noch", timeout=5_000)  # remaining time once measurable
+
+    banner.get_by_role("button", name="Abbrechen").click()
+    expect(app.get_by_text("Scan abgebrochen")).to_be_visible(timeout=10_000)
+    expect(app.get_by_role("button", name="Scannen")).to_be_enabled()

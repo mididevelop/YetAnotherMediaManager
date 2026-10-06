@@ -5,6 +5,7 @@ hands out that very session.
 """
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -104,10 +105,10 @@ async def test_maintenance_flags_files_and_creates_thumbnails(
     assert (await catalog_stats(session)).missing == 0
 
 
-async def _wait(client: httpx2.AsyncClient, url: str) -> dict:
+async def _wait(client: httpx2.AsyncClient, url: str, final: set[str] | None = None) -> dict:
     for _ in range(300):
         job = (await client.get(url)).json()
-        if job["status"] in {"done", "failed"}:
+        if job["status"] in (final or set()) | {"done", "failed"}:
             return job
         await asyncio.sleep(0.02)
     raise AssertionError(f"job did not finish: {url}")
@@ -178,6 +179,9 @@ async def test_duplicate_scan_of_catalog_and_delete(
         result = job["result"]
         assert (result["image_count"], result["encoded"]) == (2, 2)  # c1.jpg is gone
         assert result["scope"] == "Katalog: alle Ordner · Tags: red"
+        progress = job["progress"]
+        assert (progress["phase"], progress["total"], progress["to_encode"]) == ("done", 2, 2)
+        assert (progress["encoded"], progress["reused"], job["cancellable"]) == (2, 0, False)
         (group,) = result["groups"]
         assert [f["name"] for f in group] == ["a1.jpg", "a2.jpg"]  # larger image first
         ids = {f["name"]: f["image_id"] for f in group}
@@ -186,6 +190,7 @@ async def test_duplicate_scan_of_catalog_and_delete(
         again = await client.post("/api/duplicates/scan", json={"folder": str(pics)})
         job = await _wait(client, f"/api/duplicates/jobs/{again.json()['id']}")
         assert job["result"]["encoded"] == 1  # only b1.jpg is new; a1/a2 are reused
+        assert (job["progress"]["reused"], job["progress"]["encoded"]) == (2, 1)
         listed = (await client.get("/api/duplicates/jobs")).json()
         assert [j["id"] for j in listed] == [again.json()["id"], started.json()["id"]]
 
@@ -199,3 +204,55 @@ async def test_duplicate_scan_of_catalog_and_delete(
 
     # a2.jpg left the catalog; c1.jpg is gone too, but only a check (maintenance) notices
     assert await _names(session, ImageFilter()) == ["a1.jpg", "b1.jpg", "c1.jpg"]
+
+
+class SlowCNN(FakeCNN):
+    def encode_image(self, image_file: Path) -> object:
+        time.sleep(0.2)
+        return super().encode_image(image_file)
+
+
+async def test_cancel_a_running_scan_keeps_finished_embeddings(
+    session: AsyncSession,
+    pics: Path,
+    tmp_path: Path,
+    test_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from yamm.apps.duplicate_finder import service
+
+    monkeypatch.setattr(service, "ENCODE_CHUNK", 1)  # store after every file
+    app = tv_api.create_app(
+        ThumbnailViewerSettings(
+            database=test_database,
+            cache_dir=tmp_path / "cache",
+            upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+        ),
+        cnn_factory=SlowCNN,  # type: ignore[arg-type]
+    )
+
+    async def same_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    app.dependency_overrides[tv_api.get_session] = same_session
+    app.state.yamm.duplicates.session_factory = _factory(session)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        job = (await client.post("/api/duplicates/scan", json={})).json()
+        assert job["cancellable"] is True
+        for _ in range(300):
+            job = (await client.get(f"/api/duplicates/jobs/{job['id']}")).json()
+            if (job["progress"] or {}).get("encoded", 0) >= 1:
+                break
+            await asyncio.sleep(0.02)
+        assert job["progress"]["phase"] == "encoding" and job["progress"]["to_encode"] == 3
+        assert job["progress"]["eta_seconds"] is not None
+        cancelled = await client.post(f"/api/duplicates/jobs/{job['id']}/cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        job = await _wait(client, f"/api/duplicates/jobs/{job['id']}", {"cancelled"})
+        assert job["result"] is None and job["cancellable"] is False
+        again = await client.post(f"/api/duplicates/jobs/{job['id']}/cancel")
+        assert again.status_code == 409
+        stored = (await client.get("/api/duplicates/stats")).json()["embeddings"]
+        assert 1 <= stored < 3  # what was encoded before the cancel stays stored
+        await app.state.yamm.duplicates.jobs.wait_idle()

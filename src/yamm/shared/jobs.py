@@ -5,6 +5,10 @@ or upscaling would only slow each other down). With a :class:`JobStore` every jo
 saved on each status change, its ``progress`` every few seconds while it runs and once
 more when the server shuts down. After a restart :meth:`JobRunner.restore` reloads the
 history and resumes jobs that were queued or running, via a per-kind :data:`Resumer`.
+
+Jobs submitted with a :class:`CancelToken` can be cancelled (:meth:`JobRunner.cancel`):
+a queued one never starts, a running one stops when its work next calls
+:meth:`CancelToken.check` (cooperative; the work decides where that is safe).
 """
 
 import asyncio
@@ -33,6 +37,7 @@ class JobStatus(StrEnum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 ACTIVE = frozenset({JobStatus.QUEUED, JobStatus.RUNNING})
@@ -45,6 +50,26 @@ def _now() -> datetime:
 def jsonable(value: Any) -> Any:
     """Convert results/progress (dataclasses, pydantic models, paths …) to JSON data."""
     return to_jsonable_python(value)
+
+
+class JobCancelledError(Exception):
+    """Raised by :meth:`CancelToken.check` once the job was cancelled."""
+
+
+@dataclass(slots=True)
+class CancelToken:
+    """Cancellation request of one job, polled by its work (also from worker threads)."""
+
+    requested: bool = False
+
+    def cancel(self) -> None:
+        """Ask the job to stop."""
+        self.requested = True
+
+    def check(self) -> None:
+        """Raise :class:`JobCancelledError` if cancelling was requested."""
+        if self.requested:
+            raise JobCancelledError("cancelled")
 
 
 @dataclass(slots=True)
@@ -62,6 +87,13 @@ class Job:
     result: Any = None
     #: optional live state the work function updates while running (e.g. a batch)
     progress: Any = None
+    #: set for cancellable jobs (not persisted; a resumer gives a resumed job a new one)
+    cancel_token: CancelToken | None = None
+
+    @property
+    def cancellable(self) -> bool:
+        """Whether :meth:`JobRunner.cancel` can still stop this job."""
+        return self.cancel_token is not None and self.status in ACTIVE
 
     def snapshot(self) -> tuple[Any, Any]:
         """Return ``(progress, result)`` as JSON data (live objects or restored dicts)."""
@@ -102,11 +134,32 @@ class JobRunner:
         self._store = store
         self._save_interval = save_interval
 
-    def submit(self, kind: str, params: dict[str, Any], work: Work, *, progress: Any = None) -> Job:
-        """Register a job and schedule ``work``; its return value becomes the result."""
-        job = Job(kind=kind, params=params, progress=progress)
+    def submit(
+        self,
+        kind: str,
+        params: dict[str, Any],
+        work: Work,
+        *,
+        progress: Any = None,
+        cancel_token: CancelToken | None = None,
+    ) -> Job:
+        """Register a job and schedule ``work``; its return value becomes the result.
+
+        With ``cancel_token`` (which ``work`` polls) the job can be cancelled.
+        """
+        job = Job(kind=kind, params=params, progress=progress, cancel_token=cancel_token)
         self._schedule(job, work)
         return job
+
+    def cancel(self, job_id: str) -> bool:
+        """Request cancelling a queued or running job; false if that is not possible."""
+        job = self._jobs.get(job_id)
+        if job is None or not job.cancellable:
+            return False
+        assert job.cancel_token is not None
+        job.cancel_token.cancel()
+        log.info("job %s (%s): cancel requested", job.id, job.kind)
+        return True
 
     def _schedule(self, job: Job, work: Work) -> None:
         self._jobs[job.id] = job
@@ -141,12 +194,20 @@ class JobRunner:
         try:
             await self._save(job)
             async with self._lock:
+                if job.cancel_token is not None and job.cancel_token.requested:
+                    job.status, job.finished_at = JobStatus.CANCELLED, _now()
+                    log.info("job %s cancelled before it started", job.id)
+                    await self._save(job)
+                    return
                 job.status, job.started_at = JobStatus.RUNNING, _now()
                 log.info("job %s (%s) started: %s", job.id, job.kind, job.params)
                 await self._save(job)
                 saver = asyncio.create_task(self._save_periodically(job))
                 try:
                     job.result = await work()
+                except JobCancelledError:
+                    job.status = JobStatus.CANCELLED
+                    log.info("job %s cancelled", job.id)
                 except Exception as exc:
                     job.status, job.error = JobStatus.FAILED, f"{type(exc).__name__}: {exc}"
                     log.exception("job %s failed", job.id)

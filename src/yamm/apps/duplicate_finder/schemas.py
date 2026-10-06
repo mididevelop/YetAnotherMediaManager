@@ -61,6 +61,18 @@ class ScanResultOut(BaseModel):
     encoded: int
 
 
+class ScanProgressOut(BaseModel):
+    """Live state of a scan (see :class:`~yamm.apps.duplicate_finder.service.ScanProgress`)."""
+
+    phase: str = "queued"
+    total: int = 0
+    reused: int = 0
+    to_encode: int = 0
+    encoded: int = 0
+    unreadable: int = 0
+    eta_seconds: float | None = None
+
+
 class JobOut(BaseModel):
     """State of a background job."""
 
@@ -72,7 +84,10 @@ class JobOut(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     error: str | None
+    progress: ScanProgressOut | None = None
     result: ScanResultOut | None = None
+    #: a queued or running scan that can still be cancelled
+    cancellable: bool = False
 
 
 class MatchOut(BaseModel):

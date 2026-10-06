@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 
-from yamm.shared.jobs import Job, JobRunner, JobStatus
+from yamm.shared.jobs import CancelToken, Job, JobRunner, JobStatus
 
 
 async def test_jobs_run_sequentially_and_capture_errors() -> None:
@@ -177,3 +177,30 @@ async def test_wait_idle_includes_jobs_queued_meanwhile() -> None:
     await runner.wait_idle()
     assert done == ["first", "second"]
     await runner.wait_idle()  # nothing left: returns at once
+
+
+async def test_cancel_queued_and_running_jobs() -> None:
+    runner = JobRunner()
+    started = asyncio.Event()
+
+    async def long(token: CancelToken) -> str:
+        started.set()
+        for _ in range(500):
+            token.check()  # cooperative: the work decides where to stop
+            await asyncio.sleep(0.005)
+        return "finished"
+
+    running_token, queued_token = CancelToken(), CancelToken()
+    running = runner.submit("scan", {}, lambda: long(running_token), cancel_token=running_token)
+    queued = runner.submit("scan", {}, lambda: long(queued_token), cancel_token=queued_token)
+    plain = runner.submit("other", {}, lambda: asyncio.sleep(0))
+    await started.wait()
+    assert running.cancellable and not plain.cancellable
+    assert runner.cancel(queued.id) and runner.cancel(running.id)
+    assert not runner.cancel(plain.id) and not runner.cancel("unknown")
+    await runner.wait_idle()
+
+    assert running.status is JobStatus.CANCELLED and running.result is None
+    assert queued.status is JobStatus.CANCELLED and queued.started_at is None
+    assert plain.status is JobStatus.DONE
+    assert not runner.cancel(running.id)  # finished: nothing left to cancel

@@ -6,7 +6,8 @@ does not import torch unless the folder functions (method C) are used.
 """
 
 import asyncio
-from collections.abc import Iterable, Mapping, Sequence
+import time
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
+from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
 
 if TYPE_CHECKING:
@@ -265,16 +267,59 @@ def _outdated(files: Sequence[Path], stored: Mapping[Path, tuple[object, datetim
     return todo
 
 
-def _encode_files(cnn: CNN, files: Sequence[Path]) -> dict[Path, list[float]]:
-    """Encode single files; unreadable ones are logged and skipped (blocking)."""
+#: files encoded between two checkpoints (stored embeddings survive a cancel or restart)
+ENCODE_CHUNK = 100
+
+
+@dataclass(slots=True)
+class ScanProgress:
+    """Live state of a scan of a file list (read by the UI while the job runs).
+
+    ``phase``: ``queued``, ``loading`` (CNN weights), ``checking`` (stored embeddings,
+    file times), ``encoding``, ``comparing``, ``done``.
+    """
+
+    phase: str = "queued"
+    total: int = 0
+    #: files whose stored embedding is still current
+    reused: int = 0
+    to_encode: int = 0
+    encoded: int = 0
+    unreadable: int = 0
+    #: estimated seconds until all files are encoded (``None`` until measurable)
+    eta_seconds: float | None = None
+
+    @property
+    def processed(self) -> int:
+        """Files of ``to_encode`` handled so far (encoded or unreadable)."""
+        return self.encoded + self.unreadable
+
+
+def _encode_files(
+    cnn: CNN,
+    files: Sequence[Path],
+    progress: ScanProgress,
+    cancel: CancelToken | None,
+    started: float,
+) -> dict[Path, list[float]]:
+    """Encode single files; unreadable ones are logged and skipped (blocking).
+
+    Stops early (returning what is done) once ``cancel`` is requested.
+    """
     from yamm.apps.duplicate_finder.features import to_vector
 
     encoded = {}
     for file in files:
+        if cancel is not None and cancel.requested:
+            break
         try:
             encoded[file] = to_vector(cnn.encode_image(image_file=file))
+            progress.encoded += 1
         except (OSError, ValueError) as exc:
+            progress.unreadable += 1
             log.warning("cannot encode %s: %s", file, exc)
+        rate = progress.processed / max(time.monotonic() - started, 1e-6)
+        progress.eta_seconds = round((progress.to_encode - progress.processed) / rate, 1)
     return encoded
 
 
@@ -284,20 +329,44 @@ async def scan_files(
     files: Sequence[Path],
     *,
     min_similarity: float = 1 - DEFAULT_MAX_DISTANCE,
+    progress: ScanProgress | None = None,
+    cancel: CancelToken | None = None,
+    checkpoint: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[int, int, ScanResult]:
     """Find duplicates among ``files``; only new or changed files are encoded.
 
-    Returns ``(images compared, images newly encoded, matches)``.
+    New embeddings are stored every :data:`ENCODE_CHUNK` files, followed by
+    ``checkpoint`` (e.g. a commit), so a cancelled or interrupted scan keeps them.
+    ``cancel`` stops the scan with :class:`~yamm.shared.jobs.JobCancelledError` after
+    storing what was encoded. Returns ``(images compared, images newly encoded, matches)``.
     """
     import numpy as np
 
     from yamm.apps.duplicate_finder.features import MODEL_NAME
 
+    progress = progress if progress is not None else ScanProgress()
+    progress.phase, progress.total = "checking", len(files)
     stored = await stored_embeddings(session, files, MODEL_NAME)
     todo = await asyncio.to_thread(_outdated, files, stored)
-    encoded = await asyncio.to_thread(_encode_files, cnn, todo)
-    await upsert_embeddings(session, encoded, MODEL_NAME)
+    progress.reused, progress.to_encode = len(files) - len(todo), len(todo)
 
+    progress.phase = "encoding"
+    encoded: dict[Path, list[float]] = {}
+    started = time.monotonic()
+    for start in range(0, len(todo), ENCODE_CHUNK):
+        chunk = todo[start : start + ENCODE_CHUNK]
+        done = await asyncio.to_thread(_encode_files, cnn, chunk, progress, cancel, started)
+        await upsert_embeddings(session, done, MODEL_NAME)
+        if checkpoint is not None:
+            await checkpoint()
+        encoded |= done
+        if cancel is not None:
+            cancel.check()
+    progress.eta_seconds = 0.0 if todo else None
+    if cancel is not None:
+        cancel.check()
+
+    progress.phase = "comparing"
     vectors = {path: vec for path, (vec, _) in stored.items()} | encoded
     if len(vectors) < 2:
         return len(vectors), len(encoded), {}

@@ -19,14 +19,15 @@ from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.duplicate_finder.schemas import (
     DuplicateFileOut,
     JobOut,
+    ScanProgressOut,
     ScanRequest,
     ScanResultOut,
     StatsOut,
 )
-from yamm.apps.duplicate_finder.service import group_duplicates, scan_files
+from yamm.apps.duplicate_finder.service import ScanProgress, group_duplicates, scan_files
 from yamm.apps.thumbnail_viewer.catalog import image_paths
 from yamm.apps.thumbnail_viewer.models import CatalogImage
-from yamm.shared.jobs import Job, JobRunner, Resumer, Work
+from yamm.shared.jobs import CancelToken, Job, JobRunner, Resumer, Work
 from yamm.shared.media import file_info
 
 if TYPE_CHECKING:
@@ -73,24 +74,47 @@ class DuplicateFinder:
             return self._cnn
 
     def submit(self, request: ScanRequest) -> Job:
-        """Queue a scan."""
-        return self.jobs.submit(SCAN, request.model_dump(), self._work(request))
+        """Queue a scan (cancellable; progress in ``job.progress``)."""
+        progress, token = ScanProgress(), CancelToken()
+        return self.jobs.submit(
+            SCAN,
+            request.model_dump(),
+            self._work(request, progress, token),
+            progress=progress,
+            cancel_token=token,
+        )
 
     def resumers(self) -> Mapping[str, Resumer]:
         """Rerun interrupted scans after a restart (stored embeddings are reused)."""
-        return {SCAN: lambda job: self._work(ScanRequest.model_validate(job.params))}
 
-    def _work(self, request: ScanRequest) -> Work:
-        return lambda: self._scan(request)
+        def resume(job: Job) -> Work:
+            job.progress, job.cancel_token = ScanProgress(), CancelToken()
+            request = ScanRequest.model_validate(job.params)
+            return self._work(request, job.progress, job.cancel_token)
 
-    async def _scan(self, request: ScanRequest) -> ScanResultOut:
+        return {SCAN: resume}
+
+    def _work(self, request: ScanRequest, progress: ScanProgress, token: CancelToken) -> Work:
+        return lambda: self._scan(request, progress, token)
+
+    async def _scan(
+        self, request: ScanRequest, progress: ScanProgress, token: CancelToken
+    ) -> ScanResultOut:
         """Background work of a scan job: encode, store, find and group duplicates."""
+        progress.phase = "loading"
         cnn = await self.cnn()
+        token.check()
         async with self.session_factory() as session:
             files = await image_paths(session, request.to_filter())
             files = await asyncio.to_thread(lambda: [f for f in files if f.is_file()])
             count, encoded, matches = await scan_files(
-                session, cnn, files, min_similarity=request.min_similarity
+                session,
+                cnn,
+                files,
+                min_similarity=request.min_similarity,
+                progress=progress,
+                cancel=token,
+                checkpoint=session.commit,
             )
             await session.commit()
             groups = group_duplicates(matches)
@@ -108,6 +132,7 @@ class DuplicateFinder:
                     described.append([DuplicateFileOut.of_image(i, ids[i.path]) for i in infos])
             return described
 
+        progress.phase = "done"
         return ScanResultOut(
             scope=request.describe(),
             image_count=count,
@@ -138,8 +163,17 @@ def _job_out(job: Job) -> JobOut:
         started_at=job.started_at,
         finished_at=job.finished_at,
         error=job.error,
+        progress=_progress(job),
         result=job.snapshot()[1],  # live result or one restored from the database
+        cancellable=job.cancellable,
     )
+
+
+def _progress(job: Job) -> ScanProgressOut | None:
+    progress = job.snapshot()[0]
+    if not isinstance(progress, dict):
+        return None
+    return ScanProgressOut.model_validate(progress)
 
 
 def create_router(
@@ -166,6 +200,15 @@ def create_router(
     async def list_jobs(finder: finder_dep) -> list[JobOut]:
         """Return all known scans, newest first."""
         return [_job_out(j) for j in finder.jobs.list()]
+
+    @router.post("/jobs/{job_id}/cancel")
+    async def cancel_job(job_id: str, finder: finder_dep) -> JobOut:
+        """Stop a queued or running scan; embeddings computed so far stay stored."""
+        if (job := finder.jobs.get(job_id)) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
+        if not finder.jobs.cancel(job_id):
+            raise HTTPException(status.HTTP_409_CONFLICT, f"job is {job.status.value}")
+        return _job_out(job)
 
     @router.get("/jobs/{job_id}")
     async def get_job(job_id: str, finder: finder_dep) -> JobOut:

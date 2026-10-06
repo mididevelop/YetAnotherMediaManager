@@ -92,10 +92,25 @@ export interface ScanResult {
   encoded: number;
 }
 
+/** Live state of a duplicate scan. */
+export interface ScanProgress {
+  phase: "queued" | "loading" | "checking" | "encoding" | "comparing" | "done";
+  total: number;
+  /** files whose stored analysis is still current */
+  reused: number;
+  to_encode: number;
+  encoded: number;
+  unreadable: number;
+  eta_seconds: number | null;
+}
+
 export interface DuplicateJob {
   id: string;
   kind: string;
-  status: "queued" | "running" | "done" | "failed";
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  progress: ScanProgress | null;
+  /** queued or running and can still be cancelled */
+  cancellable: boolean;
   params: Partial<DuplicateScope> & { min_similarity?: number };
   created_at: string;
   started_at: string | null;

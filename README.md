@@ -362,6 +362,10 @@ outside the catalog are added in the *Ordner* tab first.
   default threshold is 95 % similarity (cosine distance 0.05). Stored embeddings are
   reused, only new or changed files are analysed. The CNN is loaded on the first scan;
   without `--extra ml` the scan job fails with a hint, everything else works.
+* While a scan runs, its banner shows the phase (loading the model, checking, analysing
+  "x / y Bilder" with a progress bar and the remaining time, comparing) and an
+  "Abbrechen" button. New embeddings are stored every 100 images, so a cancelled or
+  interrupted scan (server restart) keeps them and the next scan continues from there.
 * Each group is sorted best-to-keep first (most pixels, then largest file). "Alle außer
   bester markieren" and "N löschen" delete the marked copies like the catalog's delete:
   files with their XMP and prompt sidecars into `TrashDir`, out of the catalog.

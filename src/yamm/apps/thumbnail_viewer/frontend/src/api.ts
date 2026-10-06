@@ -243,6 +243,7 @@ export const duplicatesApi = {
   stats: () => request<{ embeddings: number }>("/api/duplicates/stats"),
   jobs: () => request<DuplicateJob[]>("/api/duplicates/jobs"),
   job: (id: string) => request<DuplicateJob>(`/api/duplicates/jobs/${id}`),
+  cancel: (id: string) => request<DuplicateJob>(`/api/duplicates/jobs/${id}/cancel`, { method: "POST" }),
   scan: (scope: DuplicateScope, minSimilarity: number) =>
     request<DuplicateJob>("/api/duplicates/scan", {
       method: "POST",

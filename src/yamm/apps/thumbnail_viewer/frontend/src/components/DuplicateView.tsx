@@ -24,7 +24,16 @@ export function describeScope(scope: DuplicateScope): string {
   return `Katalog: ${scope.folder ?? "alle Ordner"}${tags}`;
 }
 
-function JobBanner({ job }: { job: DuplicateJob }) {
+const fmt = (n: number) => n.toLocaleString("de-DE");
+
+/** "noch ca. 12 min" / "noch ca. 1 h 5 min" */
+function remaining(seconds: number): string {
+  if (seconds < 60) return "noch unter 1 min";
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `noch ca. ${minutes} min` : `noch ca. ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   const active = job.status === "queued" || job.status === "running";
 
@@ -41,16 +50,68 @@ function JobBanner({ job }: { job: DuplicateJob }) {
       </p>
     );
   }
+  if (job.status === "cancelled") {
+    const p = job.progress;
+    return (
+      <p className="rounded-lg border border-amber-900 bg-amber-950/40 px-4 py-3 text-sm text-amber-100" role="status">
+        Scan abgebrochen
+        {p && p.encoded > 0 && ` – ${fmt(p.encoded)} neu analysierte Bilder bleiben gespeichert, der nächste Scan macht dort weiter`}.
+      </p>
+    );
+  }
   if (!active) return null;
+  const p = job.progress;
   const start = Date.parse(job.started_at ?? job.created_at);
+  const encoding = p?.phase === "encoding" && p.to_encode > 0;
+  const done = p ? p.encoded + p.unreadable : 0;
+  const percent = encoding && p ? Math.floor((100 * done) / p.to_encode) : null;
+  const phase =
+    job.status === "queued" || !p
+      ? "Wartet"
+      : {
+          queued: "Wartet",
+          loading: "Lädt das ResNet-50-Modell",
+          checking: `Prüft ${fmt(p.total)} Bilder`,
+          encoding: `Analysiert ${fmt(done)} / ${fmt(p.to_encode)} Bilder`,
+          comparing: `Vergleicht ${fmt(p.total)} Bilder`,
+          done: "Fertig",
+        }[p.phase];
   return (
-    <p className="flex items-center gap-3 rounded-lg border border-sky-900 bg-sky-950/50 px-4 py-3 text-sm text-sky-100" role="status">
-      <span className="size-3 animate-pulse rounded-full bg-sky-400" />
-      {job.status === "queued" ? "Wartet" : "Analysiere"}
-      <span className="font-mono">{describeScope({ folder: null, recursive: true, tags: [], match_all: true, ...job.params })}</span>
-      <span className="ml-auto font-mono text-sky-300">{formatDuration(now - start)}</span>
-      <span className="text-sky-300/70">(erster Scan lädt das ResNet-50-Modell)</span>
-    </p>
+    <div className="flex flex-col gap-2 rounded-lg border border-sky-900 bg-sky-950/50 px-4 py-3 text-sm text-sky-100" role="status">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="size-3 animate-pulse rounded-full bg-sky-400" />
+        <span>{phase}</span>
+        {encoding && p && p.reused > 0 && (
+          <span className="text-sky-300/70">({fmt(p.reused)} schon analysiert)</span>
+        )}
+        <span className="font-mono text-xs text-sky-300/80">
+          {describeScope({ folder: null, recursive: true, tags: [], match_all: true, ...job.params })}
+        </span>
+        <span className="ml-auto font-mono text-sky-300">{formatDuration(now - start)}</span>
+        {encoding && p?.eta_seconds != null && <span className="text-sky-300">{remaining(p.eta_seconds)}</span>}
+        {job.cancellable && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-md border border-sky-700 px-2.5 py-0.5 text-xs hover:bg-sky-900"
+          >
+            Abbrechen
+          </button>
+        )}
+      </div>
+      {percent !== null && (
+        <div
+          className="h-1.5 overflow-hidden rounded-full bg-sky-900/60"
+          role="progressbar"
+          aria-label="Analysefortschritt"
+          aria-valuenow={percent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div className="h-full bg-sky-400 transition-[width]" style={{ width: `${percent}%` }} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -154,12 +215,13 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
 
   // poll the active scan until it finishes
   useEffect(() => {
-    if (!job || job.status === "done" || job.status === "failed") return;
+    if (!job || (job.status !== "queued" && job.status !== "running")) return;
     const timer = setTimeout(() => {
       duplicatesApi
         .job(job.id)
         .then((next) => {
           setJob(next);
+          if (next.status === "cancelled") refreshStats();
           if (next.status === "done" && next.result) {
             setResult(next.result);
             setSelected(new Set());
@@ -193,6 +255,14 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
     setMessage(null);
     duplicatesApi
       .scan(scope, similarity)
+      .then(setJob)
+      .catch((e: Error) => setError(e.message));
+  }
+
+  function cancelScan() {
+    if (!job) return;
+    duplicatesApi
+      .cancel(job.id)
       .then(setJob)
       .catch((e: Error) => setError(e.message));
   }
@@ -277,7 +347,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
         </button>
       </form>
 
-      {job && <JobBanner job={job} />}
+      {job && <JobBanner job={job} onCancel={cancelScan} />}
       {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
 
       {result && (
