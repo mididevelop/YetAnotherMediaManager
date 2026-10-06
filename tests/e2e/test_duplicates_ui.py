@@ -110,7 +110,7 @@ def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_
     expect(app.get_by_role("checkbox", name="a2.png zum Löschen markieren")).to_be_checked()
     app.once("dialog", lambda dialog: dialog.accept())
     app.get_by_role("button", name=re.compile(r"^1 löschen")).click()
-    expect(app.get_by_text(re.compile(r"1 Bild\(er\) in .* verschoben\."))).to_be_visible()
+    expect(app.get_by_text(re.compile(r"Gelöscht – nach .* verschoben: 1 Bild\."))).to_be_visible()
     expect(app.get_by_text("Keine Duplikate gefunden.")).to_be_visible()
     assert not (media_root / "sub" / "a2.png").exists()
     assert (media_root / "a1.png").exists()

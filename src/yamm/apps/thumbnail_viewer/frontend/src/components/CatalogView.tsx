@@ -1,6 +1,7 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { catalogApi, catalogFileUrl, upscaleApi } from "../api";
+import { confirmDelete, describeFiles } from "../deletion";
 import { useGridKeys } from "../hooks/useGridKeys";
 import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
 import { editForKey, isTyping } from "../keys";
@@ -273,21 +274,14 @@ export function CatalogView({
 
   async function deleteSelected() {
     const ids = [...selected];
-    const ok = window.confirm(
-      `${ids.length} Bild(er) löschen?\n\nDie Dateien werden mit ihren JSON- und XMP-Dateien in den ` +
-        "Papierkorb-Ordner verschoben und aus dem Katalog entfernt.",
-    );
-    if (!ok) return;
     setBusy(true);
     setError(null);
     try {
+      if (!(await confirmDelete(ids))) return;
       const result = await catalogApi.deleteImages(ids);
       const failed = Object.entries(result.failed);
       const failedPaths = new Set(failed.map(([path]) => path));
-      setNotice(
-        `${result.images} Bild(er) gelöscht – ${Object.keys(result.moved).length} Datei(en) nach ` +
-          `${result.trash_dir} verschoben.`,
-      );
+      setNotice(`Gelöscht – nach ${result.trash_dir} verschoben: ${describeFiles(Object.keys(result.moved))}.`);
       if (failed.length) setError(`Nicht gelöscht: ${failed.map(([p, e]) => `${p}: ${e}`).join("; ")}`);
       // every catalog row of a deleted file goes (all Darktable versions)
       const deletedPaths = new Set(

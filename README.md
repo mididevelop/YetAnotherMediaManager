@@ -275,7 +275,9 @@ editor):
   Darktable images are remembered in `catalog_removed`).
 * **🗑 Löschen** moves each image file together with its sidecars into the trash folder:
   the XMP sidecars (`a.jpg.xmp`, `a.xmp`) and the prompt JSON (the linked prompt's file,
-  `a.json`, `a.info.json`). They keep their original path below
+  `a.json`, `a.info.json`). The confirmation names exactly the files that will move, by
+  type (e.g. "2 Bilder, 1 Prompt-Datei (JSON) und 1 XMP-Datei"; asked from
+  `/api/catalog/images/delete/preview`). They keep their original path below
   `TrashDir/<date>/` (e.g. `var/trash/2026-10-06/home/…/a.jpg`), so they can be moved
   back. A JSON or XMP named after a stem that another image still uses (`a.png` next to
   `a.jpg`) stays, as does a prompt still linked to such an image. All catalog rows of the
@@ -342,7 +344,7 @@ and creates the tile thumbnails in advance, so browsing never waits for Pillow:
   (default: half the CPUs) configure it.
 
 Missing images are hidden by default; the filter bar offers "fehlende zeigen" / "nur
-fehlende" (tiles show the Darktable path), the header shows "N fehlen" and links
+fehlende" (tiles show the Darktable path), the header shows "N Bilder fehlen" and links
 `/api/catalog/missing.txt`: the Darktable paths, one per line, to remove them there.
 
 ### Duplicates

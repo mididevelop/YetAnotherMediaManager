@@ -372,6 +372,14 @@ export const DEFAULT_FILTERS: Filters = {
 };
 
 /** Images deleted: files moved into `trash_dir` with their XMP and prompt JSON files. */
+/** Files deleting some images would move into the trash folder. */
+export interface DeletePreview {
+  images: number;
+  files: string[];
+  /** image paths whose file is already gone (only their sidecars move) */
+  missing: string[];
+}
+
 export interface DeleteResult {
   images: number;
   moved: Record<string, string>;

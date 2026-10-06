@@ -57,7 +57,7 @@ export function MaintenanceButton({ refreshKey, onChanged }: Props) {
   const running = active(job);
   const summary =
     job &&
-    `Letzte Prüfung: ${fmt(job.checked)} Dateien in ${job.seconds} s · ${fmt(job.missing)} fehlen` +
+    `Letzte Prüfung: ${fmt(job.checked)} Dateien in ${job.seconds} s · ${fmt(job.missing)} Bilder fehlen` +
       (job.newly_missing ? ` (${fmt(job.newly_missing)} neu)` : "") +
       (job.found_again ? ` · ${fmt(job.found_again)} wieder da` : "") +
       ` · ${fmt(job.thumbnails_created)} Vorschaubilder erzeugt` +

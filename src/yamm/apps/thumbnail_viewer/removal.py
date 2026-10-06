@@ -116,39 +116,68 @@ async def _prompt_files(session: AsyncSession, row_ids: set[int]) -> dict[str, s
     return files
 
 
+@dataclass(slots=True)
+class DeletionPlan:
+    """What deleting some images would do: the catalog rows and the files to move."""
+
+    #: image paths (one per file, all Darktable versions included)
+    paths: list[str] = field(default_factory=list)
+    rows: list[CatalogImage] = field(default_factory=list)
+    #: image path → files moved with it (the image first if it exists, then its sidecars)
+    groups: dict[str, list[Path]] = field(default_factory=dict)
+
+    @property
+    def files(self) -> list[Path]:
+        """Every file that would be moved."""
+        return [f for group in self.groups.values() for f in group]
+
+
+async def plan_deletion(session: AsyncSession, image_ids: Sequence[int]) -> DeletionPlan:
+    """Find the catalog rows and files deleting ``image_ids`` would move (nothing changes)."""
+    selected = await session.scalars(
+        select(CatalogImage.path).where(CatalogImage.id.in_(list(image_ids)))
+    )
+    plan = DeletionPlan(paths=sorted(set(selected)))
+    plan.rows = list(
+        await session.scalars(select(CatalogImage).where(CatalogImage.path.in_(plan.paths)))
+    )
+    prompt_files = await _prompt_files(session, {r.id for r in plan.rows})
+
+    deleted = {Path(p) for p in plan.paths}
+    by_folder: dict[Path, set[Path]] = defaultdict(set)
+    for path in deleted:
+        by_folder[path.parent].add(path)
+
+    def collect() -> None:
+        for folder, images in sorted(by_folder.items()):
+            staying = _staying_images(folder, deleted)
+            for image in sorted(images):
+                group = [image] if image.is_file() else []  # a missing file: sidecars only
+                group += sidecars_of(image, staying)
+                group += [f for f in sorted(prompt_files.get(str(image), ())) if f.is_file()]
+                plan.groups[str(image)] = list(dict.fromkeys(group))
+
+    await asyncio.to_thread(collect)
+    return plan
+
+
 async def delete_images(
     session: AsyncSession, image_ids: Sequence[int], trash_dir: Path
 ) -> DeleteReport:
     """Move the image files with their sidecars into ``trash_dir`` and drop them."""
     report = DeleteReport()
-    selected = await session.scalars(
-        select(CatalogImage.path).where(CatalogImage.id.in_(list(image_ids)))
-    )
-    paths = sorted(set(selected))
-    rows = list(await session.scalars(select(CatalogImage).where(CatalogImage.path.in_(paths))))
-    row_ids = {r.id for r in rows}
-    prompt_files = await _prompt_files(session, row_ids)
-
-    deleted = {Path(p) for p in paths}
-    by_folder: dict[Path, set[Path]] = defaultdict(set)
-    for path in deleted:
-        by_folder[path.parent].add(path)
+    plan = await plan_deletion(session, image_ids)
+    paths, rows = plan.paths, plan.rows
 
     def move_all() -> None:
-        for folder, images in by_folder.items():
-            staying = _staying_images(folder, deleted)
-            for image in sorted(images):
-                group = [image] if image.is_file() else []  # a missing file: sidecars only
-                group += sidecars_of(image, staying)
-                group += [f for f in prompt_files.get(str(image), ()) if f.is_file()]
-                group = list(dict.fromkeys(group))
-                try:
-                    moved = move_group_to_trash(group, trash_dir)
-                except OSError as exc:
-                    report.failed[str(image)] = str(exc)
-                    log.warning("cannot delete %s: %s", image, exc)
-                    continue
-                report.moved |= {str(s): str(t) for s, t in moved.items()}
+        for image, group in plan.groups.items():
+            try:
+                moved = move_group_to_trash(group, trash_dir)
+            except OSError as exc:
+                report.failed[image] = str(exc)
+                log.warning("cannot delete %s: %s", image, exc)
+                continue
+            report.moved |= {str(s): str(t) for s, t in moved.items()}
 
     await asyncio.to_thread(move_all)
     done = [p for p in paths if p not in report.failed]

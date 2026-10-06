@@ -1,6 +1,7 @@
 import { formatBytes, formatDimensions, formatDuration, Lightbox, parentDir, type LightboxItem } from "@yamm/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
+import { confirmDelete, describeFiles } from "../deletion";
 import { loadValue, save } from "../storage";
 import type { DuplicateFile, DuplicateJob, DuplicateScope, ScanResult } from "../types";
 
@@ -208,11 +209,8 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
   async function deleteSelected() {
     const ids = [...selected];
     if (!ids.length) return;
-    const ok = window.confirm(
-      `${ids.length} Bild(er) (${formatBytes(selectedBytes)}) löschen? Die Dateien kommen mit ihren XMP- und Prompt-Dateien in den Papierkorb-Ordner und verlassen den Katalog.`,
-    );
-    if (!ok) return;
     try {
+      if (!(await confirmDelete(ids))) return;
       const res = await catalogApi.deleteImages(ids);
       const failed = new Set(Object.keys(res.failed));
       const gone = new Set(allFiles.filter((f) => selected.has(f.image_id) && !failed.has(f.path)).map((f) => f.image_id));
@@ -226,7 +224,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
           },
       );
       setSelected(new Set(ids.filter((id) => !gone.has(id))));
-      setMessage(`${gone.size} Bild(er) in ${res.trash_dir} verschoben.`);
+      setMessage(`Gelöscht – nach ${res.trash_dir} verschoben: ${describeFiles(Object.keys(res.moved))}.`);
       setError(failed.size ? `Fehlgeschlagen: ${Object.entries(res.failed).map(([p, e]) => `${p}: ${e}`).join("; ")}` : null);
       refreshStats();
       onCatalogChanged();

@@ -308,7 +308,7 @@ export default function App() {
                     className="text-red-300 hover:text-red-200"
                     title="Fehlende Bilder anzeigen"
                   >
-                    {stats.missing.toLocaleString("de-DE")} fehlen
+                    {stats.missing === 1 ? "1 Bild fehlt" : `${stats.missing.toLocaleString("de-DE")} Bilder fehlen`}
                   </button>{" "}
                   <a
                     href={MISSING_LIST_URL}

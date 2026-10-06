@@ -9,7 +9,7 @@ from urllib.parse import urljoin
 import pytest
 from fastapi import FastAPI
 from PIL import Image
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Dialog, Locator, Page, expect
 from sqlalchemy import delete, insert, text
 
 from tests.db import run_async
@@ -239,7 +239,7 @@ def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
     beach2.rename(hidden)
     try:
         app.get_by_role("button", name="🖼 Prüfen & Vorschaubilder").click()
-        missing = app.get_by_role("button", name="1 fehlen")
+        missing = app.get_by_role("button", name="1 Bild fehlt")
         expect(missing).to_be_visible()
         expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))  # hidden by default
         expect(app.get_by_role("link", name="(Liste)")).to_have_attribute(
@@ -447,10 +447,21 @@ def test_remove_and_delete_images_with_their_sidecars(
         app.get_by_role("tab", name="Katalog").click()
         expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
 
-        app.once("dialog", lambda dialog: dialog.accept())
+        # the confirmation names exactly the files that will move
+        messages: list[str] = []
+
+        def accept(dialog: Dialog) -> None:
+            messages.append(dialog.message)
+            dialog.accept()
+
+        app.once("dialog", accept)
         app.get_by_role("checkbox", name="gone.png auswählen").click()
         app.get_by_role("button", name="🗑 Löschen").click()
-        expect(app.get_by_role("status")).to_contain_text("1 Bild(er) gelöscht – 3 Datei(en)")
+        expect(app.get_by_role("status")).to_contain_text(
+            "verschoben: 1 Bild, 1 Prompt-Datei (JSON) und 1 XMP-Datei."
+        )
+        assert messages[0].startswith("1 Bild löschen?")
+        assert "verschoben werden: 1 Bild, 1 Prompt-Datei (JSON) und 1 XMP-Datei." in messages[0]
         expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
         assert sorted(p.name for p in folder.iterdir()) == ["keep.png"]
 

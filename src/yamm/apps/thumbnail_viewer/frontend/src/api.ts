@@ -20,6 +20,7 @@ import type {
   BackupState,
   DuplicateJob,
   DuplicateScope,
+  DeletePreview,
   DeleteResult,
   Collection,
   MetadataClipboard,
@@ -158,6 +159,12 @@ export const catalogApi = {
   /** Remove images from the catalog; files stay. */
   removeImages: (imageIds: number[]) =>
     request<{ removed: number }>("/api/catalog/images/remove", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
+  /** The files deleting these images would move (nothing changes). */
+  deletePreview: (imageIds: number[]) =>
+    request<DeletePreview>("/api/catalog/images/delete/preview", {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds }),
     }),

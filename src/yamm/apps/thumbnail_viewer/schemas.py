@@ -338,6 +338,17 @@ class RemoveResultOut(BaseModel):
     removed: int
 
 
+class DeletePreviewOut(BaseModel):
+    """Files deleting some images would move into the trash folder."""
+
+    #: image files (one per path, all Darktable versions)
+    images: int
+    #: every file to move: images, XMP sidecars and prompt JSON files
+    files: list[str]
+    #: image paths whose file is already gone (only their sidecars move)
+    missing: list[str]
+
+
 class DeleteResultOut(BaseModel):
     """Images deleted: files moved into ``trash_dir`` with their sidecars."""
 

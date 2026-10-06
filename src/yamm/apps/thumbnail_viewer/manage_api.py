@@ -22,7 +22,7 @@ from yamm.apps.thumbnail_viewer.exporting import XmpExportProgress, export_json,
 from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, import_folder
 from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
 from yamm.apps.thumbnail_viewer.models import TEXT_FIELDS, CatalogCollection
-from yamm.apps.thumbnail_viewer.removal import delete_images, remove_images
+from yamm.apps.thumbnail_viewer.removal import delete_images, plan_deletion, remove_images
 from yamm.apps.thumbnail_viewer.saved_filters import (
     CollectionError,
     CollectionExistsError,
@@ -35,6 +35,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     CollectionCreate,
     CollectionOut,
     CollectionUpdate,
+    DeletePreviewOut,
     DeleteResultOut,
     ExportRequest,
     FilterIn,
@@ -356,6 +357,17 @@ async def edit(body: ImageEditRequest, session: SessionDep) -> dict[int, ImageMe
 async def remove(body: ImageIdsRequest, session: SessionDep) -> RemoveResultOut:
     """Remove images from the catalog; the files (and sidecars) stay where they are."""
     return RemoveResultOut(removed=await remove_images(session, body.image_ids))
+
+
+@router.post("/images/delete/preview")
+async def delete_preview(body: ImageIdsRequest, session: SessionDep) -> DeletePreviewOut:
+    """List the files deleting the images would move (images, XMP and prompt JSON)."""
+    plan = await plan_deletion(session, body.image_ids)
+    return DeletePreviewOut(
+        images=len(plan.paths),
+        files=[str(f) for f in plan.files],
+        missing=[p for p, group in plan.groups.items() if Path(p) not in group],
+    )
 
 
 @router.post("/images/delete")

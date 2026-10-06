@@ -112,6 +112,16 @@ async def test_delete_moves_image_xmp_and_prompt_json(
 ) -> None:
     folder = client.root / "gen"  # type: ignore[attr-defined]
     ids = await _ids(client)
+    # the preview lists exactly what will move, without changing anything
+    preview = await client.post(
+        "/api/catalog/images/delete/preview", json={"image_ids": [ids["a.jpg"]]}
+    )
+    assert preview.json() == {
+        "images": 1,
+        "files": [str(folder / n) for n in ("a.jpg", "a.jpg.xmp", "x.info.json")],
+        "missing": [],
+    }
+    assert (folder / "a.jpg").exists()
     response = await client.post("/api/catalog/images/delete", json={"image_ids": [ids["a.jpg"]]})
     result = response.json()
     assert (result["images"], result["prompts"], result["failed"]) == (1, 1, {})
@@ -160,6 +170,9 @@ async def test_delete_an_image_whose_file_is_already_gone(client: httpx2.AsyncCl
     folder = client.root / "gen"  # type: ignore[attr-defined]
     (folder / "b.jpg").unlink()
     ids = await _ids(client)
+    body = {"image_ids": [ids["b.jpg"]]}
+    preview = (await client.post("/api/catalog/images/delete/preview", json=body)).json()
+    assert preview["missing"] == [str(folder / "b.jpg")] and len(preview["files"]) == 2
     result = (
         await client.post("/api/catalog/images/delete", json={"image_ids": [ids["b.jpg"]]})
     ).json()
