@@ -195,6 +195,21 @@ set the rating, toggle color labels and the reject flag. The stars on a tile rat
 directly; in the full-size view the darktable keys work: `0`–`5` stars, `R` reject,
 `F1`–`F5` color labels.
 
+**Keyboard and compare view** (like Darktable's lighttable and culling):
+
+* In the grid the arrow keys move a cursor (it also follows the mouse), `Shift`+arrow
+  extends the selection, `Space` toggles, `Ctrl+A` selects all loaded images, `Enter`
+  opens the full-size view, `Esc` clears the selection. `0`–`5`, `R` and `F1`–`F5` act
+  on the selection, or on the image under the cursor when nothing is selected.
+* "⧉ Vergleichen" in the bottom bar shows 2–4 selected images side by side, scaled to
+  the same size; click or `←` `→` picks the active one, which gets the keys above;
+  `Esc` closes. "Entfernen" and "🗑 Löschen" sit in the bar's second row.
+* **Copy and paste metadata** (Darktable's metadata copy/paste): "Kopieren" (or `Ctrl+C`
+  on the image under the cursor) takes a snapshot of one image's rating, reject flag,
+  color labels and tags; "Einfügen ▾" chooses the parts and whether labels and tags are
+  added ("ergänzen") or set exactly ("ersetzen"), then pastes onto the selection
+  (`Ctrl+V` pastes with the last choice). The copy is kept per browser.
+
 **Removing and deleting** (bottom bar, like Darktable's "remove" and "delete"):
 
 * **Entfernen** drops the selected images from the catalog only; files and sidecars stay.

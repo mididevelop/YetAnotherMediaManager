@@ -153,6 +153,35 @@ class TaggingResultOut(BaseModel):
     tags: list[TagOut]
 
 
+class MetadataPasteRequest(BaseModel):
+    """Paste copied metadata onto images; omitted (``null``) parts are not pasted."""
+
+    image_ids: list[int] = Field(min_length=1)
+    rating: int | None = Field(None, ge=0, le=5)
+    rejected: bool | None = None
+    color_labels: list[int] | None = None
+    tags: list[str] | None = None
+    #: labels and tags become exactly the copied ones instead of being added
+    replace: bool = False
+
+
+class PastedImageOut(BaseModel):
+    """Metadata of one image after pasting."""
+
+    rating: int
+    rejected: bool
+    color_labels: list[int]
+    tags: list[str]
+    user_tags: list[str]
+
+
+class PasteResultOut(BaseModel):
+    """Updated images plus the refreshed tag tree (pasting may create tags)."""
+
+    images: dict[int, PastedImageOut]
+    tags: list[TagOut]
+
+
 class UpscaleOptionsOut(BaseModel):
     """What the upscaler can do; ``reason`` explains why it is unavailable."""
 

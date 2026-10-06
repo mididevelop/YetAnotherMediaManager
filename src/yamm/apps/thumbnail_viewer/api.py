@@ -48,6 +48,7 @@ from yamm.apps.thumbnail_viewer.deps import (
     get_media,
     get_session,
 )
+from yamm.apps.thumbnail_viewer.editing import MetadataPaste, paste_metadata
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.schemas import (
     CatalogImageOut,
@@ -56,6 +57,9 @@ from yamm.apps.thumbnail_viewer.schemas import (
     ImagePageOut,
     ImageTagsOut,
     LinksOut,
+    MetadataPasteRequest,
+    PastedImageOut,
+    PasteResultOut,
     SimilarPageOut,
     TagCreate,
     TaggingRequest,
@@ -289,6 +293,40 @@ async def tagging(body: TaggingRequest, session: SessionDep) -> TaggingResultOut
             i: ImageTagsOut(tags=t.all, user_tags=t.user)
             for i in body.image_ids
             for t in [current.get(i, ImageTags())]
+        },
+        tags=await _tree(session),
+    )
+
+
+@catalog.post("/images/paste")
+async def paste(body: MetadataPasteRequest, session: SessionDep) -> PasteResultOut:
+    """Paste copied rating, reject flag, color labels and/or tags onto images.
+
+    Labels and tags are added, or with ``replace`` set to exactly the copied ones.
+    """
+    with _tagging_errors():
+        meta = await paste_metadata(
+            session,
+            body.image_ids,
+            MetadataPaste(
+                rating=body.rating,
+                rejected=body.rejected,
+                color_labels=None if body.color_labels is None else tuple(body.color_labels),
+                tags=None if body.tags is None else tuple(body.tags),
+                replace=body.replace,
+            ),
+        )
+    current = await tags_of_images(session, list(meta))
+    return PasteResultOut(
+        images={
+            i: PastedImageOut(
+                rating=m.rating,
+                rejected=m.rejected,
+                color_labels=m.color_labels,
+                tags=current.get(i, ImageTags()).all,
+                user_tags=current.get(i, ImageTags()).user,
+            )
+            for i, m in meta.items()
         },
         tags=await _tree(session),
     )

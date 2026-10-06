@@ -320,3 +320,29 @@ export interface Collection {
   filter: Partial<Filters>;
   updated_at: string;
 }
+
+/** Metadata copied from one image (a snapshot, like Darktable's copy). */
+export interface MetadataClipboard {
+  sourceId: number;
+  filename: string;
+  rating: number;
+  rejected: boolean;
+  color_labels: number[];
+  tags: string[];
+}
+
+/** Which parts to paste and how (labels/tags added, or replaced). */
+export interface PasteOptions {
+  rating: boolean;
+  rejected: boolean;
+  labels: boolean;
+  tags: boolean;
+  replace: boolean;
+}
+
+export const DEFAULT_PASTE: PasteOptions = { rating: true, rejected: false, labels: true, tags: true, replace: false };
+
+export interface PasteResult {
+  images: Record<string, { rating: number; rejected: boolean; color_labels: number[]; tags: string[]; user_tags: string[] }>;
+  tags: Tag[];
+}

@@ -13,13 +13,26 @@ interface Props {
   edit?: ReactNode;
   /** Further actions, right-aligned in the first row (upscaling, export, …). */
   actions?: ReactNode;
+  /** Rarely used / destructive actions, right-aligned in the second row. */
+  trailing?: ReactNode;
 }
 
 /**
  * Bottom bar for the current selection in two rows: selection, `edit` and `actions` on top,
  * the tag input and the tags of the selection below.
  */
-export function TagEditor({ selected, tags, busy, onAdd, onRemove, onClear, onSelectPage, edit, actions }: Props) {
+export function TagEditor({
+  selected,
+  tags,
+  busy,
+  onAdd,
+  onRemove,
+  onClear,
+  onSelectPage,
+  edit,
+  actions,
+  trailing,
+}: Props) {
   const [input, setInput] = useState("");
   const byPath = useMemo(() => new Map(tags.map((t) => [t.path, t])), [tags]);
 
@@ -111,6 +124,7 @@ export function TagEditor({ selected, tags, busy, onAdd, onRemove, onClear, onSe
             </span>
           );
         })}
+        {trailing && <div className="ml-auto flex items-center gap-2">{trailing}</div>}
       </div>
     </div>
   );

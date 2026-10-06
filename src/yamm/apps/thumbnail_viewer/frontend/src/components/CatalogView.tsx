@@ -1,17 +1,24 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicateScanUrl, upscaleApi } from "../api";
-import type {
-  AppLink,
-  CatalogImage,
-  Filters,
-  ImageEdit,
-  Tag,
-  TaggingResult,
-  UpscaleJob,
-  UpscaleOptions,
+import {
+  DEFAULT_PASTE,
+  type AppLink,
+  type CatalogImage,
+  type MetadataClipboard,
+  type PasteOptions,
+  type Filters,
+  type ImageEdit,
+  type Tag,
+  type TaggingResult,
+  type UpscaleJob,
+  type UpscaleOptions,
 } from "../types";
+import { editForKey, gridColumns, isTyping } from "../keys";
 import { CatalogTile } from "./CatalogTile";
+import { CompareView } from "./CompareView";
+import { CopyPasteControls, describeCopied } from "./CopyPasteControls";
+import { loadValue, save } from "../storage";
 import { ExportMenu } from "./ExportMenu";
 import { MetaControls } from "./MetaControls";
 import { PromptPanel } from "./PromptPanel";
@@ -65,6 +72,17 @@ export function CatalogView({
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // keyboard cursor of the grid (also follows the mouse, like Darktable's hover)
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [compareIds, setCompareIds] = useState<number[] | null>(null);
+  const gridRef = useRef<HTMLUListElement>(null);
+  // copied metadata survives filter and tab changes (per browser)
+  const [copied, setCopied] = useState<MetadataClipboard | null>(() =>
+    loadValue<MetadataClipboard | null>("yamm.thumbnails.clipboard", null),
+  );
+  const [pasteOptions, setPasteOptions] = useState<PasteOptions>(() =>
+    ({ ...DEFAULT_PASTE, ...loadValue<Partial<PasteOptions>>("yamm.thumbnails.paste", {}) }),
+  );
   // source of the similarity view; `indexed` false: no embedding stored yet
   const [similar, setSimilar] = useState<{ source: CatalogImage; indexed: boolean } | null>(null);
   const lastClicked = useRef<number | null>(null);
@@ -101,6 +119,8 @@ export function CatalogView({
     setLightbox(null);
     setSelected(new Set());
     setNotice(null);
+    setCursor(null);
+    setCompareIds(null);
     void load(0);
     // `load` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -140,14 +160,11 @@ export function CatalogView({
     const image = images[lightbox];
     if (!image) return;
     function onKey(event: KeyboardEvent) {
-      if (event.target instanceof HTMLInputElement) return;
-      if (/^[0-5]$/.test(event.key)) void editImages([image.id], { rating: Number(event.key) });
-      else if (event.key === "r" || event.key === "R") void editImages([image.id], { rejected: !image.rejected });
-      else if (/^F[1-5]$/.test(event.key)) {
+      if (isTyping(event)) return;
+      const edit = editForKey(event, [image]);
+      if (edit) {
         event.preventDefault();
-        const label = Number(event.key.slice(1)) - 1;
-        const has = image.color_labels.includes(label);
-        void editImages([image.id], has ? { remove_labels: [label] } : { add_labels: [label] });
+        void editImages([image.id], edit);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -155,6 +172,111 @@ export function CatalogView({
     // editImages only uses setters and the api
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lightbox, images]);
+
+  function copyFrom(image: CatalogImage) {
+    const snapshot: MetadataClipboard = {
+      sourceId: image.id,
+      filename: image.filename,
+      rating: image.rating,
+      rejected: image.rejected,
+      color_labels: image.color_labels,
+      tags: image.tags,
+    };
+    setCopied(snapshot);
+    save("yamm.thumbnails.clipboard", snapshot);
+    setNotice(`Metadaten von ${image.filename} kopiert: ${describeCopied(snapshot)}`);
+  }
+
+  async function pasteTo(ids: number[]) {
+    if (!copied || !ids.length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await catalogApi.paste(ids, copied, pasteOptions);
+      setImages((current) =>
+        current.map((img) => (result.images[String(img.id)] ? { ...img, ...result.images[String(img.id)] } : img)),
+      );
+      onTagsChanged(result.tags);
+      setNotice(`Metadaten von ${copied.filename} auf ${ids.length} Bild(er) übertragen.`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function changePasteOptions(options: PasteOptions) {
+    setPasteOptions(options);
+    save("yamm.thumbnails.paste", options);
+  }
+
+  // lighttable keys in the grid: arrows move the cursor (Shift extends the selection),
+  // Space toggles, Ctrl+A selects all loaded, Enter opens, Esc clears the selection;
+  // 0–5 / R / F1–F5 act on the selection, or on the image under the cursor
+  useEffect(() => {
+    if (lightbox !== null || compareIds !== null) return;
+    function move(to: number, extend: boolean) {
+      const index = Math.max(0, Math.min(images.length - 1, to));
+      if (extend) {
+        setSelected((current) => {
+          const next = new Set(current);
+          if (cursor !== null) next.add(images[cursor].id);
+          next.add(images[index].id);
+          return next;
+        });
+      }
+      setCursor(index);
+      gridRef.current?.children[index]?.scrollIntoView({ block: "nearest" });
+    }
+    function onKey(event: KeyboardEvent) {
+      if (isTyping(event) || !images.length) return;
+      const columns = gridColumns(gridRef.current);
+      const at = cursor ?? -1;
+      const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns };
+      const targets = selected.size
+        ? images.filter((img) => selected.has(img.id))
+        : cursor !== null
+          ? [images[cursor]]
+          : [];
+      const ctrl = event.ctrlKey || event.metaKey;
+      if (ctrl && event.key.toLowerCase() === "c" && targets.length === 1) {
+        event.preventDefault();
+        copyFrom(targets[0]);
+      } else if (ctrl && event.key.toLowerCase() === "v" && copied && targets.length) {
+        event.preventDefault();
+        void pasteTo(targets.map((img) => img.id));
+      } else if (ctrl && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        setSelected(new Set(images.map((img) => img.id)));
+      } else if (event.key in steps && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        move(at < 0 ? 0 : at + steps[event.key], event.shiftKey);
+      } else if (event.key === " " && cursor !== null) {
+        event.preventDefault();
+        const id = images[cursor].id;
+        setSelected((current) => {
+          const next = new Set(current);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+      } else if (event.key === "Enter" && cursor !== null) {
+        setLightbox(cursor);
+      } else if (event.key === "Escape") {
+        setSelected(new Set());
+      } else {
+        const edit = editForKey(event, targets);
+        if (edit) {
+          event.preventDefault();
+          void editImages(targets.map((img) => img.id), edit);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // editImages only uses setters and the api
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lightbox, compareIds, images, cursor, selected, copied, pasteOptions]);
 
   function select(index: number, event: MouseEvent) {
     const id = images[index].id;
@@ -289,7 +411,16 @@ export function CatalogView({
         {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Bilder`}
         {total !== null && images.length < total && ` · ${images.length} geladen`}
         {images.length > 0 && selected.size === 0 && (
-          <span className="text-neutral-600"> · Strg/Shift+Klick oder ☐ wählt Bilder zum Taggen aus</span>
+          <span
+            className="text-neutral-600"
+            title={
+              "Pfeiltasten: Cursor (Shift: Auswahl erweitern) · Leertaste: auswählen · Strg+A: alle\n" +
+              "Enter: Vollbild · Esc: Auswahl aufheben · 0–5 / R / F1–F5: Auswahl oder Bild unter dem Cursor"
+            }
+          >
+            {" "}
+            · Strg/Shift+Klick oder ☐ wählt Bilder zum Taggen aus · ⌨ Tasten wie in Darktable
+          </span>
         )}
       </p>
       {notice && (
@@ -344,6 +475,8 @@ export function CatalogView({
               image={image}
               size={tileSize}
               selected={selected.has(image.id)}
+              current={cursor === i}
+              onHover={() => setCursor(i)}
               onSelect={(e) => select(i, e)}
               onOpen={() => setLightbox(i)}
               onTag={onTag}
@@ -380,6 +513,15 @@ export function CatalogView({
           edit={<MetaControls selected={selectedImages} busy={busy} onEdit={(change) => void editImages([...selected], change)} />}
           actions={
             <>
+              <button
+                type="button"
+                disabled={selectedImages.length < 2 || selectedImages.length > 4}
+                onClick={() => setCompareIds(selectedImages.map((img) => img.id))}
+                title="2 bis 4 ausgewählte Bilder nebeneinander vergleichen"
+                className="rounded-md border border-amber-800 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-900/40 disabled:border-neutral-800 disabled:text-neutral-600"
+              >
+                ⧉ Vergleichen
+              </button>
               {selectedImages.length === 1 && (
                 <button
                   type="button"
@@ -391,6 +533,19 @@ export function CatalogView({
               )}
               <UpscaleControls imageIds={[...selected]} options={upscaleOptions} onStarted={onUpscaleStarted} />
               <ExportMenu target={{ image_ids: [...selected] }} scope={`${selected.size} ausgewählte Bilder`} compact dropUp />
+            </>
+          }
+          trailing={
+            <>
+              <CopyPasteControls
+                canCopy={selectedImages.length === 1}
+                copied={copied}
+                options={pasteOptions}
+                busy={busy}
+                onCopy={() => copyFrom(selectedImages[0])}
+                onPaste={() => void pasteTo([...selected])}
+                onOptions={changePasteOptions}
+              />
               <button
                 type="button"
                 disabled={busy}
@@ -411,6 +566,13 @@ export function CatalogView({
               </button>
             </>
           }
+        />
+      )}
+      {compareIds !== null && (
+        <CompareView
+          images={compareIds.map((id) => images.find((img) => img.id === id)).filter((img) => img !== undefined)}
+          onEdit={(ids, change) => void editImages(ids, change)}
+          onClose={() => setCompareIds(null)}
         />
       )}
       {lightbox !== null && (

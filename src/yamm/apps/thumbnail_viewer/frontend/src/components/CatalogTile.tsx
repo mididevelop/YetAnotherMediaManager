@@ -9,6 +9,9 @@ interface Props {
   image: CatalogImage;
   size: number;
   selected: boolean;
+  /** Under the keyboard cursor. */
+  current?: boolean;
+  onHover?: () => void;
   onSelect: (event: MouseEvent) => void;
   onOpen: () => void;
   onTag: (path: string) => void;
@@ -28,10 +31,23 @@ const DATE_SOURCES: Record<string, string> = {
   file: "Dateidatum (geändert)",
 };
 
-export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, onRemoveTag, onRate }: Props) {
+export function CatalogTile({
+  image,
+  size,
+  selected,
+  current = false,
+  onHover,
+  onSelect,
+  onOpen,
+  onTag,
+  onRemoveTag,
+  onRate,
+}: Props) {
   return (
     <figure
-      className={`group relative flex flex-col overflow-hidden rounded-lg border bg-neutral-900 ${
+      onMouseEnter={onHover}
+      aria-current={current || undefined}
+      className={`group relative flex flex-col overflow-hidden rounded-lg border bg-neutral-900 ${current ? "outline-2 outline-offset-2 outline-amber-400/80 " : ""}${
         selected
           ? "border-sky-500 ring-2 ring-sky-500/40"
           : image.rejected

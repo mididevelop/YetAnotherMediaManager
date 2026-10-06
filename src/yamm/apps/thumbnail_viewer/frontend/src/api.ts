@@ -18,6 +18,9 @@ import type {
   AppLink,
   DeleteResult,
   Collection,
+  MetadataClipboard,
+  PasteOptions,
+  PasteResult,
   TaggingResult,
   Upscale,
   UpscaleJob,
@@ -120,6 +123,19 @@ export const catalogApi = {
     request<Record<string, ImageMeta>>("/api/catalog/images", {
       method: "PATCH",
       body: JSON.stringify({ image_ids: imageIds, ...edit }),
+    }),
+  /** Paste the chosen parts of copied metadata onto images. */
+  paste: (imageIds: number[], copied: MetadataClipboard, options: PasteOptions) =>
+    request<PasteResult>("/api/catalog/images/paste", {
+      method: "POST",
+      body: JSON.stringify({
+        image_ids: imageIds,
+        rating: options.rating ? copied.rating : null,
+        rejected: options.rejected ? copied.rejected : null,
+        color_labels: options.labels ? copied.color_labels : null,
+        tags: options.tags ? copied.tags : null,
+        replace: options.replace,
+      }),
     }),
   /** Remove images from the catalog; files stay. */
   removeImages: (imageIds: number[]) =>

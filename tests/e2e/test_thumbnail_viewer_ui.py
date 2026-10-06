@@ -567,3 +567,87 @@ def test_finer_filters_rating_rejected_colors_and_file_name(app: Page) -> None:
     expect(colors.get_by_role("button", name="Farben verknüpfen")).to_have_text("UND")
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
     expect(app.get_by_role("img", name="beach1.png")).to_be_visible()
+
+
+def test_lighttable_keys_and_compare_view(app: Page) -> None:
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    app.mouse.move(5, 5)  # the cursor follows the mouse: keep it off the tiles
+    current = app.locator("figure[aria-current='true']")
+
+    # newest first: city, beach2, beach1; rating keys act on the image under the cursor
+    app.keyboard.press("ArrowRight")
+    expect(current).to_contain_text("city.png")
+    app.keyboard.press("4")
+    expect(current.get_by_label("4 von 5 Sternen")).to_be_visible()
+
+    # Space selects, Shift+arrow extends; keys then act on the selection
+    app.keyboard.press("ArrowRight")
+    app.keyboard.press("Space")
+    expect(app.get_by_text("1 ausgewählt")).to_be_visible()
+    app.keyboard.press("Shift+ArrowRight")
+    expect(app.get_by_text("2 ausgewählt")).to_be_visible()
+    expect(current).to_contain_text("beach1.png")
+    app.keyboard.press("F1")
+    expect(app.get_by_role("button", name="Rot entfernen")).to_be_visible()  # both red
+
+    # compare the two side by side; the active one gets the keys
+    app.get_by_role("button", name="⧉ Vergleichen").click()
+    compare = app.get_by_role("dialog", name="Vergleich")
+    expect(compare.locator("figure")).to_have_count(2)
+    app.keyboard.press("2")
+    expect(compare.get_by_label("beach2.png").get_by_label("2 von 5 Sternen")).to_be_visible()
+    app.keyboard.press("ArrowRight")
+    app.keyboard.press("r")
+    expect(compare.get_by_label("beach1.png")).to_contain_text("⊘ abgelehnt")
+    app.keyboard.press("Escape")
+    expect(compare).to_have_count(0)
+
+    app.keyboard.press("Escape")
+    expect(app.get_by_text("2 ausgewählt")).to_have_count(0)
+    app.keyboard.press("Control+a")
+    expect(app.get_by_text("3 ausgewählt")).to_be_visible()
+    app.keyboard.press("Escape")
+    app.keyboard.press("Enter")  # opens the image under the cursor
+    expect(app.get_by_role("dialog")).to_contain_text("beach1.png")
+
+
+def test_copy_and_paste_metadata(app: Page) -> None:
+    def tile(name: str) -> Locator:
+        return app.locator("main figure", has_text=name)
+
+    # beach1: 3 stars, tags Beach + Caribbean; city: 5 stars, tag City
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_role("button", name="Kopieren", exact=True).click()
+    expect(app.get_by_role("status")).to_contain_text(
+        "Metadaten von beach1.png kopiert: ★3 · keine Farbe · 2 Tags"
+    )
+    app.get_by_role("button", name="Auswahl aufheben").click()
+
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    app.get_by_role("button", name="Einfügen ▾").click()
+    paste = app.get_by_role("dialog", name="Metadaten einfügen")
+    paste.get_by_role("button", name="Auf Auswahl einfügen (Strg+V)").click()
+    expect(app.get_by_role("status")).to_contain_text("auf 1 Bild(er) übertragen")
+    expect(tile("city.png").get_by_label("3 von 5 Sternen")).to_be_visible()
+    expect(tile("city.png")).to_contain_text("Caribbean")
+    expect(tile("city.png")).to_contain_text("City")  # appended
+
+    # replace: tags become exactly the copied ones, the rating is left out
+    app.get_by_role("button", name="Einfügen ▾").click()
+    paste.get_by_label("Bewertung").uncheck()
+    paste.get_by_label("ersetzen").check()
+    paste.get_by_role("button", name="Auf Auswahl einfügen (Strg+V)").click()
+    expect(tile("city.png").get_by_role("button", name="City entfernen")).to_have_count(0)
+    expect(tile("city.png")).to_contain_text("Beach")
+
+    # keyboard: copy the image under the cursor, paste onto the next one
+    app.keyboard.press("Escape")
+    app.mouse.move(5, 5)
+    for _ in range(3):  # the cursor followed the mouse: move it to the first image
+        app.keyboard.press("ArrowLeft")
+    expect(app.locator("figure[aria-current='true']")).to_contain_text("city.png")
+    app.keyboard.press("Control+c")
+    expect(app.get_by_role("status")).to_contain_text("Metadaten von city.png kopiert")
+    app.keyboard.press("ArrowRight")  # beach2: tag Beach only
+    app.keyboard.press("Control+v")
+    expect(tile("beach2.png")).to_contain_text("Caribbean")

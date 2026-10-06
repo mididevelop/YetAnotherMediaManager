@@ -77,6 +77,7 @@ async def client(
     transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url="http://t") as c:
         c.root = root  # type: ignore[attr-defined]
+        c.app = app  # type: ignore[attr-defined]
         yield c
     await app.state.yamm.jobs.wait_idle()
 
@@ -123,6 +124,8 @@ async def test_maintenance_dates_images_without_a_date(
     client: httpx2.AsyncClient, session: AsyncSession
 ) -> None:
     await _import(client)
+    # the check queued by the import must not be the one that answers below
+    await client.app.state.yamm.jobs.wait_idle()  # type: ignore[attr-defined]
     await session.execute(
         update(CatalogImage)
         .where(CatalogImage.filename.in_(["plain.png", "photo.jpg"]))
