@@ -150,9 +150,20 @@ export default function App() {
     save("yamm.thumbnails.mode", next);
   }
 
-  /** Show the catalog images generated from one prompt text. */
+  /**
+   * Show the catalog images generated from one prompt text: all other filters are reset
+   * (only the sort order stays), rejected and missing images included, so exactly the
+   * counted images appear.
+   */
   function showPromptImages(hash: string, label: string) {
-    updateFilters({ promptHash: hash, promptLabel: label });
+    updateFilters({
+      ...DEFAULT_FILTERS,
+      order: filters.order,
+      rejected: true,
+      missing: "show",
+      promptHash: hash,
+      promptLabel: label,
+    });
     changeMode("catalog");
   }
 

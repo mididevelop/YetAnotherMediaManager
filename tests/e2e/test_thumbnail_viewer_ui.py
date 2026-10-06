@@ -315,6 +315,10 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
     sidecars[0].write_text(f'{{"filename": "beach1.png", "prompt": "{text}", "seed": "42"}}')
     sidecars[1].write_text(f'{{"meta": {{"id": "beach2"}}, "info": {{"prompt": "{text}"}}}}')
     try:
+        # a filter that excludes the beach images must not hide them below
+        _tag_checkbox(app, "Places").check()
+        expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+
         app.get_by_role("tab", name="Prompts").click()
         app.get_by_role("button", name="⟳ Prompts einlesen").click()
         expect(app.get_by_text("2 Bilder verknüpft")).to_be_visible()
@@ -329,6 +333,7 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
         chip = app.get_by_role("button", name=re.compile(r"^Prompt: a sunny beach"))
         expect(chip).to_be_visible()
         expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+        expect(_tag_checkbox(app, "Places")).not_to_be_checked()
 
         app.get_by_role("img", name="beach1.png").click()
         panel = app.get_by_role("region", name="Prompt")
