@@ -112,6 +112,24 @@ def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_
     expect(app.get_by_text("Beste Qualität")).to_have_count(1)
     expect(app.get_by_role("img", name="a1.png")).to_be_visible()  # served by catalog id
 
+    # compare the group side by side; keys rate the active image like in the catalog
+    app.get_by_role("button", name="⧉ Vergleichen").click()
+    compare = app.get_by_role("dialog", name="Vergleich")
+    expect(compare.locator("figure")).to_have_count(2)
+    app.keyboard.press("3")
+    expect(compare.get_by_label("a1.png").get_by_label("3 von 5 Sternen")).to_be_visible()
+    app.keyboard.press("Escape")
+    expect(compare).to_have_count(0)
+    # marked images too (2 to 4)
+    markers = [f"{n} zum Löschen markieren" for n in ("a1.png", "a2.png")]
+    for name in markers:
+        app.get_by_role("checkbox", name=name).check()
+    app.get_by_role("button", name="⧉ Markierte vergleichen").click()
+    expect(compare.locator("figure")).to_have_count(2)
+    app.keyboard.press("Escape")
+    for name in markers:
+        app.get_by_role("checkbox", name=name).uncheck()
+
     # the group opens in the catalog tab, other filters reset
     app.get_by_role("button", name="Im Katalog zeigen →").click()
     expect(app.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")

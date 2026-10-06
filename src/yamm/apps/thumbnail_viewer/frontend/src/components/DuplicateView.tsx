@@ -3,7 +3,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
 import { confirmDelete, describeFiles } from "../deletion";
 import { loadValue, save } from "../storage";
-import type { DuplicateFile, DuplicateJob, DuplicateScope, ScanResult } from "../types";
+import {
+  DEFAULT_FILTERS,
+  type CatalogImage,
+  type DuplicateFile,
+  type DuplicateJob,
+  type DuplicateScope,
+  type ImageEdit,
+  type ScanResult,
+} from "../types";
+import { CompareView } from "./CompareView";
+
+/** The compare view shows at most this many images side by side. */
+const COMPARE_MAX = 4;
 
 const POLL_MS = 1500;
 const SIMILARITY_KEY = "yamm.thumbnails.duplicateSimilarity";
@@ -189,6 +201,8 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
   const [result, setResult] = useState<ScanResult | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [lightbox, setLightbox] = useState<{ files: DuplicateFile[]; index: number } | null>(null);
+  // catalog images shown side by side (rated, labelled or rejected right there)
+  const [compare, setCompare] = useState<CatalogImage[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -265,6 +279,32 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
       .cancel(job.id)
       .then(setJob)
       .catch((e: Error) => setError(e.message));
+  }
+
+  /** Open the compare view for up to four files (their catalog images, best first). */
+  async function openCompare(files: DuplicateFile[]) {
+    const chosen = files.slice(0, COMPARE_MAX);
+    setError(null);
+    try {
+      const filters = { ...DEFAULT_FILTERS, rejected: true, missing: "show" as const, paths: chosen.map((f) => f.path) };
+      const page = await catalogApi.images(filters, 0, 100);
+      const byId = new Map(page.images.map((img) => [img.id, img]));
+      const images = chosen.map((f) => byId.get(f.image_id)).filter((img) => img !== undefined);
+      if (images.length < 2) throw new Error("Die Bilder sind nicht mehr im Katalog.");
+      setCompare(images);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  /** Rating, labels or reject changed in the compare view. */
+  async function editCompared(ids: number[], change: ImageEdit) {
+    try {
+      const changed = await catalogApi.editImages(ids, change);
+      setCompare((current) => current && current.map((img) => (changed[img.id] ? { ...img, ...changed[img.id] } : img)));
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   function toggle(id: number) {
@@ -368,6 +408,15 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
             </button>
             <button
               type="button"
+              onClick={() => void openCompare(allFiles.filter((f) => selected.has(f.image_id)))}
+              disabled={selected.size < 2 || selected.size > COMPARE_MAX}
+              title="2 bis 4 markierte Bilder nebeneinander vergleichen"
+              className="rounded-lg border border-amber-800 px-3 py-1.5 text-amber-200 hover:bg-amber-900/40 disabled:border-neutral-800 disabled:text-neutral-600"
+            >
+              ⧉ Markierte vergleichen
+            </button>
+            <button
+              type="button"
               onClick={() => setSelected(new Set())}
               disabled={!selected.size}
               className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800 disabled:opacity-40"
@@ -407,6 +456,18 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
             >
               Im Katalog zeigen →
             </button>
+            <button
+              type="button"
+              onClick={() => void openCompare(group)}
+              className="text-xs text-amber-300 hover:text-amber-200"
+              title={
+                group.length > COMPARE_MAX
+                  ? `Die ${COMPARE_MAX} besten Bilder der Gruppe nebeneinander vergleichen`
+                  : "Die Bilder der Gruppe nebeneinander vergleichen"
+              }
+            >
+              ⧉ Vergleichen
+            </button>
           </h2>
           <div className="flex flex-wrap gap-3">
             {group.map((file, i) => (
@@ -424,6 +485,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
         </section>
       ))}
 
+      {compare && <CompareView images={compare} onEdit={(ids, change) => void editCompared(ids, change)} onClose={() => setCompare(null)} />}
       {lightbox && (
         <Lightbox
           items={items}

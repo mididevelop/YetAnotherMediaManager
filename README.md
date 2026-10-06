@@ -369,6 +369,9 @@ outside the catalog are added in the *Ordner* tab first.
 * Each group is sorted best-to-keep first (most pixels, then largest file). "Alle außer
   bester markieren" and "N löschen" delete the marked copies like the catalog's delete:
   files with their XMP and prompt sidecars into `TrashDir`, out of the catalog.
+* **"⧉ Vergleichen"** on a group (its best four) or **"⧉ Markierte vergleichen"** (2–4
+  marked images) opens the catalog's compare view: images side by side, the active one
+  rated, labelled or rejected with `0`–`5` / `R` / `F1`–`F5`.
 * **"Im Katalog zeigen →"** shows exactly the files of a group in the catalog (chip
   "Duplikatgruppe") to rate, tag or reject them; "≈ Ähnliche im Katalog" on a tile starts
   the similarity search.
