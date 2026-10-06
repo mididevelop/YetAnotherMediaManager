@@ -31,6 +31,7 @@ from yamm.apps.thumbnail_viewer.deps import (
 )
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.shared.config import load_default_config, resolve_path
+from yamm.shared.instance import InstanceLock, InstanceLockedError
 from yamm.shared.logging import configure_logging
 from yamm.shared.media_api import create_media_router
 
@@ -63,6 +64,13 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # one server per database: a second one would resume the same jobs
+        lock = InstanceLock(state.engine)
+        try:
+            await lock.acquire()
+        except InstanceLockedError:
+            await state.engine.dispose()
+            raise
         # jobs interrupted by the last shutdown continue where possible
         await state.jobs.restore(manage_api.resumers(state) | backup_api.resumers())
         await state.upscale_jobs.restore(upscale_api.resumers(state))
@@ -73,6 +81,7 @@ def create_app(
         await state.jobs.cancel_all()
         await state.upscale_jobs.cancel_all()
         await state.duplicates.jobs.cancel_all()
+        await lock.release()
         await state.engine.dispose()
 
     app = FastAPI(title="YAMM Thumbnail Viewer", lifespan=lifespan)

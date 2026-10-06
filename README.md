@@ -67,8 +67,11 @@ docker compose down -v    # stop and delete all data
 
 `docker compose --profile app up -d` starts YAMM (thumbnail viewer with prompts,
 duplicates and backups) next to PostgreSQL on http://127.0.0.1:8001; plain
-`docker compose up -d` still starts only the database for the native setup. Use one or
-the other: both on the same database would resume each other's jobs.
+`docker compose up -d` still starts only the database for the native setup. Only one
+YAMM server runs per database: each holds a PostgreSQL advisory lock while it runs, so a
+second one (container or native) refuses to start and names the one in use. A container
+turned away keeps retrying (`restart: unless-stopped`) and takes over once the native
+server stops.
 
 ```bash
 cp docker-compose.override.example.yml docker-compose.override.yml   # media folders, see below
@@ -394,7 +397,8 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
   streamed into `yamm-YYYY-MM-DD_HHMMSS.dump`; older ones beyond the number kept are
   deleted. The schedule is checked at server start and every 10 minutes.
 * `uv run yamm-backup [--dir D] [--no-embeddings]` does the same from the command line.
-* **Restore:** stop `yamm-thumbnails`, then `uv run yamm-restore var/backups/yamm-….dump`
+* **Restore:** stop the server (native or container; `yamm-restore` checks the instance
+  lock and names a running one), then `uv run yamm-restore var/backups/yamm-….dump`
   (`--list` shows the contents). It asks for confirmation, first backs up the current
   state, replaces the database in one transaction (`pg_restore --clean`) and applies newer
   migrations afterwards.

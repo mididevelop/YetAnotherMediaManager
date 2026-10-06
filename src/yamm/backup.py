@@ -16,7 +16,6 @@ import asyncio
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field, replace
@@ -306,14 +305,19 @@ def main(argv: list[str] | None = None) -> None:
     print(backup.path)
 
 
-def _server_running(config: dict[str, Any]) -> bool:
-    section = config.get("ThumbnailViewer", {})
-    host, port = str(section.get("Host", "127.0.0.1")), int(section.get("Port", 8001))
-    try:
-        with socket.create_connection((host, port), timeout=1):
-            return True
-    except OSError:
-        return False
+def _server_holding(db: DatabaseSettings) -> str | None:
+    """Describe the YAMM server using ``db`` (it holds the instance lock), if any."""
+    from yamm.shared.database import create_engine
+    from yamm.shared.instance import lock_holder
+
+    async def check() -> str | None:
+        engine = create_engine(db)
+        try:
+            return await lock_holder(engine)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(check())
 
 
 def restore_main(argv: list[str] | None = None) -> None:
@@ -323,10 +327,10 @@ def restore_main(argv: list[str] | None = None) -> None:
     parser.add_argument("-c", "--config", type=Path, default=config_path())
     parser.add_argument("--list", action="store_true", help="only show the archive's contents")
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
-    parser.add_argument("--force", action="store_true", help="even if the server seems running")
+    parser.add_argument("--force", action="store_true", help="even if a server uses the database")
     args = parser.parse_args(argv)
     configure_logging("INFO")
-    config, db, settings = _load(args.config)
+    _, db, settings = _load(args.config)
     if not args.archive.is_file():
         sys.exit(f"no such file: {args.archive}")
     try:
@@ -334,8 +338,8 @@ def restore_main(argv: list[str] | None = None) -> None:
         if args.list:
             print(list_archive(tools, db, args.archive))
             return
-        if _server_running(config) and not args.force:
-            sys.exit("yamm-thumbnails is running: stop it first (or pass --force)")
+        if (holder := _server_holding(db)) is not None and not args.force:
+            sys.exit(f"a YAMM server uses the database ({holder}): stop it first")
         name = make_url(db.url).database
         if not args.yes:
             answer = input(f"Replace database {name!r} by {args.archive.name}? [ja/NEIN] ")

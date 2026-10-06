@@ -77,6 +77,7 @@ def app(
     server = live_server(create_app(settings, cnn_factory=FakeCNN))  # type: ignore[arg-type]
     page.goto(server.url)
     yield page
+    server.stop()  # frees the database for the next server (instance lock)
     run_async(_set_embeddings(e2e_database, dict.fromkeys(files)))
     run_async(_reset_catalog(e2e_database, DarktableData([], [], [])))
 
