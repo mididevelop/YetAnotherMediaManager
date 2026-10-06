@@ -409,6 +409,16 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
   (`--list` shows the contents). It asks for confirmation, first backs up the current
   state, replaces the database in one transaction (`pg_restore --clean`) and applies newer
   migrations afterwards.
+* **Reset:** with the server stopped, `uv run yamm-reset` empties the database (catalog,
+  tags, collections, metadata, removed-image list, prompts, upscale entries, jobs) after
+  asking for the database name and writing a safety backup (`--no-backup` skips it, `-y`
+  the question). The CNN embeddings are kept, since they belong to the files and take long
+  to recompute; `--embeddings` deletes them too and recreates the whole schema. `--cache`
+  also empties the thumbnail cache. Files (images, sidecars, trash, backups, upscale
+  results) are never touched. A new Darktable import afterwards brings back images that
+  had been removed from the catalog. In the container:
+  `docker compose --profile app stop yamm` and
+  `docker compose --profile app run --rm yamm yamm-reset`.
 * `<Backup>` in `config/yamm.conf` sets the defaults, `Container` (empty: local
   `pg_dump`) and `Docker`.
 
