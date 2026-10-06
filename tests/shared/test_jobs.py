@@ -158,3 +158,22 @@ async def test_storage_errors_do_not_fail_jobs() -> None:
     job = runner.submit("x", {}, work)
     await _until(lambda: job.finished_at is not None)
     assert job.status is JobStatus.DONE
+
+
+async def test_wait_idle_includes_jobs_queued_meanwhile() -> None:
+    runner = JobRunner()
+    done: list[str] = []
+
+    async def second() -> None:
+        await asyncio.sleep(0.01)
+        done.append("second")
+
+    async def first() -> None:
+        await asyncio.sleep(0.01)
+        runner.submit("follow-up", {}, second)  # like an import queueing the check
+        done.append("first")
+
+    runner.submit("import", {}, first)
+    await runner.wait_idle()
+    assert done == ["first", "second"]
+    await runner.wait_idle()  # nothing left: returns at once

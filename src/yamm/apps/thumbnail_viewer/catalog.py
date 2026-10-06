@@ -15,6 +15,8 @@ from pathlib import Path
 from sqlalchemy import Select, distinct, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.prompt_manager.models import Prompt, PromptImage
+from yamm.apps.prompt_manager.queries import matches_text
 from yamm.apps.thumbnail_viewer.models import (
     SOURCE_USER,
     CatalogImage,
@@ -56,6 +58,12 @@ class ImageFilter:
     taken_from: datetime | None = None
     taken_to: datetime | None = None
     missing: MissingMode = MissingMode.HIDE
+    #: full-text search in the image's prompt (web search syntax)
+    prompt_text: str | None = None
+    #: images whose prompt has exactly this effective text
+    prompt_hash: str | None = None
+    #: only images with (``True``) or without (``False``) a prompt
+    has_prompt: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +148,21 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.taken_at >= f.taken_from)
     if f.taken_to:
         stmt = stmt.where(CatalogImage.taken_at < f.taken_to)
+    return _apply_prompt_filters(stmt, f)
+
+
+def _apply_prompt_filters(stmt: Select, f: ImageFilter) -> Select:
+    """Restrict ``stmt`` to images whose prompt matches ``f``."""
+    text = f.prompt_text.strip() if f.prompt_text else ""
+    if text or f.prompt_hash or f.has_prompt:
+        with_prompt = select(PromptImage.image_id).join(Prompt, Prompt.id == PromptImage.prompt_id)
+        if text:
+            with_prompt = with_prompt.where(matches_text(text))
+        if f.prompt_hash:
+            with_prompt = with_prompt.where(Prompt.effective_hash == f.prompt_hash)
+        stmt = stmt.where(CatalogImage.id.in_(with_prompt))
+    elif f.has_prompt is False:
+        stmt = stmt.where(CatalogImage.id.not_in(select(PromptImage.image_id)))
     return stmt
 
 

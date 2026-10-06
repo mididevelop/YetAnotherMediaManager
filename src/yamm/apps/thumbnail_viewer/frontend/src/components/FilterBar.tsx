@@ -1,4 +1,5 @@
-import type { Filters, MissingMode, SortOrder } from "../types";
+import { useEffect, useState } from "react";
+import type { Filters, MissingMode, PromptPresence, SortOrder } from "../types";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
 
@@ -21,17 +22,37 @@ const MISSING: { value: MissingMode; label: string }[] = [
   { value: "only", label: "nur fehlende" },
 ];
 
+const PRESENCE: { value: PromptPresence; label: string }[] = [
+  { value: "any", label: "mit & ohne Prompt" },
+  { value: "yes", label: "nur mit Prompt" },
+  { value: "no", label: "nur ohne Prompt" },
+];
+
+const SEARCH_DELAY_MS = 400;
+
 const toggleButton = (active: boolean) =>
   `rounded-md border px-2 py-1 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
 
 export function FilterBar({ filters, onChange, onReset }: Props) {
+  // the prompt search follows the input with a delay (every change reloads the images)
+  const [prompt, setPrompt] = useState(filters.prompt);
+  useEffect(() => setPrompt(filters.prompt), [filters.prompt]);
+  useEffect(() => {
+    if (prompt === filters.prompt) return;
+    const timer = setTimeout(() => onChange({ prompt }), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [prompt, filters.prompt, onChange]);
+
   const active =
     filters.tags.length > 0 ||
     filters.minRating > 0 ||
     filters.colors.length > 0 ||
     filters.rejected ||
     filters.folder ||
-    filters.missing !== "hide";
+    filters.missing !== "hide" ||
+    filters.prompt.trim() !== "" ||
+    filters.promptHash !== null ||
+    filters.hasPrompt !== "any";
 
   return (
     <div className="flex flex-col gap-2">
@@ -98,6 +119,27 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
           ))}
         </select>
 
+        <input
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder="Prompt enthält …"
+          aria-label="Prompt enthält"
+          title='Volltextsuche in den Prompts: Wörter, "Phrase", or, -ausschließen'
+          className={`w-44 rounded-md border bg-neutral-950 px-2 py-1 text-xs outline-none focus:border-sky-500 ${prompt.trim() ? "border-sky-600" : "border-neutral-700"}`}
+        />
+        <select
+          value={filters.hasPrompt}
+          onChange={(e) => onChange({ hasPrompt: e.target.value as PromptPresence })}
+          className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.hasPrompt === "any" ? "border-neutral-700" : "border-sky-600"}`}
+          aria-label="Prompt vorhanden"
+        >
+          {PRESENCE.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+
         <select
           value={filters.order}
           onChange={(e) => onChange({ order: e.target.value as SortOrder })}
@@ -117,8 +159,18 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
         )}
       </div>
 
-      {(filters.tags.length > 0 || filters.folder) && (
+      {(filters.tags.length > 0 || filters.folder || filters.promptHash) && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {filters.promptHash && (
+            <button
+              type="button"
+              onClick={() => onChange({ promptHash: null, promptLabel: null })}
+              className="rounded-full bg-violet-800/60 px-2 py-0.5 text-violet-50 hover:bg-violet-700"
+              title="Bilder mit genau diesem Prompt – Filter entfernen"
+            >
+              Prompt: {filters.promptLabel ?? "…"}… ✕
+            </button>
+          )}
           {filters.folder && (
             <button
               type="button"

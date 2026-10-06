@@ -8,8 +8,8 @@ Mono-repo for media management tools (Python 3.14, FastAPI, PostgreSQL + pgvecto
 src/yamm/
 ├── shared/                 # DB engine/sessions, config parser, logging, file utils
 └── apps/
-    ├── prompt_manager/     # parse & store SDXL/VLM prompts (json_prompt_examples/)
-    ├── darktable_manager/  # XMP sidecars & Darktable library DB
+    ├── prompt_manager/     # prompt sidecars (*.json next to the images): parse, store, link
+    ├── darktable_manager/  # read-only access to the Darktable library DB
     ├── thumbnail_viewer/   # FastAPI + React thumbnail browser & tagging
     ├── upscaler/           # Upscayl / Vulkan CLI wrapper (subprocess, no PyTorch)
     └── duplicate_viewer/   # imagededup CNN features in pgvector, FastAPI + React UI
@@ -161,7 +161,7 @@ reject state, color labels, folder (optionally recursive) and date range.
 
 ### Thumbnail viewer UI
 
-`uv run yamm-thumbnails` (http://127.0.0.1:8001). The left column has two tabs:
+`uv run yamm-thumbnails` (http://127.0.0.1:8001). The left column has three tabs:
 
 * **Katalog** – catalog folders and the tag tree (checkboxes, hierarchical counts,
   quick filter). The filter bar combines tags (AND/OR, incl. sub-tags), minimum stars,
@@ -171,7 +171,9 @@ reject state, color labels, folder (optionally recursive) and date range.
 * **Ordner** – file system browsing below `<Media> Root`; "In Katalog aufnehmen" adds a
   folder (optionally with sub-folders) to the catalog: size and capture date (EXIF) from
   the file, rating, color labels, reject and tags from an XMP sidecar if present (so a
-  YAMM export or another DAM tool's data comes back). Known files are skipped.
+  YAMM export or another DAM tool's data comes back), plus the prompt sidecars next to
+  the images (see *Prompts*). Known files are skipped.
+* **Prompts** – search the prompts, see below.
 
 **Editing.** All tags and metadata are editable, imported or not. "+ Tag" in the tag
 tree creates tags (`Urlaub|2025` creates the hierarchy; existing levels are matched
@@ -184,13 +186,37 @@ directly; in the full-size view the darktable keys work: `0`–`5` stars, `R` re
 **Export** ("⇩ Export" in the header for the current filter, in the bottom bar for the
 selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--tag T]`):
 
-* **JSON** download: path, size, dates, rating, reject, color labels, tags, missing flag
-  and the original Darktable path per image.
+* **JSON** download: path, size, dates, rating, reject, color labels, tags, missing flag,
+  the original Darktable path and the prompt (all parts and parameters) per image.
 * **XMP sidecars** next to the images (`bild.jpg.xmp`, a background job): `xmp:Rating`
   (`-1` = rejected), `xmp:Label`, `darktable:colorlabels`, `dc:subject`,
-  `lr:hierarchicalSubject` and `digiKam:TagsList`, readable by Lightroom, digiKam,
-  darktable and others. Existing sidecars (e.g. darktable's with its edit history) are
-  merged: only these fields are replaced.
+  `lr:hierarchicalSubject`, `digiKam:TagsList` and the prompt as `dc:description`,
+  readable by Lightroom, digiKam, darktable and others. Existing sidecars (e.g.
+  darktable's with its edit history) are merged: only these fields are replaced; an
+  existing description stays when the image has no prompt.
+
+### Prompts
+
+Generated images come with a JSON sidecar in the same folder that holds the prompt. Three
+layouts are understood: the legacy `*.info.json` (`meta` + flat `info`, also with
+`seed:::1234` at the end of the prompt), the canonical image-dedup schema (`meta`,
+`prompt {core, starter, ending, negative}`, `gen {model, sampler, seed, steps, cfgScale}`)
+and the flat Tornado export (`filename`, `prompt`, `cfgScale`, `resolution`). A prompt
+belongs to the catalog image whose name without extension equals `meta.id` / `filename`
+(or the sidecar's own name, `a.info.json` → `a.jpg`). The files are only read.
+
+* **Reading**: automatically when a folder is added to the catalog and after a Darktable
+  import; "⟳ Prompts einlesen" in the *Prompts* tab or `uv run yamm-prompts-import
+  [FOLDER ...] [-r]` reads every catalog folder (or the given ones). Unchanged files are
+  skipped (content hash), changed ones updated; other JSON files are ignored.
+* **Prompts tab**: full-text search (`fox snow`, `"golden hour"`, `beach -night`, English
+  stemming) over the prompts grouped by text (equal prompts with different seeds form
+  one entry), favorites (★, stored per text), copy, "N Bilder zeigen" opens the catalog
+  filtered to exactly these images.
+* **Catalog**: the filter bar has "Prompt enthält …" and "mit/ohne Prompt"; the full-size
+  view shows prompt, negative prompt and parameters with copy buttons.
+* Tables: `prompts` (one row per sidecar, raw JSON kept, generated `tsvector` with a GIN
+  index), `prompt_images` (image → prompt), `prompt_favorites`.
 
 ### Missing files and thumbnail pre-generation
 
@@ -218,8 +244,9 @@ and trashed even outside `<Media> Root`; trashed files are flagged missing at on
 
 ### Background jobs
 
-Imports, catalog checks, XMP exports, upscaling and duplicate scans run as background jobs,
-one at a time per queue. They are stored in the table `jobs` (status, parameters,
+Imports (images and prompts), catalog checks, XMP exports, upscaling and duplicate scans
+run as background jobs, one at a time per queue. They are stored in the table `jobs`
+(status, parameters,
 progress and result as JSON; progress is saved every 2 s), so the job lists, progress
 and results survive a server restart. Jobs that were queued or running when the server
 stopped are resumed at the next start: an upscale batch continues with the images that

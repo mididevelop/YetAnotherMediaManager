@@ -18,6 +18,8 @@ export interface CatalogImage {
   missing: boolean;
   /** Path as stored in Darktable. */
   source_path: string;
+  /** Prompt the image was generated with (details via `promptApi.get`). */
+  prompt_id: number | null;
 }
 
 export interface Upscale {
@@ -163,6 +165,74 @@ export interface Filters {
   folder: string | null;
   order: SortOrder;
   missing: MissingMode;
+  /** Full-text search in the prompts. */
+  prompt: string;
+  /** Images whose prompt has exactly this text (see `promptLabel`). */
+  promptHash: string | null;
+  /** Start of that prompt text, shown in the filter chip. */
+  promptLabel: string | null;
+  hasPrompt: PromptPresence;
+}
+
+export type PromptPresence = "any" | "yes" | "no";
+
+export interface PromptParams {
+  model: string | null;
+  sampler: string | null;
+  seed: number | null;
+  steps: number | null;
+  cfg_scale: number | null;
+  width: number | null;
+  height: number | null;
+  generated_at: string | null;
+}
+
+/** A prompt text with the numbers of its sidecars and images. */
+export interface PromptGroup extends PromptParams {
+  id: number;
+  effective_hash: string;
+  effective: string;
+  negative: string | null;
+  files: number;
+  images: number;
+  favorite: boolean;
+  sample_image_ids: number[];
+}
+
+export interface PromptPage {
+  total: number;
+  offset: number;
+  items: PromptGroup[];
+}
+
+export interface PromptDetail extends PromptParams {
+  id: number;
+  effective_hash: string;
+  effective: string;
+  core: string;
+  starter: string | null;
+  ending: string | null;
+  negative: string | null;
+  source_path: string;
+  format: string;
+  favorite: boolean;
+  files: number;
+  images: number;
+}
+
+export interface PromptStats {
+  files: number;
+  texts: number;
+  images: number;
+}
+
+export type PromptOrder = "newest" | "images";
+
+export interface PromptQuery {
+  q: string;
+  favorites: boolean;
+  linkedOnly: boolean;
+  order: PromptOrder;
 }
 
 export const DEFAULT_FILTERS: Filters = {
@@ -175,4 +245,8 @@ export const DEFAULT_FILTERS: Filters = {
   folder: null,
   order: "taken_desc",
   missing: "hide",
+  prompt: "",
+  promptHash: null,
+  promptLabel: null,
+  hasPrompt: "any",
 };

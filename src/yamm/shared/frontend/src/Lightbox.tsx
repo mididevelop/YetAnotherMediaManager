@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { imageUrl } from "./api";
 import { formatBytes, formatDimensions } from "./format";
 import type { FileInfo } from "./types";
@@ -17,6 +17,8 @@ export interface LightboxItem {
   title: string;
   details?: string;
   links?: LightboxLink[];
+  /** Extra content below the image (e.g. the generation prompt). */
+  panel?: ReactNode;
 }
 
 /** Lightbox items for files served by the shared media API (`/api/image`). */
@@ -86,6 +88,14 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
           onClick={(e) => e.stopPropagation()}
         />
       </div>
+      {item.panel && (
+        <div
+          className="max-h-[32vh] shrink-0 overflow-y-auto border-t border-neutral-800 bg-neutral-950/90 px-4 py-3"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {item.panel}
+        </div>
+      )}
     </div>
   );
 }

@@ -67,6 +67,8 @@ async def client(
     async with httpx2.AsyncClient(transport=transport, base_url="http://t") as c:
         c.root = root  # type: ignore[attr-defined]
         yield c
+    # queued follow-up jobs (check + thumbnails) still use the session: let them finish
+    await app.state.yamm.jobs.wait_idle()
 
 
 async def _wait(client: httpx2.AsyncClient, job: dict) -> dict:

@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import Response
 
+from yamm.apps.prompt_manager.importer import PromptImportProgress, import_prompts
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter, MissingMode
 from yamm.apps.thumbnail_viewer.darktable_import import run_import
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
@@ -27,6 +28,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     JobOut,
     MaintenanceJobOut,
     MaintenanceRequest,
+    PromptImportRequest,
 )
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
 from yamm.shared.jobs import Job, Resumer, Work
@@ -37,6 +39,7 @@ router = APIRouter(prefix="/api/catalog", tags=["catalog management"])
 DARKTABLE_IMPORT = "darktable-import"
 FOLDER_IMPORT = "folder-import"
 MAINTENANCE = "maintenance"
+PROMPT_IMPORT = "prompt-import"
 XMP_EXPORT = "xmp-export"
 
 MAINTENANCE_COUNTERS = (
@@ -98,6 +101,9 @@ def to_filter(f: FilterIn) -> ImageFilter:
         folder=f.folder,
         recursive=f.recursive,
         missing=MissingMode(f.missing),
+        prompt_text=f.prompt,
+        prompt_hash=f.prompt_hash,
+        has_prompt=f.has_prompt,
     )
 
 
@@ -129,6 +135,28 @@ def _folder_work(state: AppState, params: dict, progress: FolderImportProgress) 
     )
 
 
+def _prompt_work(state: AppState, params: dict, progress: PromptImportProgress) -> Work:
+    folder = params.get("folder")
+    return lambda: import_prompts(
+        state.session_factory,
+        [Path(folder)] if folder else None,
+        recursive=params.get("recursive", True),
+        progress=progress,
+    )
+
+
+def queue_prompt_import(state: AppState, folder: Path | None = None, recursive: bool = True) -> Job:
+    """Queue reading the prompt sidecars of ``folder`` (default: every catalog folder)."""
+    params = {"folder": str(folder) if folder else None, "recursive": recursive}
+    pending = state.pending(PROMPT_IMPORT)
+    if pending is not None and pending.params == params:
+        return pending
+    progress = PromptImportProgress()
+    return state.jobs.submit(
+        PROMPT_IMPORT, params, _prompt_work(state, params, progress), progress=progress
+    )
+
+
 def _xmp_work(state: AppState, params: dict, progress: XmpExportProgress) -> Work:
     request = ExportRequest.model_validate(params)
     return lambda: export_xmp(
@@ -157,8 +185,8 @@ def resumers(state: AppState) -> dict[str, Resumer]:
     """How to continue each catalog job kind after a restart.
 
     All of them simply start over with fresh progress, which is cheap and safe: imports
-    skip known images, the check skips existing thumbnails, the export rewrites the same
-    sidecars. Jobs of the former ``darktable-sync`` are not resumed.
+    skip known images and unchanged prompt files, the check skips existing thumbnails,
+    the export rewrites the same sidecars. Jobs of the former ``darktable-sync`` are not resumed.
     """
 
     def maintenance(job: Job) -> Work:
@@ -173,12 +201,17 @@ def resumers(state: AppState) -> dict[str, Resumer]:
         job.progress = XmpExportProgress()
         return _xmp_work(state, job.params, job.progress)
 
+    def prompts(job: Job) -> Work:
+        job.progress = PromptImportProgress()
+        return _prompt_work(state, job.params, job.progress)
+
     return {
         DARKTABLE_IMPORT: lambda job: _darktable_work(state),
         "darktable-sync": lambda job: None,
         MAINTENANCE: maintenance,
         FOLDER_IMPORT: folder,
         XMP_EXPORT: xmp,
+        PROMPT_IMPORT: prompts,
     }
 
 
@@ -189,7 +222,8 @@ def resumers(state: AppState) -> dict[str, Resumer]:
 async def start_darktable_import(state: StateDep) -> JobOut:
     """Import new images of the Darktable library (one-time, additive, never overwrites).
 
-    A check + thumbnail run is queued right behind it.
+    Reading the prompt sidecars of all catalog folders and a check + thumbnail run are
+    queued right behind it.
     """
     if (job := state.pending(DARKTABLE_IMPORT)) is not None:
         return job_out(job)
@@ -198,6 +232,7 @@ async def start_darktable_import(state: StateDep) -> JobOut:
         {"library": str(state.settings.darktable.library)},
         _darktable_work(state),
     )
+    queue_prompt_import(state)
     queue_maintenance(state)
     return job_out(job)
 
@@ -215,6 +250,20 @@ async def start_folder_import(body: FolderImportRequest, state: StateDep) -> Job
     )
     queue_maintenance(state)
     return job_out(job)
+
+
+@router.post("/import/prompts", status_code=status.HTTP_202_ACCEPTED)
+async def start_prompt_import(body: PromptImportRequest, state: StateDep) -> JobOut:
+    """Read the prompt sidecars (``*.json`` next to the images) and link them.
+
+    Without ``folder`` every catalog folder is read.
+    """
+    folder = None
+    if body.folder:
+        folder = allowed_path(state.settings.media, body.folder)
+        if not folder.is_dir():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no directory: {folder}")
+    return job_out(queue_prompt_import(state, folder, body.recursive))
 
 
 @router.get("/jobs")

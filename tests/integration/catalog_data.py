@@ -3,6 +3,7 @@
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.prompt_manager.models import Prompt, PromptFavorite, PromptImage
 from yamm.apps.thumbnail_viewer.darktable_import import (
     DarktableData,
     ImportReport,
@@ -17,7 +18,8 @@ from yamm.apps.thumbnail_viewer.models import (
 
 
 async def clear_catalog(session: AsyncSession) -> None:
-    for table in (CatalogImageTag, CatalogTagClosure, CatalogTag, CatalogImage):
+    tables = (PromptImage, Prompt, PromptFavorite)
+    for table in (*tables, CatalogImageTag, CatalogTagClosure, CatalogTag, CatalogImage):
         await session.execute(delete(table))
 
 

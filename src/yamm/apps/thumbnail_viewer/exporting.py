@@ -1,4 +1,4 @@
-"""Export tags together with the image metadata: as JSON and as XMP sidecar files."""
+"""Export tags and prompts together with the image metadata: as JSON and XMP sidecars."""
 
 import argparse
 import asyncio
@@ -14,6 +14,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from yamm.apps.prompt_manager.models import Prompt
+from yamm.apps.prompt_manager.queries import prompts_of_images
 from yamm.apps.thumbnail_viewer.catalog import (
     ImageFilter,
     MissingMode,
@@ -42,7 +44,27 @@ async def _tags(session: AsyncSession, images: Sequence[CatalogImage]) -> dict[i
     return tags
 
 
-def image_record(image: CatalogImage, tags: list[str]) -> dict[str, Any]:
+def prompt_record(prompt: Prompt) -> dict[str, Any]:
+    """Return the JSON export record of a prompt."""
+    return {
+        "effective": prompt.effective,
+        "core": prompt.core,
+        "starter": prompt.starter,
+        "ending": prompt.ending,
+        "negative": prompt.negative,
+        "model": prompt.model,
+        "sampler": prompt.sampler,
+        "seed": prompt.seed,
+        "steps": prompt.steps,
+        "cfg_scale": prompt.cfg_scale,
+        "generated_at": prompt.generated_at.isoformat() if prompt.generated_at else None,
+        "source_path": prompt.source_path,
+    }
+
+
+def image_record(
+    image: CatalogImage, tags: list[str], prompt: Prompt | None = None
+) -> dict[str, Any]:
     """Return the JSON export record of one image."""
     return {
         "id": image.id,
@@ -61,6 +83,7 @@ def image_record(image: CatalogImage, tags: list[str]) -> dict[str, Any]:
         "missing": image.missing,
         "darktable_id": image.darktable_id,
         "darktable_path": image.source_path if image.darktable_id is not None else None,
+        "prompt": prompt_record(prompt) if prompt else None,
     }
 
 
@@ -70,12 +93,13 @@ async def export_json(
     """Return the JSON export document of the matching images."""
     images = await matching_images(session, f, image_ids)
     tags = await _tags(session, images)
+    prompts = await prompts_of_images(session, [i.id for i in images])
     return {
         "format": "yamm-catalog-export",
         "version": FORMAT_VERSION,
         "exported_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "count": len(images),
-        "images": [image_record(i, tags.get(i.id, [])) for i in images],
+        "images": [image_record(i, tags.get(i.id, []), prompts.get(i.id)) for i in images],
     }
 
 
@@ -91,12 +115,13 @@ class XmpExportProgress:
     errors: list[str] = field(default_factory=list)
 
 
-def _metadata(image: CatalogImage, tags: list[str]) -> XmpMetadata:
+def _metadata(image: CatalogImage, tags: list[str], prompt: Prompt | None) -> XmpMetadata:
     return XmpMetadata(
         rating=image.rating,
         rejected=image.rejected,
         color_labels=tuple(image.color_labels),
         tags=tuple(tags),
+        description=prompt.effective if prompt else None,
     )
 
 
@@ -117,10 +142,12 @@ async def export_xmp(
     async with session_factory() as session:
         images = await matching_images(session, f, image_ids)
         tags = await _tags(session, images)
+        prompts = await prompts_of_images(session, [i.id for i in images])
     per_file: dict[str, XmpMetadata] = {}
     for image in sorted(images, key=lambda i: i.version):
         if not image.missing:
-            per_file.setdefault(image.path, _metadata(image, tags.get(image.id, [])))
+            meta = _metadata(image, tags.get(image.id, []), prompts.get(image.id))
+            per_file.setdefault(image.path, meta)
     progress.skipped_missing = len({i.path for i in images if i.missing} - set(per_file))
     progress.total = len(per_file)
 

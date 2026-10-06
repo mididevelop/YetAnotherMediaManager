@@ -10,6 +10,10 @@ import type {
   ImagePage,
   Tag,
   MaintenanceJob,
+  PromptDetail,
+  PromptPage,
+  PromptQuery,
+  PromptStats,
   TaggingResult,
   Upscale,
   UpscaleJob,
@@ -28,6 +32,9 @@ function filterBody(filters: Filters) {
     folder: filters.folder,
     recursive: false,
     missing: filters.missing,
+    prompt: filters.prompt.trim() || null,
+    prompt_hash: filters.promptHash,
+    has_prompt: filters.hasPrompt === "any" ? null : filters.hasPrompt === "yes",
   };
 }
 
@@ -46,6 +53,9 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   params.set("order", filters.order);
   params.set("missing", filters.missing);
   if (filters.folder) params.set("folder", filters.folder);
+  if (filters.prompt.trim()) params.set("prompt", filters.prompt.trim());
+  if (filters.promptHash) params.set("prompt_hash", filters.promptHash);
+  if (filters.hasPrompt !== "any") params.set("has_prompt", String(filters.hasPrompt === "yes"));
   params.set("offset", String(offset));
   params.set("limit", String(limit));
   return params.toString();
@@ -60,6 +70,12 @@ export const catalogApi = {
   importDarktable: () => request<CatalogJob>("/api/catalog/import/darktable", { method: "POST" }),
   importFolder: (folder: string, recursive: boolean) =>
     request<CatalogJob>("/api/catalog/import/folder", {
+      method: "POST",
+      body: JSON.stringify({ folder, recursive }),
+    }),
+  /** Read prompt sidecars of `folder` (default: every catalog folder). */
+  importPrompts: (folder: string | null = null, recursive = true) =>
+    request<CatalogJob>("/api/catalog/import/prompts", {
       method: "POST",
       body: JSON.stringify({ folder, recursive }),
     }),
@@ -105,6 +121,22 @@ export const maintenanceApi = {
       body: JSON.stringify({ thumbnails }),
     }),
   latest: () => request<MaintenanceJob | null>("/api/catalog/maintenance"),
+};
+
+export const promptApi = {
+  list: (query: PromptQuery, offset: number, limit: number) => {
+    const params = new URLSearchParams({ order: query.order, offset: String(offset), limit: String(limit) });
+    if (query.q.trim()) params.set("q", query.q.trim());
+    if (query.favorites) params.set("favorites", "true");
+    if (query.linkedOnly) params.set("linked", "true");
+    return request<PromptPage>(`/api/prompts?${params}`);
+  },
+  get: (id: number) => request<PromptDetail>(`/api/prompts/${id}`),
+  stats: () => request<PromptStats>("/api/prompts/stats"),
+  favorite: (hash: string, favorite: boolean) =>
+    request<{ effective_hash: string; favorite: boolean }>(`/api/prompts/favorites/${hash}`, {
+      method: favorite ? "PUT" : "DELETE",
+    }),
 };
 
 export const MISSING_LIST_URL = "/api/catalog/missing.txt";

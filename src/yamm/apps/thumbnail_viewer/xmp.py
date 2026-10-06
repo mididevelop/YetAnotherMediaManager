@@ -8,6 +8,8 @@ Written fields (understood by Lightroom, digiKam, darktable, …):
 * ``dc:subject``             every tag level as a flat keyword
 * ``lr:hierarchicalSubject`` full tag paths (``Places|City``)
 * ``digiKam:TagsList``       full tag paths in digiKam's notation (``Places/City``)
+* ``dc:description``         the generation prompt, if the image has one (shown as
+  description/caption by most tools); otherwise an existing description is kept
 
 An existing sidecar (e.g. darktable's with its edit history) is merged: only these
 fields are replaced, everything else is kept. Files are replaced atomically.
@@ -40,6 +42,7 @@ _KNOWN_PREFIXES = NS | {
     "aux": "http://ns.adobe.com/exif/1.0/aux/",
 }
 LABEL_NAMES = ("Red", "Yellow", "Green", "Blue", "Purple")
+_XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 _REJECTED = -1
 
 
@@ -66,6 +69,8 @@ class XmpMetadata:
     rejected: bool = False
     color_labels: tuple[int, ...] = ()
     tags: tuple[str, ...] = field(default_factory=tuple)
+    #: e.g. the generation prompt; ``None`` keeps a description already in the file
+    description: str | None = None
 
 
 def sidecar_path(image: Path) -> Path:
@@ -111,6 +116,13 @@ def _apply(description: ET.Element, meta: XmpMetadata) -> None:
         _bag(description, _q("dc", "subject"), "Bag", _keywords(tags))
         _bag(description, _q("lr", "hierarchicalSubject"), "Bag", tags)
         _bag(description, _q("digiKam", "TagsList"), "Seq", (t.replace("|", "/") for t in tags))
+    if meta.description:
+        prop = _q("dc", "description")
+        description.attrib.pop(prop, None)
+        for child in description.findall(prop):
+            description.remove(child)
+        alt = ET.SubElement(ET.SubElement(description, prop), _q("rdf", "Alt"))
+        ET.SubElement(alt, _q("rdf", "li"), {_XML_LANG: "x-default"}).text = meta.description
 
 
 def _new_document() -> ET.ElementTree:
@@ -177,9 +189,9 @@ def _values(description: ET.Element, prop: str) -> list[str]:
 
 
 def parse_sidecar(content: bytes) -> XmpMetadata:
-    """Read rating, reject, color labels and tags from sidecar ``content``."""
+    """Read rating, reject, color labels, tags and description from sidecar ``content``."""
     root = ET.fromstring(content)
-    rating, labels, tags = 0, set[int](), list[str]()
+    rating, labels, tags, text = 0, set[int](), list[str](), None
     for description in root.iter(_q("rdf", "Description")):
         for raw in _values(description, _q("xmp", "Rating")):
             try:
@@ -197,11 +209,13 @@ def parse_sidecar(content: bytes) -> XmpMetadata:
         tags += _values(description, _q("lr", "hierarchicalSubject")) or [
             v.replace("/", "|") for v in _values(description, _q("digiKam", "TagsList"))
         ] or _values(description, _q("dc", "subject"))  # fmt: skip
+        text = text or next(iter(_values(description, _q("dc", "description"))), None)
     return XmpMetadata(
         rating=min(max(rating, 0), 5),
         rejected=rating == _REJECTED,
         color_labels=tuple(sorted(label for label in labels if 0 <= label < len(LABEL_NAMES))),
         tags=tuple(dict.fromkeys(t.strip("|") for t in tags if t.strip("|"))),
+        description=text,
     )
 
 

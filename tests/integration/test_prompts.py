@@ -1,0 +1,198 @@
+"""Prompts: sidecars next to the images are read, linked, searched, marked and exported."""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx2
+import pytest
+from PIL import Image
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from yamm.apps.thumbnail_viewer import api as tv_api
+from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar, render_sidecar
+from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.database import DatabaseSettings
+
+from .catalog_data import clear_catalog
+
+FOX = "a red fox in the snow"
+MOUNTAIN = "a man climbing a steep mountain"
+
+
+def _factory(session: AsyncSession):  # noqa: ANN202
+    @asynccontextmanager
+    async def factory() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    return factory
+
+
+def _write_folder(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    for name in ("a.jpg", "b.png", "c.jpg", "d.jpg"):
+        Image.new("RGB", (20, 10), "blue").save(folder / name)
+    meta = {"date": 1766015762937, "rating": 0, "w": 768, "h": 768}
+    # legacy layout, linked by meta.id although the file is named differently
+    (folder / "x.info.json").write_text(
+        json.dumps({"meta": meta | {"id": "a"}, "info": {"prompt": FOX, "seed": "11"}})
+    )
+    # tornado layout, linked by "filename"
+    (folder / "b.json").write_text(
+        json.dumps({"filename": "b.png", "prompt": MOUNTAIN, "seed": "22", "cfgScale": 7})
+    )
+    # canonical layout with an unknown id: linked by its own file name, same text as a
+    (folder / "c.info.json").write_text(
+        json.dumps(
+            {
+                "meta": meta | {"id": "gone"},
+                "prompt": {"core": f"  {FOX} "},
+                "gen": {"seed": 33, "model": "sdxl"},
+            }
+        )
+    )
+    (folder / "notes.json").write_text(json.dumps({"format": "something else"}))
+    (folder / "broken.json").write_text("{not json")
+    # d has no prompt but a description written by another tool
+    (folder / "d.jpg.xmp").write_bytes(render_sidecar(XmpMetadata(description="Holiday")))
+
+
+@pytest.fixture
+async def client(
+    session: AsyncSession, tmp_path: Path, test_database: DatabaseSettings
+) -> AsyncIterator[httpx2.AsyncClient]:
+    await clear_catalog(session)
+    root = tmp_path / "media"
+    _write_folder(root / "gen")
+    app = tv_api.create_app(
+        ThumbnailViewerSettings(
+            database=test_database,
+            roots=(root,),
+            cache_dir=tmp_path / "cache",
+            upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+        )
+    )
+
+    async def same_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    app.dependency_overrides[tv_api.get_session] = same_session
+    app.state.yamm.session_factory = _factory(session)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as c:
+        c.root = root  # type: ignore[attr-defined]
+        yield c
+    # queued follow-up jobs (check + thumbnails) still use the session: let them finish
+    await app.state.yamm.jobs.wait_idle()
+
+
+async def _wait(client: httpx2.AsyncClient, job: dict) -> dict:
+    for _ in range(500):
+        job = (await client.get(f"/api/catalog/jobs/{job['id']}")).json()
+        if job["status"] in {"done", "failed"}:
+            assert job["status"] == "done", job["error"]
+            return job
+        await asyncio.sleep(0.02)
+    raise AssertionError("job did not finish")
+
+
+async def _import(client: httpx2.AsyncClient) -> dict:
+    folder = str(client.root / "gen")  # type: ignore[attr-defined]
+    response = await client.post("/api/catalog/import/folder", json={"folder": folder})
+    return await _wait(client, response.json())
+
+
+async def _images(client: httpx2.AsyncClient, **params: object) -> dict[str, int | None]:
+    page = (await client.get("/api/catalog/images", params=params)).json()
+    return {i["filename"]: i["prompt_id"] for i in page["images"]}
+
+
+async def test_folder_import_reads_and_links_prompts(client: httpx2.AsyncClient) -> None:
+    job = await _import(client)
+    assert job["result"]["imported"] == 4
+    assert (job["result"]["prompts"], job["result"]["with_prompt"]) == (4, 3)
+
+    linked = await _images(client)
+    assert linked["d.jpg"] is None
+    assert all(linked[n] for n in ("a.jpg", "b.png", "c.jpg"))
+
+    page = (await client.get("/api/prompts")).json()
+    assert page["total"] == 2
+    groups = {g["effective"]: g for g in page["items"]}
+    assert (groups[FOX]["files"], groups[FOX]["images"]) == (2, 2)
+    assert len(groups[FOX]["sample_image_ids"]) == 2
+    assert groups[MOUNTAIN]["cfg_scale"] == 7
+
+    detail = (await client.get(f"/api/prompts/{linked['b.png']}")).json()
+    assert detail["core"] == MOUNTAIN
+    assert (detail["seed"], detail["format"], detail["images"]) == (22, "tornado", 1)
+    assert detail["source_path"].endswith("b.json")
+    assert (await client.get("/api/prompts/999999")).status_code == 404
+
+    stats = (await client.get("/api/prompts/stats")).json()
+    assert stats == {"files": 3, "texts": 2, "images": 3}
+
+
+async def test_search_and_catalog_filters(client: httpx2.AsyncClient) -> None:
+    await _import(client)
+    found = (await client.get("/api/prompts", params={"q": "foxes"})).json()
+    assert [g["effective"] for g in found["items"]] == [FOX]  # stemmed full text
+    found = (await client.get("/api/prompts", params={"q": "a -fox"})).json()
+    assert [g["effective"] for g in found["items"]] == [MOUNTAIN]
+
+    assert set(await _images(client, prompt="fox snow")) == {"a.jpg", "c.jpg"}
+    assert set(await _images(client, prompt='"steep mountain"')) == {"b.png"}
+    assert set(await _images(client, has_prompt=False)) == {"d.jpg"}
+    fox_hash = (await client.get("/api/prompts", params={"q": "fox"})).json()["items"][0][
+        "effective_hash"
+    ]
+    assert set(await _images(client, prompt_hash=fox_hash)) == {"a.jpg", "c.jpg"}
+
+
+async def test_favorites_survive_reimport_of_changed_files(client: httpx2.AsyncClient) -> None:
+    await _import(client)
+    fox = (await client.get("/api/prompts", params={"q": "fox"})).json()["items"][0]
+    response = await client.put(f"/api/prompts/favorites/{fox['effective_hash']}")
+    assert response.json() == {"effective_hash": fox["effective_hash"], "favorite": True}
+    assert (await client.put("/api/prompts/favorites/unknown")).status_code == 404
+
+    sidecar = client.root / "gen" / "b.json"  # type: ignore[attr-defined]
+    sidecar.write_text(json.dumps({"filename": "b.png", "prompt": "a lake", "seed": "1"}))
+    job = await client.post("/api/catalog/import/prompts", json={})
+    result = (await _wait(client, job.json()))["result"]
+    assert (result["new"], result["updated"], result["unchanged"]) == (0, 1, 2)
+    assert (result["ignored"], result["failed"], result["linked"]) == (1, 1, 3)
+
+    favorites = (await client.get("/api/prompts", params={"favorites": True})).json()
+    assert [g["effective"] for g in favorites["items"]] == [FOX]
+    assert set(await _images(client, prompt="lake")) == {"b.png"}
+
+    await client.delete(f"/api/prompts/favorites/{fox['effective_hash']}")
+    assert (await client.get("/api/prompts", params={"favorites": True})).json()["total"] == 0
+
+
+async def test_prompt_import_rejects_folders_outside_the_roots(
+    client: httpx2.AsyncClient, tmp_path: Path
+) -> None:
+    response = await client.post("/api/catalog/import/prompts", json={"folder": str(tmp_path)})
+    assert response.status_code == 403
+
+
+async def test_exports_carry_the_prompt(client: httpx2.AsyncClient) -> None:
+    await _import(client)
+    exported = (await client.post("/api/catalog/export/json", json={"filter": {}})).json()
+    by_name = {i["filename"]: i for i in exported["images"]}
+    assert by_name["b.png"]["prompt"]["effective"] == MOUNTAIN
+    assert by_name["b.png"]["prompt"]["seed"] == 22
+    assert by_name["d.jpg"]["prompt"] is None
+
+    job = await client.post("/api/catalog/export/xmp", json={"filter": {}})
+    await _wait(client, job.json())
+    folder = client.root / "gen"  # type: ignore[attr-defined]
+    meta_a = read_sidecar(folder / "a.jpg")
+    assert meta_a is not None and meta_a.description == FOX
+    meta_d = read_sidecar(folder / "d.jpg")
+    assert meta_d is not None and meta_d.description == "Holiday"  # kept

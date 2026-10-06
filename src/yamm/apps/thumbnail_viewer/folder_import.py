@@ -2,8 +2,9 @@
 
 Size and capture date come from the file (EXIF ``DateTimeOriginal``), rating, color
 labels, reject flag and tags from an XMP sidecar if one exists, so data exported by YAMM
-or another DAM tool comes back. Files already in the catalog are skipped, which makes a
-repeated import cheap and safe.
+or another DAM tool comes back; prompt sidecars (``*.json``) next to the images are read
+and linked afterwards. Files already in the catalog are skipped, which makes a repeated
+import cheap and safe.
 """
 
 import asyncio
@@ -20,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from yamm.apps.prompt_manager.importer import import_prompts
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
 from yamm.apps.thumbnail_viewer.models import SOURCE_USER, CatalogImage, CatalogImageTag
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
@@ -45,6 +47,9 @@ class FolderImportProgress:
     already_known: int = 0
     with_sidecar: int = 0
     failed: int = 0
+    #: prompt sidecars read and images of the folder(s) linked to a prompt
+    prompts: int = 0
+    with_prompt: int = 0
     seconds: float = 0.0
     current: str | None = None
 
@@ -173,6 +178,11 @@ async def import_folder(
             progress.with_sidecar += sum(m.sidecar is not None for m in good)
             progress.failed += len(metas) - len(good)
             progress.seconds = round(time.perf_counter() - start, 1)
+    progress.current = "Prompts"
+    prompts = await import_prompts(session_factory, [folder], recursive=recursive)
+    progress.prompts = prompts.files - prompts.ignored
+    progress.with_prompt = prompts.linked
+    progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None
     log.info("folder import of %s done: %s", folder, progress)
     return progress

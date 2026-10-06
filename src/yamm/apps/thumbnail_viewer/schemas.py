@@ -41,6 +41,8 @@ class CatalogImageOut(BaseModel):
     missing: bool = False
     #: path as stored in Darktable (e.g. ``C:\\...``), to remove the image there
     source_path: str = ""
+    #: prompt the image was generated with (details via ``/api/prompts/{id}``)
+    prompt_id: int | None = None
 
 
 class ImagePageOut(BaseModel):
@@ -216,6 +218,13 @@ class FolderImportRequest(BaseModel):
     recursive: bool = True
 
 
+class PromptImportRequest(BaseModel):
+    """Read prompt sidecars of one folder (below the media roots) or of the whole catalog."""
+
+    folder: str | None = None
+    recursive: bool = True
+
+
 class FilterIn(BaseModel):
     """The catalog filter of the UI (same meaning as the ``/images`` query parameters)."""
 
@@ -228,6 +237,9 @@ class FilterIn(BaseModel):
     folder: str | None = None
     recursive: bool = False
     missing: Literal["hide", "show", "only"] = "hide"
+    prompt: str | None = None
+    prompt_hash: str | None = None
+    has_prompt: bool | None = None
 
 
 class ExportRequest(BaseModel):

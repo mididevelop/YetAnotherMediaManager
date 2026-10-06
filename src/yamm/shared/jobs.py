@@ -199,6 +199,11 @@ class JobRunner:
             resumed += 1
         return resumed
 
+    async def wait_idle(self) -> None:
+        """Wait until every submitted job (including ones queued meanwhile) has finished."""
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
     async def cancel_all(self) -> None:
         """Cancel running/pending tasks (application shutdown); they stay resumable."""
         for task in self._tasks:

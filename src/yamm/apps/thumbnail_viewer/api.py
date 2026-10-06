@@ -24,6 +24,8 @@ from PIL import UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.prompt_manager.api import create_router as create_prompt_router
+from yamm.apps.prompt_manager.queries import prompt_ids_of_images
 from yamm.apps.thumbnail_viewer import manage_api
 from yamm.apps.thumbnail_viewer.catalog import (
     ImageFilter,
@@ -125,7 +127,10 @@ async def _upscales_by_image(
 
 
 def _image_out(
-    image: CatalogImage, tags: ImageTags, upscales: list[UpscaleOut] | None = None
+    image: CatalogImage,
+    tags: ImageTags,
+    upscales: list[UpscaleOut] | None = None,
+    prompt_id: int | None = None,
 ) -> CatalogImageOut:
     return CatalogImageOut(
         id=image.id,
@@ -143,6 +148,7 @@ def _image_out(
         upscales=upscales or [],
         missing=image.missing,
         source_path=image.source_path,
+        prompt_id=prompt_id,
     )
 
 
@@ -160,11 +166,17 @@ async def images(
     taken_from: datetime | None = None,
     taken_to: datetime | None = None,
     missing: MissingMode = MissingMode.HIDE,
+    prompt: str | None = None,
+    prompt_hash: str | None = None,
+    has_prompt: bool | None = None,
     order: SortOrder = SortOrder.TAKEN_DESC,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ImagePageOut:
-    """Search the catalog: several tags (AND/OR, incl. sub-tags) plus metadata filters."""
+    """Search the catalog: several tags (AND/OR, incl. sub-tags) plus metadata filters.
+
+    ``prompt`` searches the images' prompts (words, "phrases", ``or``, ``-word``).
+    """
     image_filter = ImageFilter(
         tags=tuple(tags),
         match_all=match == "all",
@@ -177,14 +189,19 @@ async def images(
         taken_from=taken_from,
         taken_to=taken_to,
         missing=missing,
+        prompt_text=prompt,
+        prompt_hash=prompt_hash,
+        has_prompt=has_prompt,
     )
     result = await search_images(session, image_filter, order=order, limit=limit, offset=offset)
     upscales = await _upscales_by_image(session, result.images)
+    prompts = await prompt_ids_of_images(session, [i.id for i in result.images])
     return ImagePageOut(
         total=result.total,
         offset=offset,
         images=[
-            _image_out(i, result.tags.get(i.id, ImageTags()), upscales[i.id]) for i in result.images
+            _image_out(i, result.tags.get(i.id, ImageTags()), upscales[i.id], prompts.get(i.id))
+            for i in result.images
         ],
     )
 
@@ -534,6 +551,7 @@ def create_app(settings: ThumbnailViewerSettings | None = None) -> FastAPI:
     app.include_router(api)
     app.include_router(catalog)
     app.include_router(manage_api.router)
+    app.include_router(create_prompt_router(get_session))
     app.include_router(upscale)
     app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():

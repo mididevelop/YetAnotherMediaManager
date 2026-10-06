@@ -13,6 +13,7 @@ import type {
 import { CatalogTile } from "./CatalogTile";
 import { ExportMenu } from "./ExportMenu";
 import { MetaControls } from "./MetaControls";
+import { PromptPanel } from "./PromptPanel";
 import { TagEditor } from "./TagEditor";
 import { UpscaleControls } from "./UpscaleControls";
 
@@ -30,6 +31,8 @@ interface Props {
   onUpscaleStarted: (job: UpscaleJob) => void;
   /** Changes when upscaled images were finished: refresh the marks of loaded images. */
   upscaleDoneKey: number;
+  /** Show all catalog images of one prompt text (from the lightbox). */
+  onShowPromptImages: (hash: string, label: string) => void;
 }
 
 export function CatalogView({
@@ -42,6 +45,7 @@ export function CatalogView({
   upscaleOptions,
   onUpscaleStarted,
   upscaleDoneKey,
+  onShowPromptImages,
 }: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -180,8 +184,11 @@ export function CatalogView({
           href: u.url,
           title: `Hochskaliert mit ${u.model} – in neuem Tab öffnen`,
         })),
+        panel: img.prompt_id ? (
+          <PromptPanel promptId={img.prompt_id} onShowImages={onShowPromptImages} />
+        ) : undefined,
       })),
-    [images],
+    [images, onShowPromptImages],
   );
 
   return (

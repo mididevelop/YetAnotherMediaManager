@@ -21,6 +21,8 @@ Follow all architectural guidelines, technical stacks, and implementation instru
 
 1. `prompt_manager`:
    - Parse, store, and manage prompts from diverse sources (e.g., SDXL/VLM prompt examples in `json_prompt_examples/`).
+   - Prompt sidecars (`*.json`) lie next to the generated images; they are only read, stored in PostgreSQL (full-text search) and linked to the catalog image of the same name.
+   - Integrated into the `thumbnail_viewer` (Prompts tab, catalog filter, lightbox, JSON/XMP export); the module provides the router, the app hosts it.
 2. `darktable_manager`:
    - Strictly read-only access to Darktable's `library.db` / `data.db` for a one-time import of the existing data into the YAMM catalog. Never write to Darktable (neither its databases nor its XMP files on its behalf); there is no ongoing synchronisation.
 3. `thumbnail_viewer`:

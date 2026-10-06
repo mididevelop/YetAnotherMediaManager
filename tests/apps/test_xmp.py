@@ -71,3 +71,15 @@ def test_write_and_read_files(tmp_path: Path) -> None:
     assert written == sidecar_path(image) == tmp_path / "a.jpg.xmp"
     assert read_sidecar(image) == XmpMetadata(rating=3, tags=("x",))  # a.jpg.xmp first
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a.jpg", "a.jpg.xmp", "a.xmp"]
+
+
+def test_description_is_written_only_when_given() -> None:
+    first = render_sidecar(XmpMetadata(rating=2, description="a fox & <snow>"))
+    assert parse_sidecar(first).description == "a fox & <snow>"
+    assert b'xml:lang="x-default"' in first
+    # without a description of its own, the one in the file is kept
+    kept = render_sidecar(XmpMetadata(rating=3), first)
+    assert parse_sidecar(kept) == XmpMetadata(rating=3, description="a fox & <snow>")
+    replaced = render_sidecar(XmpMetadata(description="a lake"), kept)
+    assert parse_sidecar(replaced).description == "a lake"
+    assert replaced.count(b"dc:description") == 2  # one element: open + close tag

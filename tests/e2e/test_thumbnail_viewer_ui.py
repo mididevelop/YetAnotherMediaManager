@@ -32,6 +32,9 @@ FILES = {
 }
 TAGS = [DtTag(1, "Beach"), DtTag(2, "Caribbean"), DtTag(3, "Places|City")]
 CATALOG_TABLES = (
+    "prompt_images",
+    "prompts",
+    "prompt_favorites",
     "catalog_image_tags",
     "catalog_tag_closure",
     "catalog_tags",
@@ -304,3 +307,49 @@ def test_selection_bar_rows_and_export_menu_fit(app: Page) -> None:
     assert viewport is not None
     assert item["y"] + item["height"] <= viewport["height"]
     assert item["y"] < box(bar)["y"]
+
+
+def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root: Path) -> None:
+    text = "a sunny beach with palm trees"
+    sidecars = [media_root / "a" / "beach1.json", media_root / "a" / "beach2.info.json"]
+    sidecars[0].write_text(f'{{"filename": "beach1.png", "prompt": "{text}", "seed": "42"}}')
+    sidecars[1].write_text(f'{{"meta": {{"id": "beach2"}}, "info": {{"prompt": "{text}"}}}}')
+    try:
+        app.get_by_role("tab", name="Prompts").click()
+        app.get_by_role("button", name="⟳ Prompts einlesen").click()
+        expect(app.get_by_text("2 Bilder verknüpft")).to_be_visible()
+
+        app.get_by_label("Prompts durchsuchen").fill("palms")
+        expect(app.get_by_text("1 Prompts")).to_be_visible()
+        expect(app.get_by_text("2 JSON-Dateien")).to_be_visible()
+        app.get_by_role("button", name="2 Bilder zeigen").click()
+
+        # the catalog shows exactly the images of this prompt text
+        expect(app.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
+        chip = app.get_by_role("button", name=re.compile(r"^Prompt: a sunny beach"))
+        expect(chip).to_be_visible()
+        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+
+        app.get_by_role("img", name="beach1.png").click()
+        panel = app.get_by_role("region", name="Prompt")
+        expect(panel).to_contain_text(text)
+        expect(panel).to_contain_text("Seed 42")
+        panel.get_by_role("button", name="☆").click()
+        expect(panel.get_by_role("button", name="★")).to_have_attribute("aria-pressed", "true")
+        app.keyboard.press("Escape")
+
+        # full-text filter of the catalog; images without a prompt
+        chip.click()
+        app.get_by_label("Prompt enthält").fill("palm")
+        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+        app.get_by_label("Prompt enthält").fill("")
+        app.get_by_label("Prompt vorhanden").select_option("no")
+        expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+        expect(app.get_by_role("img", name="city.png")).to_be_visible()
+
+        app.get_by_role("tab", name="Prompts").click()
+        app.get_by_role("button", name="★ nur Favoriten").click()
+        expect(app.get_by_text("1 Prompts")).to_be_visible()
+    finally:
+        for sidecar in sidecars:
+            sidecar.unlink()

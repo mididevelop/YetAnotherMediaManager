@@ -34,8 +34,8 @@ export function ExportMenu({ target, scope, compact = false, dropUp = false }: P
   function writeXmp() {
     setOpen(false);
     const ok = window.confirm(
-      `XMP-Dateien für ${scope} schreiben?\n\nNeben jedem Bild entsteht „bild.jpg.xmp“ mit Tags, Bewertung und ` +
-        "Farblabels. Vorhandene XMP-Dateien (z. B. von darktable) werden nur in diesen Feldern ergänzt.",
+      `XMP-Dateien für ${scope} schreiben?\n\nNeben jedem Bild entsteht „bild.jpg.xmp“ mit Tags, Bewertung, ` +
+        "Farblabels und Prompt (als Beschreibung). Vorhandene XMP-Dateien (z. B. von darktable) werden nur in diesen Feldern ergänzt.",
     );
     if (ok) xmp.start(() => catalogApi.exportXmp(target));
   }

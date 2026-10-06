@@ -6,6 +6,8 @@ import { CatalogView } from "./components/CatalogView";
 import { FilterBar } from "./components/FilterBar";
 import { FolderView } from "./components/FolderView";
 import { MaintenanceButton } from "./components/MaintenanceButton";
+import { PromptSidebar } from "./components/PromptSidebar";
+import { PromptView } from "./components/PromptView";
 import { ExportMenu } from "./components/ExportMenu";
 import { UpscaleQueue } from "./components/UpscaleQueue";
 import { load, loadValue, save } from "./storage";
@@ -14,11 +16,14 @@ import {
   type CatalogFolder,
   type CatalogStats,
   type Filters,
+  type PromptQuery,
   type Tag,
   type UpscaleOptions,
 } from "./types";
 
-type Mode = "catalog" | "folders";
+type Mode = "catalog" | "folders" | "prompts";
+
+const DEFAULT_PROMPT_QUERY: PromptQuery = { q: "", favorites: false, linkedOnly: false, order: "newest" };
 
 const tabClass = (active: boolean) =>
   `flex-1 py-2.5 text-sm font-medium ${active ? "border-b-2 border-sky-500 text-white" : "text-neutral-400 hover:text-neutral-200"}`;
@@ -26,6 +31,10 @@ const tabClass = (active: boolean) =>
 export default function App() {
   const [mode, setMode] = useState<Mode>(() => loadValue<Mode>("yamm.thumbnails.mode", "catalog"));
   const [filters, setFilters] = useState<Filters>(() => load("yamm.thumbnails.filters", DEFAULT_FILTERS));
+  const [promptQuery, setPromptQuery] = useState<PromptQuery>(() =>
+    load("yamm.thumbnails.prompts", DEFAULT_PROMPT_QUERY),
+  );
+  const [promptKey, setPromptKey] = useState(0);
   const [folder, setFolder] = useState<string | null>(() => loadValue<string | null>("yamm.thumbnails.folder", null));
   const [tileSize, setTileSize] = useState(() => loadValue("yamm.thumbnails.size", 200));
   const [tags, setTags] = useState<Tag[]>([]);
@@ -55,25 +64,39 @@ export default function App() {
     upscaleApi.options().then(setUpscaleOptions).catch((e: Error) => setError(e.message));
   }, []);
 
-  // an import adds images and queues a check + thumbnail run
+  // an import adds images (and their prompts) and queues a check + thumbnail run
   const onImported = useCallback(() => {
     loadCatalogMeta();
     setReloadKey((k) => k + 1);
     setMaintenanceKey((k) => k + 1);
+    setPromptKey((k) => k + 1);
   }, [loadCatalogMeta]);
+
+  const onPromptsImported = useCallback(() => {
+    setReloadKey((k) => k + 1);
+    setPromptKey((k) => k + 1);
+  }, []);
+
+  const updatePromptQuery = useCallback((patch: Partial<PromptQuery>) => {
+    setPromptQuery((current) => {
+      const next = { ...current, ...patch };
+      save("yamm.thumbnails.prompts", next);
+      return next;
+    });
+  }, []);
 
   const onMaintenanceChanged = useCallback(() => {
     loadCatalogMeta();
     setReloadKey((k) => k + 1);
   }, [loadCatalogMeta]);
 
-  function updateFilters(patch: Partial<Filters>) {
+  const updateFilters = useCallback((patch: Partial<Filters>) => {
     setFilters((current) => {
       const next = { ...current, ...patch };
       save("yamm.thumbnails.filters", next);
       return next;
     });
-  }
+  }, []);
 
   function toggleTag(path: string) {
     updateFilters({
@@ -127,6 +150,12 @@ export default function App() {
     save("yamm.thumbnails.mode", next);
   }
 
+  /** Show the catalog images generated from one prompt text. */
+  function showPromptImages(hash: string, label: string) {
+    updateFilters({ promptHash: hash, promptLabel: label });
+    changeMode("catalog");
+  }
+
   function openFolder(path: string) {
     setFolder(path);
     save("yamm.thumbnails.folder", path);
@@ -142,8 +171,13 @@ export default function App() {
         <button type="button" role="tab" aria-selected={mode === "folders"} className={tabClass(mode === "folders")} onClick={() => changeMode("folders")}>
           Ordner
         </button>
+        <button type="button" role="tab" aria-selected={mode === "prompts"} className={tabClass(mode === "prompts")} onClick={() => changeMode("prompts")}>
+          Prompts
+        </button>
       </div>
-      {mode === "catalog" ? (
+      {mode === "prompts" ? (
+        <PromptSidebar onImported={onPromptsImported} />
+      ) : mode === "catalog" ? (
         <CatalogSidebar
           tags={tags}
           folders={folders}
@@ -239,6 +273,14 @@ export default function App() {
             upscaleOptions={upscaleOptions}
             onUpscaleStarted={() => setUpscaleKey((k) => k + 1)}
             upscaleDoneKey={upscaleDoneKey}
+            onShowPromptImages={showPromptImages}
+          />
+        ) : mode === "prompts" ? (
+          <PromptView
+            query={promptQuery}
+            onQuery={updatePromptQuery}
+            reloadKey={promptKey}
+            onShowImages={showPromptImages}
           />
         ) : (
           <FolderView folder={folder} tileSize={tileSize} onImported={onImported} />
