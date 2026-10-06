@@ -237,11 +237,11 @@ export function CatalogView({
           onRemove={(tagId) => void tagging([...selected], [], [tagId])}
           onClear={() => setSelected(new Set())}
           onSelectPage={() => setSelected(new Set(images.map((img) => img.id)))}
+          edit={<MetaControls selected={selectedImages} busy={busy} onEdit={(change) => void editImages([...selected], change)} />}
           actions={
             <>
-              <MetaControls selected={selectedImages} busy={busy} onEdit={(change) => void editImages([...selected], change)} />
               <UpscaleControls imageIds={[...selected]} options={upscaleOptions} onStarted={onUpscaleStarted} />
-              <ExportMenu target={{ image_ids: [...selected] }} scope={`${selected.size} ausgewählte Bilder`} compact />
+              <ExportMenu target={{ image_ids: [...selected] }} scope={`${selected.size} ausgewählte Bilder`} compact dropUp />
             </>
           }
         />

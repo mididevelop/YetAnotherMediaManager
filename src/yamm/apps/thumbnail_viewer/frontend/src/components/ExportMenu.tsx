@@ -8,12 +8,14 @@ interface Props {
   /** e.g. "aktueller Filter" or "3 ausgewählte" – used in labels and confirmations. */
   scope: string;
   compact?: boolean;
+  /** Open the menu upwards (for the bottom selection bar). */
+  dropUp?: boolean;
 }
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 
 /** Export tags + metadata as a JSON download or as XMP sidecars next to the images. */
-export function ExportMenu({ target, scope, compact = false }: Props) {
+export function ExportMenu({ target, scope, compact = false, dropUp = false }: Props) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const xmp = useJob("xmp-export");
@@ -59,7 +61,9 @@ export function ExportMenu({ target, scope, compact = false }: Props) {
         {status ?? "⇩ Export"}
       </button>
       {open && (
-        <div className="absolute right-0 z-40 mt-1 w-64 rounded-lg border border-neutral-700 bg-neutral-900 p-1 shadow-xl">
+        <div
+          className={`absolute right-0 z-40 w-64 rounded-lg border border-neutral-700 bg-neutral-900 p-1 shadow-xl ${dropUp ? "bottom-full mb-1" : "mt-1"}`}
+        >
           <p className="px-2 py-1 text-neutral-500">Tags und Metadaten ({scope})</p>
           <button type="button" onClick={() => void json()} className="block w-full rounded px-2 py-1.5 text-left hover:bg-neutral-800">
             Als JSON herunterladen

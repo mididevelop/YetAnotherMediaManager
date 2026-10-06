@@ -277,3 +277,30 @@ def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> 
         for file in new.iterdir():
             file.unlink()
         new.rmdir()
+
+
+def test_selection_bar_rows_and_export_menu_fit(app: Page) -> None:
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_role("button", name="alle geladenen").click()
+    bar = app.get_by_role("region", name="Auswahl")
+    expect(bar.get_by_text("3 ausgewählt")).to_be_visible()
+
+    def box(locator: Locator) -> dict[str, float]:
+        result = locator.bounding_box()
+        assert result is not None
+        return result
+
+    # actions share the first row, the tag input starts the second one
+    count = box(bar.get_by_text("3 ausgewählt"))
+    upscale = box(bar.get_by_role("button", name="⤢ Hochskalieren"))
+    tag_input = box(bar.get_by_label("Tag hinzufügen"))
+    assert abs(upscale["y"] + upscale["height"] / 2 - (count["y"] + count["height"] / 2)) < 8
+    assert tag_input["y"] >= upscale["y"] + upscale["height"]
+
+    # the export menu of the bottom bar opens upwards, inside the viewport
+    bar.get_by_role("button", name="⇩ Export").click()
+    item = box(app.get_by_role("button", name="Als JSON herunterladen"))
+    viewport = app.viewport_size
+    assert viewport is not None
+    assert item["y"] + item["height"] <= viewport["height"]
+    assert item["y"] < box(bar)["y"]
