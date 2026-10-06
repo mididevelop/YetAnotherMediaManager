@@ -6,6 +6,8 @@ export interface CatalogImage {
   width: number | null;
   height: number | null;
   taken_at: string | null;
+  /** Origin of `taken_at`: exif, darktable, prompt or file (modification time). */
+  taken_source: string | null;
   rating: number;
   rejected: boolean;
   color_labels: number[];
@@ -98,6 +100,8 @@ export interface MaintenanceJob {
   found_again: number;
   thumbnails_created: number;
   thumbnail_errors: number;
+  /** Images without a date that got the file's modification time. */
+  dated: number;
   seconds: number;
 }
 
@@ -191,6 +195,9 @@ export interface Filters {
   hasPrompt: PromptPresence;
   /** Only these files (a duplicate group opened from the duplicate viewer). */
   paths: string[];
+  /** Date range (`YYYY-MM-DD`, both days included); empty: open end. */
+  takenFrom: string;
+  takenTo: string;
   /** Show images visually similar to this one instead of filtering. */
   similarTo: { id: number; name: string; folder: string } | null;
   /** Maximum cosine distance for `similarTo`. */
@@ -275,6 +282,8 @@ export const DEFAULT_FILTERS: Filters = {
   promptLabel: null,
   hasPrompt: "any",
   paths: [],
+  takenFrom: "",
+  takenTo: "",
   similarTo: null,
   maxDistance: DEFAULT_MAX_DISTANCE,
 };

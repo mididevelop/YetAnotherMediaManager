@@ -134,3 +134,8 @@ def test_sidecar_key() -> None:
     assert sidecar_key(Path("/a/abc.info.json")) == "abc"
     assert sidecar_key(Path("/a/abc.JSON")) == "abc"
     assert sidecar_key(Path("/a/x.y.json")) == "x.y"
+
+
+def test_date_zero_means_no_date() -> None:
+    prompt = parse_prompt_dict({"meta": META | {"date": 0}, "info": {"prompt": "x"}})
+    assert prompt.generated_at is None

@@ -39,6 +39,14 @@ from yamm.shared.database import Base
 SOURCE_DARKTABLE = "darktable"
 SOURCE_USER = "user"
 
+#: where ``taken_at`` comes from, best first: a better source replaces a worse one only
+TAKEN_EXIF = "exif"
+TAKEN_DARKTABLE = "darktable"
+TAKEN_PROMPT = "prompt"
+TAKEN_FILE = "file"
+#: sources a prompt's creation date may replace
+TAKEN_REPLACEABLE = (TAKEN_FILE,)
+
 
 class CatalogImage(Base):
     """An image known to Darktable."""
@@ -67,6 +75,8 @@ class CatalogImage(Base):
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
     taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
+    #: origin of ``taken_at`` (``TAKEN_*``); ``NULL`` while there is no date
+    taken_source: Mapped[str | None] = mapped_column(String(16))
     imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
     changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
     rating: Mapped[int] = mapped_column(SmallInteger, default=0)

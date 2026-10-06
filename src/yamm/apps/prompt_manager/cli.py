@@ -24,7 +24,8 @@ def _report(p: PromptImportProgress) -> None:
     print(
         f"{p.folders} Ordner, {p.files} JSON-Dateien: {p.new} neu, {p.updated} geändert, "
         f"{p.unchanged} unverändert, {p.ignored} keine Prompts, {p.failed} Fehler\n"
-        f"{p.linked} Bilder mit Prompt, {p.unmatched} Prompts ohne Bild im Katalog",
+        f"{p.linked} Bilder mit Prompt, {p.unmatched} Prompts ohne Bild im Katalog, "
+        f"{p.dated} Bilder mit dem Prompt-Datum datiert",
         file=sys.stderr,
     )
     for error in p.errors:

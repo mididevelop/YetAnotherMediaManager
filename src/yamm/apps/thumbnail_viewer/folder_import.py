@@ -1,6 +1,7 @@
 """Add the images of a folder to the catalog (images that never were in Darktable).
 
-Size and capture date come from the file (EXIF ``DateTimeOriginal``), rating, color
+Size and capture date come from the file (EXIF ``DateTimeOriginal``, else the file's
+modification time until a prompt's creation date replaces it), rating, color
 labels, reject flag and tags from an XMP sidecar if one exists, so data exported by YAMM
 or another DAM tool comes back; prompt sidecars (``*.json``) next to the images are read
 and linked afterwards. Files already in the catalog are skipped, which makes a repeated
@@ -23,7 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.prompt_manager.importer import import_prompts
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
-from yamm.apps.thumbnail_viewer.models import SOURCE_USER, CatalogImage, CatalogImageTag
+from yamm.apps.thumbnail_viewer.models import (
+    SOURCE_USER,
+    TAKEN_EXIF,
+    TAKEN_FILE,
+    CatalogImage,
+    CatalogImageTag,
+)
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.shared.files import iter_images
@@ -60,6 +67,7 @@ class _FileMeta:
     width: int | None = None
     height: int | None = None
     taken_at: datetime | None = None
+    taken_source: str | None = None
     sidecar: XmpMetadata | None = None
     error: str | None = None
 
@@ -76,14 +84,25 @@ def _exif_date(img: Image.Image) -> datetime | None:
 
 
 def read_file_meta(path: Path) -> _FileMeta:
-    """Read size, capture date and sidecar metadata of one image (blocking)."""
+    """Read size, capture date and sidecar metadata of one image (blocking).
+
+    Without an EXIF date the file's modification time is used.
+    """
     try:
         with Image.open(path) as img:
             width, height = img.size
             taken = _exif_date(img)
+        source = TAKEN_EXIF
+        if taken is None:
+            taken, source = file_date(path), TAKEN_FILE
     except (UnidentifiedImageError, OSError) as exc:
         return _FileMeta(path, error=f"{type(exc).__name__}: {exc}")
-    return _FileMeta(path, width, height, taken, read_sidecar(path))
+    return _FileMeta(path, width, height, taken, source, read_sidecar(path))
+
+
+def file_date(path: Path) -> datetime:
+    """Return the modification time of ``path`` as local time (blocking)."""
+    return datetime.fromtimestamp(path.stat().st_mtime).replace(microsecond=0)
 
 
 def _valid_tags(tags: Sequence[str]) -> list[str]:
@@ -114,6 +133,7 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
                 "width": meta.width,
                 "height": meta.height,
                 "taken_at": meta.taken_at,
+                "taken_source": meta.taken_source,
                 "imported_at": now,
                 "rating": side.rating,
                 "rejected": side.rejected,

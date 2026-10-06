@@ -466,3 +466,16 @@ def test_remove_and_delete_images_with_their_sidecars(
         for file in folder.iterdir():
             file.unlink()
         folder.rmdir()
+
+
+def test_date_range_filter(app: Page) -> None:
+    # catalog images were taken on 2025-06-01, -02 and -03
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    app.get_by_label("Datum von").fill("2025-06-02")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    app.get_by_label("Datum bis").fill("2025-06-02")  # both days included
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
+    expect(app.get_by_title(re.compile(r"^Aufnahmedatum \(Darktable\)"))).to_have_count(1)
+    app.get_by_role("button", name="Filter zurücksetzen").click()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))

@@ -166,8 +166,8 @@ reject state, color labels, folder (optionally recursive) and date range.
 
 * **Katalog** – catalog folders and the tag tree (checkboxes, hierarchical counts,
   quick filter). The filter bar combines tags (AND/OR, incl. sub-tags), minimum stars,
-  color labels, rejected and missing images and sort order; filters are remembered per
-  browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
+  color labels, a date range (von–bis, both days included), rejected and missing images
+  and sort order; filters are remembered per browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
   so their folders need not be listed under `<Media> Root`.
 * **Ordner** – read-only file system browsing below `<Media> Root` (tiles and full-size
   view). Rating, color labels, reject, tags, upscaling, similar images and prompts work
@@ -235,6 +235,14 @@ belongs to the catalog image whose name without extension equals `meta.id` / `fi
   view shows prompt, negative prompt and parameters with copy buttons.
 * Tables: `prompts` (one row per sidecar, raw JSON kept, generated `tsvector` with a GIN
   index), `prompt_images` (image → prompt), `prompt_favorites`.
+
+**Dates.** Every image gets a date, best source first: the capture date from EXIF or
+Darktable, else the creation date of its prompt (converted to local time), else the
+file's modification time. A better source replaces a worse one (a prompt date replaces
+a file time, never an EXIF date); `catalog_images.taken_source` records the origin and
+the tile's date tooltip shows it. Folder imports, prompt imports and the maintenance job
+(for images still without a date) apply this, so sorting by date and the date filter
+work for generated images too.
 
 ### Missing files and thumbnail pre-generation
 

@@ -54,6 +54,8 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
     filters.promptHash !== null ||
     filters.hasPrompt !== "any" ||
     filters.paths.length > 0 ||
+    filters.takenFrom !== "" ||
+    filters.takenTo !== "" ||
     filters.similarTo !== null;
 
   return (
@@ -120,6 +122,26 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
             </option>
           ))}
         </select>
+
+        <span className="flex items-center gap-1 text-xs text-neutral-400" role="group" aria-label="Datum">
+          <input
+            type="date"
+            value={filters.takenFrom}
+            max={filters.takenTo || undefined}
+            onChange={(e) => onChange({ takenFrom: e.target.value })}
+            aria-label="Datum von"
+            className={`rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs [color-scheme:dark] ${filters.takenFrom ? "border-sky-600" : "border-neutral-700"}`}
+          />
+          –
+          <input
+            type="date"
+            value={filters.takenTo}
+            min={filters.takenFrom || undefined}
+            onChange={(e) => onChange({ takenTo: e.target.value })}
+            aria-label="Datum bis"
+            className={`rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs [color-scheme:dark] ${filters.takenTo ? "border-sky-600" : "border-neutral-700"}`}
+          />
+        </span>
 
         <input
           value={prompt}

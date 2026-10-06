@@ -61,7 +61,8 @@ export function MaintenanceButton({ refreshKey, onChanged }: Props) {
       (job.newly_missing ? ` (${fmt(job.newly_missing)} neu)` : "") +
       (job.found_again ? ` · ${fmt(job.found_again)} wieder da` : "") +
       ` · ${fmt(job.thumbnails_created)} Vorschaubilder erzeugt` +
-      (job.thumbnail_errors ? ` · ${fmt(job.thumbnail_errors)} nicht lesbar` : "");
+      (job.thumbnail_errors ? ` · ${fmt(job.thumbnail_errors)} nicht lesbar` : "") +
+      (job.dated ? ` · ${fmt(job.dated)} mit Dateidatum datiert` : "");
 
   return (
     <div className="relative flex flex-col items-end text-xs">

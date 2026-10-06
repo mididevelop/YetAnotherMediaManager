@@ -150,6 +150,7 @@ def _image_out(
         width=image.width,
         height=image.height,
         taken_at=image.taken_at,
+        taken_source=image.taken_source,
         rating=image.rating,
         rejected=image.rejected,
         color_labels=list(image.color_labels),

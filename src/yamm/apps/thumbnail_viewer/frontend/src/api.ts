@@ -23,6 +23,21 @@ import type {
   UpscaleOptions,
 } from "./types";
 
+/** Start of the day after `day` (`YYYY-MM-DD`): the exclusive end of a date range. */
+function dayAfter(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  return `${next.toISOString().slice(0, 10)}T00:00:00`;
+}
+
+/** Date range as `taken_from` (inclusive) / `taken_to` (exclusive) local times. */
+function dateRange(filters: Filters): { taken_from: string | null; taken_to: string | null } {
+  return {
+    taken_from: filters.takenFrom ? `${filters.takenFrom}T00:00:00` : null,
+    taken_to: filters.takenTo ? dayAfter(filters.takenTo) : null,
+  };
+}
+
 /** The filter in the shape of the API's `FilterIn`. */
 function filterBody(filters: Filters) {
   return {
@@ -39,6 +54,7 @@ function filterBody(filters: Filters) {
     prompt_hash: filters.promptHash,
     has_prompt: filters.hasPrompt === "any" ? null : filters.hasPrompt === "yes",
     paths: filters.paths,
+    ...dateRange(filters),
   };
 }
 
@@ -61,6 +77,9 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   if (filters.promptHash) params.set("prompt_hash", filters.promptHash);
   if (filters.hasPrompt !== "any") params.set("has_prompt", String(filters.hasPrompt === "yes"));
   filters.paths.forEach((p) => params.append("paths", p));
+  const range = dateRange(filters);
+  if (range.taken_from) params.set("taken_from", range.taken_from);
+  if (range.taken_to) params.set("taken_to", range.taken_to);
   params.set("offset", String(offset));
   params.set("limit", String(limit));
   return params.toString();

@@ -23,6 +23,7 @@ from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.hierarchy import rebuild_hierarchy
 from yamm.apps.thumbnail_viewer.models import (
     SOURCE_DARKTABLE,
+    TAKEN_DARKTABLE,
     CatalogImage,
     CatalogImageTag,
     CatalogRemoved,
@@ -80,6 +81,7 @@ def image_row(img: DtImage) -> dict[str, object]:
         "width": img.width,
         "height": img.height,
         "taken_at": img.taken_at,
+        "taken_source": TAKEN_DARKTABLE if img.taken_at else None,
         "imported_at": img.imported_at,
         "changed_at": img.changed_at,
         "rating": img.rating,

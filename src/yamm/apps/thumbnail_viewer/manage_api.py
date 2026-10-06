@@ -54,6 +54,7 @@ MAINTENANCE_COUNTERS = (
     "found_again",
     "thumbnails_created",
     "thumbnail_errors",
+    "dated",
     "seconds",
 )
 
@@ -104,6 +105,8 @@ def to_filter(f: FilterIn) -> ImageFilter:
         color_labels=tuple(f.colors),
         folder=f.folder,
         recursive=f.recursive,
+        taken_from=f.taken_from,
+        taken_to=f.taken_to,
         missing=MissingMode(f.missing),
         prompt_text=f.prompt,
         prompt_hash=f.prompt_hash,

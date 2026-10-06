@@ -3,8 +3,10 @@
 A folder is handled as a unit: its ``*.json`` files are parsed (unchanged files, by
 content hash, are skipped), stored in ``prompts`` and then every catalog image of the
 folder is linked to the prompt whose key is the image name without extension
-(``meta.id`` / ``filename`` first, the sidecar's own file name second). The files are
-only read; repeated imports are cheap and favorites are kept.
+(``meta.id`` / ``filename`` first, the sidecar's own file name second). A linked image
+without a capture date of its own (none, or only the file's modification time) takes
+the prompt's creation date. The files are only read; repeated imports are cheap and
+favorites are kept.
 """
 
 import asyncio
@@ -15,10 +17,11 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import DateTime, Integer, column, delete, or_, select, update, values
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -31,7 +34,7 @@ from yamm.apps.prompt_manager.parser import (
     load_prompt_file,
     sidecar_key,
 )
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import TAKEN_PROMPT, TAKEN_REPLACEABLE, CatalogImage
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -56,6 +59,8 @@ class PromptImportProgress:
     linked: int = 0
     #: prompts of the handled folders without a catalog image
     unmatched: int = 0
+    #: images whose date was set from their prompt's creation date
+    dated: int = 0
     seconds: float = 0.0
     current: str | None = None
     errors: list[str] = field(default_factory=list)
@@ -173,11 +178,12 @@ def _stem(filename: str) -> str:
     return Path(filename).stem.casefold()
 
 
-async def link_folder(session: AsyncSession, folder: Path) -> tuple[int, int]:
-    """Link the catalog images of ``folder`` to its prompts; return (linked, unmatched).
+async def link_folder(session: AsyncSession, folder: Path) -> tuple[int, int, int]:
+    """Link the catalog images of ``folder`` to its prompts.
 
     Keys from the file content win over keys derived from the sidecar's file name; an
-    image gets at most one prompt (the oldest matching one).
+    image gets at most one prompt (the oldest matching one). Returns (linked images,
+    prompts without image, images dated from their prompt).
     """
     images = (
         await session.execute(
@@ -186,7 +192,7 @@ async def link_folder(session: AsyncSession, folder: Path) -> tuple[int, int]:
     ).all()
     prompts = (
         await session.execute(
-            select(Prompt.id, Prompt.key, Prompt.source_path)
+            select(Prompt.id, Prompt.key, Prompt.source_path, Prompt.generated_at)
             .where(Prompt.folder == str(folder))
             .order_by(Prompt.id)
         )
@@ -198,8 +204,8 @@ async def link_folder(session: AsyncSession, folder: Path) -> tuple[int, int]:
     links: dict[int, int] = {}
     used: set[int] = set()
     for keys in (
-        [(pid, key.casefold()) for pid, key, _ in prompts],
-        [(pid, sidecar_key(Path(path)).casefold()) for pid, _, path in prompts],
+        [(pid, key.casefold()) for pid, key, _, _ in prompts],
+        [(pid, sidecar_key(Path(path)).casefold()) for pid, _, path, _ in prompts],
     ):
         for prompt_id, key in keys:
             for image_id in by_stem.get(key, []):
@@ -215,7 +221,42 @@ async def link_folder(session: AsyncSession, folder: Path) -> tuple[int, int]:
             insert(PromptImage),
             [{"image_id": i, "prompt_id": p} for i, p in links.items()],
         )
-    return len(links), len(prompts) - len(used)
+    created = {pid: date for pid, _, _, date in prompts if date is not None}
+    dated = await _date_from_prompts(
+        session, {i: created[p] for i, p in links.items() if p in created}
+    )
+    return len(links), len(prompts) - len(used), dated
+
+
+async def _date_from_prompts(session: AsyncSession, dates: dict[int, datetime]) -> int:
+    """Set ``taken_at`` of images without a better date to their prompt's creation date.
+
+    Catalog dates are local times without zone, like EXIF dates; the prompt dates (UTC)
+    are converted to the local zone.
+    """
+    if not dates:
+        return 0
+    table = CatalogImage.__table__
+    rows = [(i, d.astimezone().replace(tzinfo=None)) for i, d in dates.items()]
+    changed = 0
+    for start in range(0, len(rows), 5000):
+        data = values(
+            column("image_id", Integer), column("taken", DateTime), name="prompt_dates"
+        ).data(rows[start : start + 5000])
+        result = await session.execute(
+            update(table)
+            .where(
+                table.c.id == data.c.image_id,
+                or_(
+                    table.c.taken_source.is_(None),
+                    *(table.c.taken_source == s for s in (*TAKEN_REPLACEABLE, TAKEN_PROMPT)),
+                ),
+                table.c.taken_at.is_distinct_from(data.c.taken),
+            )
+            .values(taken_at=data.c.taken, taken_source=TAKEN_PROMPT)
+        )
+        changed += result.rowcount or 0
+    return changed
 
 
 async def catalog_folders(session: AsyncSession) -> list[Path]:
@@ -258,7 +299,7 @@ async def import_prompts(
                     progress.new += new
                     progress.updated += updated
                     progress.unchanged += same
-                linked, unmatched = await link_folder(session, folder)
+                linked, unmatched, dated = await link_folder(session, folder)
                 await session.commit()
             progress.files += len(sidecars)
             for sidecar in sidecars:
@@ -267,6 +308,7 @@ async def import_prompts(
                 progress.ignored += sidecar.ignored
             progress.linked += linked
             progress.unmatched += unmatched
+            progress.dated += dated
             progress.folders_done += 1
             progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None

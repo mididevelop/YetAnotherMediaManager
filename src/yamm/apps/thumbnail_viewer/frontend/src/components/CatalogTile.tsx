@@ -19,6 +19,14 @@ interface Props {
 const rateTitle = (n: number, active: boolean) => (active ? "Bewertung entfernen" : `${n} Sterne vergeben`);
 
 const dateFormat = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
+const dateTimeFormat = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short" });
+
+const DATE_SOURCES: Record<string, string> = {
+  exif: "Aufnahmedatum (EXIF)",
+  darktable: "Aufnahmedatum (Darktable)",
+  prompt: "Erstellt (Prompt-Datei)",
+  file: "Dateidatum (geändert)",
+};
 
 export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, onRemoveTag, onRate }: Props) {
   return (
@@ -102,7 +110,14 @@ export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, on
           <span className="truncate" title={image.filename}>
             {image.filename}
           </span>
-          {image.taken_at && <span className="shrink-0">{dateFormat.format(new Date(image.taken_at))}</span>}
+          {image.taken_at && (
+            <span
+              className="shrink-0"
+              title={`${DATE_SOURCES[image.taken_source ?? ""] ?? "Datum"}: ${dateTimeFormat.format(new Date(image.taken_at))}`}
+            >
+              {dateFormat.format(new Date(image.taken_at))}
+            </span>
+          )}
         </div>
         {image.tags.length > 0 && (
           <div className="flex flex-wrap gap-1">

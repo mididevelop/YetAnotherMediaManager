@@ -30,6 +30,8 @@ class CatalogImageOut(BaseModel):
     width: int | None
     height: int | None
     taken_at: datetime | None
+    #: origin of ``taken_at``: exif, darktable, prompt or file (modification time)
+    taken_source: str | None = None
     rating: int
     rejected: bool
     color_labels: list[int]
@@ -227,6 +229,7 @@ class MaintenanceJobOut(BaseModel):
     found_again: int
     thumbnails_created: int
     thumbnail_errors: int
+    dated: int = 0
     seconds: float
 
 
@@ -280,6 +283,9 @@ class FilterIn(BaseModel):
     colors: list[int] = Field(default_factory=list)
     folder: str | None = None
     recursive: bool = False
+    #: capture date range: ``taken_from`` inclusive, ``taken_to`` exclusive
+    taken_from: datetime | None = None
+    taken_to: datetime | None = None
     missing: Literal["hide", "show", "only"] = "hide"
     prompt: str | None = None
     prompt_hash: str | None = None

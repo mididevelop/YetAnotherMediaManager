@@ -114,7 +114,7 @@ def _float(value: Any) -> float | None:
 
 
 def _epoch_ms(value: Any) -> datetime | None:
-    if (ms := _int(value)) is None:
+    if (ms := _int(value)) is None or ms <= 0:  # 0: no date recorded
         return None
     try:
         return datetime.fromtimestamp(ms / 1000, UTC)
