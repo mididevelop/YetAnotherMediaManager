@@ -104,10 +104,11 @@ uv run yamm-upscale ordner/ -r -s 2 -n remacri-4x   # folder incl. sub-folders
 uv run yamm-upscale ordner/ --dry-run           # only print the commands
 ```
 
-In the thumbnail viewer select images (☐ / Ctrl+click), pick model and factor in the
-bottom bar and click "Hochskalieren". Jobs queue up and run one image at a time; the
-header shows progress, the list per file and "Ergebnisse ansehen" opens `OutputDir` in
-the folder view.
+In the thumbnail viewer's catalog select images (☐ / Ctrl+click), pick model and factor
+in the bottom bar and click "Hochskalieren" (catalog images only, not in the folder
+view). Jobs queue up and run one image at a time; the header shows progress, the list
+per file and "Ergebnisse ansehen" opens `OutputDir` in the (read-only) folder view; add
+it to the catalog to rate or tag the results.
 
 ## Frontends
 
@@ -168,11 +169,13 @@ reject state, color labels, folder (optionally recursive) and date range.
   color labels, rejected and missing images and sort order; filters are remembered per
   browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
   so their folders need not be listed under `<Media> Root`.
-* **Ordner** – file system browsing below `<Media> Root`; "In Katalog aufnehmen" adds a
-  folder (optionally with sub-folders) to the catalog: size and capture date (EXIF) from
-  the file, rating, color labels, reject and tags from an XMP sidecar if present (so a
-  YAMM export or another DAM tool's data comes back), plus the prompt sidecars next to
-  the images (see *Prompts*). Known files are skipped.
+* **Ordner** – read-only file system browsing below `<Media> Root` (tiles and full-size
+  view). Rating, color labels, reject, tags, upscaling, similar images and prompts work
+  on catalog images only: "In Katalog aufnehmen" adds a folder (optionally with
+  sub-folders) to the catalog first: size and capture date (EXIF) from the file, rating,
+  color labels, reject and tags from an XMP sidecar if present (so a YAMM export or
+  another DAM tool's data comes back), plus the prompt sidecars next to the images (see
+  *Prompts*). Known files are skipped.
 * **Prompts** – search the prompts, see below.
 
 **Editing.** All tags and metadata are editable, imported or not. "+ Tag" in the tag

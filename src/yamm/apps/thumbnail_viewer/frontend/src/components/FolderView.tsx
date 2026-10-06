@@ -17,7 +17,10 @@ interface Props {
   onImported: (job: CatalogJob) => void;
 }
 
-/** Plain file system view of one folder (shared media API). */
+/**
+ * Read-only file system view of one folder (shared media API). Editing, upscaling and
+ * the other catalog features need the folder in the catalog ("In Katalog aufnehmen").
+ */
 export function FolderView({ folder, tileSize, onImported }: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +51,10 @@ export function FolderView({ folder, tileSize, onImported }: Props) {
           <span className="font-mono">{folder}</span>
           {images && ` · ${images.length} Bilder · ${formatBytes(totalBytes)}`}
         </p>
-        <span className="ml-auto">
+        <span className="ml-auto flex items-center gap-3">
+          <span className="text-xs text-neutral-500">
+            Nur Ansicht – Bewerten, Taggen und Hochskalieren im Katalog
+          </span>
           <FolderImport folder={folder} onImported={onImported} />
         </span>
       </div>
