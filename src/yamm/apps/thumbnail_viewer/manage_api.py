@@ -104,6 +104,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         prompt_text=f.prompt,
         prompt_hash=f.prompt_hash,
         has_prompt=f.has_prompt,
+        paths=tuple(f.paths),
     )
 
 

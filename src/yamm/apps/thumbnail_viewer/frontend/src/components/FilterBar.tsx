@@ -52,7 +52,9 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
     filters.missing !== "hide" ||
     filters.prompt.trim() !== "" ||
     filters.promptHash !== null ||
-    filters.hasPrompt !== "any";
+    filters.hasPrompt !== "any" ||
+    filters.paths.length > 0 ||
+    filters.similarTo !== null;
 
   return (
     <div className="flex flex-col gap-2">
@@ -159,8 +161,45 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
         )}
       </div>
 
-      {(filters.tags.length > 0 || filters.folder || filters.promptHash) && (
+      {(filters.tags.length > 0 || filters.folder || filters.promptHash || filters.paths.length > 0 || filters.similarTo) && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {filters.similarTo && (
+            <>
+              <button
+                type="button"
+                onClick={() => onChange({ similarTo: null })}
+                className="rounded-full bg-emerald-800/70 px-2 py-0.5 text-emerald-50 hover:bg-emerald-700"
+                title="Ähnlichkeitssuche beenden"
+              >
+                ≈ Ähnlich zu {filters.similarTo.name} ✕
+              </button>
+              <label className="flex items-center gap-1.5 text-neutral-400">
+                Ähnlichkeit ab
+                <input
+                  type="range"
+                  min={0.02}
+                  max={0.5}
+                  step={0.01}
+                  // the slider shows similarity: right = stricter (smaller distance)
+                  value={0.52 - filters.maxDistance}
+                  onChange={(e) => onChange({ maxDistance: Number((0.52 - Number(e.target.value)).toFixed(2)) })}
+                  aria-label="Mindest-Ähnlichkeit"
+                  className="w-28 accent-emerald-500"
+                />
+                <span className="w-9 font-mono text-neutral-300">{Math.round((1 - filters.maxDistance) * 100)} %</span>
+              </label>
+            </>
+          )}
+          {filters.paths.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onChange({ paths: [] })}
+              className="rounded-full bg-amber-800/60 px-2 py-0.5 text-amber-50 hover:bg-amber-700"
+              title={filters.paths.join("\n")}
+            >
+              Aus Duplicate Viewer ({filters.paths.length}) ✕
+            </button>
+          )}
           {filters.promptHash && (
             <button
               type="button"

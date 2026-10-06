@@ -4,19 +4,20 @@ import re
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import quote_plus, urljoin
 
 import pytest
 from fastapi import FastAPI
 from PIL import Image
 from playwright.sync_api import Locator, Page, expect
-from sqlalchemy import text
+from sqlalchemy import delete, insert, text
 
 from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
 from tests.fakes import write_fake_upscayl
 from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
+from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM, ImageEmbedding
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -358,3 +359,69 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
     finally:
         for sidecar in sidecars:
             sidecar.unlink()
+
+
+async def _set_embeddings(db: DatabaseSettings, vectors: dict[Path, list[float] | None]) -> None:
+    engine = create_engine(db)
+    try:
+        async with create_session_factory(engine)() as session, session.begin():
+            paths = [str(p) for p in vectors]
+            await session.execute(delete(ImageEmbedding).where(ImageEmbedding.file_path.in_(paths)))
+            rows = [
+                {"file_path": str(p), "embedding": v, "model_name": "resnet50"}
+                for p, v in vectors.items()
+                if v is not None
+            ]
+            if rows:
+                await session.execute(insert(ImageEmbedding), rows)
+    finally:
+        await engine.dispose()
+
+
+def _unit(x: float, y: float) -> list[float]:
+    v = [0.0] * EMBEDDING_DIM
+    v[0], v[1] = x, y
+    return v
+
+
+def test_similar_images_and_links_to_the_duplicate_viewer(
+    app: Page, server: LiveServer, media_root: Path, e2e_database: DatabaseSettings
+) -> None:
+    beach1, beach2, city = (media_root / rel for rel in FILES)
+    # beach2 close to beach1 (distance ≈ 0.04), city not analysed yet
+    vectors = {beach1: _unit(1, 0), beach2: _unit(0.96, 0.28), city: None}
+    run_async(_set_embeddings(e2e_database, vectors))
+    try:
+        app.get_by_role("img", name="beach1.png").click()
+        app.get_by_role("button", name="≈ Ähnliche Bilder").click()
+        expect(app.get_by_role("button", name="≈ Ähnlich zu beach1.png ✕")).to_be_visible()
+        expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+        expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
+        expect(app.get_by_text("≈ 96 %")).to_be_visible()
+
+        # a stricter threshold leaves nothing
+        app.get_by_label("Mindest-Ähnlichkeit").fill("0.5")
+        expect(app.get_by_text("Keine ähnlichen Bilder")).to_be_visible()
+        app.get_by_role("button", name="≈ Ähnlich zu beach1.png ✕").click()
+        expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+        # not analysed: hint with a link that presets the scan in the duplicate viewer
+        app.get_by_role("checkbox", name="city.png auswählen").click()
+        app.get_by_role("button", name="≈ Ähnliche", exact=True).click()
+        expect(app.get_by_role("status")).to_contain_text("wurde noch nicht analysiert")
+        scan = app.get_by_role("link", name="Im Duplicate Viewer scannen ↗")
+        expect(scan).to_have_attribute(
+            "href", f"http://127.0.0.1:8002/?catalog_folder={quote_plus(str(city.parent))}"
+        )
+        app.get_by_role("button", name="≈ Ähnlich zu city.png ✕").click()
+        expect(app.get_by_role("link", name="⧉ Duplikate prüfen")).to_have_attribute(
+            "href", "http://127.0.0.1:8002/?"
+        )
+
+        # a duplicate group opened from the duplicate viewer
+        app.goto(f"{server.url}?path={quote_plus(str(beach2))}&path={quote_plus(str(city))}")
+        expect(app.get_by_role("button", name="Aus Duplicate Viewer (2) ✕")).to_be_visible()
+        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+        assert "?" not in app.url
+    finally:
+        run_async(_set_embeddings(e2e_database, dict.fromkeys(vectors)))

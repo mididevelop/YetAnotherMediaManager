@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DirectoryPicker, fileItems, formatBytes, Lightbox, SidebarLayout, type FileInfo } from "@yamm/ui";
-import { api, type ScanSource } from "./api";
+import { api, catalogUrl, scopeFromUrl, type ScanSource } from "./api";
 import { CatalogPicker } from "./components/CatalogPicker";
 import { ImageTile } from "./components/ImageTile";
 import { JobBanner } from "./components/JobBanner";
 import { ScanForm } from "./components/ScanForm";
 import { SimilarPanel } from "./components/SimilarPanel";
-import type { CatalogScope, Job, ScanResult, Stats } from "./types";
+import type { AppLink, CatalogScope, Job, ScanResult, Stats } from "./types";
 
 const POLL_MS = 1500;
 const FOLDER_KEY = "yamm.duplicates.folder";
@@ -49,10 +49,17 @@ function describeScope(scope: CatalogScope): string {
 const tabClass = (active: boolean) =>
   `flex-1 py-2.5 text-sm font-medium ${active ? "border-b-2 border-sky-500 text-white" : "text-neutral-400 hover:text-neutral-200"}`;
 
+// a link from the thumbnail viewer presets the catalog tab (read once, then removed)
+const linkedScope = scopeFromUrl(window.location.search);
+if (linkedScope) window.history.replaceState(null, "", window.location.pathname);
+
 export default function App() {
   const [folder, setFolder] = useState<string | null>(() => load(FOLDER_KEY));
-  const [mode, setMode] = useState<Mode>(() => (load(MODE_KEY) === "catalog" ? "catalog" : "folders"));
-  const [scope, setScope] = useState<CatalogScope>(loadScope);
+  const [mode, setMode] = useState<Mode>(() =>
+    linkedScope || load(MODE_KEY) === "catalog" ? "catalog" : "folders",
+  );
+  const [scope, setScope] = useState<CatalogScope>(() => linkedScope ?? loadScope());
+  const [thumbnailViewer, setThumbnailViewer] = useState<AppLink | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -70,6 +77,10 @@ export default function App() {
   // Restore the latest job (and its result) after a page reload.
   useEffect(() => {
     refreshStats();
+    api
+      .links()
+      .then((links) => setThumbnailViewer(links.thumbnail_viewer))
+      .catch(() => undefined);
     api
       .jobs()
       .then((jobs) => {
@@ -265,8 +276,19 @@ export default function App() {
         )}
         {result?.groups.map((group, g) => (
           <section key={group[0].path} className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-4">
-            <h2 className="mb-3 text-sm text-neutral-400">
+            <h2 className="mb-3 flex items-center gap-3 text-sm text-neutral-400">
               Gruppe {g + 1} · {group.length} Bilder
+              {thumbnailViewer && (
+                <a
+                  href={catalogUrl(thumbnailViewer, group.map((f) => f.path))}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-sky-400 hover:text-sky-300"
+                  title="Im Thumbnail Viewer bewerten, taggen oder ablehnen"
+                >
+                  Im Katalog zeigen ↗
+                </a>
+              )}
             </h2>
             <div className="flex flex-wrap gap-3">
               {group.map((file, i) => (

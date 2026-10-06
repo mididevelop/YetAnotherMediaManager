@@ -57,3 +57,9 @@ export interface TrashResult {
   moved: Record<string, string>;
   failed: Record<string, string>;
 }
+
+/** Another YAMM app: explicit `url` or `port` on the current host. */
+export interface AppLink {
+  port: number;
+  url: string | null;
+}

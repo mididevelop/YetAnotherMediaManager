@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from yamm.apps.upscaler.batch import ItemStatus
 from yamm.shared.jobs import JobStatus
+from yamm.shared.links import AppLinkOut
 
 
 class UpscaleOut(BaseModel):
@@ -43,6 +44,8 @@ class CatalogImageOut(BaseModel):
     source_path: str = ""
     #: prompt the image was generated with (details via ``/api/prompts/{id}``)
     prompt_id: int | None = None
+    #: cosine distance to the source image (only in similarity results)
+    distance: float | None = None
 
 
 class ImagePageOut(BaseModel):
@@ -51,6 +54,22 @@ class ImagePageOut(BaseModel):
     total: int
     offset: int
     images: list[CatalogImageOut]
+
+
+class SimilarPageOut(BaseModel):
+    """Catalog images visually similar to ``source``, nearest first."""
+
+    source: CatalogImageOut
+    #: false: the source has no stored embedding yet (scan it in the duplicate viewer)
+    indexed: bool
+    max_distance: float
+    images: list[CatalogImageOut]
+
+
+class LinksOut(BaseModel):
+    """Other YAMM apps the UI links to."""
+
+    duplicate_viewer: AppLinkOut
 
 
 class TagOut(BaseModel):
@@ -240,6 +259,7 @@ class FilterIn(BaseModel):
     prompt: str | None = None
     prompt_hash: str | None = None
     has_prompt: bool | None = None
+    paths: list[str] = Field(default_factory=list)
 
 
 class ExportRequest(BaseModel):

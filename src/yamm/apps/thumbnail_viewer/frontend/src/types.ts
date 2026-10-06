@@ -20,6 +20,23 @@ export interface CatalogImage {
   source_path: string;
   /** Prompt the image was generated with (details via `promptApi.get`). */
   prompt_id: number | null;
+  /** Cosine distance to the source image (similarity results only). */
+  distance?: number | null;
+}
+
+/** Catalog images similar to `source`, nearest first. */
+export interface SimilarPage {
+  source: CatalogImage;
+  /** False: the source has not been analysed by a duplicate scan yet. */
+  indexed: boolean;
+  max_distance: number;
+  images: CatalogImage[];
+}
+
+/** Another YAMM app: explicit `url` or `port` on the current host. */
+export interface AppLink {
+  port: number;
+  url: string | null;
 }
 
 export interface Upscale {
@@ -172,7 +189,15 @@ export interface Filters {
   /** Start of that prompt text, shown in the filter chip. */
   promptLabel: string | null;
   hasPrompt: PromptPresence;
+  /** Only these files (a duplicate group opened from the duplicate viewer). */
+  paths: string[];
+  /** Show images visually similar to this one instead of filtering. */
+  similarTo: { id: number; name: string; folder: string } | null;
+  /** Maximum cosine distance for `similarTo`. */
+  maxDistance: number;
 }
+
+export const DEFAULT_MAX_DISTANCE = 0.15;
 
 export type PromptPresence = "any" | "yes" | "no";
 
@@ -249,4 +274,7 @@ export const DEFAULT_FILTERS: Filters = {
   promptHash: null,
   promptLabel: null,
   hasPrompt: "any",
+  paths: [],
+  similarTo: null,
+  maxDistance: DEFAULT_MAX_DISTANCE,
 };

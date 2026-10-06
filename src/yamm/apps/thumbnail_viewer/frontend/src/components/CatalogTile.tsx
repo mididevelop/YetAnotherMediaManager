@@ -65,6 +65,15 @@ export function CatalogTile({ image, size, selected, onSelect, onOpen, onTag, on
           ⤢ {image.upscales[0].scale}×{image.upscales.length > 1 ? ` +${image.upscales.length - 1}` : ""}
         </a>
       )}
+      {image.distance != null && (
+        <span
+          className="absolute right-2 rounded-md bg-emerald-800/90 px-1.5 py-0.5 text-xs font-medium text-white"
+          style={{ top: size - 30 }} // bottom edge of the image area
+          title={`Kosinus-Abstand ${image.distance.toFixed(4)}`}
+        >
+          ≈ {Math.round((1 - image.distance) * 100)} %
+        </span>
+      )}
       <label
         className={`absolute top-2 left-2 flex cursor-pointer items-center rounded-md bg-black/70 p-1.5 ${selected ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
         onClick={(e) => {

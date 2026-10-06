@@ -115,6 +115,9 @@ def test_scan_catalog_selection_and_trash_marks_missing(
     summary = page.get_by_text(re.compile(r"1 Gruppen · 2 Dateien · 2 Bilder gescannt"))
     expect(summary).to_be_visible(timeout=30_000)
     expect(page.get_by_text("(2 neu analysiert)")).to_be_visible()
+    # the group opens in the thumbnail viewer's catalog (default port 8001 on this host)
+    link = page.get_by_role("link", name="Im Katalog zeigen ↗")
+    expect(link).to_have_attribute("href", re.compile(r"^http://127\.0\.0\.1:8001/\?path=.+&path="))
 
     page.get_by_role("button", name="Alle außer bester markieren").click()
     page.once("dialog", lambda dialog: dialog.accept())
@@ -135,3 +138,12 @@ async def _missing_names(db: DatabaseSettings) -> list[str]:
             return sorted(rows.scalars())
     finally:
         await engine.dispose()
+
+
+def test_link_from_the_thumbnail_viewer_presets_the_catalog_scope(
+    page: Page, server: LiveServer, media_root: Path
+) -> None:
+    page.goto(f"{server.url}?catalog_folder={media_root}&tag=Farben&match=any")
+    expect(page.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_text(f"Katalog: {media_root} · Tags: Farben")).to_be_visible()
+    assert "?" not in page.url  # parameters are consumed

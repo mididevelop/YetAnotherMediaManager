@@ -242,6 +242,21 @@ The duplicate viewer's **Katalog** tab scans a Darktable folder (or all) and/or 
 scans are reused; only new or changed files are analysed. Catalog files can be viewed
 and trashed even outside `<Media> Root`; trashed files are flagged missing at once.
 
+### Similar images and links between the viewers
+
+* **"≈ Ähnliche Bilder"** (full-size view, or "≈ Ähnliche" in the bottom bar with one
+  image selected) shows the visually similar catalog images, nearest first with their
+  similarity on the tile; the slider next to the "≈ Ähnlich zu …" chip sets the threshold
+  (default 85 %). The thumbnail viewer only reads the embeddings stored by duplicate
+  scans (SQL cosine distance, no ML libraries): an image not analysed yet shows a link
+  that opens the duplicate viewer with its folder preset.
+* **"⧉ Duplikate prüfen"** in the header opens the duplicate viewer's *Katalog* tab with
+  the current folder and tags preset (`?catalog_folder=…&tag=…`).
+* **"Im Katalog zeigen ↗"** on a duplicate group opens exactly these files in the
+  thumbnail viewer (`?path=…`) to rate, tag or reject them.
+* The apps find each other via the other app's `Port` on the current host name;
+  `<ThumbnailViewer> DuplicateViewerUrl` / `<DuplicateViewer> ThumbnailViewerUrl` override it.
+
 ### Background jobs
 
 Imports (images and prompts), catalog checks, XMP exports, upscaling and duplicate scans

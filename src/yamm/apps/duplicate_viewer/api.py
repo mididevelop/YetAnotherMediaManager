@@ -51,6 +51,7 @@ from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.database import create_engine, create_session_factory, session_scope
 from yamm.shared.job_store import SqlJobStore
 from yamm.shared.jobs import Job, JobRunner, Work
+from yamm.shared.links import AppLinkOut
 from yamm.shared.logging import configure_logging
 from yamm.shared.media import file_info, move_to_trash
 from yamm.shared.media_api import FileOut, MediaSettings, allowed_path, create_media_router
@@ -217,6 +218,12 @@ api = APIRouter(prefix="/api")
 async def health() -> dict[str, str]:
     """Liveness probe."""
     return {"status": "ok"}
+
+
+@api.get("/links")
+async def links(state: StateDep) -> dict[str, AppLinkOut]:
+    """Return where the other YAMM apps are reachable (for links in the UI)."""
+    return {"thumbnail_viewer": AppLinkOut.of(state.settings.thumbnail_viewer)}
 
 
 @api.get("/stats")

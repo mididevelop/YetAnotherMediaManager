@@ -24,6 +24,7 @@ from PIL import UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.duplicate_viewer.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
 from yamm.apps.prompt_manager.api import create_router as create_prompt_router
 from yamm.apps.prompt_manager.queries import prompt_ids_of_images
 from yamm.apps.thumbnail_viewer import manage_api
@@ -53,6 +54,8 @@ from yamm.apps.thumbnail_viewer.schemas import (
     FolderOut,
     ImagePageOut,
     ImageTagsOut,
+    LinksOut,
+    SimilarPageOut,
     TagCreate,
     TaggingRequest,
     TaggingResultOut,
@@ -88,6 +91,7 @@ from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
 from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.jobs import Job, Work
+from yamm.shared.links import AppLinkOut
 from yamm.shared.logging import configure_logging
 from yamm.shared.media_api import allowed_path, create_media_router
 from yamm.shared.thumbnails import get_thumbnail
@@ -105,6 +109,12 @@ catalog = APIRouter(prefix="/api/catalog", tags=["catalog"])
 async def health() -> dict[str, str]:
     """Liveness probe."""
     return {"status": "ok"}
+
+
+@api.get("/links")
+async def links(state: StateDep) -> LinksOut:
+    """Return where the other YAMM apps are reachable (for links in the UI)."""
+    return LinksOut(duplicate_viewer=AppLinkOut.of(state.settings.duplicate_viewer))
 
 
 def _upscale_out(result: UpscaleResult) -> UpscaleOut:
@@ -169,6 +179,7 @@ async def images(
     prompt: str | None = None,
     prompt_hash: str | None = None,
     has_prompt: bool | None = None,
+    paths: Annotated[list[str], Query()] = [],  # noqa: B006
     order: SortOrder = SortOrder.TAKEN_DESC,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -192,6 +203,7 @@ async def images(
         prompt_text=prompt,
         prompt_hash=prompt_hash,
         has_prompt=has_prompt,
+        paths=tuple(paths),
     )
     result = await search_images(session, image_filter, order=order, limit=limit, offset=offset)
     upscales = await _upscales_by_image(session, result.images)
@@ -312,6 +324,40 @@ async def _catalog_file(session: AsyncSession, image_id: int) -> Path:
     if not await asyncio.to_thread(path.is_file):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"file missing: {path}")
     return path
+
+
+@catalog.get("/images/{image_id}/similar")
+async def similar_images(
+    image_id: int,
+    session: SessionDep,
+    max_distance: Annotated[float, Query(ge=0.0, le=1.0)] = DEFAULT_SIMILAR_DISTANCE,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+) -> SimilarPageOut:
+    """Return visually similar catalog images (stored CNN embeddings, cosine distance).
+
+    ``indexed`` is false while the image has not been analysed by a duplicate scan.
+    """
+    found = await similar_catalog_images(session, image_id, max_distance=max_distance, limit=limit)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown image")
+    images = [found.source, *(image for image, _ in found.matches)]
+    tags = await tags_of_images(session, [i.id for i in images])
+    upscales = await _upscales_by_image(session, images)
+    prompts = await prompt_ids_of_images(session, [i.id for i in images])
+
+    def out(image: CatalogImage, distance: float | None = None) -> CatalogImageOut:
+        result = _image_out(
+            image, tags.get(image.id, ImageTags()), upscales[image.id], prompts.get(image.id)
+        )
+        result.distance = distance
+        return result
+
+    return SimilarPageOut(
+        source=out(found.source),
+        indexed=found.indexed,
+        max_distance=max_distance,
+        images=[out(image, distance) for image, distance in found.matches],
+    )
 
 
 @catalog.get("/images/{image_id}/thumbnail")

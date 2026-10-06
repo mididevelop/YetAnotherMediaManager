@@ -8,6 +8,7 @@ from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.shared.config import PROJECT_ROOT, as_list, resolve_path
 from yamm.shared.database import DatabaseSettings
+from yamm.shared.links import AppLink
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
 
@@ -30,6 +31,8 @@ class ThumbnailViewerSettings:
     pregen_sizes: tuple[int, ...] = (256,)
     #: threads of the maintenance job (``None``: half of the CPUs)
     maintenance_workers: int | None = None
+    #: the duplicate viewer, for "scan for duplicates" links
+    duplicate_viewer: AppLink = field(default_factory=lambda: AppLink(port=8002))
 
     @property
     def media(self) -> MediaSettings:
@@ -47,8 +50,9 @@ class ThumbnailViewerSettings:
         """Build settings from ``<Media>``, ``CacheDir`` and the app sections.
 
         Reads ``<Database>``, ``<Darktable>`` and ``<Upscaler>``; ``<ThumbnailViewer>``
-        provides ``Host``, ``Port``, ``PregenSizes``, ``MaintenanceWorkers`` and optionally
-        its own ``Root``.
+        provides ``Host``, ``Port``, ``PregenSizes``, ``MaintenanceWorkers``,
+        ``DuplicateViewerUrl`` (default: this host with ``<DuplicateViewer> Port``) and
+        optionally its own ``Root``.
         """
         defaults = cls()
         section: dict[str, Any] = config.get("ThumbnailViewer", {})
@@ -70,4 +74,7 @@ class ThumbnailViewerSettings:
             )
             or defaults.pregen_sizes,
             maintenance_workers=int(w) if (w := section.get("MaintenanceWorkers")) else None,
+            duplicate_viewer=AppLink.from_config(
+                config, "DuplicateViewer", 8002, "DuplicateViewerUrl", own="ThumbnailViewer"
+            ),
         )

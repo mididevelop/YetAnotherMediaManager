@@ -91,3 +91,18 @@ def test_defaults_do_not_depend_on_working_directory(
     ]
     assert all(p.is_relative_to(PROJECT_ROOT) for p in paths)
     assert resolve_path({}, "var/x") == PROJECT_ROOT / "var/x"
+
+
+def test_links_between_the_apps() -> None:
+    from yamm.apps.duplicate_viewer.settings import DuplicateViewerSettings
+    from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+    from yamm.shared.links import AppLink
+
+    config = {
+        "DuplicateViewer": {"Port": "8102"},
+        "ThumbnailViewer": {"Port": "8101", "DuplicateViewerUrl": "http://nas:8102/"},
+    }
+    thumbs = ThumbnailViewerSettings.from_config(config)
+    assert thumbs.duplicate_viewer == AppLink(port=8102, url="http://nas:8102")
+    assert DuplicateViewerSettings.from_config(config).thumbnail_viewer == AppLink(port=8101)
+    assert ThumbnailViewerSettings.from_config({}).duplicate_viewer == AppLink(port=8002)

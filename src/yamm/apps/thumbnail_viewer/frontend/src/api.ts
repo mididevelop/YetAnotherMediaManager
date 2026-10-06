@@ -14,6 +14,8 @@ import type {
   PromptPage,
   PromptQuery,
   PromptStats,
+  SimilarPage,
+  AppLink,
   TaggingResult,
   Upscale,
   UpscaleJob,
@@ -35,6 +37,7 @@ function filterBody(filters: Filters) {
     prompt: filters.prompt.trim() || null,
     prompt_hash: filters.promptHash,
     has_prompt: filters.hasPrompt === "any" ? null : filters.hasPrompt === "yes",
+    paths: filters.paths,
   };
 }
 
@@ -56,6 +59,7 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   if (filters.prompt.trim()) params.set("prompt", filters.prompt.trim());
   if (filters.promptHash) params.set("prompt_hash", filters.promptHash);
   if (filters.hasPrompt !== "any") params.set("has_prompt", String(filters.hasPrompt === "yes"));
+  filters.paths.forEach((p) => params.append("paths", p));
   params.set("offset", String(offset));
   params.set("limit", String(limit));
   return params.toString();
@@ -64,6 +68,8 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
 export const catalogApi = {
   images: (filters: Filters, offset: number, limit: number) =>
     request<ImagePage>(`/api/catalog/images?${searchParams(filters, offset, limit)}`),
+  similar: (id: number, maxDistance: number) =>
+    request<SimilarPage>(`/api/catalog/images/${id}/similar?max_distance=${maxDistance}`),
   tags: () => request<Tag[]>("/api/catalog/tags"),
   folders: () => request<CatalogFolder[]>("/api/catalog/folders"),
   stats: () => request<CatalogStats>("/api/catalog/stats"),
@@ -138,6 +144,25 @@ export const promptApi = {
       method: favorite ? "PUT" : "DELETE",
     }),
 };
+
+export const linksApi = {
+  get: () => request<{ duplicate_viewer: AppLink }>("/api/links"),
+};
+
+/** Address of another YAMM app plus `path` (current host name unless a URL is configured). */
+export function appUrl(link: AppLink, path: string): string {
+  const base = link.url ?? `${window.location.protocol}//${window.location.hostname}:${link.port}`;
+  return base + path;
+}
+
+/** Duplicate viewer opened on its catalog tab with this folder and these tags preset. */
+export function duplicateScanUrl(link: AppLink, folder: string | null, tags: string[] = [], matchAll = true) {
+  const params = new URLSearchParams();
+  if (folder) params.set("catalog_folder", folder);
+  tags.forEach((t) => params.append("tag", t));
+  if (!matchAll) params.set("match", "any");
+  return appUrl(link, `/?${params}`);
+}
 
 export const MISSING_LIST_URL = "/api/catalog/missing.txt";
 

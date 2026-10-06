@@ -1,7 +1,8 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { catalogApi, catalogFileUrl, upscaleApi } from "../api";
+import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicateScanUrl, upscaleApi } from "../api";
 import type {
+  AppLink,
   CatalogImage,
   Filters,
   ImageEdit,
@@ -33,6 +34,10 @@ interface Props {
   upscaleDoneKey: number;
   /** Show all catalog images of one prompt text (from the lightbox). */
   onShowPromptImages: (hash: string, label: string) => void;
+  /** Show the images visually similar to `image`. */
+  onSimilar: (image: CatalogImage) => void;
+  /** The duplicate viewer (for the "not analysed yet" hint). */
+  duplicateViewer: AppLink | null;
 }
 
 export function CatalogView({
@@ -46,6 +51,8 @@ export function CatalogView({
   onUpscaleStarted,
   upscaleDoneKey,
   onShowPromptImages,
+  onSimilar,
+  duplicateViewer,
 }: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -54,6 +61,8 @@ export function CatalogView({
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
+  // source of the similarity view; `indexed` false: no embedding stored yet
+  const [similar, setSimilar] = useState<{ source: CatalogImage; indexed: boolean } | null>(null);
   const lastClicked = useRef<number | null>(null);
   const requestId = useRef(0);
 
@@ -62,8 +71,17 @@ export function CatalogView({
     setLoading(true);
     setError(null);
     try {
+      if (filters.similarTo) {
+        const page = await catalogApi.similar(filters.similarTo.id, filters.maxDistance);
+        if (id !== requestId.current) return;
+        setSimilar({ source: page.source, indexed: page.indexed });
+        setTotal(page.images.length);
+        setImages(page.images);
+        return;
+      }
       const page = await catalogApi.images(filters, offset, PAGE_SIZE);
       if (id !== requestId.current) return; // a newer filter state won the race
+      setSimilar(null);
       setTotal(page.total);
       setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
     } catch (e) {
@@ -184,11 +202,22 @@ export function CatalogView({
           href: u.url,
           title: `Hochskaliert mit ${u.model} – in neuem Tab öffnen`,
         })),
-        panel: img.prompt_id ? (
-          <PromptPanel promptId={img.prompt_id} onShowImages={onShowPromptImages} />
-        ) : undefined,
+        panel: (
+          <div className="flex flex-col gap-3">
+            <div className="mx-auto flex w-full max-w-5xl gap-2">
+              <button
+                type="button"
+                onClick={() => onSimilar(img)}
+                className="rounded-md border border-emerald-800 px-2 py-0.5 text-xs text-emerald-200 hover:bg-emerald-900/50"
+              >
+                ≈ Ähnliche Bilder
+              </button>
+            </div>
+            {img.prompt_id && <PromptPanel promptId={img.prompt_id} onShowImages={onShowPromptImages} />}
+          </div>
+        ),
       })),
-    [images, onShowPromptImages],
+    [images, onShowPromptImages, onSimilar],
   );
 
   return (
@@ -203,7 +232,40 @@ export function CatalogView({
       {error && (
         <p className="mb-3 rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>
       )}
-      {total === 0 && <p className="py-16 text-center text-neutral-500">Keine Bilder für diese Filter.</p>}
+      {similar && (
+        <div
+          className="mb-4 flex items-center gap-3 rounded-lg border border-emerald-900 bg-emerald-950/30 p-3 text-sm text-neutral-200"
+          role="status"
+        >
+          <img src={catalogThumbnailUrl(similar.source.id)} alt="" className="size-16 shrink-0 rounded bg-neutral-800 object-cover" />
+          {similar.indexed ? (
+            <span>
+              Ähnlich zu <strong>{similar.source.filename}</strong>, ähnlichste zuerst. Die übrigen Filter gelten
+              hier nicht; die Schwelle stellt der Regler in der Filterleiste ein.
+            </span>
+          ) : (
+            <span>
+              <strong>{similar.source.filename}</strong> wurde noch nicht analysiert – ähnliche Bilder findet erst ein
+              Duplikat-Scan seines Ordners.{" "}
+              {duplicateViewer && (
+                <a
+                  href={duplicateScanUrl(duplicateViewer, similar.source.folder)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sky-400 hover:text-sky-300"
+                >
+                  Im Duplicate Viewer scannen ↗
+                </a>
+              )}
+            </span>
+          )}
+        </div>
+      )}
+      {total === 0 && (!similar || similar.indexed) && (
+        <p className="py-16 text-center text-neutral-500">
+          {similar ? "Keine ähnlichen Bilder – Schwelle in der Filterleiste lockern." : "Keine Bilder für diese Filter."}
+        </p>
+      )}
       <ul className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tileSize}px, 1fr))` }}>
         {images.map((image, i) => (
           <li key={image.id}>
@@ -247,6 +309,15 @@ export function CatalogView({
           edit={<MetaControls selected={selectedImages} busy={busy} onEdit={(change) => void editImages([...selected], change)} />}
           actions={
             <>
+              {selectedImages.length === 1 && (
+                <button
+                  type="button"
+                  onClick={() => onSimilar(selectedImages[0])}
+                  className="rounded-md border border-emerald-800 px-2.5 py-1 text-xs text-emerald-200 hover:bg-emerald-900/50"
+                >
+                  ≈ Ähnliche
+                </button>
+              )}
               <UpscaleControls imageIds={[...selected]} options={upscaleOptions} onStarted={onUpscaleStarted} />
               <ExportMenu target={{ image_ids: [...selected] }} scope={`${selected.size} ausgewählte Bilder`} compact dropUp />
             </>

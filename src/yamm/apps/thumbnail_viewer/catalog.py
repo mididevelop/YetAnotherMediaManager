@@ -64,6 +64,8 @@ class ImageFilter:
     prompt_hash: str | None = None
     #: only images with (``True``) or without (``False``) a prompt
     has_prompt: bool | None = None
+    #: only these files (e.g. a duplicate group opened from the duplicate viewer)
+    paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +150,8 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.taken_at >= f.taken_from)
     if f.taken_to:
         stmt = stmt.where(CatalogImage.taken_at < f.taken_to)
+    if f.paths:
+        stmt = stmt.where(CatalogImage.path.in_(list(f.paths)))
     return _apply_prompt_filters(stmt, f)
 
 
