@@ -1,10 +1,11 @@
 """Add the images of a folder to the catalog (images that never were in Darktable).
 
-Size and capture date come from the file (EXIF ``DateTimeOriginal``, else the file's
-modification time until a prompt's creation date replaces it), rating, color
-labels, reject flag and tags from an XMP sidecar if one exists, so data exported by YAMM
-or another DAM tool comes back; prompt sidecars (``*.json``) next to the images are read
-and linked afterwards. Files already in the catalog are skipped, which makes a repeated
+Size, capture date (EXIF ``DateTimeOriginal``, else the file's modification time until a
+prompt's creation date replaces it), camera, lens and exposure come from the file;
+rating, color labels, reject flag, tags and the descriptive fields (title, description,
+creator, publisher, rights, notes) from an XMP sidecar if one exists, so data exported
+by YAMM or another DAM tool comes back; prompt sidecars (``*.json``) next to the images
+are read and linked afterwards. Files already in the catalog are skipped, which makes a repeated
 import cheap and safe.
 """
 
@@ -12,7 +13,7 @@ import asyncio
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import batched
 from pathlib import Path
@@ -28,6 +29,7 @@ from yamm.apps.thumbnail_viewer.models import (
     SOURCE_USER,
     TAKEN_EXIF,
     TAKEN_FILE,
+    TEXT_FIELDS,
     CatalogImage,
     CatalogImageTag,
 )
@@ -42,6 +44,14 @@ CHUNK = 200
 _EXIF_IFD = 0x8769
 _DATE_TIME_ORIGINAL = 36867
 _DATE_TIME = 306
+_MAKE, _MODEL = 0x010F, 0x0110
+_EXPOSURE_TIME, _F_NUMBER, _ISO, _FOCAL_LENGTH, _LENS_MODEL = (
+    0x829A,
+    0x829D,
+    0x8827,
+    0x920A,
+    0xA434,
+)
 
 
 @dataclass(slots=True)
@@ -70,6 +80,41 @@ class _FileMeta:
     taken_source: str | None = None
     sidecar: XmpMetadata | None = None
     error: str | None = None
+    camera: dict[str, object] = field(default_factory=dict)
+
+
+def _exif_text(value: object) -> str | None:
+    text = value.strip().strip("\x00").strip() if isinstance(value, str) else ""
+    return text or None
+
+
+def _exif_number(value: object) -> float | None:
+    if isinstance(value, tuple):  # some files store a list of values
+        value = value[0] if value else None
+    try:
+        number = float(value)  # type: ignore[arg-type]  # IFDRational, int, float
+    except TypeError, ValueError, ZeroDivisionError:
+        return None
+    return number if number > 0 else None
+
+
+def exif_camera(img: Image.Image) -> dict[str, object]:
+    """Camera, lens and exposure from the EXIF data (``CAMERA_FIELDS`` keys)."""
+    exif = img.getexif()
+    ifd = exif.get_ifd(_EXIF_IFD)
+    iso = _exif_number(ifd.get(_ISO))
+    exposure = _exif_number(ifd.get(_EXPOSURE_TIME))
+    aperture = _exif_number(ifd.get(_F_NUMBER))
+    focal = _exif_number(ifd.get(_FOCAL_LENGTH))
+    return {
+        "camera_maker": _exif_text(exif.get(_MAKE)),
+        "camera_model": _exif_text(exif.get(_MODEL)),
+        "lens": _exif_text(ifd.get(_LENS_MODEL)),
+        "exposure_time": round(exposure, 6) if exposure else None,
+        "aperture": round(aperture, 2) if aperture else None,
+        "iso": round(iso) if iso else None,
+        "focal_length": round(focal, 1) if focal else None,
+    }
 
 
 def _exif_date(img: Image.Image) -> datetime | None:
@@ -92,12 +137,13 @@ def read_file_meta(path: Path) -> _FileMeta:
         with Image.open(path) as img:
             width, height = img.size
             taken = _exif_date(img)
+            camera = exif_camera(img)
         source = TAKEN_EXIF
         if taken is None:
             taken, source = file_date(path), TAKEN_FILE
     except (UnidentifiedImageError, OSError) as exc:
         return _FileMeta(path, error=f"{type(exc).__name__}: {exc}")
-    return _FileMeta(path, width, height, taken, source, read_sidecar(path))
+    return _FileMeta(path, width, height, taken, source, read_sidecar(path), camera=camera)
 
 
 def file_date(path: Path) -> datetime:
@@ -138,6 +184,8 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
                 "rating": side.rating,
                 "rejected": side.rejected,
                 "color_labels": list(side.color_labels),
+                **meta.camera,
+                **{f: getattr(side, f) for f in TEXT_FIELDS},
             }
         )
     inserted = await session.execute(

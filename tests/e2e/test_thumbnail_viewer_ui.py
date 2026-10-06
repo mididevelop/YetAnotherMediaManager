@@ -15,7 +15,7 @@ from sqlalchemy import delete, insert, text
 from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
 from tests.fakes import write_fake_upscayl
-from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
+from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM, ImageEmbedding
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
@@ -32,6 +32,7 @@ FILES = {
     "b/city.png": (3, 5, "gray"),
 }
 TAGS = [DtTag(1, "Beach"), DtTag(2, "Caribbean"), DtTag(3, "Places|City")]
+CITY_CAMERA = CameraData("SONY", "ILCE-5000", "E 55-210mm", 0.004, 6.3, 100, 145.0)
 CATALOG_TABLES = (
     "catalog_collections",
     "catalog_removed",
@@ -67,6 +68,7 @@ def _catalog_data(root: Path) -> DarktableData:
                 rating=rating,
                 rejected=False,
                 color_labels=(),
+                camera=CITY_CAMERA if rel == "b/city.png" else CameraData(),
             )
         )
     return DarktableData(images, complete_hierarchy(TAGS), LINKS)
@@ -521,9 +523,9 @@ def test_save_apply_rename_and_delete_collections(app: Page) -> None:
 
 def test_finer_filters_rating_rejected_colors_and_file_name(app: Page) -> None:
     # ratings: beach1 3, beach2 1, city 5
-    app.get_by_label("Dateiname enthält").fill("CITY")
+    app.get_by_label("Name oder Text enthält").fill("CITY")
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
-    app.get_by_label("Dateiname enthält").fill("")
+    app.get_by_label("Name oder Text enthält").fill("")
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
 
     rating = app.get_by_role("group", name="Bewertung")
@@ -651,3 +653,41 @@ def test_copy_and_paste_metadata(app: Page) -> None:
     app.keyboard.press("ArrowRight")  # beach2: tag Beach only
     app.keyboard.press("Control+v")
     expect(tile("beach2.png")).to_contain_text("Caribbean")
+
+
+def test_camera_data_and_descriptive_fields(app: Page) -> None:
+    app.get_by_label("Kamera").select_option("ILCE-5000")
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    app.get_by_label("Kamera").select_option("")
+
+    app.get_by_role("img", name="city.png").click()
+    lightbox = app.get_by_role("dialog").first
+    expect(lightbox.get_by_label("Aufnahmedaten")).to_have_text(
+        "📷 SONY ILCE-5000 · E 55-210mm · 1/250 s · f/6.3 · ISO 100 · 145 mm"
+    )
+    lightbox.get_by_role("button", name="✎ Felder bearbeiten").click()
+    fields = app.get_by_role("dialog", name="Felder bearbeiten")
+    fields.get_by_label("Titel").fill("Skyline")
+    fields.get_by_label("Urheber").fill("Midi")
+    fields.get_by_role("button", name="Speichern").click()
+    expect(fields).to_have_count(0)
+    expect(lightbox).to_contain_text("Skyline")
+    expect(lightbox).to_contain_text("Urheber: Midi")
+    app.keyboard.press("Escape")
+
+    # several images at once: differing fields stay untouched
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    app.get_by_role("button", name="✎ Felder", exact=True).click()
+    expect(fields.get_by_label("Titel")).to_have_attribute(
+        "placeholder", re.compile("unterschiedlich")
+    )
+    fields.get_by_label("Rechte").fill("© Midi")
+    fields.get_by_role("button", name="Speichern").click()
+    expect(fields).to_have_count(0)
+    app.get_by_role("button", name="Auswahl aufheben").click()
+
+    app.get_by_label("Name oder Text enthält").fill("© midi")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    app.get_by_label("Name oder Text enthält").fill("skyline")
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))

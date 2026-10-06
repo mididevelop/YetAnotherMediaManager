@@ -16,7 +16,15 @@ from types import TracebackType
 from typing import Self
 
 from yamm.apps.darktable_manager import queries
-from yamm.apps.darktable_manager.models import ColorLabel, DtImage, DtTag, FilmRoll, ImageTag
+from yamm.apps.darktable_manager.models import (
+    CameraData,
+    ColorLabel,
+    DtImage,
+    DtTag,
+    FilmRoll,
+    ImageTag,
+    TextMetadata,
+)
 from yamm.apps.darktable_manager.paths import windows_to_local
 from yamm.apps.darktable_manager.tags import is_internal
 from yamm.shared.files import ensure_dir
@@ -102,6 +110,12 @@ def decode_rating(flags: int | None) -> tuple[int, bool]:
     return (0 if stars > 5 else stars), rejected
 
 
+def _text(value: object) -> str | None:
+    """Return a stripped text; empty values become ``None``."""
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
 def _colors(value: str | None) -> tuple[ColorLabel, ...]:
     if not value:
         return ()
@@ -157,7 +171,9 @@ class DarktableLibrary:
         """Yield all images with decoded rating, timestamps and color labels."""
         for row in self._conn.execute(queries.IMAGES):
             (iid, film_id, filename, version, folder, width, height,
-             taken, imported, changed, flags, colors) = row  # fmt: skip
+             taken, imported, changed, flags, colors,
+             maker, model, lens, exposure, aperture, iso, focal) = row[:19]  # fmt: skip
+            texts = dict(zip(queries.META_KEYS, row[19:], strict=True))
             stars, rejected = decode_rating(flags)
             separator = "\\" if "\\" in folder else "/"
             source = f"{folder.rstrip(separator)}{separator}{filename}"
@@ -176,6 +192,17 @@ class DarktableLibrary:
                 rating=stars,
                 rejected=rejected,
                 color_labels=_colors(colors),
+                camera=CameraData(
+                    maker=_text(maker),
+                    model=_text(model),
+                    lens=_text(lens),
+                    # stored as 32-bit floats (6.300000190734863)
+                    exposure_time=round(exposure, 6) if exposure else None,
+                    aperture=round(aperture, 2) if aperture else None,
+                    iso=round(iso) if iso else None,
+                    focal_length=round(focal, 1) if focal else None,
+                ),
+                texts=TextMetadata(**{k: _text(v) for k, v in texts.items()}),
             )
 
     def tags(self, *, include_internal: bool = False) -> list[DtTag]:

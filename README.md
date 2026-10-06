@@ -147,11 +147,12 @@ The thumbnail viewer's catalog **replaces Darktable**. `uv run yamm-darktable-im
 and imports it once. The import is strictly additive and safe to repeat: it only adds
 images whose Darktable id is unknown, plus the tags they need (the first import takes
 all tags); existing images, tags (even renamed or deleted ones) and every edit made in
-YAMM stay untouched. Afterwards YAMM owns all data:
+YAMM stay untouched, only camera data and descriptive fields that are still empty are
+filled. Afterwards YAMM owns all data:
 
 | table | content | indexes |
 |---|---|---|
-| `catalog_images` | path, folder, size, dates, rating, reject, color labels, missing | `darktable_id` (unique, `NULL` for folder imports), `folder` (+ prefix), `taken_at`, `rating` |
+| `catalog_images` | path, folder, size, dates, rating, reject, color labels, missing, camera/exposure, title/description/creator/publisher/rights/notes | `darktable_id` (unique, `NULL` for folder imports), `folder` (+ prefix), `taken_at`, `rating`, `camera_model`, `lens` |
 | `catalog_tags` | full `path` (`a\|b`), `name`, `parent_id`, `depth`, synonyms | `path` (unique), `lower(name)`, `parent_id` |
 | `catalog_tag_closure` | every (ancestor, descendant) pair incl. self | PK + (descendant, ancestor) |
 | `catalog_image_tags` | M:N image ↔ tag | PK (image, tag) + (tag, image) |
@@ -167,8 +168,8 @@ reject state, color labels, folder (optionally recursive) and date range.
 * **Katalog** – catalog folders and the tag tree (checkboxes, hierarchical counts,
   quick filter). The filter bar combines tags (AND/OR, incl. sub-tags), stars like in
   Darktable ("ab" ≥, "genau" =, "bis" ≤; "genau" without stars = unrated), color labels
-  (any, or all of them via ODER/UND once two are chosen), part of the file name
-  (case-insensitive), a date range (von–bis, both days included), rejected images
+  (any, or all of them via ODER/UND once two are chosen), part of the file name or a
+  descriptive field (case-insensitive), camera and lens, a date range (von–bis, both days included), rejected images
   (hide / show / only), missing images and sort order; filters are remembered per
   browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
   so their folders need not be listed under `<Media> Root`.
@@ -210,6 +211,20 @@ directly; in the full-size view the darktable keys work: `0`–`5` stars, `R` re
   added ("ergänzen") or set exactly ("ersetzen"), then pastes onto the selection
   (`Ctrl+V` pastes with the last choice). The copy is kept per browser.
 
+**Camera data and descriptive fields** (like Darktable's image information and metadata
+editor):
+
+* Camera, lens, exposure time, aperture, ISO and focal length come from Darktable or,
+  for folder imports, from EXIF. The full-size view shows them ("📷 SONY ILCE-5000 ·
+  1/250 s · f/6.3 · ISO 100 · 145 mm"); the filter bar gets "Kamera" and "Objektiv"
+  selects once the catalog has such data.
+* Title, description, creator, publisher, rights and notes come from Darktable's
+  metadata or an XMP sidecar and are edited with "✎ Felder bearbeiten" (full-size view)
+  or "✎ Felder" (bottom bar, several images: fields that differ stay untouched while
+  left empty). "Name oder Text enthält" searches the file name and these fields;
+  metadata copy/paste can transfer them. A repeated Darktable import only fills fields
+  that are still empty; values changed or cleared in YAMM stay.
+
 **Removing and deleting** (bottom bar, like Darktable's "remove" and "delete"):
 
 * **Entfernen** drops the selected images from the catalog only; files and sidecars stay.
@@ -229,13 +244,16 @@ directly; in the full-size view the darktable keys work: `0`–`5` stars, `R` re
 selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--tag T]`):
 
 * **JSON** download: path, size, dates, rating, reject, color labels, tags, missing flag,
-  the original Darktable path and the prompt (all parts and parameters) per image.
+  the original Darktable path, camera data, the descriptive fields and the prompt (all
+  parts and parameters) per image.
 * **XMP sidecars** next to the images (`bild.jpg.xmp`, a background job): `xmp:Rating`
   (`-1` = rejected), `xmp:Label`, `darktable:colorlabels`, `dc:subject`,
-  `lr:hierarchicalSubject`, `digiKam:TagsList` and the prompt as `dc:description`,
-  readable by Lightroom, digiKam, darktable and others. Existing sidecars (e.g.
-  darktable's with its edit history) are merged: only these fields are replaced; an
-  existing description stays when the image has no prompt.
+  `lr:hierarchicalSubject`, `digiKam:TagsList`, `dc:description` (the own description,
+  else the prompt) and the descriptive fields in Darktable's properties (`dc:title`,
+  `dc:creator`, `dc:publisher`, `dc:rights`, `acdsee:notes`), readable by Lightroom,
+  digiKam, darktable and others. Existing sidecars (e.g. darktable's with its edit
+  history) are merged: only these fields are replaced; text fields without a value keep
+  what the file has.
 
 ### Prompts
 

@@ -18,6 +18,7 @@ import {
   type CatalogFolder,
   type CatalogImage,
   type CatalogStats,
+  type Cameras,
   type Filters,
   type PromptQuery,
   type Tag,
@@ -47,6 +48,7 @@ export default function App() {
   const [tags, setTags] = useState<Tag[]>([]);
   const [folders, setFolders] = useState<CatalogFolder[]>([]);
   const [stats, setStats] = useState<CatalogStats | null>(null);
+  const [cameras, setCameras] = useState<Cameras | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [upscaleOptions, setUpscaleOptions] = useState<UpscaleOptions | null>(null);
@@ -74,11 +76,12 @@ export default function App() {
   const onUpscaleItemsDone = useCallback(() => setUpscaleDoneKey((k) => k + 1), []);
 
   const loadCatalogMeta = useCallback(() => {
-    Promise.all([catalogApi.tags(), catalogApi.folders(), catalogApi.stats()])
-      .then(([t, f, s]) => {
+    Promise.all([catalogApi.tags(), catalogApi.folders(), catalogApi.stats(), catalogApi.cameras()])
+      .then(([t, f, s, c]) => {
         setTags(t);
         setFolders(f);
         setStats(s);
+        setCameras(c);
       })
       .catch((e: Error) => setError(e.message));
   }, []);
@@ -336,7 +339,12 @@ export default function App() {
           {mode === "catalog" && <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" />}
         </div>
         {mode === "catalog" && (
-          <FilterBar filters={filters} onChange={updateFilters} onReset={() => updateFilters(DEFAULT_FILTERS)} />
+          <FilterBar
+            filters={filters}
+            cameras={cameras}
+            onChange={updateFilters}
+            onReset={() => updateFilters(DEFAULT_FILTERS)}
+          />
         )}
         {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
       </header>

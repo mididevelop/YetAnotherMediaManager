@@ -124,11 +124,8 @@ async def test_edit_metadata(client: httpx2.AsyncClient) -> None:
         json={"image_ids": [ids["a.jpg"], ids["b.jpg"]], "rating": 5, "add_labels": [0, 3]},
     )
     assert changed.status_code == 200
-    assert changed.json()[str(ids["b.jpg"])] == {
-        "rating": 5,
-        "rejected": False,
-        "color_labels": [0, 2, 3],
-    }
+    meta = changed.json()[str(ids["b.jpg"])]
+    assert (meta["rating"], meta["rejected"], meta["color_labels"]) == (5, False, [0, 2, 3])
     await client.patch(
         "/api/catalog/images",
         json={"image_ids": [ids["b.jpg"]], "rejected": True, "remove_labels": [2]},
@@ -138,9 +135,27 @@ async def test_edit_metadata(client: httpx2.AsyncClient) -> None:
     hidden = (await client.get("/api/catalog/images")).json()["images"]
     assert "b.jpg" not in {i["filename"] for i in hidden}  # rejected hidden by default
 
+    # text fields: set, searchable, cleared to "" (kept as cleared)
+    texts = {"title": " Sonnenuntergang ", "creator": "Midi", "notes": "für den Kalender"}
+    changed = await client.patch("/api/catalog/images", json={"image_ids": [ids["a.jpg"]], **texts})
+    meta = changed.json()[str(ids["a.jpg"])]
+    assert (meta["title"], meta["creator"], meta["description"]) == (
+        "Sonnenuntergang",
+        "Midi",
+        None,
+    )
+    found = (await client.get("/api/catalog/images", params={"filename": "kalender"})).json()
+    assert [i["filename"] for i in found["images"]] == ["a.jpg"]
+    cleared = await client.patch(
+        "/api/catalog/images", json={"image_ids": [ids["a.jpg"]], "title": ""}
+    )
+    assert cleared.json()[str(ids["a.jpg"])]["title"] == ""
+    assert (await _images(client))["a.jpg"]["creator"] == "Midi"
+
     for body in (
         {"image_ids": [ids["a.jpg"]]},
         {"image_ids": [ids["a.jpg"]], "add_labels": [7]},
+        {"image_ids": [ids["a.jpg"]], "title": "x" * 10_001},
         {"image_ids": [999_999_999], "rating": 1},
         {"image_ids": [ids["a.jpg"]], "rating": 6},
     ):

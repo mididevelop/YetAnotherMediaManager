@@ -26,7 +26,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
 2. `darktable_manager`:
    - Strictly read-only access to Darktable's `library.db` / `data.db` for a one-time import of the existing data into the YAMM catalog. Never write to Darktable (neither its databases nor its XMP files on its behalf); there is no ongoing synchronisation.
 3. `thumbnail_viewer`:
-   - The primary image catalog, replacing Darktable: FastAPI + React UI to browse images, serve cached thumbnails, import folders and edit metadata (tags, rating, color labels, reject).
+   - The primary image catalog, replacing Darktable: FastAPI + React UI to browse images, serve cached thumbnails, import folders and edit metadata (tags, rating, color labels, reject, title/description/creator/publisher/rights/notes); camera and exposure data come from Darktable or EXIF.
    - Images can be removed from the catalog (files stay; removed Darktable images are not re-imported) or deleted: the image file is moved into the trash folder together with its XMP sidecars and its prompt JSON (unless another image still uses them).
    - Editing, upscaling, similar-image search and prompts work on catalog images only. The folder view (file system below the media roots) stays read-only: it shows images and adds folders to the catalog.
    - After the import YAMM owns all catalog data; imported and own tags/metadata are equal and editable. A repeated Darktable import only adds new images and never overwrites changes made in YAMM.

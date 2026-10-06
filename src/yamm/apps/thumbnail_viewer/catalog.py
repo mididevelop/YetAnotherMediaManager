@@ -19,6 +19,7 @@ from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.prompt_manager.queries import matches_text
 from yamm.apps.thumbnail_viewer.models import (
     SOURCE_USER,
+    TEXT_FIELDS,
     CatalogImage,
     CatalogImageTag,
     CatalogTag,
@@ -67,8 +68,11 @@ class ImageFilter:
     color_labels: tuple[int, ...] = ()
     #: images must carry *all* ``color_labels`` instead of any of them
     colors_match_all: bool = False
-    #: part of the file name (case-insensitive)
+    #: part of the file name or of a descriptive field (case-insensitive)
     filename: str | None = None
+    #: exact camera model / lens
+    camera: str | None = None
+    lens: str | None = None
     folder: str | None = None
     recursive: bool = False
     taken_from: datetime | None = None
@@ -163,7 +167,19 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
             else CatalogImage.color_labels.overlap(labels)
         )
     if f.filename and f.filename.strip():
-        stmt = stmt.where(CatalogImage.filename.icontains(f.filename.strip(), autoescape=True))
+        text = f.filename.strip()
+        stmt = stmt.where(
+            or_(
+                *(
+                    getattr(CatalogImage, column).icontains(text, autoescape=True)
+                    for column in ("filename", *TEXT_FIELDS)
+                )
+            )
+        )
+    if f.camera:
+        stmt = stmt.where(CatalogImage.camera_model == f.camera)
+    if f.lens:
+        stmt = stmt.where(CatalogImage.lens == f.lens)
     if f.folder:
         folder = f.folder.rstrip("/")
         if f.recursive:
@@ -375,3 +391,32 @@ async def catalog_stats(session: AsyncSession) -> CatalogStats:
 async def get_image(session: AsyncSession, image_id: int) -> CatalogImage | None:
     """Return one catalog image by id."""
     return await session.get(CatalogImage, image_id)
+
+
+@dataclass(frozen=True, slots=True)
+class CameraCount:
+    """A camera model or lens and the number of (present) images taken with it."""
+
+    name: str
+    images: int
+    maker: str | None = None
+
+
+async def camera_counts(session: AsyncSession) -> tuple[list[CameraCount], list[CameraCount]]:
+    """Return the cameras and the lenses of the catalog, most used first."""
+    cameras = await session.execute(
+        select(CatalogImage.camera_model, func.count(), func.max(CatalogImage.camera_maker))
+        .where(CatalogImage.camera_model.is_not(None), CatalogImage.missing.is_(False))
+        .group_by(CatalogImage.camera_model)
+        .order_by(func.count().desc(), CatalogImage.camera_model)
+    )
+    lenses = await session.execute(
+        select(CatalogImage.lens, func.count())
+        .where(CatalogImage.lens.is_not(None), CatalogImage.missing.is_(False))
+        .group_by(CatalogImage.lens)
+        .order_by(func.count().desc(), CatalogImage.lens)
+    )
+    return (
+        [CameraCount(name, count, maker) for name, count, maker in cameras],
+        [CameraCount(name, count) for name, count in lenses],
+    )

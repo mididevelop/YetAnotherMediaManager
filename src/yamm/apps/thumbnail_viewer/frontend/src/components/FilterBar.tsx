@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
-import type { Filters, MissingMode, PromptPresence, RatingOp, SortOrder } from "../types";
+import type { Cameras, Filters, MissingMode, PromptPresence, RatingOp, SortOrder } from "../types";
+import { cameraName } from "../camera";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
 
 interface Props {
   filters: Filters;
+  /** Cameras and lenses of the catalog (their selects are hidden without any). */
+  cameras?: Cameras | null;
   onChange: (patch: Partial<Filters>) => void;
   onReset: () => void;
 }
@@ -79,7 +82,7 @@ function SearchInput({ value, onChange, placeholder, label, title, className = "
 const toggleButton = (active: boolean) =>
   `rounded-md border px-2 py-1 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
 
-export function FilterBar({ filters, onChange, onReset }: Props) {
+export function FilterBar({ filters, onChange, onReset, cameras = null }: Props) {
   const active =
     filters.tags.length > 0 ||
     filters.minRating > 0 ||
@@ -88,6 +91,8 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
     filters.rejected ||
     filters.rejectedOnly ||
     filters.filename.trim() !== "" ||
+    filters.camera !== null ||
+    filters.lens !== null ||
     filters.folder ||
     filters.missing !== "hide" ||
     filters.prompt.trim() !== "" ||
@@ -224,10 +229,41 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
         <SearchInput
           value={filters.filename}
           onChange={(filename) => onChange({ filename })}
-          placeholder="Dateiname enthält …"
-          label="Dateiname enthält"
+          placeholder="Name oder Text enthält …"
+          label="Name oder Text enthält"
+          title="Dateiname, Titel, Beschreibung, Urheber, Herausgeber, Rechte oder Notizen"
           className="w-36"
         />
+        {cameras && cameras.cameras.length > 0 && (
+          <select
+            value={filters.camera ?? ""}
+            onChange={(e) => onChange({ camera: e.target.value || null })}
+            aria-label="Kamera"
+            className={`max-w-44 rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.camera ? "border-sky-600" : "border-neutral-700"}`}
+          >
+            <option value="">alle Kameras</option>
+            {cameras.cameras.map((c) => (
+              <option key={c.name} value={c.name}>
+                {cameraName({ camera_maker: c.maker, camera_model: c.name })} ({c.images})
+              </option>
+            ))}
+          </select>
+        )}
+        {cameras && cameras.lenses.length > 0 && (
+          <select
+            value={filters.lens ?? ""}
+            onChange={(e) => onChange({ lens: e.target.value || null })}
+            aria-label="Objektiv"
+            className={`max-w-44 rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.lens ? "border-sky-600" : "border-neutral-700"}`}
+          >
+            <option value="">alle Objektive</option>
+            {cameras.lenses.map((l) => (
+              <option key={l.name} value={l.name}>
+                {l.name} ({l.images})
+              </option>
+            ))}
+          </select>
+        )}
         <SearchInput
           value={filters.prompt}
           onChange={(prompt) => onChange({ prompt })}

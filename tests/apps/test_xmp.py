@@ -83,3 +83,21 @@ def test_description_is_written_only_when_given() -> None:
     replaced = render_sidecar(XmpMetadata(description="a lake"), kept)
     assert parse_sidecar(replaced).description == "a lake"
     assert replaced.count(b"dc:description") == 2  # one element: open + close tag
+
+
+def test_descriptive_fields_round_trip_in_darktables_properties() -> None:
+    meta = XmpMetadata(
+        title="Sonnenuntergang",
+        creator="Midi",
+        publisher="YAMM",
+        rights="© 2026 & mehr",
+        notes="<intern>",
+    )
+    content = render_sidecar(meta)
+    for prop in ("dc:title", "dc:creator", "dc:publisher", "dc:rights", "acdsee:notes"):
+        assert prop.encode() in content
+    assert parse_sidecar(content) == meta
+    # fields without a value keep what the file has
+    assert parse_sidecar(render_sidecar(XmpMetadata(title="Neu"), content)) == XmpMetadata(
+        title="Neu", creator="Midi", publisher="YAMM", rights="© 2026 & mehr", notes="<intern>"
+    )

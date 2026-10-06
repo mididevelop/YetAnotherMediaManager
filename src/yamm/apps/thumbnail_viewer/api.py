@@ -34,6 +34,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
     MissingMode,
     RatingOp,
     SortOrder,
+    camera_counts,
     catalog_stats,
     folder_counts,
     get_image,
@@ -49,8 +50,10 @@ from yamm.apps.thumbnail_viewer.deps import (
     get_session,
 )
 from yamm.apps.thumbnail_viewer.editing import MetadataPaste, paste_metadata
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import CAMERA_FIELDS, TEXT_FIELDS, CatalogImage
 from yamm.apps.thumbnail_viewer.schemas import (
+    CameraCountOut,
+    CamerasOut,
     CatalogImageOut,
     CatalogStatsOut,
     FolderOut,
@@ -165,6 +168,7 @@ def _image_out(
         missing=image.missing,
         source_path=image.source_path,
         prompt_id=prompt_id,
+        **{f: getattr(image, f) for f in (*CAMERA_FIELDS, *TEXT_FIELDS)},
     )
 
 
@@ -190,6 +194,8 @@ async def images(
     prompt_hash: str | None = None,
     has_prompt: bool | None = None,
     paths: Annotated[list[str], Query()] = [],  # noqa: B006
+    camera: str | None = None,
+    lens: str | None = None,
     order: SortOrder = SortOrder.TAKEN_DESC,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -218,6 +224,8 @@ async def images(
         prompt_hash=prompt_hash,
         has_prompt=has_prompt,
         paths=tuple(paths),
+        camera=camera,
+        lens=lens,
     )
     result = await search_images(session, image_filter, order=order, limit=limit, offset=offset)
     upscales = await _upscales_by_image(session, result.images)
@@ -313,6 +321,7 @@ async def paste(body: MetadataPasteRequest, session: SessionDep) -> PasteResultO
                 rejected=body.rejected,
                 color_labels=None if body.color_labels is None else tuple(body.color_labels),
                 tags=None if body.tags is None else tuple(body.tags),
+                texts=body.texts,
                 replace=body.replace,
             ),
         )
@@ -325,10 +334,21 @@ async def paste(body: MetadataPasteRequest, session: SessionDep) -> PasteResultO
                 color_labels=m.color_labels,
                 tags=current.get(i, ImageTags()).all,
                 user_tags=current.get(i, ImageTags()).user,
+                **m.texts,
             )
             for i, m in meta.items()
         },
         tags=await _tree(session),
+    )
+
+
+@catalog.get("/cameras")
+async def cameras(session: SessionDep) -> CamerasOut:
+    """Return the cameras and lenses of the catalog with their image counts."""
+    found_cameras, found_lenses = await camera_counts(session)
+    return CamerasOut(
+        cameras=[CameraCountOut.model_validate(c, from_attributes=True) for c in found_cameras],
+        lenses=[CameraCountOut.model_validate(c, from_attributes=True) for c in found_lenses],
     )
 
 

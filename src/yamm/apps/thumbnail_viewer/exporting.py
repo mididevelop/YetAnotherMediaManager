@@ -23,7 +23,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
     tags_of_images,
 )
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import CAMERA_FIELDS, TEXT_FIELDS, CatalogImage
 from yamm.apps.thumbnail_viewer.xmp import LABEL_NAMES, XmpMetadata, write_sidecar
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
@@ -83,6 +83,8 @@ def image_record(
         "missing": image.missing,
         "darktable_id": image.darktable_id,
         "darktable_path": image.source_path if image.darktable_id is not None else None,
+        "camera": {f: getattr(image, f) for f in CAMERA_FIELDS},
+        **{f: getattr(image, f) or None for f in TEXT_FIELDS},
         "prompt": prompt_record(prompt) if prompt else None,
     }
 
@@ -121,7 +123,13 @@ def _metadata(image: CatalogImage, tags: list[str], prompt: Prompt | None) -> Xm
         rejected=image.rejected,
         color_labels=tuple(image.color_labels),
         tags=tuple(tags),
-        description=prompt.effective if prompt else None,
+        # an own description wins over the generation prompt
+        description=image.description or (prompt.effective if prompt else None),
+        title=image.title or None,
+        creator=image.creator or None,
+        publisher=image.publisher or None,
+        rights=image.rights or None,
+        notes=image.notes or None,
     )
 
 

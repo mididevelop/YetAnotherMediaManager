@@ -51,7 +51,9 @@ export function describe(filters: Partial<Filters>): string {
   if (f.colors.length) {
     parts.push(f.colors.map((c) => COLOR_LABELS[c]?.name ?? c).join(f.colorMatch === "all" ? "+" : "/"));
   }
-  if (f.filename.trim()) parts.push(`Datei „${f.filename.trim()}“`);
+  if (f.filename.trim()) parts.push(`Text „${f.filename.trim()}“`);
+  if (f.camera) parts.push(`📷 ${f.camera}`);
+  if (f.lens) parts.push(f.lens);
   if (f.takenFrom || f.takenTo) parts.push(`${f.takenFrom ? formatDay(f.takenFrom) : "…"}–${f.takenTo ? formatDay(f.takenTo) : "…"}`);
   if (f.prompt.trim()) parts.push(`„${f.prompt.trim()}“`);
   if (f.promptHash) parts.push(`Prompt: ${f.promptLabel ?? "…"}…`);

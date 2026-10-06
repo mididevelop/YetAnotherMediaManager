@@ -14,7 +14,7 @@ from yamm.apps.darktable_manager.library import (
     decode_timestamp,
     snapshot,
 )
-from yamm.apps.darktable_manager.models import ColorLabel, DtTag
+from yamm.apps.darktable_manager.models import CameraData, ColorLabel, DtTag, TextMetadata
 from yamm.apps.darktable_manager.paths import windows_to_local
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import ancestors, complete_hierarchy
@@ -36,15 +36,27 @@ def darktable(tmp_path: Path) -> DarktableFiles:
             CREATE TABLE images (id INTEGER PRIMARY KEY, film_id INTEGER, filename VARCHAR,
                                  version INTEGER, width INTEGER, height INTEGER,
                                  datetime_taken INTEGER, import_timestamp INTEGER DEFAULT -1,
-                                 change_timestamp INTEGER DEFAULT -1, flags INTEGER);
+                                 change_timestamp INTEGER DEFAULT -1, flags INTEGER,
+                                 maker_id INTEGER, model_id INTEGER, lens_id INTEGER,
+                                 exposure REAL, aperture REAL, iso REAL, focal_length REAL);
+            CREATE TABLE makers (id INTEGER PRIMARY KEY, name VARCHAR);
+            CREATE TABLE models (id INTEGER PRIMARY KEY, name VARCHAR);
+            CREATE TABLE lens (id INTEGER PRIMARY KEY, name VARCHAR);
+            CREATE TABLE meta_data (id INTEGER, key INTEGER, value VARCHAR);
+            INSERT INTO makers VALUES (1, 'SONY'), (2, '');
+            INSERT INTO models VALUES (1, 'ILCE-5000');
+            INSERT INTO lens VALUES (1, 'E 55-210mm F4.5-6.3 OSS');
+            INSERT INTO meta_data VALUES (10, 2, 'Sunset'), (10, 0, 'Midi'), (10, 5, ' ');
             CREATE TABLE tagged_images (imgid INTEGER, tagid INTEGER, position INTEGER,
                                         PRIMARY KEY (imgid, tagid));
             CREATE TABLE color_labels (imgid INTEGER, color INTEGER);
             INSERT INTO film_rolls VALUES (1, 0, 'D:\\pics\\2025'), (2, 0, '/home/u/pics');
             INSERT INTO images VALUES
-                (10, 1, 'a.jpg', 0, 800, 600, {TAKEN}, {TAKEN}, -1, 3),
-                (11, 1, 'b.jpg', 0, 0, 0, 0, -1, -1, 6),
-                (12, 2, 'c.png', 1, 10, 20, -1, -1, -1, 8 | 5);
+                (10, 1, 'a.jpg', 0, 800, 600, {TAKEN}, {TAKEN}, -1, 3,
+                 1, 1, 1, 0.004, 6.3, 100, 145),
+                (11, 1, 'b.jpg', 0, 0, 0, 0, -1, -1, 6, 2, 0, 0, 0, 0, 0, 0),
+                (12, 2, 'c.png', 1, 10, 20, -1, -1, -1, 8 | 5,
+                 NULL, NULL, NULL, NULL, NULL, NULL, NULL);
             INSERT INTO tagged_images VALUES (10, 1, 0), (10, 2, 0), (11, 2, 0), (12, 99, 0);
             INSERT INTO color_labels VALUES (10, 3), (10, 0);
             """
@@ -89,6 +101,17 @@ def test_reads_images_tags_and_never_touches_originals(
     assert (a.width, a.height, a.rating, a.rejected) == (800, 600, 3, False)
     assert a.taken_at == datetime(2025, 12, 4, 12)
     assert a.color_labels == (ColorLabel.RED, ColorLabel.BLUE)
+    assert a.camera == CameraData(
+        maker="SONY",
+        model="ILCE-5000",
+        lens="E 55-210mm F4.5-6.3 OSS",
+        exposure_time=pytest.approx(0.004),
+        aperture=pytest.approx(6.3),
+        iso=100,
+        focal_length=145,
+    )
+    assert a.texts == TextMetadata(title="Sunset", creator="Midi")  # blank notes: none
+    assert b.camera == CameraData() and c.camera == CameraData()
     assert (b.width, b.taken_at, b.rating, b.rejected) == (None, None, 0, True)
     assert (c.local_path, c.version, c.rating, c.rejected) == (
         Path("/home/u/pics/c.png"),

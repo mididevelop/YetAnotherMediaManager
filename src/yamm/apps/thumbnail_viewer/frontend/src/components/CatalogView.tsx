@@ -18,6 +18,8 @@ import { editForKey, gridColumns, isTyping } from "../keys";
 import { CatalogTile } from "./CatalogTile";
 import { CompareView } from "./CompareView";
 import { CopyPasteControls, describeCopied } from "./CopyPasteControls";
+import { MetadataDialog } from "./MetadataDialog";
+import { cameraLine } from "../camera";
 import { loadValue, save } from "../storage";
 import { ExportMenu } from "./ExportMenu";
 import { MetaControls } from "./MetaControls";
@@ -75,6 +77,8 @@ export function CatalogView({
   // keyboard cursor of the grid (also follows the mouse, like Darktable's hover)
   const [cursor, setCursor] = useState<number | null>(null);
   const [compareIds, setCompareIds] = useState<number[] | null>(null);
+  // images whose descriptive fields are being edited
+  const [fieldIds, setFieldIds] = useState<number[] | null>(null);
   const gridRef = useRef<HTMLUListElement>(null);
   // copied metadata survives filter and tab changes (per browser)
   const [copied, setCopied] = useState<MetadataClipboard | null>(() =>
@@ -121,6 +125,7 @@ export function CatalogView({
     setNotice(null);
     setCursor(null);
     setCompareIds(null);
+    setFieldIds(null);
     void load(0);
     // `load` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -141,14 +146,17 @@ export function CatalogView({
   }, [upscaleDoneKey]);
 
   /** Change rating/labels/reject of `ids` and update the loaded images in place. */
-  async function editImages(ids: number[], change: ImageEdit) {
+  /** Change metadata of `ids` and update the loaded images in place; false on an error. */
+  async function editImages(ids: number[], change: ImageEdit): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       const changed = await catalogApi.editImages(ids, change);
       setImages((current) => current.map((img) => (changed[img.id] ? { ...img, ...changed[img.id] } : img)));
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -181,6 +189,14 @@ export function CatalogView({
       rejected: image.rejected,
       color_labels: image.color_labels,
       tags: image.tags,
+      texts: {
+        title: image.title,
+        description: image.description,
+        creator: image.creator,
+        publisher: image.publisher,
+        rights: image.rights,
+        notes: image.notes,
+      },
     };
     setCopied(snapshot);
     save("yamm.thumbnails.clipboard", snapshot);
@@ -214,7 +230,7 @@ export function CatalogView({
   // Space toggles, Ctrl+A selects all loaded, Enter opens, Esc clears the selection;
   // 0–5 / R / F1–F5 act on the selection, or on the image under the cursor
   useEffect(() => {
-    if (lightbox !== null || compareIds !== null) return;
+    if (lightbox !== null || compareIds !== null || fieldIds !== null) return;
     function move(to: number, extend: boolean) {
       const index = Math.max(0, Math.min(images.length - 1, to));
       if (extend) {
@@ -276,7 +292,7 @@ export function CatalogView({
     return () => window.removeEventListener("keydown", onKey);
     // editImages only uses setters and the api
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lightbox, compareIds, images, cursor, selected, copied, pasteOptions]);
+  }, [lightbox, compareIds, fieldIds, images, cursor, selected, copied, pasteOptions]);
 
   function select(index: number, event: MouseEvent) {
     const id = images[index].id;
@@ -389,14 +405,38 @@ export function CatalogView({
         })),
         panel: (
           <div className="flex flex-col gap-3">
-            <div className="mx-auto flex w-full max-w-5xl gap-2">
-              <button
-                type="button"
-                onClick={() => onSimilar(img)}
-                className="rounded-md border border-emerald-800 px-2 py-0.5 text-xs text-emerald-200 hover:bg-emerald-900/50"
-              >
-                ≈ Ähnliche Bilder
-              </button>
+            <div className="mx-auto flex w-full max-w-5xl flex-col gap-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSimilar(img)}
+                  className="rounded-md border border-emerald-800 px-2 py-0.5 text-xs text-emerald-200 hover:bg-emerald-900/50"
+                >
+                  ≈ Ähnliche Bilder
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFieldIds([img.id])}
+                  className="rounded-md border border-neutral-700 px-2 py-0.5 text-xs text-neutral-200 hover:bg-neutral-800"
+                >
+                  ✎ Felder bearbeiten
+                </button>
+                {cameraLine(img) && (
+                  <span className="text-xs text-neutral-400" aria-label="Aufnahmedaten">
+                    📷 {cameraLine(img)}
+                  </span>
+                )}
+              </div>
+              {img.title && <p className="font-medium text-neutral-100">{img.title}</p>}
+              {img.description && <p className="whitespace-pre-wrap text-neutral-300">{img.description}</p>}
+              {(img.creator || img.publisher || img.rights || img.notes) && (
+                <p className="flex flex-wrap gap-x-4 text-xs text-neutral-400">
+                  {img.creator && <span>Urheber: {img.creator}</span>}
+                  {img.publisher && <span>Herausgeber: {img.publisher}</span>}
+                  {img.rights && <span>Rechte: {img.rights}</span>}
+                  {img.notes && <span>Notizen: {img.notes}</span>}
+                </p>
+              )}
             </div>
             {img.prompt_id && <PromptPanel promptId={img.prompt_id} onShowImages={onShowPromptImages} />}
           </div>
@@ -537,6 +577,14 @@ export function CatalogView({
           }
           trailing={
             <>
+              <button
+                type="button"
+                onClick={() => setFieldIds([...selected])}
+                title="Titel, Beschreibung, Urheber, Herausgeber, Rechte und Notizen bearbeiten"
+                className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+              >
+                ✎ Felder
+              </button>
               <CopyPasteControls
                 canCopy={selectedImages.length === 1}
                 copied={copied}
@@ -566,6 +614,14 @@ export function CatalogView({
               </button>
             </>
           }
+        />
+      )}
+      {fieldIds !== null && (
+        <MetadataDialog
+          images={images.filter((img) => fieldIds.includes(img.id))}
+          busy={busy}
+          onSave={(change) => void editImages(fieldIds, change).then((ok) => ok && setFieldIds(null))}
+          onClose={() => setFieldIds(null)}
         />
       )}
       {compareIds !== null && (

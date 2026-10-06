@@ -20,7 +20,30 @@ class UpscaleOut(BaseModel):
     url: str
 
 
-class CatalogImageOut(BaseModel):
+class TextFields(BaseModel):
+    """Descriptive fields (Darktable's metadata editor); ``""``: cleared in YAMM."""
+
+    title: str | None = None
+    description: str | None = None
+    creator: str | None = None
+    publisher: str | None = None
+    rights: str | None = None
+    notes: str | None = None
+
+
+class CameraFields(BaseModel):
+    """Camera and exposure; ``exposure_time`` in seconds, ``focal_length`` in mm."""
+
+    camera_maker: str | None = None
+    camera_model: str | None = None
+    lens: str | None = None
+    exposure_time: float | None = None
+    aperture: float | None = None
+    iso: int | None = None
+    focal_length: float | None = None
+
+
+class CatalogImageOut(TextFields, CameraFields):
     """An image from the Darktable catalog."""
 
     id: int
@@ -56,6 +79,21 @@ class ImagePageOut(BaseModel):
     total: int
     offset: int
     images: list[CatalogImageOut]
+
+
+class CameraCountOut(BaseModel):
+    """A camera or lens with the number of catalog images taken with it."""
+
+    name: str
+    maker: str | None = None
+    images: int
+
+
+class CamerasOut(BaseModel):
+    """Cameras and lenses found in the catalog (for the filter)."""
+
+    cameras: list[CameraCountOut]
+    lenses: list[CameraCountOut]
 
 
 class SimilarPageOut(BaseModel):
@@ -161,11 +199,13 @@ class MetadataPasteRequest(BaseModel):
     rejected: bool | None = None
     color_labels: list[int] | None = None
     tags: list[str] | None = None
+    #: descriptive fields, set to exactly these values
+    texts: dict[str, str] | None = None
     #: labels and tags become exactly the copied ones instead of being added
     replace: bool = False
 
 
-class PastedImageOut(BaseModel):
+class PastedImageOut(TextFields):
     """Metadata of one image after pasting."""
 
     rating: int
@@ -348,6 +388,8 @@ class FilterIn(BaseModel):
     prompt_hash: str | None = None
     has_prompt: bool | None = None
     paths: list[str] = Field(default_factory=list)
+    camera: str | None = None
+    lens: str | None = None
 
 
 class ExportRequest(BaseModel):
@@ -357,8 +399,11 @@ class ExportRequest(BaseModel):
     filter: FilterIn | None = None
 
 
-class ImageEditRequest(BaseModel):
-    """Metadata changes for several images; omitted fields stay unchanged."""
+class ImageEditRequest(TextFields):
+    """Metadata changes for several images; omitted (``null``) fields stay unchanged.
+
+    A text field set to ``""`` is cleared.
+    """
 
     image_ids: list[int] = Field(min_length=1, max_length=10_000)
     rating: int | None = Field(None, ge=0, le=5)
@@ -367,7 +412,7 @@ class ImageEditRequest(BaseModel):
     remove_labels: list[int] = Field(default_factory=list)
 
 
-class ImageMetaOut(BaseModel):
+class ImageMetaOut(TextFields):
     """Editable metadata of one image after an edit."""
 
     rating: int

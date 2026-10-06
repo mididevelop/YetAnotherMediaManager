@@ -1,6 +1,6 @@
 """Immutable records read from the Darktable databases."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import IntEnum
 from pathlib import Path
@@ -43,6 +43,36 @@ class DtImage:
     rating: int
     rejected: bool
     color_labels: tuple[ColorLabel, ...]
+    camera: CameraData = field(default_factory=lambda: CameraData())
+    texts: TextMetadata = field(default_factory=lambda: TextMetadata())
+
+
+@dataclass(frozen=True, slots=True)
+class CameraData:
+    """Camera and exposure of a photo (``None`` when unknown)."""
+
+    maker: str | None = None
+    model: str | None = None
+    lens: str | None = None
+    #: seconds, e.g. ``0.004`` for 1/250 s
+    exposure_time: float | None = None
+    #: f-number
+    aperture: float | None = None
+    iso: int | None = None
+    #: millimetres
+    focal_length: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TextMetadata:
+    """Descriptive metadata of an image (Darktable's metadata editor fields)."""
+
+    title: str | None = None
+    description: str | None = None
+    creator: str | None = None
+    publisher: str | None = None
+    rights: str | None = None
+    notes: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

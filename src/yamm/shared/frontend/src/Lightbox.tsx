@@ -43,6 +43,9 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      const target = event.target;
+      // keys typed into a field (e.g. a dialog above the lightbox) are not for us
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
       if (event.key === "Escape") onClose();
       if (event.key === "ArrowRight") onIndex((index + 1) % items.length);
       if (event.key === "ArrowLeft") onIndex((index - 1 + items.length) % items.length);

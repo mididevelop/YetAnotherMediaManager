@@ -4,15 +4,16 @@ YAMM replaces Darktable: after the import the catalog owns all data. The import 
 therefore strictly additive and safe to repeat (e.g. for images added in Darktable
 meanwhile): it inserts images whose Darktable id is unknown, the tags they need and their
 assignments. Existing images, tags (even renamed or deleted ones) and every edit made in
-YAMM are never changed, and nothing is removed. Darktable itself is only read.
+YAMM are never changed, and nothing is removed; only camera data and descriptive fields
+that are still empty (``NULL``) in the catalog are filled. Darktable itself is only read.
 """
 
 import argparse
 import asyncio
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, and_, column, func, or_, select, update, values
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -22,8 +23,10 @@ from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.hierarchy import rebuild_hierarchy
 from yamm.apps.thumbnail_viewer.models import (
+    CAMERA_FIELDS,
     SOURCE_DARKTABLE,
     TAKEN_DARKTABLE,
+    TEXT_FIELDS,
     CatalogImage,
     CatalogImageTag,
     CatalogRemoved,
@@ -58,6 +61,8 @@ class ImportReport:
     seconds: float
     #: images removed or deleted in YAMM, skipped
     removed: int = 0
+    #: existing images whose empty camera/text fields were filled
+    filled: int = 0
 
 
 def read_darktable(lib: DarktableLibrary) -> DarktableData:
@@ -87,7 +92,56 @@ def image_row(img: DtImage) -> dict[str, object]:
         "rating": img.rating,
         "rejected": img.rejected,
         "color_labels": [int(c) for c in img.color_labels],
+        **_camera_row(img),
+        **asdict(img.texts),
     }
+
+
+def _camera_row(img: DtImage) -> dict[str, object]:
+    cam = img.camera
+    return {
+        "camera_maker": cam.maker,
+        "camera_model": cam.model,
+        "lens": cam.lens,
+        "exposure_time": cam.exposure_time,
+        "aperture": cam.aperture,
+        "iso": cam.iso,
+        "focal_length": cam.focal_length,
+    }
+
+
+async def _fill_empty_fields(session: AsyncSession, images: list[DtImage]) -> int:
+    """Fill camera data and descriptive fields that are still ``NULL`` in the catalog.
+
+    Values set (or cleared to ``""``) in YAMM are kept. Returns the rows changed.
+    """
+    fields = (*CAMERA_FIELDS, *TEXT_FIELDS)
+    rows = [
+        (img.id, *(_camera_row(img) | asdict(img.texts)).values())
+        for img in images
+        if any(_camera_row(img).values()) or any(asdict(img.texts).values())
+    ]
+    if not rows:
+        return 0
+    table = CatalogImage.__table__
+    types = {c: table.c[c].type for c in fields}
+    changed = 0
+    for start in range(0, len(rows), _CHUNK):
+        data = values(
+            column("dt_id", BigInteger),
+            *(column(f, types[f]) for f in fields),
+            name="darktable_values",
+        ).data(rows[start : start + _CHUNK])
+        result = await session.execute(
+            update(table)
+            .where(
+                table.c.darktable_id == data.c.dt_id,
+                or_(*(and_(table.c[f].is_(None), data.c[f].is_not(None)) for f in fields)),
+            )
+            .values({f: func.coalesce(table.c[f], data.c[f]) for f in fields})
+        )
+        changed += result.rowcount or 0
+    return changed
 
 
 async def _import_images(session: AsyncSession, images: list[DtImage]) -> dict[int, int]:
@@ -161,6 +215,7 @@ async def import_darktable(session: AsyncSession, data: DarktableData) -> Import
     removed = set(await session.scalars(select(CatalogRemoved.darktable_id)))
     images = [img for img in data.images if img.id not in removed]
     new_images = await _import_images(session, images)
+    filled = await _fill_empty_fields(session, [i for i in images if i.id not in new_images])
     links = [link for link in data.image_tags if link.image_id in new_images]
     tag_map, new_tags = await _tag_ids(
         session, data.tags, {link.tag_id for link in links}, all_tags=first
@@ -189,6 +244,7 @@ async def import_darktable(session: AsyncSession, data: DarktableData) -> Import
         image_tags=len(rows),
         seconds=round(time.perf_counter() - start, 2),
         removed=len(data.images) - len(images),
+        filled=filled,
     )
     log.info("darktable import: %s", report)
     return report
@@ -232,6 +288,6 @@ def main(argv: list[str] | None = None) -> None:
     )
     print(
         f"{report.images} neue Bilder ({report.existing_images} schon im Katalog, "
-        f"{report.removed} in YAMM entfernt), "
+        f"{report.removed} in YAMM entfernt, {report.filled} ergänzt), "
         f"{report.tags} neue Tags, {report.image_tags} Zuordnungen in {report.seconds} s"
     )

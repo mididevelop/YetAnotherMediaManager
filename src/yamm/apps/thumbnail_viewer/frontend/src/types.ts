@@ -1,4 +1,36 @@
-export interface CatalogImage {
+/** Descriptive fields (Darktable's metadata editor); `""` = cleared. */
+export interface TextFields {
+  title: string | null;
+  description: string | null;
+  creator: string | null;
+  publisher: string | null;
+  rights: string | null;
+  notes: string | null;
+}
+
+export type TextField = keyof TextFields;
+
+export const TEXT_FIELDS: { key: TextField; label: string; multiline?: boolean }[] = [
+  { key: "title", label: "Titel" },
+  { key: "description", label: "Beschreibung", multiline: true },
+  { key: "creator", label: "Urheber" },
+  { key: "publisher", label: "Herausgeber" },
+  { key: "rights", label: "Rechte" },
+  { key: "notes", label: "Notizen", multiline: true },
+];
+
+/** Camera and exposure (`exposure_time` in s, `focal_length` in mm). */
+export interface CameraFields {
+  camera_maker: string | null;
+  camera_model: string | null;
+  lens: string | null;
+  exposure_time: number | null;
+  aperture: number | null;
+  iso: number | null;
+  focal_length: number | null;
+}
+
+export interface CatalogImage extends TextFields, CameraFields {
   id: number;
   path: string;
   filename: string;
@@ -121,13 +153,13 @@ export interface CatalogJob {
   result: Record<string, number | string | null | string[]> | null;
 }
 
-export interface ImageMeta {
+export interface ImageMeta extends TextFields {
   rating: number;
   rejected: boolean;
   color_labels: number[];
 }
 
-export interface ImageEdit {
+export interface ImageEdit extends Partial<Record<TextField, string>> {
   rating?: number;
   rejected?: boolean;
   add_labels?: number[];
@@ -209,6 +241,9 @@ export interface Filters {
   /** Date range (`YYYY-MM-DD`, both days included); empty: open end. */
   takenFrom: string;
   takenTo: string;
+  /** Exact camera model / lens. */
+  camera: string | null;
+  lens: string | null;
   /** Show images visually similar to this one instead of filtering. */
   similarTo: { id: number; name: string; folder: string } | null;
   /** Maximum cosine distance for `similarTo`. */
@@ -299,6 +334,8 @@ export const DEFAULT_FILTERS: Filters = {
   paths: [],
   takenFrom: "",
   takenTo: "",
+  camera: null,
+  lens: null,
   similarTo: null,
   maxDistance: DEFAULT_MAX_DISTANCE,
 };
@@ -329,6 +366,7 @@ export interface MetadataClipboard {
   rejected: boolean;
   color_labels: number[];
   tags: string[];
+  texts?: Partial<TextFields>;
 }
 
 /** Which parts to paste and how (labels/tags added, or replaced). */
@@ -337,12 +375,35 @@ export interface PasteOptions {
   rejected: boolean;
   labels: boolean;
   tags: boolean;
+  /** Descriptive fields (title, description, …), set exactly. */
+  texts: boolean;
   replace: boolean;
 }
 
-export const DEFAULT_PASTE: PasteOptions = { rating: true, rejected: false, labels: true, tags: true, replace: false };
+export const DEFAULT_PASTE: PasteOptions = {
+  rating: true,
+  rejected: false,
+  labels: true,
+  tags: true,
+  texts: false,
+  replace: false,
+};
 
 export interface PasteResult {
-  images: Record<string, { rating: number; rejected: boolean; color_labels: number[]; tags: string[]; user_tags: string[] }>;
+  images: Record<
+    string,
+    TextFields & { rating: number; rejected: boolean; color_labels: number[]; tags: string[]; user_tags: string[] }
+  >;
   tags: Tag[];
+}
+
+export interface CameraCount {
+  name: string;
+  maker: string | null;
+  images: number;
+}
+
+export interface Cameras {
+  cameras: CameraCount[];
+  lenses: CameraCount[];
 }

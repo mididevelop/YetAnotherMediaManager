@@ -21,6 +21,8 @@ import type {
   MetadataClipboard,
   PasteOptions,
   PasteResult,
+  Cameras,
+  TextFields,
   TaggingResult,
   Upscale,
   UpscaleJob,
@@ -40,6 +42,12 @@ function dateRange(filters: Filters): { taken_from: string | null; taken_to: str
     taken_from: filters.takenFrom ? `${filters.takenFrom}T00:00:00` : null,
     taken_to: filters.takenTo ? dayAfter(filters.takenTo) : null,
   };
+}
+
+/** Every text field with its copied value ("" clears it), for an exact paste. */
+function exactTexts(texts: Partial<TextFields>): Record<string, string> {
+  const keys: (keyof TextFields)[] = ["title", "description", "creator", "publisher", "rights", "notes"];
+  return Object.fromEntries(keys.map((k) => [k, texts[k] ?? ""]));
 }
 
 /** The filter in the shape of the API's `FilterIn`. */
@@ -62,6 +70,8 @@ function filterBody(filters: Filters) {
     prompt_hash: filters.promptHash,
     has_prompt: filters.hasPrompt === "any" ? null : filters.hasPrompt === "yes",
     paths: filters.paths,
+    camera: filters.camera,
+    lens: filters.lens,
     ...dateRange(filters),
   };
 }
@@ -89,6 +99,8 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   if (filters.promptHash) params.set("prompt_hash", filters.promptHash);
   if (filters.hasPrompt !== "any") params.set("has_prompt", String(filters.hasPrompt === "yes"));
   filters.paths.forEach((p) => params.append("paths", p));
+  if (filters.camera) params.set("camera", filters.camera);
+  if (filters.lens) params.set("lens", filters.lens);
   const range = dateRange(filters);
   if (range.taken_from) params.set("taken_from", range.taken_from);
   if (range.taken_to) params.set("taken_to", range.taken_to);
@@ -103,6 +115,7 @@ export const catalogApi = {
   similar: (id: number, maxDistance: number) =>
     request<SimilarPage>(`/api/catalog/images/${id}/similar?max_distance=${maxDistance}`),
   tags: () => request<Tag[]>("/api/catalog/tags"),
+  cameras: () => request<Cameras>("/api/catalog/cameras"),
   folders: () => request<CatalogFolder[]>("/api/catalog/folders"),
   stats: () => request<CatalogStats>("/api/catalog/stats"),
   importDarktable: () => request<CatalogJob>("/api/catalog/import/darktable", { method: "POST" }),
@@ -134,6 +147,7 @@ export const catalogApi = {
         rejected: options.rejected ? copied.rejected : null,
         color_labels: options.labels ? copied.color_labels : null,
         tags: options.tags ? copied.tags : null,
+        texts: options.texts ? exactTexts(copied.texts ?? {}) : null,
         replace: options.replace,
       }),
     }),

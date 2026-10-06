@@ -28,6 +28,7 @@ const PARTS: { key: keyof Omit<PasteOptions, "replace">; label: string }[] = [
   { key: "rejected", label: "Abgelehnt-Status" },
   { key: "labels", label: "Farblabels" },
   { key: "tags", label: "Tags" },
+  { key: "texts", label: "Felder (Titel, Beschreibung, …)" },
 ];
 
 /** Darktable's metadata copy/paste: copy one image, paste chosen parts onto the selection. */

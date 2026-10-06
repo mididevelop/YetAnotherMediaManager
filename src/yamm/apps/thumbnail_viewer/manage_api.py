@@ -21,7 +21,7 @@ from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.exporting import XmpExportProgress, export_json, export_xmp
 from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, import_folder
 from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
-from yamm.apps.thumbnail_viewer.models import CatalogCollection
+from yamm.apps.thumbnail_viewer.models import TEXT_FIELDS, CatalogCollection
 from yamm.apps.thumbnail_viewer.removal import delete_images, remove_images
 from yamm.apps.thumbnail_viewer.saved_filters import (
     CollectionError,
@@ -130,6 +130,8 @@ def to_filter(f: FilterIn) -> ImageFilter:
         prompt_hash=f.prompt_hash,
         has_prompt=f.has_prompt,
         paths=tuple(f.paths),
+        camera=f.camera,
+        lens=f.lens,
     )
 
 
@@ -330,19 +332,22 @@ async def maintenance_status(job_id: str, state: StateDep) -> MaintenanceJobOut:
 
 @router.patch("/images")
 async def edit(body: ImageEditRequest, session: SessionDep) -> dict[int, ImageMetaOut]:
-    """Set rating / reject flag and add or remove color labels of several images."""
+    """Set rating / reject flag / text fields and add or remove color labels."""
     edit_ = ImageEdit(
         rating=body.rating,
         rejected=body.rejected,
         add_labels=tuple(body.add_labels),
         remove_labels=tuple(body.remove_labels),
+        texts={f: v for f in TEXT_FIELDS if (v := getattr(body, f)) is not None},
     )
     try:
         changed = await edit_images(session, body.image_ids, edit_)
     except TaggingError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     return {
-        i: ImageMetaOut(rating=m.rating, rejected=m.rejected, color_labels=m.color_labels)
+        i: ImageMetaOut(
+            rating=m.rating, rejected=m.rejected, color_labels=m.color_labels, **m.texts
+        )
         for i, m in changed.items()
     }
 

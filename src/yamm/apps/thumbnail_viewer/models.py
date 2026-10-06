@@ -23,6 +23,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -37,6 +38,19 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.database import Base
+
+#: the descriptive text fields of an image
+TEXT_FIELDS = ("title", "description", "creator", "publisher", "rights", "notes")
+#: the camera and exposure fields of an image
+CAMERA_FIELDS = (
+    "camera_maker",
+    "camera_model",
+    "lens",
+    "exposure_time",
+    "aperture",
+    "iso",
+    "focal_length",
+)
 
 SOURCE_DARKTABLE = "darktable"
 SOURCE_USER = "user"
@@ -86,6 +100,22 @@ class CatalogImage(Base):
     color_labels: Mapped[list[int]] = mapped_column(ARRAY(SmallInteger), default=list)
     #: the file was not found by the last check (moved/deleted outside Darktable)
     missing: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    # camera and exposure (from Darktable or EXIF; ``NULL`` when unknown)
+    camera_maker: Mapped[str | None] = mapped_column(String(255))
+    camera_model: Mapped[str | None] = mapped_column(String(255), index=True)
+    lens: Mapped[str | None] = mapped_column(String(255), index=True)
+    exposure_time: Mapped[float | None] = mapped_column(Float)
+    aperture: Mapped[float | None] = mapped_column(Float)
+    iso: Mapped[int | None] = mapped_column(Integer)
+    focal_length: Mapped[float | None] = mapped_column(Float)
+    # descriptive metadata (Darktable's metadata editor); "" = cleared in YAMM, so a
+    # repeated Darktable import does not fill it again
+    title: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    creator: Mapped[str | None] = mapped_column(Text)
+    publisher: Mapped[str | None] = mapped_column(Text)
+    rights: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
     synced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
