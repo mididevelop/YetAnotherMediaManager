@@ -5,16 +5,20 @@ from pathlib import Path
 from typing import Any, Self
 
 from yamm.apps.darktable_manager.library import DarktableFiles
-from yamm.shared.config import resolve_path
+from yamm.shared.config import PROJECT_ROOT, resolve_path
+
+#: defaults, relative to the config base (the project root without a config file)
+DEFAULT_LIBRARY = Path("darktable/library.db")
+DEFAULT_SNAPSHOT_DIR = Path("var/cache/darktable")
 
 
 @dataclass(frozen=True, slots=True)
 class DarktableSettings:
     """Where Darktable's databases live and where snapshots are stored."""
 
-    library: Path = Path("darktable/library.db")
-    data: Path = Path("darktable/data.db")
-    snapshot_dir: Path = Path("var/cache/darktable")
+    library: Path = PROJECT_ROOT / DEFAULT_LIBRARY
+    data: Path = PROJECT_ROOT / DEFAULT_LIBRARY.with_name("data.db")
+    snapshot_dir: Path = PROJECT_ROOT / DEFAULT_SNAPSHOT_DIR
 
     @property
     def files(self) -> DarktableFiles:
@@ -27,12 +31,11 @@ class DarktableSettings:
 
         ``Data`` defaults to ``data.db`` next to ``Library``.
         """
-        defaults = cls()
         section: dict[str, Any] = config.get("Darktable", {})
-        library = resolve_path(config, section.get("Library", defaults.library))
+        library = resolve_path(config, section.get("Library", DEFAULT_LIBRARY))
         data = section.get("Data")
         return cls(
             library=library,
             data=resolve_path(config, data) if data else library.with_name("data.db"),
-            snapshot_dir=resolve_path(config, section.get("SnapshotDir", defaults.snapshot_dir)),
+            snapshot_dir=resolve_path(config, section.get("SnapshotDir", DEFAULT_SNAPSHOT_DIR)),
         )

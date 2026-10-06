@@ -323,8 +323,12 @@ def create_app(
     settings: DuplicateViewerSettings | None = None,
     cnn_factory: CnnFactory = _default_cnn_factory,
 ) -> FastAPI:
-    """Create the duplicate viewer app (API + built frontend, if present)."""
-    state = AppState(settings or DuplicateViewerSettings(), cnn_factory)
+    """Create the duplicate viewer app (API + built frontend, if present).
+
+    Without ``settings`` the active config file is used, as by :func:`run`.
+    """
+    settings = settings or DuplicateViewerSettings.from_config(load_default_config())
+    state = AppState(settings, cnn_factory)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

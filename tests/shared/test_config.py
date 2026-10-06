@@ -70,3 +70,24 @@ def test_yamm_config_env_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     config = load_config(conf)
     assert resolve_path(config, config["LogDir"]) == tmp_path / "logs"
     assert resolve_path(config, "/abs/x") == Path("/abs/x")
+
+
+def test_defaults_do_not_depend_on_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yamm.apps.duplicate_viewer.settings import DuplicateViewerSettings
+    from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+    from yamm.shared.config import PROJECT_ROOT, resolve_path
+
+    monkeypatch.chdir(tmp_path)
+    thumbs, dups = ThumbnailViewerSettings(), DuplicateViewerSettings()
+    paths = [
+        thumbs.cache_dir,
+        thumbs.upscaler.output_dir,
+        thumbs.darktable.library,
+        thumbs.darktable.snapshot_dir,
+        dups.cache_dir,
+        dups.trash_dir,
+    ]
+    assert all(p.is_relative_to(PROJECT_ROOT) for p in paths)
+    assert resolve_path({}, "var/x") == PROJECT_ROOT / "var/x"

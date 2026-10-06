@@ -6,10 +6,13 @@ from typing import Any, Self
 
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.upscaler.settings import UpscalerSettings
-from yamm.shared.config import as_list, resolve_path
+from yamm.shared.config import PROJECT_ROOT, as_list, resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
+
+#: default thumbnail cache, relative to the config base (the project root without a config)
+DEFAULT_CACHE_DIR = Path("var/cache/thumbnails")
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,7 +20,7 @@ class ThumbnailViewerSettings:
     """Runtime settings of the thumbnail viewer app."""
 
     roots: tuple[Path, ...] = (Path.home(),)
-    cache_dir: Path = Path("var/cache/thumbnails")
+    cache_dir: Path = PROJECT_ROOT / DEFAULT_CACHE_DIR
     host: str = "127.0.0.1"
     port: int = 8001
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
@@ -54,7 +57,7 @@ class ThumbnailViewerSettings:
             roots=roots_from_config(config, "ThumbnailViewer"),
             cache_dir=resolve_path(config, cache_dir) / "thumbnails"
             if cache_dir
-            else resolve_path(config, defaults.cache_dir),
+            else resolve_path(config, DEFAULT_CACHE_DIR),
             host=str(section.get("Host", defaults.host)),
             port=int(section.get("Port", defaults.port)),
             database=DatabaseSettings.from_config(config.get("Database", {})),

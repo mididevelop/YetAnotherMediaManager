@@ -146,8 +146,8 @@ def base_dir_for(path: Path) -> Path:
 
 
 def base_dir(config: ConfigDict) -> Path:
-    """Return the base directory of a loaded config (working directory if unknown)."""
-    return Path(config.get(BASE_DIR_KEY) or Path.cwd())
+    """Return the base directory of a loaded config (project root if unknown)."""
+    return Path(config.get(BASE_DIR_KEY) or PROJECT_ROOT)
 
 
 def resolve_path(config: ConfigDict, raw: str | Path) -> Path:

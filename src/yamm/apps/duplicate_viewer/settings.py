@@ -4,10 +4,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
 
-from yamm.shared.config import resolve_path
+from yamm.shared.config import PROJECT_ROOT, resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
+
+#: defaults, relative to the config base (the project root without a config file)
+DEFAULT_CACHE_DIR = Path("var/cache/thumbnails")
+DEFAULT_TRASH_DIR = Path("var/trash")
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,8 +20,8 @@ class DuplicateViewerSettings:
 
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     roots: tuple[Path, ...] = (Path.home(),)
-    cache_dir: Path = Path("var/cache/thumbnails")
-    trash_dir: Path = Path("var/trash")
+    cache_dir: Path = PROJECT_ROOT / DEFAULT_CACHE_DIR
+    trash_dir: Path = PROJECT_ROOT / DEFAULT_TRASH_DIR
     host: str = "127.0.0.1"
     port: int = 8002
 
@@ -41,8 +45,8 @@ class DuplicateViewerSettings:
             roots=roots_from_config(config, "DuplicateViewer"),
             cache_dir=resolve_path(config, cache_dir) / "thumbnails"
             if cache_dir
-            else resolve_path(config, defaults.cache_dir),
-            trash_dir=resolve_path(config, section.get("TrashDir", defaults.trash_dir)),
+            else resolve_path(config, DEFAULT_CACHE_DIR),
+            trash_dir=resolve_path(config, section.get("TrashDir", DEFAULT_TRASH_DIR)),
             host=str(section.get("Host", defaults.host)),
             port=int(section.get("Port", defaults.port)),
         )

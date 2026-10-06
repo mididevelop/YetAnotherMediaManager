@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from yamm.apps.upscaler.commands import UpscaleCommand, command_from_config
-from yamm.shared.config import resolve_path
+from yamm.shared.config import PROJECT_ROOT, resolve_path
 
 DEFAULT_OUTPUT_DIR = Path("var/upscaled")
 DEFAULT_TIMEOUT = 600.0
@@ -21,7 +21,7 @@ class UpscalerSettings:
     """
 
     section: dict[str, Any] = field(default_factory=dict)
-    output_dir: Path = DEFAULT_OUTPUT_DIR
+    output_dir: Path = PROJECT_ROOT / DEFAULT_OUTPUT_DIR
     timeout: float | None = DEFAULT_TIMEOUT
 
     @classmethod

@@ -513,8 +513,11 @@ async def upscale_job(job_id: str, state: StateDep) -> UpscaleJobOut:
 
 
 def create_app(settings: ThumbnailViewerSettings | None = None) -> FastAPI:
-    """Create the thumbnail viewer app (API + built frontend, if present)."""
-    state = AppState(settings or ThumbnailViewerSettings())
+    """Create the thumbnail viewer app (API + built frontend, if present).
+
+    Without ``settings`` the active config file is used, as by :func:`run`.
+    """
+    state = AppState(settings or ThumbnailViewerSettings.from_config(load_default_config()))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
