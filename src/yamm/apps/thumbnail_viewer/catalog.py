@@ -35,6 +35,14 @@ class SortOrder(StrEnum):
     NAME = "name"
 
 
+class RatingOp(StrEnum):
+    """How ``min_rating`` compares, as in Darktable's rating filter."""
+
+    GE = "ge"  # at least (0 = any rating)
+    EQ = "eq"  # exactly (0 = unrated only)
+    LE = "le"  # at most
+
+
 class MissingMode(StrEnum):
     """How images whose file is gone are treated."""
 
@@ -50,9 +58,17 @@ class ImageFilter:
     tags: tuple[str, ...] = ()
     match_all: bool = True
     include_children: bool = True
+    #: star value compared with ``rating_op``
     min_rating: int = 0
+    rating_op: RatingOp = RatingOp.GE
     include_rejected: bool = False
+    #: only rejected images (overrides ``include_rejected``)
+    only_rejected: bool = False
     color_labels: tuple[int, ...] = ()
+    #: images must carry *all* ``color_labels`` instead of any of them
+    colors_match_all: bool = False
+    #: part of the file name (case-insensitive)
+    filename: str | None = None
     folder: str | None = None
     recursive: bool = False
     taken_from: datetime | None = None
@@ -125,16 +141,29 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
                 func.count(distinct(CatalogTagClosure.ancestor_id)) == len(tag_ids)
             )
         stmt = stmt.where(CatalogImage.id.in_(matched))
-    if f.min_rating:
+    if f.rating_op is RatingOp.EQ:
+        stmt = stmt.where(CatalogImage.rating == f.min_rating)
+    elif f.rating_op is RatingOp.LE:
+        stmt = stmt.where(CatalogImage.rating <= f.min_rating)
+    elif f.min_rating:
         stmt = stmt.where(CatalogImage.rating >= f.min_rating)
     if f.missing is MissingMode.HIDE:
         stmt = stmt.where(CatalogImage.missing.is_(False))
     elif f.missing is MissingMode.ONLY:
         stmt = stmt.where(CatalogImage.missing.is_(True))
-    if not f.include_rejected:
+    if f.only_rejected:
+        stmt = stmt.where(CatalogImage.rejected.is_(True))
+    elif not f.include_rejected:
         stmt = stmt.where(CatalogImage.rejected.is_(False))
     if f.color_labels:
-        stmt = stmt.where(CatalogImage.color_labels.overlap(list(f.color_labels)))
+        labels = list(f.color_labels)
+        stmt = stmt.where(
+            CatalogImage.color_labels.contains(labels)
+            if f.colors_match_all
+            else CatalogImage.color_labels.overlap(labels)
+        )
+    if f.filename and f.filename.strip():
+        stmt = stmt.where(CatalogImage.filename.icontains(f.filename.strip(), autoescape=True))
     if f.folder:
         folder = f.folder.rstrip("/")
         if f.recursive:

@@ -3,12 +3,18 @@
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.darktable_manager.models import ColorLabel, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
-from yamm.apps.thumbnail_viewer.catalog import ImageFilter, SortOrder, search_images, tag_tree
+from yamm.apps.thumbnail_viewer.catalog import (
+    ImageFilter,
+    RatingOp,
+    SortOrder,
+    search_images,
+    tag_tree,
+)
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
 from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogTag
@@ -158,3 +164,42 @@ async def test_reimport_is_additive_and_keeps_yamm_edits(session: AsyncSession) 
         "img4.jpg",
         "img5.jpg",
     ]
+
+
+async def test_rating_operators_like_darktable(session: AsyncSession) -> None:
+    await _sync(session)  # ratings: img1 3, img2 1, img3 5 (rejected), img4 2
+    assert await _names(session, ImageFilter(min_rating=2, rating_op=RatingOp.EQ)) == ["img4.jpg"]
+    assert await _names(session, ImageFilter(min_rating=2, rating_op=RatingOp.LE)) == [
+        "img2.jpg",
+        "img4.jpg",
+    ]
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.filename == "img2.jpg").values(rating=0)
+    )
+    unrated = ImageFilter(min_rating=0, rating_op=RatingOp.EQ)
+    assert await _names(session, unrated) == ["img2.jpg"]
+    rejected = ImageFilter(only_rejected=True)
+    assert await _names(session, rejected) == ["img3.jpg"]
+    # "only rejected" wins over the rating filter's default exclusion
+    assert await _names(session, ImageFilter(only_rejected=True, min_rating=5)) == ["img3.jpg"]
+
+
+async def test_color_labels_any_or_all_and_file_name(session: AsyncSession) -> None:
+    await _sync(session)
+    await session.execute(
+        update(CatalogImage)
+        .where(CatalogImage.filename == "img4.jpg")
+        .values(color_labels=[ColorLabel.RED, ColorLabel.GREEN])
+    )
+    red_green = (ColorLabel.RED, ColorLabel.GREEN)
+    assert await _names(session, ImageFilter(color_labels=red_green)) == ["img1.jpg", "img4.jpg"]
+    both = ImageFilter(color_labels=red_green, colors_match_all=True)
+    assert await _names(session, both) == ["img4.jpg"]
+
+    assert await _names(session, ImageFilter(filename="IMG4")) == ["img4.jpg"]
+    assert await _names(session, ImageFilter(filename=" .jpg ")) == [
+        "img1.jpg",
+        "img2.jpg",
+        "img4.jpg",
+    ]
+    assert await _names(session, ImageFilter(filename="img%")) == []  # no wildcards

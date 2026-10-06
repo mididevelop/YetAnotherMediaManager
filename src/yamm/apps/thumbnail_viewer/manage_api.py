@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import Response
 
 from yamm.apps.prompt_manager.importer import PromptImportProgress, import_prompts
-from yamm.apps.thumbnail_viewer.catalog import ImageFilter, MissingMode
+from yamm.apps.thumbnail_viewer.catalog import ImageFilter, MissingMode, RatingOp
 from yamm.apps.thumbnail_viewer.darktable_import import run_import
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
 from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
@@ -115,8 +115,12 @@ def to_filter(f: FilterIn) -> ImageFilter:
         match_all=f.match == "all",
         include_children=f.children,
         min_rating=f.min_rating,
+        rating_op=RatingOp(f.rating_op),
         include_rejected=f.rejected,
+        only_rejected=f.rejected_only,
         color_labels=tuple(f.colors),
+        colors_match_all=f.color_match == "all",
+        filename=f.filename,
         folder=f.folder,
         recursive=f.recursive,
         taken_from=f.taken_from,

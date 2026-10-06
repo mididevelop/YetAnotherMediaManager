@@ -165,9 +165,12 @@ reject state, color labels, folder (optionally recursive) and date range.
 `uv run yamm-thumbnails` (http://127.0.0.1:8001). The left column has three tabs:
 
 * **Katalog** – catalog folders and the tag tree (checkboxes, hierarchical counts,
-  quick filter). The filter bar combines tags (AND/OR, incl. sub-tags), minimum stars,
-  color labels, a date range (von–bis, both days included), rejected and missing images
-  and sort order; filters are remembered per browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
+  quick filter). The filter bar combines tags (AND/OR, incl. sub-tags), stars like in
+  Darktable ("ab" ≥, "genau" =, "bis" ≤; "genau" without stars = unrated), color labels
+  (any, or all of them via ODER/UND once two are chosen), part of the file name
+  (case-insensitive), a date range (von–bis, both days included), rejected images
+  (hide / show / only), missing images and sort order; filters are remembered per
+  browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
   so their folders need not be listed under `<Media> Root`.
   **Sammlungen** at the top of the column, like Darktable's collections: "+ Filter
   speichern" stores the current filter under a name (table `catalog_collections`, so it

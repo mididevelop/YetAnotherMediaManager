@@ -517,3 +517,53 @@ def test_save_apply_rename_and_delete_collections(app: Page) -> None:
     expect(panel.get_by_text("Noch keine")).to_be_visible()
     # never kept long enough, the Beach filter is not among the recent ones
     expect(panel.get_by_text("Zuletzt verwendet (1)")).to_be_visible()
+
+
+def test_finer_filters_rating_rejected_colors_and_file_name(app: Page) -> None:
+    # ratings: beach1 3, beach2 1, city 5
+    app.get_by_label("Dateiname enthält").fill("CITY")
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    app.get_by_label("Dateiname enthält").fill("")
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+    rating = app.get_by_role("group", name="Bewertung")
+    rating.get_by_label("Vergleich der Sterne").select_option("eq")
+    rating.get_by_title("3 Sterne").click()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    rating.get_by_label("Vergleich der Sterne").select_option("le")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    rating.get_by_label("Vergleich der Sterne").select_option("eq")
+    rating.get_by_title("Sterne zurücksetzen").click()
+    expect(rating.get_by_text("unbewertet")).to_be_visible()
+    expect(_count(app)).to_have_text(re.compile(r"^0 Bilder"))
+    app.get_by_role("button", name="Filter zurücksetzen").click()
+
+    # reject city in the full-size view, then show only rejected images
+    app.get_by_role("img", name="city.png").click()
+    app.keyboard.press("r")
+    expect(app.get_by_role("dialog")).to_contain_text("⊘ abgelehnt")
+    app.keyboard.press("Escape")
+    app.get_by_label("Abgelehnte Bilder").select_option("only")
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    expect(app.get_by_role("img", name="city.png")).to_be_visible()
+    app.get_by_role("button", name="Filter zurücksetzen").click()
+
+    # color labels: beach1 red + green, beach2 red
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_role("button", name="Rot setzen").click()
+    app.get_by_role("button", name="Grün setzen").click()
+    expect(app.get_by_role("button", name="Grün entfernen")).to_be_visible()
+    app.get_by_role("button", name="Auswahl aufheben").click()
+    app.get_by_role("checkbox", name="beach2.png auswählen").click()
+    app.get_by_role("button", name="Rot setzen").click()
+    expect(app.get_by_role("button", name="Rot entfernen")).to_be_visible()
+    app.get_by_role("button", name="Auswahl aufheben").click()
+
+    colors = app.get_by_role("group", name="Farblabels")
+    colors.get_by_role("button", name="Rot", exact=True).click()
+    colors.get_by_role("button", name="Grün", exact=True).click()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))  # any of them
+    colors.get_by_role("button", name="Farben verknüpfen").click()
+    expect(colors.get_by_role("button", name="Farben verknüpfen")).to_have_text("UND")
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    expect(app.get_by_role("img", name="beach1.png")).to_be_visible()

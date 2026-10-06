@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Filters, MissingMode, PromptPresence, SortOrder } from "../types";
+import type { Filters, MissingMode, PromptPresence, RatingOp, SortOrder } from "../types";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
 
@@ -30,24 +30,64 @@ const PRESENCE: { value: PromptPresence; label: string }[] = [
 
 const SEARCH_DELAY_MS = 400;
 
+const RATING_OPS: { value: RatingOp; label: string; title: string }[] = [
+  { value: "ge", label: "ab", title: "mindestens so viele Sterne" },
+  { value: "eq", label: "genau", title: "genau so viele Sterne (0 = unbewertet)" },
+  { value: "le", label: "bis", title: "höchstens so viele Sterne" },
+];
+
+type RejectMode = "hide" | "show" | "only";
+
+const REJECT_MODES: { value: RejectMode; label: string }[] = [
+  { value: "hide", label: "abgelehnte ausblenden" },
+  { value: "show", label: "abgelehnte zeigen" },
+  { value: "only", label: "nur abgelehnte" },
+];
+
+const rejectMode = (f: Filters): RejectMode => (f.rejectedOnly ? "only" : f.rejected ? "show" : "hide");
+
+interface SearchProps {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  label: string;
+  title?: string;
+  className?: string;
+}
+
+/** Text filter that follows the input with a delay (every change reloads the images). */
+function SearchInput({ value, onChange, placeholder, label, title, className = "w-44" }: SearchProps) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  useEffect(() => {
+    if (text === value) return;
+    const timer = setTimeout(() => onChange(text), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [text, value, onChange]);
+  return (
+    <input
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      placeholder={placeholder}
+      aria-label={label}
+      title={title}
+      className={`${className} rounded-md border bg-neutral-950 px-2 py-1 text-xs outline-none focus:border-sky-500 ${text.trim() ? "border-sky-600" : "border-neutral-700"}`}
+    />
+  );
+}
+
 const toggleButton = (active: boolean) =>
   `rounded-md border px-2 py-1 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
 
 export function FilterBar({ filters, onChange, onReset }: Props) {
-  // the prompt search follows the input with a delay (every change reloads the images)
-  const [prompt, setPrompt] = useState(filters.prompt);
-  useEffect(() => setPrompt(filters.prompt), [filters.prompt]);
-  useEffect(() => {
-    if (prompt === filters.prompt) return;
-    const timer = setTimeout(() => onChange({ prompt }), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [prompt, filters.prompt, onChange]);
-
   const active =
     filters.tags.length > 0 ||
     filters.minRating > 0 ||
+    filters.ratingOp !== "ge" ||
     filters.colors.length > 0 ||
     filters.rejected ||
+    filters.rejectedOnly ||
+    filters.filename.trim() !== "" ||
     filters.folder ||
     filters.missing !== "hide" ||
     filters.prompt.trim() !== "" ||
@@ -61,8 +101,28 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="flex items-center gap-1 text-neutral-400">
-          ab <Stars value={filters.minRating} onChange={(minRating) => onChange({ minRating })} />
+        <span className="flex items-center gap-1 text-neutral-400" role="group" aria-label="Bewertung">
+          <select
+            value={filters.ratingOp}
+            onChange={(e) => onChange({ ratingOp: e.target.value as RatingOp })}
+            aria-label="Vergleich der Sterne"
+            title={RATING_OPS.find((o) => o.value === filters.ratingOp)?.title}
+            className={`rounded-md border bg-neutral-950 px-1 py-0.5 text-xs ${filters.ratingOp === "ge" ? "border-neutral-700" : "border-sky-600"}`}
+          >
+            {RATING_OPS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <Stars
+            value={filters.minRating}
+            onChange={(minRating) => onChange({ minRating })}
+            title={(n, current) => (current ? "Sterne zurücksetzen" : `${n} Sterne`)}
+          />
+          {filters.ratingOp === "eq" && filters.minRating === 0 && (
+            <span className="text-xs text-sky-300">unbewertet</span>
+          )}
         </span>
 
         <span className="flex items-center gap-1" role="group" aria-label="Farblabels">
@@ -81,6 +141,17 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
               />
             );
           })}
+          {filters.colors.length > 1 && (
+            <button
+              type="button"
+              onClick={() => onChange({ colorMatch: filters.colorMatch === "all" ? "any" : "all" })}
+              className="ml-1 rounded border border-neutral-700 px-1 text-[10px] text-neutral-300 hover:bg-neutral-800"
+              title={filters.colorMatch === "all" ? "Bild hat alle gewählten Farben" : "Bild hat eine der gewählten Farben"}
+              aria-label="Farben verknüpfen"
+            >
+              {filters.colorMatch === "all" ? "UND" : "ODER"}
+            </button>
+          )}
         </span>
 
         <span className="flex gap-1" role="group" aria-label="Tag-Verknüpfung">
@@ -100,14 +171,21 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
         >
           inkl. Unter-Tags
         </button>
-        <button
-          type="button"
-          className={toggleButton(filters.rejected)}
-          aria-pressed={filters.rejected}
-          onClick={() => onChange({ rejected: !filters.rejected })}
+        <select
+          value={rejectMode(filters)}
+          onChange={(e) => {
+            const mode = e.target.value as RejectMode;
+            onChange({ rejected: mode !== "hide", rejectedOnly: mode === "only" });
+          }}
+          aria-label="Abgelehnte Bilder"
+          className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${rejectMode(filters) === "hide" ? "border-neutral-700" : "border-sky-600"}`}
         >
-          abgelehnte zeigen
-        </button>
+          {REJECT_MODES.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
 
         <select
           value={filters.missing}
@@ -143,13 +221,19 @@ export function FilterBar({ filters, onChange, onReset }: Props) {
           />
         </span>
 
-        <input
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
+        <SearchInput
+          value={filters.filename}
+          onChange={(filename) => onChange({ filename })}
+          placeholder="Dateiname enthält …"
+          label="Dateiname enthält"
+          className="w-36"
+        />
+        <SearchInput
+          value={filters.prompt}
+          onChange={(prompt) => onChange({ prompt })}
           placeholder="Prompt enthält …"
-          aria-label="Prompt enthält"
+          label="Prompt enthält"
           title='Volltextsuche in den Prompts: Wörter, "Phrase", or, -ausschließen'
-          className={`w-44 rounded-md border bg-neutral-950 px-2 py-1 text-xs outline-none focus:border-sky-500 ${prompt.trim() ? "border-sky-600" : "border-neutral-700"}`}
         />
         <select
           value={filters.hasPrompt}

@@ -46,8 +46,12 @@ function filterBody(filters: Filters) {
     match: filters.match,
     children: filters.children,
     min_rating: filters.minRating,
+    rating_op: filters.ratingOp,
     rejected: filters.rejected,
+    rejected_only: filters.rejectedOnly,
     colors: filters.colors,
+    color_match: filters.colorMatch,
+    filename: filters.filename.trim() || null,
     folder: filters.folder,
     recursive: false,
     missing: filters.missing,
@@ -70,7 +74,11 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   params.set("match", filters.match);
   params.set("children", String(filters.children));
   params.set("min_rating", String(filters.minRating));
+  params.set("rating_op", filters.ratingOp);
   params.set("rejected", String(filters.rejected));
+  if (filters.rejectedOnly) params.set("rejected_only", "true");
+  if (filters.colorMatch === "all") params.set("color_match", "all");
+  if (filters.filename.trim()) params.set("filename", filters.filename.trim());
   params.set("order", filters.order);
   params.set("missing", filters.missing);
   if (filters.folder) params.set("folder", filters.folder);

@@ -20,7 +20,15 @@ export function restore(saved: Partial<Filters>): Filters {
 /** Stable key of a filter: equal keys mean equal results. */
 export function filterKey(filters: Partial<Filters>): string {
   const f = savable(restore(filters));
-  const normalized = { ...f, tags: [...f.tags].sort(), colors: [...f.colors].sort(), prompt: f.prompt.trim() };
+  const normalized = {
+    ...f,
+    tags: [...f.tags].sort(),
+    colors: [...f.colors].sort(),
+    prompt: f.prompt.trim(),
+    filename: f.filename.trim(),
+    // with fewer than two colors AND and OR mean the same
+    colorMatch: f.colors.length > 1 ? f.colorMatch : "any",
+  };
   return JSON.stringify(normalized, Object.keys(normalized).sort());
 }
 
@@ -37,13 +45,19 @@ export function describe(filters: Partial<Filters>): string {
   const parts: string[] = [];
   if (f.folder) parts.push(`📁 ${f.folder.split("/").filter(Boolean).slice(-1)[0]}`);
   if (f.tags.length) parts.push(f.tags.map((t) => t.split("|").pop()).join(f.match === "all" ? " + " : " | "));
-  if (f.minRating) parts.push(`★≥${f.minRating}`);
-  if (f.colors.length) parts.push(f.colors.map((c) => COLOR_LABELS[c]?.name ?? c).join("/"));
+  if (f.ratingOp === "eq") parts.push(f.minRating ? `★=${f.minRating}` : "unbewertet");
+  else if (f.ratingOp === "le") parts.push(`★≤${f.minRating}`);
+  else if (f.minRating) parts.push(`★≥${f.minRating}`);
+  if (f.colors.length) {
+    parts.push(f.colors.map((c) => COLOR_LABELS[c]?.name ?? c).join(f.colorMatch === "all" ? "+" : "/"));
+  }
+  if (f.filename.trim()) parts.push(`Datei „${f.filename.trim()}“`);
   if (f.takenFrom || f.takenTo) parts.push(`${f.takenFrom ? formatDay(f.takenFrom) : "…"}–${f.takenTo ? formatDay(f.takenTo) : "…"}`);
   if (f.prompt.trim()) parts.push(`„${f.prompt.trim()}“`);
   if (f.promptHash) parts.push(`Prompt: ${f.promptLabel ?? "…"}…`);
   if (f.hasPrompt !== "any") parts.push(f.hasPrompt === "yes" ? "mit Prompt" : "ohne Prompt");
-  if (f.rejected) parts.push("inkl. abgelehnte");
+  if (f.rejectedOnly) parts.push("nur abgelehnte");
+  else if (f.rejected) parts.push("inkl. abgelehnte");
   if (f.missing !== "hide") parts.push(f.missing === "only" ? "nur fehlende" : "inkl. fehlende");
   return parts.join(" · ") || "Alle Bilder";
 }

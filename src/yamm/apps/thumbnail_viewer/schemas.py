@@ -303,8 +303,12 @@ class FilterIn(BaseModel):
     match: Literal["all", "any"] = "all"
     children: bool = True
     min_rating: int = Field(0, ge=0, le=5)
+    rating_op: Literal["ge", "eq", "le"] = "ge"
     rejected: bool = False
+    rejected_only: bool = False
     colors: list[int] = Field(default_factory=list)
+    color_match: Literal["any", "all"] = "any"
+    filename: str | None = None
     folder: str | None = None
     recursive: bool = False
     #: capture date range: ``taken_from`` inclusive, ``taken_to`` exclusive

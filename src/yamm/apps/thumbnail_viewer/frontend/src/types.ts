@@ -176,13 +176,24 @@ export interface UpscaleJob {
 
 export type SortOrder = "taken_desc" | "taken" | "rating" | "name";
 
+export type RatingOp = "ge" | "eq" | "le";
+
 export interface Filters {
   tags: string[];
   match: "all" | "any";
   children: boolean;
+  /** Star value compared with `ratingOp` (`eq` with 0: unrated only). */
   minRating: number;
+  ratingOp: RatingOp;
+  /** Include rejected images. */
   rejected: boolean;
+  /** Only rejected images (overrides `rejected`). */
+  rejectedOnly: boolean;
   colors: number[];
+  /** Images need all selected color labels instead of any. */
+  colorMatch: "any" | "all";
+  /** Part of the file name. */
+  filename: string;
   folder: string | null;
   order: SortOrder;
   missing: MissingMode;
@@ -272,8 +283,12 @@ export const DEFAULT_FILTERS: Filters = {
   match: "all",
   children: true,
   minRating: 0,
+  ratingOp: "ge",
   rejected: false,
+  rejectedOnly: false,
   colors: [],
+  colorMatch: "any",
+  filename: "",
   folder: null,
   order: "taken_desc",
   missing: "hide",
