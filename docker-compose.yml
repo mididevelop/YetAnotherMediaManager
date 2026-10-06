@@ -1,5 +1,15 @@
-# External services for YAMM (Python itself runs natively via uv).
-# Start: docker compose up -d   |   Stop: docker compose down   |   Reset data: docker compose down -v
+# PostgreSQL (+ pgvector) and, optionally, YAMM itself.
+#
+#   docker compose up -d                  only PostgreSQL (YAMM runs natively: uv run yamm-thumbnails)
+#   docker compose --profile app up -d    PostgreSQL + YAMM on http://127.0.0.1:8001
+#   docker compose --profile app build    rebuild the YAMM image after code changes
+#   docker compose down                   stop   |   docker compose down -v: also delete the data
+#
+# YAMM reads config/yamm.conf; only the values that differ in the container are overridden
+# below (YAMM__<Section>__<Key>). Media folders are mounted at the same paths as on the host
+# (the catalog stores absolute paths): list them in docker-compose.override.yml, see
+# docker-compose.override.example.yml. Upscaling (Windows Upscayl + Vulkan) is not available
+# in the container.
 name: yamm
 
 services:
@@ -21,6 +31,34 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  yamm:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: docker/yamm/Dockerfile
+    image: yamm:latest
+    container_name: yamm
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # run as the host user: cache, backups, trash and XMP sidecars belong to you, and
+    # "~" in the config resolves to the same home directory as on the host
+    user: "${YAMM_UID:-1000}:${YAMM_GID:-1000}"
+    environment:
+      HOME: ${HOME}
+      YAMM__Database__Url: postgresql+asyncpg://${POSTGRES_USER:-yamm}:${POSTGRES_PASSWORD:-yamm}@postgres:5432/${POSTGRES_DB:-yamm}
+      YAMM__ThumbnailViewer__Host: 0.0.0.0
+      YAMM__ThumbnailViewer__Port: "8001"
+      # pg_dump is installed in the image and connects over the network
+      YAMM__Backup__Container: ""
+    ports:
+      - "127.0.0.1:${YAMM_PORT:-8001}:8001"
+    volumes:
+      - ./config:/app/config:ro
+      - ./darktable:/app/darktable:ro
+      - ./var:/app/var
 
 volumes:
   postgres-data:

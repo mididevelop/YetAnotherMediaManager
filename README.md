@@ -63,6 +63,38 @@ docker compose down       # stop (data persists in volume yamm_postgres-data)
 docker compose down -v    # stop and delete all data
 ```
 
+### YAMM in a container
+
+`docker compose --profile app up -d` starts YAMM (thumbnail viewer with prompts,
+duplicates and backups) next to PostgreSQL on http://127.0.0.1:8001; plain
+`docker compose up -d` still starts only the database for the native setup. Use one or
+the other: both on the same database would resume each other's jobs.
+
+```bash
+cp docker-compose.override.example.yml docker-compose.override.yml   # media folders, see below
+docker compose --profile app build    # once and after code changes (~2 GB, CPU torch)
+docker compose --profile app up -d
+docker compose logs -f yamm
+```
+
+* The image (`docker/yamm/Dockerfile`) builds the frontend, installs the `ml` extra (CPU
+  torch for duplicate scans) and `pg_dump` 18; at start it runs `yamm-initdb`, then
+  `yamm-thumbnails`.
+* It reads the same `config/yamm.conf` (mounted read-only); only the values that differ
+  are set in `docker-compose.yml` as environment variables `YAMM__<Section>__<Key>`
+  (database host `postgres`, listen on `0.0.0.0`, backups with the local `pg_dump`).
+  `./var` (cache, backups, trash, logs, CNN weights) and `./darktable` are mounted.
+* **Media folders must be mounted at the same paths** as on the host, since the catalog
+  stores absolute paths: every `<Media> Root`, every folder imported into the catalog and
+  a backup folder outside `./var`, in `docker-compose.override.yml` (not committed).
+* The container runs as your user (`YAMM_UID`/`YAMM_GID`, default 1000) with your `HOME`,
+  so written files belong to you and `~` in the config means the same folder.
+* **Upscaling is not available in the container** (it calls the Windows Upscayl binary
+  with Vulkan on the GPU); run `uv run yamm-thumbnails` natively for it.
+* On Windows run Docker Desktop with WSL integration for your distribution and use
+  `docker compose` inside WSL: folders in the WSL file system are mounted without the
+  slow Windows file sharing (`/mnt/<drive>` stays slower either way).
+
 ### Migrations (Alembic)
 
 Migrations live in `src/yamm/migrations/versions/`; the URL comes from `config/yamm.conf`

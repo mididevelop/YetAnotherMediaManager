@@ -1,0 +1,18 @@
+# Only sources, lock files and the frontends go into the image build context.
+.git
+.github
+.venv
+**/node_modules
+**/frontend/dist
+**/*.tsbuildinfo
+**/__pycache__
+.pytest_cache
+.ruff_cache
+config
+darktable
+var
+tests
+specs
+json_prompt_examples
+docker-compose*.yml
+.env

@@ -13,6 +13,9 @@ Apache-style syntax::
 
 Repeated keys within the same section are collected into a list.
 Sections may be nested and are returned as nested dictionaries.
+
+Environment variables ``YAMM__<Section>__<Key>=value`` override single values (e.g.
+``YAMM__Database__Url`` in a container); sections and keys match case-insensitively.
 """
 
 import json
@@ -110,6 +113,28 @@ def load_config(path: Path) -> ConfigDict:
         raise ConfigError(f"unsupported config format: {path.suffix!r}")
     config[BASE_DIR_KEY] = str(base_dir_for(path))
     log.info("config loaded from %s", path.resolve())
+    return apply_env_overrides(config)
+
+
+#: prefix of environment variables overriding config values (see the module docstring)
+ENV_PREFIX = "YAMM__"
+
+
+def apply_env_overrides(config: ConfigDict, environ: dict[str, str] | None = None) -> ConfigDict:
+    """Set the values of ``YAMM__<Section>__<Key>`` variables in ``config`` (in place)."""
+    environ = dict(os.environ) if environ is None else environ
+    for name, value in sorted(environ.items()):
+        if not name.startswith(ENV_PREFIX) or len(name) == len(ENV_PREFIX):
+            continue
+        *sections, key = name[len(ENV_PREFIX) :].split("__")
+        target = config
+        for section in sections:
+            existing = next((k for k in target if k.lower() == section.lower()), section)
+            if not isinstance(target.get(existing), dict):
+                target[existing] = {}
+            target = target[existing]
+        target[next((k for k in target if k.lower() == key.lower()), key)] = value
+        log.info("config value %s set from the environment", name)
     return config
 
 
@@ -162,7 +187,7 @@ def load_default_config() -> ConfigDict:
     if path.is_file():
         return load_config(path)
     log.warning("no config file found (looked for %s); using defaults", path)
-    return {BASE_DIR_KEY: str(PROJECT_ROOT)}
+    return apply_env_overrides({BASE_DIR_KEY: str(PROJECT_ROOT)})
 
 
 def as_list(value: Any) -> list[Any]:

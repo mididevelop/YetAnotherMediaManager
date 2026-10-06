@@ -1,0 +1,8 @@
+# Copy to docker-compose.override.yml (not committed); docker compose merges it automatically.
+# Mount every media folder at the SAME path as on the host: the catalog stores absolute
+# paths. Folders from <Media> Root and every folder imported into the catalog belong here.
+services:
+  yamm:
+    volumes:
+      - /home/me/Pictures:/home/me/Pictures
+      - /mnt/d/Bilder:/mnt/d/Bilder

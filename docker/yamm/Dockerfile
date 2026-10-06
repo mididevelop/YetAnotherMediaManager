@@ -1,0 +1,56 @@
+# YAMM (thumbnail viewer with prompts, duplicates and backups) as a container.
+# Build: docker compose --profile app build   |   see README "Docker".
+
+# --- 1. frontend (React + Tailwind) --------------------------------------------------------
+FROM node:22-bookworm-slim AS frontend
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY src/yamm/shared/frontend/package.json src/yamm/shared/frontend/
+COPY src/yamm/apps/thumbnail_viewer/frontend/package.json src/yamm/apps/thumbnail_viewer/frontend/
+RUN npm ci --no-audit --no-fund
+COPY src/yamm/shared/frontend src/yamm/shared/frontend
+COPY src/yamm/apps/thumbnail_viewer/frontend src/yamm/apps/thumbnail_viewer/frontend
+RUN npm run build
+
+# --- 2. Python environment (imagededup builds a C++ extension) -----------------------------
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS python
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends g++ \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+# dependencies first (cached while only the code changes); ml: CPU torch for duplicate scans
+COPY pyproject.toml uv.lock README.md ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-default-groups --extra ml --no-install-project
+COPY src ./src
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-default-groups --extra ml
+
+# --- 3. runtime ------------------------------------------------------------------------------
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+
+# pg_dump/pg_restore 18 for backups (the server is PostgreSQL 18)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-common ca-certificates \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-client-18 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+ENV PATH=/opt/venv/bin:$PATH \
+    YAMM_CONFIG=/app/config/yamm.conf \
+    TORCH_HOME=/app/var/cache/torch
+COPY --from=python /opt/venv /opt/venv
+COPY --from=python /app /app
+COPY --from=frontend /app/src/yamm/apps/thumbnail_viewer/frontend/dist \
+    ./src/yamm/apps/thumbnail_viewer/frontend/dist
+RUN chmod -R a+rX /opt/venv /app
+
+EXPOSE 8001
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/api/health', timeout=4)"
+# migrations first, then the server (config: /app/config/yamm.conf, overridable by YAMM__*)
+CMD ["sh", "-c", "yamm-initdb && exec yamm-thumbnails"]

@@ -23,6 +23,13 @@ jobs:
       - run: uv run --frozen ruff check .
       - run: uv run --frozen ruff format --check .
 
+  docker:
+    # the YAMM image must keep building (not pushed anywhere)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f docker/yamm/Dockerfile -t yamm:ci .
+
   test:
     runs-on: ubuntu-latest
     services:

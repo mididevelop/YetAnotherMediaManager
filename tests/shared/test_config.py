@@ -89,3 +89,19 @@ def test_defaults_do_not_depend_on_working_directory(
     ]
     assert all(p.is_relative_to(PROJECT_ROOT) for p in paths)
     assert resolve_path({}, "var/x") == PROJECT_ROOT / "var/x"
+
+
+def test_environment_overrides_config_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yamm.shared.config import apply_env_overrides, load_config
+
+    conf = tmp_path / "yamm.conf"
+    conf.write_text("LogLevel INFO\n<Database>\n    Url postgresql://localhost/yamm\n</Database>\n")
+    monkeypatch.setenv("YAMM__database__URL", "postgresql://postgres/yamm")
+    monkeypatch.setenv("YAMM__Backup__Container", "")
+    monkeypatch.setenv("YAMM__LogLevel", "DEBUG")
+    config = load_config(conf)
+    assert config["Database"] == {"Url": "postgresql://postgres/yamm"}  # existing key kept
+    assert config["Backup"] == {"Container": ""} and config["LogLevel"] == "DEBUG"
+    assert apply_env_overrides({"A": "x"}, {"YAMM__A__B": "1"}) == {"A": {"B": "1"}}
