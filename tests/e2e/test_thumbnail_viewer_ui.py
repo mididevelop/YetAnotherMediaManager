@@ -17,7 +17,7 @@ from tests.e2e.conftest import LiveServer, require_frontend
 from tests.fakes import write_fake_upscayl
 from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
-from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM, ImageEmbedding
+from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings

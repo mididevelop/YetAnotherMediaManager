@@ -4,7 +4,7 @@ import stat
 import sys
 from pathlib import Path
 
-from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM
+from yamm.apps.duplicate_finder.models import EMBEDDING_DIM
 
 
 class FakeCNN:

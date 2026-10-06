@@ -26,9 +26,9 @@ from PIL import UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.duplicate_viewer.api import CnnFactory, default_cnn_factory
-from yamm.apps.duplicate_viewer.api import create_router as create_duplicate_router
-from yamm.apps.duplicate_viewer.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
+from yamm.apps.duplicate_finder.api import CnnFactory, default_cnn_factory
+from yamm.apps.duplicate_finder.api import create_router as create_duplicate_router
+from yamm.apps.duplicate_finder.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
 from yamm.apps.prompt_manager.api import create_router as create_prompt_router
 from yamm.apps.prompt_manager.queries import prompt_ids_of_images
 from yamm.apps.thumbnail_viewer import manage_api

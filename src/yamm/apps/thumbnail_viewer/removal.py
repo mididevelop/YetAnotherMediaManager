@@ -23,7 +23,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.duplicate_viewer.models import ImageEmbedding
+from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved
 from yamm.shared.files import is_image

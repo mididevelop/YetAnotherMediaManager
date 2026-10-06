@@ -35,7 +35,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - Standalone module calling `Upscayl CLI` / Vulkan binaries via Python `subprocess`.
    - MUST NOT rely on direct PyTorch/ROCm execution due to AMD RX 5500 Vulkan execution model.
    - Command pattern wrapper around Vulkan executables (e.g., `-g 0` for RX 5500 GPU targeting).
-5. `duplicate_viewer`:
+5. `duplicate_finder`:
    - Finds visual image duplicates among catalog images; integrated into the `thumbnail_viewer` (Duplikate tab, `/api/duplicates`) like `prompt_manager`: the module provides the router and the scan service, the app hosts it under one address. Duplicates are deleted through the catalog (trash folder with sidecars).
    - Uses `imagededup` with CNN/ResNet-50 feature extraction (`CNNEval`).
    - Feature vectors (1024-dimension) are stored in PostgreSQL using `pgvector` (`Vector(1024)`).

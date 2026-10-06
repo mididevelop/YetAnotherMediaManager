@@ -15,15 +15,15 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from yamm.apps.duplicate_viewer.models import ImageEmbedding
-from yamm.apps.duplicate_viewer.schemas import (
+from yamm.apps.duplicate_finder.models import ImageEmbedding
+from yamm.apps.duplicate_finder.schemas import (
     DuplicateFileOut,
     JobOut,
     ScanRequest,
     ScanResultOut,
     StatsOut,
 )
-from yamm.apps.duplicate_viewer.service import group_duplicates, scan_files
+from yamm.apps.duplicate_finder.service import group_duplicates, scan_files
 from yamm.apps.thumbnail_viewer.catalog import image_paths
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.shared.jobs import Job, JobRunner, Resumer, Work
@@ -42,7 +42,7 @@ type SessionGetter = Callable[..., AsyncIterator[AsyncSession]]
 def default_cnn_factory() -> CNN:
     """Load the ResNet-50 extractor (requires ``uv sync --extra ml``)."""
     try:
-        from yamm.apps.duplicate_viewer.features import create_cnn
+        from yamm.apps.duplicate_finder.features import create_cnn
     except ImportError as exc:
         raise RuntimeError("ML dependencies missing, run: uv sync --extra ml") from exc
     return create_cnn()

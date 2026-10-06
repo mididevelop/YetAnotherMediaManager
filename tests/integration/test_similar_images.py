@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import delete, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM, ImageEmbedding
+from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings

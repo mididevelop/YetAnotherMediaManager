@@ -2,7 +2,7 @@
 
 ``imagededup`` ships no ResNet-50, so a torchvision ResNet-50 truncated after ``layer3``
 (1024 channels) is plugged in as a ``CustomModel``. This yields exactly
-:data:`~yamm.apps.duplicate_viewer.models.EMBEDDING_DIM` features.
+:data:`~yamm.apps.duplicate_finder.models.EMBEDDING_DIM` features.
 
 Generalized-mean (GeM, p=3) pooling is used instead of average pooling: on real photos
 with edited copies (resize+JPEG, crop, brightness, flip) it found all duplicates at cosine
@@ -18,7 +18,7 @@ from imagededup.methods import CNN
 from imagededup.utils import CustomModel
 from torchvision.models import ResNet50_Weights, resnet50
 
-from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM
+from yamm.apps.duplicate_finder.models import EMBEDDING_DIM
 
 MODEL_NAME = "resnet50_layer3_gem"
 

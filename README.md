@@ -12,7 +12,7 @@ src/yamm/
     ├── darktable_manager/  # read-only access to the Darktable library DB
     ├── thumbnail_viewer/   # FastAPI + React catalog (hosts prompts and duplicates)
     ├── upscaler/           # Upscayl / Vulkan CLI wrapper (subprocess, no PyTorch)
-    └── duplicate_viewer/   # imagededup CNN features in pgvector (router, no own app)
+    └── duplicate_finder/   # imagededup CNN features in pgvector (router, no own app)
 config/                     # example configs (Apache key-value / JSON)
 tests/
 ```
@@ -293,7 +293,7 @@ fehlende" (tiles show the Darktable path), the header shows "N fehlen" and links
 
 ### Duplicates
 
-The **Duplikate** tab (module `duplicate_viewer`, router `/api/duplicates`, hosted by the
+The **Duplikate** tab (module `duplicate_finder`, router `/api/duplicates`, hosted by the
 thumbnail viewer) compares catalog images: a catalog folder (or all, optionally without
 sub-folders) and/or tags (AND/OR, incl. sub-tags) chosen in the left column. Folders
 outside the catalog are added in the *Ordner* tab first.

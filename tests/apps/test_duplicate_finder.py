@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateIndex, CreateTable
 
-from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM, ImageEmbedding
-from yamm.apps.duplicate_viewer.service import (
+from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
+from yamm.apps.duplicate_finder.service import (
     Match,
     find_similar,
     group_duplicates,
@@ -61,8 +61,8 @@ def test_scan_folder_finds_resized_copy(tmp_path: Path) -> None:
     pytest.importorskip("imagededup")
     from PIL import Image, ImageDraw
 
-    from yamm.apps.duplicate_viewer.features import create_cnn, encode_file
-    from yamm.apps.duplicate_viewer.service import scan_folder
+    from yamm.apps.duplicate_finder.features import create_cnn, encode_file
+    from yamm.apps.duplicate_finder.service import scan_folder
 
     img = Image.new("RGB", (320, 240), "white")
     draw = ImageDraw.Draw(img)

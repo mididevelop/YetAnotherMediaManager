@@ -1,4 +1,4 @@
-"""Duplicate viewer DB tests (fixtures in ``conftest.py``)."""
+"""Duplicate finder DB tests (fixtures in ``conftest.py``)."""
 
 import asyncio
 from pathlib import Path
@@ -7,8 +7,8 @@ from alembic import command
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.duplicate_viewer.models import EMBEDDING_DIM, ImageEmbedding
-from yamm.apps.duplicate_viewer.service import (
+from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
+from yamm.apps.duplicate_finder.service import (
     find_duplicates_of,
     upsert_embedding,
     upsert_embeddings,

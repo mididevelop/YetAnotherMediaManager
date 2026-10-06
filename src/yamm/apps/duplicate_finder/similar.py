@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.duplicate_viewer.models import ImageEmbedding
+from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 
 #: default cosine distance for "similar" (looser than the duplicate threshold of 0.05)

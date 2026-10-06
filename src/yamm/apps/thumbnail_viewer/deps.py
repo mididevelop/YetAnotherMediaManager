@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.duplicate_viewer.api import CnnFactory, DuplicateFinder, default_cnn_factory
+from yamm.apps.duplicate_finder.api import CnnFactory, DuplicateFinder, default_cnn_factory
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.shared.database import create_engine, create_session_factory, session_scope
 from yamm.shared.job_store import SqlJobStore

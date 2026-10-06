@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.duplicate_viewer.models import ImageEmbedding
+from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.shared.logging import get_logger
 
 if TYPE_CHECKING:
@@ -197,7 +197,7 @@ async def index_folder(
     session: AsyncSession, cnn: CNN, folder: Path, *, recursive: bool = True
 ) -> int:
     """Encode every image in ``folder`` and upsert the embeddings (A + extractor)."""
-    from yamm.apps.duplicate_viewer.features import MODEL_NAME, encode_folder
+    from yamm.apps.duplicate_finder.features import MODEL_NAME, encode_folder
 
     embeddings = await asyncio.to_thread(encode_folder, cnn, folder, recursive=recursive)
     return await upsert_embeddings(session, embeddings, MODEL_NAME)
@@ -215,7 +215,7 @@ async def scan_and_index(
 
     Returns the number of encoded images and the duplicate matches.
     """
-    from yamm.apps.duplicate_viewer.features import MODEL_NAME, to_vector
+    from yamm.apps.duplicate_finder.features import MODEL_NAME, to_vector
 
     root = folder.absolute()
     encodings = await asyncio.to_thread(cnn.encode_images, image_dir=root, recursive=recursive)
@@ -267,7 +267,7 @@ def _outdated(files: Sequence[Path], stored: Mapping[Path, tuple[object, datetim
 
 def _encode_files(cnn: CNN, files: Sequence[Path]) -> dict[Path, list[float]]:
     """Encode single files; unreadable ones are logged and skipped (blocking)."""
-    from yamm.apps.duplicate_viewer.features import to_vector
+    from yamm.apps.duplicate_finder.features import to_vector
 
     encoded = {}
     for file in files:
@@ -291,7 +291,7 @@ async def scan_files(
     """
     import numpy as np
 
-    from yamm.apps.duplicate_viewer.features import MODEL_NAME
+    from yamm.apps.duplicate_finder.features import MODEL_NAME
 
     stored = await stored_embeddings(session, files, MODEL_NAME)
     todo = await asyncio.to_thread(_outdated, files, stored)
