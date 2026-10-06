@@ -51,4 +51,6 @@ async def get_session(
 
 
 StateDep = Annotated[AppState, Depends(get_state)]
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
+# scope="function": commit before the response is sent, so a client reading right
+# after a change (e.g. a page reload) sees it
+SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]

@@ -62,7 +62,8 @@ def group_out(group: PromptGroup) -> PromptGroupOut:
 def create_router(get_session: SessionFactory) -> APIRouter:
     """Return the prompt router using the app's ``get_session`` dependency."""
     router = APIRouter(prefix="/api/prompts", tags=["prompts"])
-    session_dep = Annotated[AsyncSession, Depends(get_session)]
+    # commit before the response is sent (see the thumbnail viewer's ``SessionDep``)
+    session_dep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
     @router.get("")
     async def list_prompts(
