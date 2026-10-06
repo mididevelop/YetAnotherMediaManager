@@ -17,8 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.fakes import FakeCNN
 from yamm.apps.darktable_manager.models import DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
-from yamm.apps.duplicate_viewer import api as dup_api
-from yamm.apps.duplicate_viewer.settings import DuplicateViewerSettings
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.catalog import (
     ImageFilter,
@@ -148,58 +146,56 @@ async def test_thumbnail_viewer_maintenance_api(
         assert listing.text == "C:\\\\pics\\\\c1.jpg\n"
 
 
-async def test_duplicate_scan_of_catalog_and_trash_marks_missing(
+async def test_duplicate_scan_of_catalog_and_delete(
     session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
 ) -> None:
-    other = tmp_path / "elsewhere"  # the only configured root: catalog files lie outside
-    other.mkdir()
-    settings = DuplicateViewerSettings(
-        database=test_database,
-        roots=(other,),
-        cache_dir=tmp_path / "cache",
-        trash_dir=tmp_path / "trash",
+    app = tv_api.create_app(
+        ThumbnailViewerSettings(
+            database=test_database,
+            roots=(tmp_path / "elsewhere",),  # catalog files need not lie below a root
+            cache_dir=tmp_path / "cache",
+            trash_dir=tmp_path / "trash",
+            upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+        ),
+        cnn_factory=FakeCNN,  # type: ignore[arg-type]
     )
-    app = dup_api.create_app(settings, cnn_factory=FakeCNN)  # type: ignore[arg-type]
 
     async def same_session() -> AsyncIterator[AsyncSession]:
         yield session
 
-    app.dependency_overrides[dup_api.get_session] = same_session
+    app.dependency_overrides[tv_api.get_session] = same_session
     app.state.yamm.session_factory = _factory(session)
+    app.state.yamm.duplicates.session_factory = _factory(session)
     transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
-        folders = (await client.get("/api/catalog/folders")).json()
-        assert sum(f["images"] for f in folders) == 4
-        tags = {t["path"]: t["total"] for t in (await client.get("/api/catalog/tags")).json()}
-        assert (tags["blue"], tags["red"]) == (1, 3)  # plus the user's own YAMM tags
-
-        assert (await client.post("/api/scan", json={})).status_code == 422
-        body = {"catalog": {"tags": ["red"]}}
-        started = await client.post("/api/scan", json=body)
+        bad = await client.post("/api/duplicates/scan", json={"min_similarity": 2})
+        assert bad.status_code == 422
+        started = await client.post("/api/duplicates/scan", json={"tags": ["red"]})
         assert started.status_code == 202, started.text
-        job = await _wait(client, f"/api/jobs/{started.json()['id']}")
+        job = await _wait(client, f"/api/duplicates/jobs/{started.json()['id']}")
         assert job["status"] == "done", job["error"]
+        assert job["kind"] == "duplicate_scan"
         result = job["result"]
         assert (result["image_count"], result["encoded"]) == (2, 2)  # c1.jpg is gone
-        assert result["folder"] == "Katalog: alle Ordner · Tags: red"
+        assert result["scope"] == "Katalog: alle Ordner · Tags: red"
         (group,) = result["groups"]
-        assert [f["name"] for f in group] == ["a1.jpg", "a2.jpg"]
+        assert [f["name"] for f in group] == ["a1.jpg", "a2.jpg"]  # larger image first
+        ids = {f["name"]: f["image_id"] for f in group}
+        assert (await client.get("/api/duplicates/stats")).json() == {"embeddings": 2}
 
-        # catalog files are served although outside the roots; others are not
-        a2 = str(pics / "sub" / "a2.jpg")
-        thumb = await client.get("/api/thumbnail", params={"path": a2})
-        assert thumb.status_code == 200
-        bad = str(pics / "sub" / ".." / "a1.jpg")
-        assert (await client.get("/api/thumbnail", params={"path": bad})).status_code == 403
-        dirs = (await client.get("/api/dirs")).json()
-        assert [d["path"] for d in dirs] == [str(other)]  # catalog folders are not listed
-
-        again = await client.post("/api/scan", json={"catalog": {"folder": str(pics)}})
-        job = await _wait(client, f"/api/jobs/{again.json()['id']}")
+        again = await client.post("/api/duplicates/scan", json={"folder": str(pics)})
+        job = await _wait(client, f"/api/duplicates/jobs/{again.json()['id']}")
         assert job["result"]["encoded"] == 1  # only b1.jpg is new; a1/a2 are reused
+        listed = (await client.get("/api/duplicates/jobs")).json()
+        assert [j["id"] for j in listed] == [again.json()["id"], started.json()["id"]]
 
-        trashed = (await client.post("/api/trash", json={"paths": [a2]})).json()
-        assert list(trashed["moved"]) == [a2]
+        # duplicates are deleted through the catalog: file into the trash, embedding gone
+        body = {"image_ids": [ids["a2.jpg"]]}
+        deleted = await client.post("/api/catalog/images/delete", json=body)
+        assert deleted.status_code == 200, deleted.text
+        assert not (pics / "sub" / "a2.jpg").exists()
+        assert (await client.get("/api/duplicates/stats")).json() == {"embeddings": 2}  # a1 + b1
+        await app.state.yamm.duplicates.jobs.wait_idle()
 
-    # c1.jpg is gone too, but only a check (maintenance) would notice
-    assert await _names(session, ImageFilter(missing=MissingMode.ONLY)) == ["a2.jpg"]
+    # a2.jpg left the catalog; c1.jpg is gone too, but only a check (maintenance) notices
+    assert await _names(session, ImageFilter()) == ["a1.jpg", "b1.jpg", "c1.jpg"]

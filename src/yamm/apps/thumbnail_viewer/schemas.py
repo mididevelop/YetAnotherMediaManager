@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 
 from yamm.apps.upscaler.batch import ItemStatus
 from yamm.shared.jobs import JobStatus
-from yamm.shared.links import AppLinkOut
 
 
 class UpscaleOut(BaseModel):
@@ -100,16 +99,10 @@ class SimilarPageOut(BaseModel):
     """Catalog images visually similar to ``source``, nearest first."""
 
     source: CatalogImageOut
-    #: false: the source has no stored embedding yet (scan it in the duplicate viewer)
+    #: false: the source has no stored embedding yet (run a duplicate scan of it)
     indexed: bool
     max_distance: float
     images: list[CatalogImageOut]
-
-
-class LinksOut(BaseModel):
-    """Other YAMM apps the UI links to."""
-
-    duplicate_viewer: AppLinkOut
 
 
 class TagOut(BaseModel):

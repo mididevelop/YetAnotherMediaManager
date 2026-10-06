@@ -15,11 +15,8 @@
       "/mnt/d/Bilder"
     ]
   },
-  "DuplicateViewer": {
-    "TrashDir": "var/trash",
-    "Port": 8002
-  },
   "ThumbnailViewer": {
+    "TrashDir": "var/trash",
     "Port": 8001
   },
   "Darktable": {

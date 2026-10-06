@@ -1,4 +1,4 @@
-"""Similar catalog images from stored embeddings, path filter and the links between apps."""
+"""Similar catalog images from stored embeddings and the path filter."""
 
 import math
 from collections.abc import AsyncIterator
@@ -15,7 +15,6 @@ from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
-from yamm.shared.links import AppLink
 
 from .catalog_data import clear_catalog
 
@@ -58,7 +57,6 @@ async def client(
             roots=(tmp_path,),
             cache_dir=tmp_path / "cache",
             upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
-            duplicate_viewer=AppLink(port=9002),
         )
     )
 
@@ -113,7 +111,7 @@ async def test_similar_images_of_an_unscanned_or_unknown_image(
     assert (await client.get("/api/catalog/images/999999/similar")).status_code == 404
 
 
-async def test_filter_by_paths_and_links(client: httpx2.AsyncClient, session: AsyncSession) -> None:
+async def test_filter_by_paths(client: httpx2.AsyncClient, session: AsyncSession) -> None:
     for name in ("a.jpg", "b.jpg", "c.jpg"):
         await _add(session, name, None)
     page = (
@@ -122,6 +120,4 @@ async def test_filter_by_paths_and_links(client: httpx2.AsyncClient, session: As
         )
     ).json()
     assert sorted(i["filename"] for i in page["images"]) == ["a.jpg", "c.jpg"]
-    assert (await client.get("/api/links")).json() == {
-        "duplicate_viewer": {"port": 9002, "url": None}
-    }
+    assert (await client.get("/api/links")).status_code == 404

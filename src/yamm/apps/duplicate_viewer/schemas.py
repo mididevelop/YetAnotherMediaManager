@@ -1,49 +1,64 @@
-"""Pydantic request/response models of the duplicate viewer API."""
+"""Pydantic request/response models of the duplicate finder API."""
 
 from datetime import datetime
-from typing import Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
+from yamm.apps.thumbnail_viewer.catalog import ImageFilter
 from yamm.shared.jobs import JobStatus
+from yamm.shared.media import FileInfo
 from yamm.shared.media_api import FileOut
 
 
-class CatalogScope(BaseModel):
-    """Catalog images to scan: a Darktable folder and/or tags (missing files excluded)."""
+class ScanRequest(BaseModel):
+    """Catalog images to scan: a catalog folder and/or tags (missing files excluded)."""
 
     folder: str | None = None
     recursive: bool = True
     tags: list[str] = Field(default_factory=list)
     match_all: bool = True
-
-
-class ScanRequest(BaseModel):
-    """Parameters of a scan: a folder below the roots *or* a catalog selection."""
-
-    folder: str | None = None
-    catalog: CatalogScope | None = None
-    recursive: bool = True
     min_similarity: float = Field(0.95, ge=0.5, le=1.0)
 
-    @model_validator(mode="after")
-    def _one_source(self) -> Self:
-        if (self.folder is None) == (self.catalog is None):
-            raise ValueError("give either 'folder' or 'catalog'")
-        return self
+    def to_filter(self) -> ImageFilter:
+        """Return the catalog filter selecting the images (rejected ones included)."""
+        return ImageFilter(
+            tags=tuple(self.tags),
+            match_all=self.match_all,
+            folder=self.folder,
+            recursive=self.recursive,
+            include_rejected=True,
+        )
+
+    def describe(self) -> str:
+        """Describe the scanned images, e.g. ``Katalog: /pics · Tags: a + b``."""
+        parts = [f"Katalog: {self.folder or 'alle Ordner'}"]
+        if self.tags:
+            parts.append(f"Tags: {(' + ' if self.match_all else ' | ').join(self.tags)}")
+        return " · ".join(parts)
+
+
+class DuplicateFileOut(FileOut):
+    """A file of a duplicate group with its catalog image."""
+
+    image_id: int
+
+    @classmethod
+    def of_image(cls, info: FileInfo, image_id: int) -> DuplicateFileOut:
+        """Convert a :class:`FileInfo` of catalog image ``image_id``."""
+        return cls(**FileOut.of(info).model_dump(), image_id=image_id)
 
 
 class ScanResultOut(BaseModel):
     """Duplicate groups found by a scan; each group is sorted best-to-keep first.
 
-    ``folder`` describes the scanned source; ``encoded`` counts newly computed embeddings
-    (catalog scans reuse stored ones).
+    ``scope`` describes the scanned images; ``encoded`` counts newly computed embeddings
+    (stored ones are reused).
     """
 
-    folder: str
+    scope: str
     image_count: int
-    groups: list[list[FileOut]]
-    encoded: int | None = None
+    groups: list[list[DuplicateFileOut]]
+    encoded: int
 
 
 class JobOut(BaseModel):
@@ -67,37 +82,7 @@ class MatchOut(BaseModel):
     distance: float
 
 
-class TrashRequest(BaseModel):
-    """Files to move into the trash folder."""
-
-    paths: list[str] = Field(min_length=1)
-
-
-class TrashResultOut(BaseModel):
-    """Outcome of a trash request."""
-
-    moved: dict[str, str]
-    failed: dict[str, str]
-
-
 class StatsOut(BaseModel):
-    """Database statistics and configured roots."""
+    """Database statistics."""
 
     embeddings: int
-    roots: list[str]
-
-
-class CatalogFolderOut(BaseModel):
-    """A Darktable folder with its number of present images."""
-
-    folder: str
-    images: int
-
-
-class CatalogTagOut(BaseModel):
-    """A catalog tag with its image count (including sub-tags)."""
-
-    path: str
-    name: str
-    depth: int
-    total: int

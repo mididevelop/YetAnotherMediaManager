@@ -84,7 +84,7 @@ class ImageFilter:
     prompt_hash: str | None = None
     #: only images with (``True``) or without (``False``) a prompt
     has_prompt: bool | None = None
-    #: only these files (e.g. a duplicate group opened from the duplicate viewer)
+    #: only these files (e.g. a duplicate group shown in the catalog)
     paths: tuple[str, ...] = ()
 
 

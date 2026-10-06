@@ -2,6 +2,8 @@
 
 * ``/api/dirs|images|thumbnail|image``: file system browsing below ``<Media> Root``
 * ``/api/upscale``: queue catalog images or files for Upscayl (one image at a time)
+* ``/api/prompts/...``: the prompt manager's router (prompt sidecars of catalog images)
+* ``/api/duplicates/...``: the duplicate finder's router (CNN scans of catalog images)
 * ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync) plus YAMM's
   own tags (create/rename/delete, assign/remove); catalog images are served by id, so
   their folders need not be configured as media roots
@@ -24,6 +26,8 @@ from PIL import UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.duplicate_viewer.api import CnnFactory, default_cnn_factory
+from yamm.apps.duplicate_viewer.api import create_router as create_duplicate_router
 from yamm.apps.duplicate_viewer.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
 from yamm.apps.prompt_manager.api import create_router as create_prompt_router
 from yamm.apps.prompt_manager.queries import prompt_ids_of_images
@@ -46,6 +50,7 @@ from yamm.apps.thumbnail_viewer.deps import (
     AppState,
     SessionDep,
     StateDep,
+    get_duplicates,
     get_media,
     get_session,
 )
@@ -59,7 +64,6 @@ from yamm.apps.thumbnail_viewer.schemas import (
     FolderOut,
     ImagePageOut,
     ImageTagsOut,
-    LinksOut,
     MetadataPasteRequest,
     PastedImageOut,
     PasteResultOut,
@@ -99,7 +103,6 @@ from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
 from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.jobs import Job, Work
-from yamm.shared.links import AppLinkOut
 from yamm.shared.logging import configure_logging
 from yamm.shared.media_api import allowed_path, create_media_router
 from yamm.shared.thumbnails import get_thumbnail
@@ -117,12 +120,6 @@ catalog = APIRouter(prefix="/api/catalog", tags=["catalog"])
 async def health() -> dict[str, str]:
     """Liveness probe."""
     return {"status": "ok"}
-
-
-@api.get("/links")
-async def links(state: StateDep) -> LinksOut:
-    """Return where the other YAMM apps are reachable (for links in the UI)."""
-    return LinksOut(duplicate_viewer=AppLinkOut.of(state.settings.duplicate_viewer))
 
 
 def _upscale_out(result: UpscaleResult) -> UpscaleOut:
@@ -643,21 +640,29 @@ async def upscale_job(job_id: str, state: StateDep) -> UpscaleJobOut:
     return _upscale_job_out(job)
 
 
-def create_app(settings: ThumbnailViewerSettings | None = None) -> FastAPI:
+def create_app(
+    settings: ThumbnailViewerSettings | None = None,
+    cnn_factory: CnnFactory = default_cnn_factory,
+) -> FastAPI:
     """Create the thumbnail viewer app (API + built frontend, if present).
 
     Without ``settings`` the active config file is used, as by :func:`run`.
+    ``cnn_factory`` loads the duplicate finder's CNN on the first scan.
     """
-    state = AppState(settings or ThumbnailViewerSettings.from_config(load_default_config()))
+    state = AppState(
+        settings or ThumbnailViewerSettings.from_config(load_default_config()), cnn_factory
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # jobs interrupted by the last shutdown continue where possible
         await state.jobs.restore(manage_api.resumers(state))
         await state.upscale_jobs.restore({"upscale": lambda job: _resume_upscale(state, job)})
+        await state.duplicates.jobs.restore(state.duplicates.resumers())
         yield
         await state.jobs.cancel_all()
         await state.upscale_jobs.cancel_all()
+        await state.duplicates.jobs.cancel_all()
         await state.engine.dispose()
 
     app = FastAPI(title="YAMM Thumbnail Viewer", lifespan=lifespan)
@@ -666,6 +671,7 @@ def create_app(settings: ThumbnailViewerSettings | None = None) -> FastAPI:
     app.include_router(catalog)
     app.include_router(manage_api.router)
     app.include_router(create_prompt_router(get_session))
+    app.include_router(create_duplicate_router(get_session, get_duplicates))
     app.include_router(upscale)
     app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():

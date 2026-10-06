@@ -1,6 +1,6 @@
 """Visually similar catalog images from the stored embeddings (SQL cosine distance only).
 
-Reads ``image_embeddings`` written by the duplicate viewer's scans; it never computes
+Reads ``image_embeddings`` written by the duplicate scans; it never computes
 embeddings itself, so apps using it (the thumbnail viewer) need no ML libraries.
 """
 
