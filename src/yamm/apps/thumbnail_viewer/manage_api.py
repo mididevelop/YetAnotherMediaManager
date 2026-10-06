@@ -19,16 +19,20 @@ from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.exporting import XmpExportProgress, export_json, export_xmp
 from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, import_folder
 from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
+from yamm.apps.thumbnail_viewer.removal import delete_images, remove_images
 from yamm.apps.thumbnail_viewer.schemas import (
+    DeleteResultOut,
     ExportRequest,
     FilterIn,
     FolderImportRequest,
     ImageEditRequest,
+    ImageIdsRequest,
     ImageMetaOut,
     JobOut,
     MaintenanceJobOut,
     MaintenanceRequest,
     PromptImportRequest,
+    RemoveResultOut,
 )
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
 from yamm.shared.jobs import Job, Resumer, Work
@@ -320,6 +324,29 @@ async def edit(body: ImageEditRequest, session: SessionDep) -> dict[int, ImageMe
         i: ImageMetaOut(rating=m.rating, rejected=m.rejected, color_labels=m.color_labels)
         for i, m in changed.items()
     }
+
+
+@router.post("/images/remove")
+async def remove(body: ImageIdsRequest, session: SessionDep) -> RemoveResultOut:
+    """Remove images from the catalog; the files (and sidecars) stay where they are."""
+    return RemoveResultOut(removed=await remove_images(session, body.image_ids))
+
+
+@router.post("/images/delete")
+async def delete(body: ImageIdsRequest, state: StateDep, session: SessionDep) -> DeleteResultOut:
+    """Move the image files with their XMP and prompt JSON sidecars into the trash folder.
+
+    Images whose file cannot be moved stay in the catalog and are listed in ``failed``.
+    """
+    trash_dir = state.settings.trash_dir
+    report = await delete_images(session, body.image_ids, trash_dir)
+    return DeleteResultOut(
+        images=report.images,
+        moved=report.moved,
+        failed=report.failed,
+        prompts=report.prompts,
+        trash_dir=str(trash_dir),
+    )
 
 
 def _check_export(body: ExportRequest) -> None:

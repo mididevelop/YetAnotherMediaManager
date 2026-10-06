@@ -12,8 +12,9 @@ from yamm.shared.links import AppLink
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
 
-#: default thumbnail cache, relative to the config base (the project root without a config)
+#: defaults, relative to the config base (the project root without a config file)
 DEFAULT_CACHE_DIR = Path("var/cache/thumbnails")
+DEFAULT_TRASH_DIR = Path("var/trash")
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,8 @@ class ThumbnailViewerSettings:
 
     roots: tuple[Path, ...] = (Path.home(),)
     cache_dir: Path = PROJECT_ROOT / DEFAULT_CACHE_DIR
+    #: deleted images (and their sidecars) are moved here
+    trash_dir: Path = PROJECT_ROOT / DEFAULT_TRASH_DIR
     host: str = "127.0.0.1"
     port: int = 8001
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
@@ -51,8 +54,8 @@ class ThumbnailViewerSettings:
 
         Reads ``<Database>``, ``<Darktable>`` and ``<Upscaler>``; ``<ThumbnailViewer>``
         provides ``Host``, ``Port``, ``PregenSizes``, ``MaintenanceWorkers``,
-        ``DuplicateViewerUrl`` (default: this host with ``<DuplicateViewer> Port``) and
-        optionally its own ``Root``.
+        ``DuplicateViewerUrl`` (default: this host with ``<DuplicateViewer> Port``),
+        ``TrashDir`` (default: the duplicate viewer's) and optionally its own ``Root``.
         """
         defaults = cls()
         section: dict[str, Any] = config.get("ThumbnailViewer", {})
@@ -62,6 +65,12 @@ class ThumbnailViewerSettings:
             cache_dir=resolve_path(config, cache_dir) / "thumbnails"
             if cache_dir
             else resolve_path(config, DEFAULT_CACHE_DIR),
+            trash_dir=resolve_path(
+                config,
+                section.get("TrashDir")
+                or config.get("DuplicateViewer", {}).get("TrashDir")
+                or DEFAULT_TRASH_DIR,
+            ),
             host=str(section.get("Host", defaults.host)),
             port=int(section.get("Port", defaults.port)),
             database=DatabaseSettings.from_config(config.get("Database", {})),

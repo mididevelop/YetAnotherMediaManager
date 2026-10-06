@@ -25,6 +25,7 @@ from yamm.apps.thumbnail_viewer.models import (
     SOURCE_DARKTABLE,
     CatalogImage,
     CatalogImageTag,
+    CatalogRemoved,
     CatalogTag,
 )
 from yamm.shared.config import load_default_config
@@ -54,6 +55,8 @@ class ImportReport:
     tags: int
     image_tags: int
     seconds: float
+    #: images removed or deleted in YAMM, skipped
+    removed: int = 0
 
 
 def read_darktable(lib: DarktableLibrary) -> DarktableData:
@@ -151,8 +154,11 @@ async def import_darktable(session: AsyncSession, data: DarktableData) -> Import
     start = time.perf_counter()
     first = not await session.scalar(
         select(func.count()).where(CatalogImage.darktable_id.is_not(None))
-    )
-    new_images = await _import_images(session, data.images)
+    ) and not await session.scalar(select(func.count()).select_from(CatalogRemoved))
+    # images removed or deleted in YAMM are not added again
+    removed = set(await session.scalars(select(CatalogRemoved.darktable_id)))
+    images = [img for img in data.images if img.id not in removed]
+    new_images = await _import_images(session, images)
     links = [link for link in data.image_tags if link.image_id in new_images]
     tag_map, new_tags = await _tag_ids(
         session, data.tags, {link.tag_id for link in links}, all_tags=first
@@ -176,10 +182,11 @@ async def import_darktable(session: AsyncSession, data: DarktableData) -> Import
         )
     report = ImportReport(
         images=len(new_images),
-        existing_images=len(data.images) - len(new_images),
+        existing_images=len(images) - len(new_images),
         tags=new_tags,
         image_tags=len(rows),
         seconds=round(time.perf_counter() - start, 2),
+        removed=len(data.images) - len(images),
     )
     log.info("darktable import: %s", report)
     return report
@@ -222,6 +229,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     )
     print(
-        f"{report.images} neue Bilder ({report.existing_images} schon im Katalog), "
+        f"{report.images} neue Bilder ({report.existing_images} schon im Katalog, "
+        f"{report.removed} in YAMM entfernt), "
         f"{report.tags} neue Tags, {report.image_tags} Zuordnungen in {report.seconds} s"
     )

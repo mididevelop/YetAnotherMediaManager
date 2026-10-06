@@ -1,6 +1,7 @@
 """Safe access to media files below configured root directories."""
 
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -69,6 +70,33 @@ def move_to_trash(path: Path, trash_dir: Path) -> Path:
         counter += 1
     shutil.move(path, target)
     return target
+
+
+def move_group_to_trash(files: Sequence[Path], trash_dir: Path) -> dict[Path, Path]:
+    """Move related files (an image and its sidecars) into the trash, keeping their paths.
+
+    Targets are ``trash_dir/<date>/<original absolute path>``, so names stay intact and a
+    file can be restored by moving it back; if any target exists, the whole group goes to
+    ``<date>_2``, ``<date>_3`` … Returns ``source → target`` of the moved files; on an
+    error the files moved so far stay in the trash and the error is raised.
+    """
+    day = datetime.now().strftime("%Y-%m-%d")
+
+    def target(base: Path, file: Path) -> Path:
+        absolute = file.absolute()
+        return base / absolute.relative_to(absolute.anchor)
+
+    base, counter = trash_dir / day, 1
+    while any(target(base, f).exists() for f in files):
+        counter += 1
+        base = trash_dir / f"{day}_{counter}"
+    moved: dict[Path, Path] = {}
+    for file in files:
+        destination = target(base, file)
+        ensure_dir(destination.parent)
+        shutil.move(file, destination)
+        moved[file] = destination
+    return moved
 
 
 def roots_from_config(config: dict[str, Any], section: str) -> tuple[Path, ...]:

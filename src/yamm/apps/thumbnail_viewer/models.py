@@ -6,6 +6,8 @@
   filter on ``a`` also matches images tagged ``a|b`` without recursive queries
 * ``catalog_image_tags`` M:N assignment with its ``source``; PK (image, tag, source) +
   index (tag, image) serve both "tags of an image" and "images with tag X"
+* ``catalog_removed``    Darktable images removed or deleted in YAMM, so a repeated
+  Darktable import does not bring them back
 
 Data comes from a one-time Darktable import (``darktable_id`` / ``source = 'darktable'``
 record the origin) and from YAMM itself (folder import, own tags: ``user_created`` /
@@ -132,3 +134,15 @@ class CatalogImageTag(Base):
     source: Mapped[str] = mapped_column(
         String(16), primary_key=True, default=SOURCE_DARKTABLE, server_default=SOURCE_DARKTABLE
     )
+
+
+class CatalogRemoved(Base):
+    """A Darktable image removed from the catalog (or deleted) in YAMM."""
+
+    __tablename__ = "catalog_removed"
+
+    darktable_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    path: Mapped[str] = mapped_column(String(4096))
+    #: ``remove`` (catalog only) or ``delete`` (file moved to the trash)
+    action: Mapped[str] = mapped_column(String(16))
+    removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

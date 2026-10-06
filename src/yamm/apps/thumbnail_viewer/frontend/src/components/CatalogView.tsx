@@ -38,6 +38,8 @@ interface Props {
   onSimilar: (image: CatalogImage) => void;
   /** The duplicate viewer (for the "not analysed yet" hint). */
   duplicateViewer: AppLink | null;
+  /** Images were removed or deleted: folder/tag counts and stats changed. */
+  onCatalogChanged: () => void;
 }
 
 export function CatalogView({
@@ -53,6 +55,7 @@ export function CatalogView({
   onShowPromptImages,
   onSimilar,
   duplicateViewer,
+  onCatalogChanged,
 }: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -61,6 +64,7 @@ export function CatalogView({
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   // source of the similarity view; `indexed` false: no embedding stored yet
   const [similar, setSimilar] = useState<{ source: CatalogImage; indexed: boolean } | null>(null);
   const lastClicked = useRef<number | null>(null);
@@ -96,6 +100,7 @@ export function CatalogView({
     setTotal(null);
     setLightbox(null);
     setSelected(new Set());
+    setNotice(null);
     void load(0);
     // `load` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -187,6 +192,64 @@ export function CatalogView({
     }
   }
 
+  /** Drop `gone` from the loaded images and the selection. */
+  function dropImages(gone: Set<number>) {
+    setImages((current) => current.filter((img) => !gone.has(img.id)));
+    setTotal((t) => (t === null ? t : t - gone.size));
+    setSelected(new Set());
+    onCatalogChanged();
+  }
+
+  async function removeSelected() {
+    const ids = [...selected];
+    const ok = window.confirm(
+      `${ids.length} Bild(er) aus dem Katalog entfernen?\n\nDie Dateien und ihre JSON-/XMP-Dateien bleiben ` +
+        "erhalten. Ein späterer Ordnerimport nimmt sie wieder auf, der Darktable-Import nicht.",
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await catalogApi.removeImages(ids);
+      setNotice(`${result.removed} Bild(er) aus dem Katalog entfernt.`);
+      dropImages(new Set(ids));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteSelected() {
+    const ids = [...selected];
+    const ok = window.confirm(
+      `${ids.length} Bild(er) löschen?\n\nDie Dateien werden mit ihren JSON- und XMP-Dateien in den ` +
+        "Papierkorb-Ordner verschoben und aus dem Katalog entfernt.",
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await catalogApi.deleteImages(ids);
+      const failed = Object.entries(result.failed);
+      const failedPaths = new Set(failed.map(([path]) => path));
+      setNotice(
+        `${result.images} Bild(er) gelöscht – ${Object.keys(result.moved).length} Datei(en) nach ` +
+          `${result.trash_dir} verschoben.`,
+      );
+      if (failed.length) setError(`Nicht gelöscht: ${failed.map(([p, e]) => `${p}: ${e}`).join("; ")}`);
+      // every catalog row of a deleted file goes (all Darktable versions)
+      const deletedPaths = new Set(
+        images.filter((img) => ids.includes(img.id) && !failedPaths.has(img.path)).map((img) => img.path),
+      );
+      dropImages(new Set(images.filter((img) => deletedPaths.has(img.path)).map((img) => img.id)));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const tagIds = useMemo(() => new Map(tags.map((t) => [t.path, t.id])), [tags]);
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
 
@@ -229,6 +292,14 @@ export function CatalogView({
           <span className="text-neutral-600"> · Strg/Shift+Klick oder ☐ wählt Bilder zum Taggen aus</span>
         )}
       </p>
+      {notice && (
+        <p className="mb-3 flex items-center gap-3 rounded-lg border border-emerald-900 bg-emerald-950/40 px-4 py-2 text-sm text-emerald-200" role="status">
+          {notice}
+          <button type="button" onClick={() => setNotice(null)} className="ml-auto text-emerald-400 hover:text-emerald-200" aria-label="Meldung schließen">
+            ✕
+          </button>
+        </p>
+      )}
       {error && (
         <p className="mb-3 rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>
       )}
@@ -320,6 +391,24 @@ export function CatalogView({
               )}
               <UpscaleControls imageIds={[...selected]} options={upscaleOptions} onStarted={onUpscaleStarted} />
               <ExportMenu target={{ image_ids: [...selected] }} scope={`${selected.size} ausgewählte Bilder`} compact dropUp />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void removeSelected()}
+                title="Aus dem Katalog entfernen, Dateien bleiben"
+                className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+              >
+                Entfernen
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void deleteSelected()}
+                title="Dateien samt JSON/XMP in den Papierkorb-Ordner verschieben"
+                className="rounded-md border border-red-800 px-2.5 py-1 text-xs text-red-200 hover:bg-red-900/50 disabled:opacity-50"
+              >
+                🗑 Löschen
+              </button>
             </>
           }
         />

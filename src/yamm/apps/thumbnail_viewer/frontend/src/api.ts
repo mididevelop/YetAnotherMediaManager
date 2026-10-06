@@ -16,6 +16,7 @@ import type {
   PromptStats,
   SimilarPage,
   AppLink,
+  DeleteResult,
   TaggingResult,
   Upscale,
   UpscaleJob,
@@ -91,6 +92,18 @@ export const catalogApi = {
     request<Record<string, ImageMeta>>("/api/catalog/images", {
       method: "PATCH",
       body: JSON.stringify({ image_ids: imageIds, ...edit }),
+    }),
+  /** Remove images from the catalog; files stay. */
+  removeImages: (imageIds: number[]) =>
+    request<{ removed: number }>("/api/catalog/images/remove", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
+  /** Move image files with their sidecars into the trash folder. */
+  deleteImages: (imageIds: number[]) =>
+    request<DeleteResult>("/api/catalog/images/delete", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
     }),
   exportXmp: (target: ExportTarget) =>
     request<CatalogJob>("/api/catalog/export/xmp", { method: "POST", body: JSON.stringify(exportBody(target)) }),

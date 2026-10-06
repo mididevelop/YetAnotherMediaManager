@@ -186,6 +186,21 @@ set the rating, toggle color labels and the reject flag. The stars on a tile rat
 directly; in the full-size view the darktable keys work: `0`–`5` stars, `R` reject,
 `F1`–`F5` color labels.
 
+**Removing and deleting** (bottom bar, like Darktable's "remove" and "delete"):
+
+* **Entfernen** drops the selected images from the catalog only; files and sidecars stay.
+  A later folder import adds them again, the Darktable import does not (removed
+  Darktable images are remembered in `catalog_removed`).
+* **🗑 Löschen** moves each image file together with its sidecars into the trash folder:
+  the XMP sidecars (`a.jpg.xmp`, `a.xmp`) and the prompt JSON (the linked prompt's file,
+  `a.json`, `a.info.json`). They keep their original path below
+  `TrashDir/<date>/` (e.g. `var/trash/2026-10-06/home/…/a.jpg`), so they can be moved
+  back. A JSON or XMP named after a stem that another image still uses (`a.png` next to
+  `a.jpg`) stays, as does a prompt still linked to such an image. All catalog rows of the
+  file (every Darktable version), its embedding and its prompt go. Missing files can be
+  deleted too (their sidecars are moved). `<ThumbnailViewer> TrashDir` sets the folder
+  (default: the duplicate viewer's `TrashDir`, else `var/trash`).
+
 **Export** ("⇩ Export" in the header for the current filter, in the bottom bar for the
 selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--tag T]`):
 

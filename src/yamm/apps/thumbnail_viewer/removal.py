@@ -1,0 +1,172 @@
+"""Remove images from the catalog, or delete them (files into the trash folder).
+
+* **remove**: only the catalog rows go (tags, prompt links with them); files stay.
+* **delete**: the image file is moved into the trash together with its sidecars: the XMP
+  sidecars (``a.jpg.xmp``, ``a.xmp``) and the prompt JSON (the linked prompt's file plus
+  ``a.json`` / ``a.info.json``). A sidecar shared by name with another image that stays
+  (``a.png`` next to ``a.jpg``) is kept, so is a prompt still linked to such an image.
+  Every catalog row of the file (all Darktable versions) goes, with its embedding and
+  the prompt rows of the moved JSON files.
+
+Removed or deleted Darktable images are remembered in ``catalog_removed``, so a repeated
+Darktable import does not bring them back. A folder import adds files found on disk
+again, as Darktable does.
+"""
+
+import asyncio
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from yamm.apps.duplicate_viewer.models import ImageEmbedding
+from yamm.apps.prompt_manager.models import Prompt, PromptImage
+from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved
+from yamm.shared.files import is_image
+from yamm.shared.logging import get_logger
+from yamm.shared.media import move_group_to_trash
+
+log = get_logger(__name__)
+
+ACTION_REMOVE = "remove"
+ACTION_DELETE = "delete"
+#: sidecars named after the image stem (``a.xmp``) rather than the full name
+_STEM_SIDECARS = (".xmp", ".json", ".info.json")
+
+
+@dataclass(slots=True)
+class DeleteReport:
+    """Outcome of deleting images."""
+
+    #: catalog rows removed
+    images: int = 0
+    #: source → target of every moved file (images and sidecars)
+    moved: dict[str, str] = field(default_factory=dict)
+    #: image path → error; these images stay in the catalog
+    failed: dict[str, str] = field(default_factory=dict)
+    prompts: int = 0
+
+
+async def _remember(session: AsyncSession, images: Iterable[CatalogImage], action: str) -> None:
+    rows = [
+        {"darktable_id": i.darktable_id, "path": i.path, "action": action}
+        for i in images
+        if i.darktable_id is not None
+    ]
+    if rows:
+        await session.execute(insert(CatalogRemoved).on_conflict_do_nothing(), rows)
+
+
+async def remove_images(session: AsyncSession, image_ids: Sequence[int]) -> int:
+    """Remove the images from the catalog without touching files; return the row count."""
+    images = list(
+        await session.scalars(select(CatalogImage).where(CatalogImage.id.in_(list(image_ids))))
+    )
+    await _remember(session, images, ACTION_REMOVE)
+    await session.execute(delete(CatalogImage).where(CatalogImage.id.in_([i.id for i in images])))
+    await session.commit()
+    log.info("removed %d images from the catalog", len(images))
+    return len(images)
+
+
+def sidecars_of(image: Path, staying: set[Path]) -> list[Path]:
+    """Existing XMP/JSON sidecars of ``image`` that no other (staying) image shares (blocking).
+
+    ``staying`` are the image files of the folder that are not deleted.
+    """
+    found = [image.with_name(f"{image.name}{suffix}") for suffix in (".xmp", ".json")]
+    shared_stem = any(other.stem == image.stem for other in staying if other != image)
+    if not shared_stem:
+        found += [image.with_name(f"{image.stem}{suffix}") for suffix in _STEM_SIDECARS]
+    return [f for f in dict.fromkeys(found) if f.is_file()]
+
+
+def _staying_images(folder: Path, deleted: set[Path]) -> set[Path]:
+    try:
+        return {p for p in folder.iterdir() if is_image(p) and p not in deleted}
+    except OSError:
+        return set()
+
+
+async def _prompt_files(session: AsyncSession, row_ids: set[int]) -> dict[str, set[Path]]:
+    """Prompt JSON files to move, by image path: only prompts linked to deleted rows only."""
+    linked = (
+        await session.execute(
+            select(Prompt.id, Prompt.source_path, PromptImage.image_id, CatalogImage.path)
+            .join(PromptImage, PromptImage.prompt_id == Prompt.id)
+            .join(CatalogImage, CatalogImage.id == PromptImage.image_id)
+            .where(
+                Prompt.id.in_(
+                    select(PromptImage.prompt_id).where(PromptImage.image_id.in_(row_ids))
+                )
+            )
+        )
+    ).all()
+    images_of: dict[int, set[int]] = defaultdict(set)
+    for prompt_id, _, image_id, _ in linked:
+        images_of[prompt_id].add(image_id)
+    files: dict[str, set[Path]] = defaultdict(set)
+    for prompt_id, source, image_id, path in linked:
+        if image_id in row_ids and images_of[prompt_id] <= row_ids:
+            files[path].add(Path(source))
+    return files
+
+
+async def delete_images(
+    session: AsyncSession, image_ids: Sequence[int], trash_dir: Path
+) -> DeleteReport:
+    """Move the image files with their sidecars into ``trash_dir`` and drop them."""
+    report = DeleteReport()
+    selected = await session.scalars(
+        select(CatalogImage.path).where(CatalogImage.id.in_(list(image_ids)))
+    )
+    paths = sorted(set(selected))
+    rows = list(await session.scalars(select(CatalogImage).where(CatalogImage.path.in_(paths))))
+    row_ids = {r.id for r in rows}
+    prompt_files = await _prompt_files(session, row_ids)
+
+    deleted = {Path(p) for p in paths}
+    by_folder: dict[Path, set[Path]] = defaultdict(set)
+    for path in deleted:
+        by_folder[path.parent].add(path)
+
+    def move_all() -> None:
+        for folder, images in by_folder.items():
+            staying = _staying_images(folder, deleted)
+            for image in sorted(images):
+                group = [image] if image.is_file() else []  # a missing file: sidecars only
+                group += sidecars_of(image, staying)
+                group += [f for f in prompt_files.get(str(image), ()) if f.is_file()]
+                group = list(dict.fromkeys(group))
+                try:
+                    moved = move_group_to_trash(group, trash_dir)
+                except OSError as exc:
+                    report.failed[str(image)] = str(exc)
+                    log.warning("cannot delete %s: %s", image, exc)
+                    continue
+                report.moved |= {str(s): str(t) for s, t in moved.items()}
+
+    await asyncio.to_thread(move_all)
+    done = [p for p in paths if p not in report.failed]
+    gone = [r for r in rows if r.path in done]
+    await _remember(session, gone, ACTION_DELETE)
+    await session.execute(delete(CatalogImage).where(CatalogImage.id.in_([r.id for r in gone])))
+    await session.execute(delete(ImageEmbedding).where(ImageEmbedding.file_path.in_(done)))
+    removed_prompts = await session.execute(
+        delete(Prompt).where(Prompt.source_path.in_(list(report.moved))).returning(Prompt.id)
+    )
+    report.prompts = len(removed_prompts.all())
+    report.images = len(gone)
+    await session.commit()
+    log.info(
+        "deleted %d images (%d files moved to %s, %d failed)",
+        report.images,
+        len(report.moved),
+        trash_dir,
+        len(report.failed),
+    )
+    return report

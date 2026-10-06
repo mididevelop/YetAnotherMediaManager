@@ -101,6 +101,7 @@ def server(
     settings = ThumbnailViewerSettings(
         roots=(media_root,),
         cache_dir=tmp_path_factory.mktemp("thumbs"),
+        trash_dir=tmp_path_factory.mktemp("trash"),
         database=e2e_database,
         upscaler=UpscalerSettings(
             section={"Binary": str(write_fake_upscayl(tools))},
@@ -425,3 +426,43 @@ def test_similar_images_and_links_to_the_duplicate_viewer(
         assert "?" not in app.url
     finally:
         run_async(_set_embeddings(e2e_database, dict.fromkeys(vectors)))
+
+
+def test_remove_and_delete_images_with_their_sidecars(
+    app: Page, server: LiveServer, media_root: Path
+) -> None:
+    folder = media_root / "weg"
+    folder.mkdir(exist_ok=True)
+    for name, color in (("keep.png", "white"), ("gone.png", "black")):
+        Image.new("RGB", (30, 20), color).save(folder / name)
+    (folder / "gone.json").write_text('{"filename": "gone.png", "prompt": "a dark night"}')
+    (folder / "gone.png.xmp").write_text("<x:xmpmeta xmlns:x='adobe:ns:meta/'/>")
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("2 neu · 0 schon im Katalog")).to_be_visible()
+        app.get_by_role("tab", name="Katalog").click()
+        expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
+
+        app.once("dialog", lambda dialog: dialog.accept())
+        app.get_by_role("checkbox", name="gone.png auswählen").click()
+        app.get_by_role("button", name="🗑 Löschen").click()
+        expect(app.get_by_role("status")).to_contain_text("1 Bild(er) gelöscht – 3 Datei(en)")
+        expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
+        assert sorted(p.name for p in folder.iterdir()) == ["keep.png"]
+
+        app.once("dialog", lambda dialog: dialog.accept())
+        app.get_by_role("checkbox", name="keep.png auswählen").click()
+        app.get_by_role("button", name="Entfernen", exact=True).click()
+        expect(app.get_by_role("status")).to_contain_text("1 Bild(er) aus dem Katalog entfernt")
+        expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+        app.reload()
+        expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+        assert (folder / "keep.png").is_file()
+    finally:
+        for file in folder.iterdir():
+            file.unlink()
+        folder.rmdir()

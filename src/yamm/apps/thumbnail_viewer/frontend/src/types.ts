@@ -278,3 +278,13 @@ export const DEFAULT_FILTERS: Filters = {
   similarTo: null,
   maxDistance: DEFAULT_MAX_DISTANCE,
 };
+
+/** Images deleted: files moved into `trash_dir` with their XMP and prompt JSON files. */
+export interface DeleteResult {
+  images: number;
+  moved: Record<string, string>;
+  /** image path → error; these images stay in the catalog */
+  failed: Record<string, string>;
+  prompts: number;
+  trash_dir: string;
+}

@@ -237,6 +237,31 @@ class FolderImportRequest(BaseModel):
     recursive: bool = True
 
 
+class ImageIdsRequest(BaseModel):
+    """Catalog images to act on."""
+
+    image_ids: list[int] = Field(min_length=1)
+
+
+class RemoveResultOut(BaseModel):
+    """Images removed from the catalog (files untouched)."""
+
+    removed: int
+
+
+class DeleteResultOut(BaseModel):
+    """Images deleted: files moved into ``trash_dir`` with their sidecars."""
+
+    images: int
+    #: source → target of every moved file (images, XMP and prompt JSON sidecars)
+    moved: dict[str, str]
+    #: image path → error; these images stay in the catalog
+    failed: dict[str, str]
+    #: prompts dropped with their JSON files
+    prompts: int
+    trash_dir: str
+
+
 class PromptImportRequest(BaseModel):
     """Read prompt sidecars of one folder (below the media roots) or of the whole catalog."""
 

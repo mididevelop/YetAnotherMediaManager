@@ -331,6 +331,7 @@ export default function App() {
             onShowPromptImages={showPromptImages}
             onSimilar={showSimilar}
             duplicateViewer={duplicateViewer}
+            onCatalogChanged={loadCatalogMeta}
           />
         ) : mode === "prompts" ? (
           <PromptView
