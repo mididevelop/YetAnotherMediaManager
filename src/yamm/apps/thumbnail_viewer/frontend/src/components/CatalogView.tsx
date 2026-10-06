@@ -1,30 +1,26 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { catalogApi, catalogFileUrl, catalogThumbnailUrl, upscaleApi } from "../api";
-import {
-  DEFAULT_PASTE,
-  type CatalogImage,
-  type MetadataClipboard,
-  type PasteOptions,
-  type Filters,
-  type ImageEdit,
-  type Tag,
-  type TaggingResult,
-  type UpscaleJob,
-  type UpscaleOptions,
+import { catalogApi, catalogFileUrl, upscaleApi } from "../api";
+import { useGridKeys } from "../hooks/useGridKeys";
+import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
+import { editForKey, isTyping } from "../keys";
+import type {
+  CatalogImage,
+  Filters,
+  ImageEdit,
+  MetadataClipboard,
+  Tag,
+  TaggingResult,
+  UpscaleJob,
+  UpscaleOptions,
 } from "../types";
-import { editForKey, gridColumns, isTyping } from "../keys";
 import { CatalogTile } from "./CatalogTile";
 import { CompareView } from "./CompareView";
-import { CopyPasteControls, describeCopied } from "./CopyPasteControls";
+import { describeCopied } from "./CopyPasteControls";
+import { ImageInfoPanel } from "./ImageInfoPanel";
 import { MetadataDialog } from "./MetadataDialog";
-import { cameraLine } from "../camera";
-import { loadValue, save } from "../storage";
-import { ExportMenu } from "./ExportMenu";
-import { MetaControls } from "./MetaControls";
-import { PromptPanel } from "./PromptPanel";
-import { TagEditor } from "./TagEditor";
-import { UpscaleControls } from "./UpscaleControls";
+import { SelectionBar } from "./SelectionBar";
+import { SimilarBanner } from "./SimilarBanner";
 
 const PAGE_SIZE = 120;
 
@@ -79,13 +75,7 @@ export function CatalogView({
   // images whose descriptive fields are being edited
   const [fieldIds, setFieldIds] = useState<number[] | null>(null);
   const gridRef = useRef<HTMLUListElement>(null);
-  // copied metadata survives filter and tab changes (per browser)
-  const [copied, setCopied] = useState<MetadataClipboard | null>(() =>
-    loadValue<MetadataClipboard | null>("yamm.thumbnails.clipboard", null),
-  );
-  const [pasteOptions, setPasteOptions] = useState<PasteOptions>(() =>
-    ({ ...DEFAULT_PASTE, ...loadValue<Partial<PasteOptions>>("yamm.thumbnails.paste", {}) }),
-  );
+  const { copied, copy, pasteOptions, changePasteOptions } = useMetadataClipboard();
   // source of the similarity view; `indexed` false: no embedding stored yet
   const [similar, setSimilar] = useState<{ source: CatalogImage; indexed: boolean } | null>(null);
   const lastClicked = useRef<number | null>(null);
@@ -144,7 +134,6 @@ export function CatalogView({
       .catch((e: Error) => setError(e.message));
   }, [upscaleDoneKey]);
 
-  /** Change rating/labels/reject of `ids` and update the loaded images in place. */
   /** Change metadata of `ids` and update the loaded images in place; false on an error. */
   async function editImages(ids: number[], change: ImageEdit): Promise<boolean> {
     setBusy(true);
@@ -181,24 +170,7 @@ export function CatalogView({
   }, [lightbox, images]);
 
   function copyFrom(image: CatalogImage) {
-    const snapshot: MetadataClipboard = {
-      sourceId: image.id,
-      filename: image.filename,
-      rating: image.rating,
-      rejected: image.rejected,
-      color_labels: image.color_labels,
-      tags: image.tags,
-      texts: {
-        title: image.title,
-        description: image.description,
-        creator: image.creator,
-        publisher: image.publisher,
-        rights: image.rights,
-        notes: image.notes,
-      },
-    };
-    setCopied(snapshot);
-    save("yamm.thumbnails.clipboard", snapshot);
+    const snapshot: MetadataClipboard = copy(image);
     setNotice(`Metadaten von ${image.filename} kopiert: ${describeCopied(snapshot)}`);
   }
 
@@ -220,78 +192,20 @@ export function CatalogView({
     }
   }
 
-  function changePasteOptions(options: PasteOptions) {
-    setPasteOptions(options);
-    save("yamm.thumbnails.paste", options);
-  }
-
-  // lighttable keys in the grid: arrows move the cursor (Shift extends the selection),
-  // Space toggles, Ctrl+A selects all loaded, Enter opens, Esc clears the selection;
-  // 0–5 / R / F1–F5 act on the selection, or on the image under the cursor
-  useEffect(() => {
-    if (lightbox !== null || compareIds !== null || fieldIds !== null) return;
-    function move(to: number, extend: boolean) {
-      const index = Math.max(0, Math.min(images.length - 1, to));
-      if (extend) {
-        setSelected((current) => {
-          const next = new Set(current);
-          if (cursor !== null) next.add(images[cursor].id);
-          next.add(images[index].id);
-          return next;
-        });
-      }
-      setCursor(index);
-      gridRef.current?.children[index]?.scrollIntoView({ block: "nearest" });
-    }
-    function onKey(event: KeyboardEvent) {
-      if (isTyping(event) || !images.length) return;
-      const columns = gridColumns(gridRef.current);
-      const at = cursor ?? -1;
-      const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns };
-      const targets = selected.size
-        ? images.filter((img) => selected.has(img.id))
-        : cursor !== null
-          ? [images[cursor]]
-          : [];
-      const ctrl = event.ctrlKey || event.metaKey;
-      if (ctrl && event.key.toLowerCase() === "c" && targets.length === 1) {
-        event.preventDefault();
-        copyFrom(targets[0]);
-      } else if (ctrl && event.key.toLowerCase() === "v" && copied && targets.length) {
-        event.preventDefault();
-        void pasteTo(targets.map((img) => img.id));
-      } else if (ctrl && event.key.toLowerCase() === "a") {
-        event.preventDefault();
-        setSelected(new Set(images.map((img) => img.id)));
-      } else if (event.key in steps && !event.ctrlKey && !event.altKey) {
-        event.preventDefault();
-        move(at < 0 ? 0 : at + steps[event.key], event.shiftKey);
-      } else if (event.key === " " && cursor !== null) {
-        event.preventDefault();
-        const id = images[cursor].id;
-        setSelected((current) => {
-          const next = new Set(current);
-          if (next.has(id)) next.delete(id);
-          else next.add(id);
-          return next;
-        });
-      } else if (event.key === "Enter" && cursor !== null) {
-        setLightbox(cursor);
-      } else if (event.key === "Escape") {
-        setSelected(new Set());
-      } else {
-        const edit = editForKey(event, targets);
-        if (edit) {
-          event.preventDefault();
-          void editImages(targets.map((img) => img.id), edit);
-        }
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // editImages only uses setters and the api
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lightbox, compareIds, fieldIds, images, cursor, selected, copied, pasteOptions]);
+  useGridKeys({
+    enabled: lightbox === null && compareIds === null && fieldIds === null,
+    images,
+    grid: gridRef,
+    cursor,
+    setCursor,
+    selected,
+    setSelected,
+    canPaste: copied !== null,
+    onCopy: copyFrom,
+    onPaste: (ids) => void pasteTo(ids),
+    onOpen: setLightbox,
+    onEdit: (ids, change) => void editImages(ids, change),
+  });
 
   function select(index: number, event: MouseEvent) {
     const id = images[index].id;
@@ -403,42 +317,12 @@ export function CatalogView({
           title: `Hochskaliert mit ${u.model} – in neuem Tab öffnen`,
         })),
         panel: (
-          <div className="flex flex-col gap-3">
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-2 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onSimilar(img)}
-                  className="rounded-md border border-emerald-800 px-2 py-0.5 text-xs text-emerald-200 hover:bg-emerald-900/50"
-                >
-                  ≈ Ähnliche Bilder
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFieldIds([img.id])}
-                  className="rounded-md border border-neutral-700 px-2 py-0.5 text-xs text-neutral-200 hover:bg-neutral-800"
-                >
-                  ✎ Felder bearbeiten
-                </button>
-                {cameraLine(img) && (
-                  <span className="text-xs text-neutral-400" aria-label="Aufnahmedaten">
-                    📷 {cameraLine(img)}
-                  </span>
-                )}
-              </div>
-              {img.title && <p className="font-medium text-neutral-100">{img.title}</p>}
-              {img.description && <p className="whitespace-pre-wrap text-neutral-300">{img.description}</p>}
-              {(img.creator || img.publisher || img.rights || img.notes) && (
-                <p className="flex flex-wrap gap-x-4 text-xs text-neutral-400">
-                  {img.creator && <span>Urheber: {img.creator}</span>}
-                  {img.publisher && <span>Herausgeber: {img.publisher}</span>}
-                  {img.rights && <span>Rechte: {img.rights}</span>}
-                  {img.notes && <span>Notizen: {img.notes}</span>}
-                </p>
-              )}
-            </div>
-            {img.prompt_id && <PromptPanel promptId={img.prompt_id} onShowImages={onShowPromptImages} />}
-          </div>
+          <ImageInfoPanel
+            image={img}
+            onSimilar={onSimilar}
+            onEditFields={(image) => setFieldIds([image.id])}
+            onShowPromptImages={onShowPromptImages}
+          />
         ),
       })),
     [images, onShowPromptImages, onSimilar],
@@ -474,30 +358,7 @@ export function CatalogView({
         <p className="mb-3 rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>
       )}
       {similar && (
-        <div
-          className="mb-4 flex items-center gap-3 rounded-lg border border-emerald-900 bg-emerald-950/30 p-3 text-sm text-neutral-200"
-          role="status"
-        >
-          <img src={catalogThumbnailUrl(similar.source.id)} alt="" className="size-16 shrink-0 rounded bg-neutral-800 object-cover" />
-          {similar.indexed ? (
-            <span>
-              Ähnlich zu <strong>{similar.source.filename}</strong>, ähnlichste zuerst. Die übrigen Filter gelten
-              hier nicht; die Schwelle stellt der Regler in der Filterleiste ein.
-            </span>
-          ) : (
-            <span>
-              <strong>{similar.source.filename}</strong> wurde noch nicht analysiert – ähnliche Bilder findet erst ein
-              Duplikat-Scan seines Ordners.{" "}
-              <button
-                type="button"
-                onClick={() => onScanDuplicates(similar.source.folder)}
-                className="text-sky-400 hover:text-sky-300"
-              >
-                Ordner auf Duplikate scannen →
-              </button>
-            </span>
-          )}
-        </div>
+        <SimilarBanner source={similar.source} indexed={similar.indexed} onScanDuplicates={onScanDuplicates} />
       )}
       {total === 0 && (!similar || similar.indexed) && (
         <p className="py-16 text-center text-neutral-500">
@@ -538,78 +399,27 @@ export function CatalogView({
         </div>
       )}
       {selected.size > 0 && (
-        <TagEditor
+        <SelectionBar
           selected={selectedImages}
           tags={tags}
           busy={busy}
-          onAdd={(path) => void tagging([...selected], [path], [])}
-          onRemove={(tagId) => void tagging([...selected], [], [tagId])}
+          upscaleOptions={upscaleOptions}
+          copied={copied}
+          pasteOptions={pasteOptions}
+          onAddTag={(path) => void tagging([...selected], [path], [])}
+          onRemoveTag={(tagId) => void tagging([...selected], [], [tagId])}
           onClear={() => setSelected(new Set())}
           onSelectPage={() => setSelected(new Set(images.map((img) => img.id)))}
-          edit={<MetaControls selected={selectedImages} busy={busy} onEdit={(change) => void editImages([...selected], change)} />}
-          actions={
-            <>
-              <button
-                type="button"
-                disabled={selectedImages.length < 2 || selectedImages.length > 4}
-                onClick={() => setCompareIds(selectedImages.map((img) => img.id))}
-                title="2 bis 4 ausgewählte Bilder nebeneinander vergleichen"
-                className="rounded-md border border-amber-800 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-900/40 disabled:border-neutral-800 disabled:text-neutral-600"
-              >
-                ⧉ Vergleichen
-              </button>
-              {selectedImages.length === 1 && (
-                <button
-                  type="button"
-                  onClick={() => onSimilar(selectedImages[0])}
-                  className="rounded-md border border-emerald-800 px-2.5 py-1 text-xs text-emerald-200 hover:bg-emerald-900/50"
-                >
-                  ≈ Ähnliche
-                </button>
-              )}
-              <UpscaleControls imageIds={[...selected]} options={upscaleOptions} onStarted={onUpscaleStarted} />
-              <ExportMenu target={{ image_ids: [...selected] }} scope={`${selected.size} ausgewählte Bilder`} compact dropUp />
-            </>
-          }
-          trailing={
-            <>
-              <button
-                type="button"
-                onClick={() => setFieldIds([...selected])}
-                title="Titel, Beschreibung, Urheber, Herausgeber, Rechte und Notizen bearbeiten"
-                className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
-              >
-                ✎ Felder
-              </button>
-              <CopyPasteControls
-                canCopy={selectedImages.length === 1}
-                copied={copied}
-                options={pasteOptions}
-                busy={busy}
-                onCopy={() => copyFrom(selectedImages[0])}
-                onPaste={() => void pasteTo([...selected])}
-                onOptions={changePasteOptions}
-              />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void removeSelected()}
-                title="Aus dem Katalog entfernen, Dateien bleiben"
-                className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
-              >
-                Entfernen
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void deleteSelected()}
-                title="Dateien samt JSON/XMP in den Papierkorb-Ordner verschieben"
-                className="rounded-md border border-red-800 px-2.5 py-1 text-xs text-red-200 hover:bg-red-900/50 disabled:opacity-50"
-              >
-                🗑 Löschen
-              </button>
-            </>
-          }
+          onEdit={(change) => void editImages([...selected], change)}
+          onCompare={() => setCompareIds(selectedImages.map((img) => img.id))}
+          onSimilar={onSimilar}
+          onUpscaleStarted={onUpscaleStarted}
+          onEditFields={() => setFieldIds([...selected])}
+          onCopy={copyFrom}
+          onPaste={() => void pasteTo([...selected])}
+          onPasteOptions={changePasteOptions}
+          onRemove={() => void removeSelected()}
+          onDelete={() => void deleteSelected()}
         />
       )}
       {fieldIds !== null && (
