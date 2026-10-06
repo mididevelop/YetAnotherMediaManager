@@ -158,21 +158,26 @@ def run_batch(
     return batch
 
 
+type AsyncRunner = Callable[[UpscaleCommand, float | None], Awaitable[UpscaleResult]]
+
+
 async def run_batch_async(
     batch: UpscaleBatch,
     timeout: float | None = None,
     on_item: Callable[[UpscaleItem], Awaitable[None]] | None = None,
+    runner: AsyncRunner = run_upscale_async,
 ) -> UpscaleBatch:
     """Upscale all pending items without blocking the event loop.
 
-    ``on_item`` is awaited after each item (e.g. to record it in the database).
+    ``on_item`` is awaited after each item (e.g. to record it in the database);
+    ``runner`` executes one command (locally, or e.g. on the upscale agent).
     """
     for item in batch.items:
         if item.status is not ItemStatus.PENDING:
             continue
         item.status, start = ItemStatus.RUNNING, time.perf_counter()
         try:
-            _record(item, start, await run_upscale_async(item.command, timeout), None)
+            _record(item, start, await runner(item.command, timeout), None)
         except UpscaleError as exc:
             _record(item, start, None, str(exc))
         if on_item is not None:

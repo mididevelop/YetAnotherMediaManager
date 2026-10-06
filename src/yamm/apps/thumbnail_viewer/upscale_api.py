@@ -35,6 +35,7 @@ from yamm.apps.upscaler.batch import (
 )
 from yamm.apps.upscaler.commands import SCALES
 from yamm.apps.upscaler.models import UpscaleResult
+from yamm.apps.upscaler.remote import AgentClient
 from yamm.apps.upscaler.runner import UpscaleError, resolve_binary
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
@@ -65,7 +66,9 @@ async def upscales_by_image(
 
 
 def _upscale_options(settings: UpscalerSettings) -> UpscaleOptionsOut:
-    """Check binary and model (blocking: touches the file system)."""
+    """Check binary and model, or ask the upscale agent (blocking)."""
+    if (agent := settings.agent) is not None:
+        return _agent_options(settings, agent)
     defaults = settings.defaults
     models = settings.models()
     reason = None
@@ -81,6 +84,32 @@ def _upscale_options(settings: UpscalerSettings) -> UpscaleOptionsOut:
         models=models or [defaults.model],
         model=defaults.model,
         scale=defaults.scale,
+        scales=sorted(SCALES),
+        output_dir=str(settings.output_dir),
+    )
+
+
+def _agent_options(settings: UpscalerSettings, agent: AgentClient) -> UpscaleOptionsOut:
+    """Options reported by the upscale agent (binary, models and GPU are its own)."""
+    defaults = settings.defaults
+    try:
+        status_ = agent.status()
+    except UpscaleError as exc:
+        return UpscaleOptionsOut(
+            available=False,
+            reason=f"{exc} (start it natively: uv run yamm-upscale-agent)",
+            models=[defaults.model],
+            model=defaults.model,
+            scale=defaults.scale,
+            scales=sorted(SCALES),
+            output_dir=str(settings.output_dir),
+        )
+    return UpscaleOptionsOut(
+        available=bool(status_["available"]),
+        reason=status_["reason"],
+        models=list(status_["models"]),
+        model=str(status_["model"]),
+        scale=int(status_["scale"]),
         scales=sorted(SCALES),
         output_dir=str(settings.output_dir),
     )
@@ -130,7 +159,10 @@ def _upscale_work(state: AppState, batch: UpscaleBatch) -> Work:
             async with state.session_factory() as s, s.begin():
                 await record_upscales(s, [item])
 
-    return lambda: run_batch_async(batch, state.settings.upscaler.timeout, on_item=record)
+    settings = state.settings.upscaler
+    return lambda: run_batch_async(
+        batch, settings.timeout, on_item=record, runner=settings.run_async
+    )
 
 
 def _resume_upscale(state: AppState, job: Job) -> Work:

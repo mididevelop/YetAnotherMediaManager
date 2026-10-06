@@ -1,0 +1,143 @@
+"""Upscaling through the upscale agent, as the YAMM container does it (fake binary)."""
+
+import asyncio
+import socket
+import threading
+import time
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+
+import httpx2
+import pytest
+import uvicorn
+from PIL import Image
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from tests.fakes import write_fake_upscayl
+from yamm.apps.thumbnail_viewer.api import create_app, get_session
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
+from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.upscaler import UpscaleCommand, UpscalerSettings
+from yamm.apps.upscaler.agent import create_app as create_agent
+from yamm.apps.upscaler.remote import AgentClient
+from yamm.shared.database import DatabaseSettings
+
+from .catalog_data import load_catalog
+from .test_catalog import _img
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def agent_url(tmp_path: Path) -> Iterator[str]:
+    """A running agent with the fake binary and two models (its own settings)."""
+    models = tmp_path / "models"
+    models.mkdir()
+    for name in ("upscayl-standard-4x", "fast"):
+        (models / f"{name}.param").touch()
+    settings = UpscalerSettings(
+        section={"Binary": str(write_fake_upscayl(tmp_path)), "ModelsDir": str(models)}
+    )
+    port = _free_port()
+    server = uvicorn.Server(
+        uvicorn.Config(create_agent(settings), host="127.0.0.1", port=port, log_level="warning")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(200):
+        if server.started:
+            break
+        time.sleep(0.02)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(5)
+
+
+def test_agent_runs_commands(agent_url: str, tmp_path: Path) -> None:
+    client = AgentClient(agent_url)
+    status = client.status()
+    assert status["available"] is True and status["models"] == ["fast", "upscayl-standard-4x"]
+
+    Image.new("RGB", (20, 10)).save(tmp_path / "in.png")
+    # the client's binary is ignored: the agent uses its own
+    command = UpscaleCommand(
+        tmp_path / "in.png", tmp_path / "out" / "in_x2.png", binary=Path("C:/nope.exe"), scale=2
+    )
+    result = client.run(command, timeout=30)
+    assert result.ok and Image.open(command.output_path).size == (40, 20)
+
+    Image.new("RGB", (5, 5)).save(tmp_path / "broken.png")
+    failed = client.run(command.with_paths(tmp_path / "broken.png", tmp_path / "b.png"), None)
+    assert not failed.ok and "decode image failed" in failed.stderr
+
+    with pytest.raises(Exception, match="not reachable"):
+        AgentClient("http://127.0.0.1:1").status()
+
+
+@pytest.fixture
+async def client(
+    session: AsyncSession, tmp_path: Path, test_database: DatabaseSettings, agent_url: str
+) -> AsyncIterator[httpx2.AsyncClient]:
+    pics = tmp_path / "pics"
+    pics.mkdir()
+    Image.new("RGB", (40, 30), "red").save(pics / "img1.jpg")
+    await load_catalog(session, DarktableData([_img(1, str(pics))], [], []))
+    app = create_app(
+        ThumbnailViewerSettings(
+            database=test_database,
+            roots=(pics,),
+            cache_dir=tmp_path / "cache",
+            # like the container: no usable binary here, everything runs on the agent
+            upscaler=UpscalerSettings(
+                section={"Binary": "/mnt/c/missing/upscayl-bin.exe"},
+                output_dir=tmp_path / "upscaled",
+                agent_url=agent_url,
+            ),
+        )
+    )
+
+    async def same_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    app.dependency_overrides[get_session] = same_session
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
+        c.out = tmp_path / "upscaled"  # type: ignore[attr-defined]
+        c.app = app  # type: ignore[attr-defined]
+        yield c
+
+
+async def test_thumbnail_viewer_upscales_on_the_agent(client: httpx2.AsyncClient) -> None:
+    options = (await client.get("/api/upscale/options")).json()
+    assert options["available"] is True and options["models"] == ["fast", "upscayl-standard-4x"]
+
+    ids = [i["id"] for i in (await client.get("/api/catalog/images")).json()["images"]]
+    started = await client.post("/api/upscale", json={"image_ids": ids, "scale": 2})
+    assert started.status_code == 202, started.text
+    for _ in range(300):
+        job = (await client.get(f"/api/upscale/{started.json()['id']}")).json()
+        if job["status"] in {"done", "failed"}:
+            break
+        await asyncio.sleep(0.02)
+    assert (job["status"], job["done"]) == ("done", 1), job
+    out: Path = client.out  # type: ignore[attr-defined]
+    assert [p.name for p in out.iterdir()] == ["img1_x2.png"]
+
+
+async def test_options_when_the_agent_is_down(tmp_path: Path) -> None:
+    app = create_app(
+        ThumbnailViewerSettings(
+            database=DatabaseSettings(url="postgresql+asyncpg://u@localhost/unused_test"),
+            cache_dir=tmp_path / "cache",
+            upscaler=UpscalerSettings(output_dir=tmp_path / "up", agent_url="http://127.0.0.1:1"),
+        )
+    )
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
+        options = (await c.get("/api/upscale/options")).json()
+    assert options["available"] is False
+    assert "not reachable" in options["reason"] and "yamm-upscale-agent" in options["reason"]

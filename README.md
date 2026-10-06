@@ -82,15 +82,21 @@ docker compose logs -f yamm
   `yamm-thumbnails`.
 * It reads the same `config/yamm.conf` (mounted read-only); only the values that differ
   are set in `docker-compose.yml` as environment variables `YAMM__<Section>__<Key>`
-  (database host `postgres`, listen on `0.0.0.0`, backups with the local `pg_dump`).
-  `./var` (cache, backups, trash, logs, CNN weights) and `./darktable` are mounted.
+  (database host `postgres`, listen on `0.0.0.0`, backups with the local `pg_dump`,
+  upscaling on the agent).
+* `config/`, `var/` (cache, backups, trash, upscale results, logs, CNN weights) and
+  `darktable/` are mounted at **the same absolute paths as on the host**: run compose in
+  the project folder (or set `YAMM_PROJECT_DIR`). So every path YAMM stores or shows is
+  valid natively and in the container.
 * **Media folders must be mounted at the same paths** as on the host, since the catalog
   stores absolute paths: every `<Media> Root`, every folder imported into the catalog and
   a backup folder outside `./var`, in `docker-compose.override.yml` (not committed).
 * The container runs as your user (`YAMM_UID`/`YAMM_GID`, default 1000) with your `HOME`,
   so written files belong to you and `~` in the config means the same folder.
-* **Upscaling is not available in the container** (it calls the Windows Upscayl binary
-  with Vulkan on the GPU); run `uv run yamm-thumbnails` natively for it.
+* **Upscaling runs on the upscale agent** (see *Upscaler*): the container cannot start the
+  Windows Upscayl binary nor use the GPU via Vulkan, so it sends each image to
+  `yamm-upscale-agent` running natively in WSL (`http://host.docker.internal:8010`).
+  Without the agent the bottom bar says so and nothing else is affected.
 * On Windows run Docker Desktop with WSL integration for your distribution and use
   `docker compose` inside WSL: folders in the WSL file system are mounted without the
   slow Windows file sharing (`/mnt/<drive>` stays slower either way).
@@ -119,6 +125,22 @@ different folders are numbered.
 uv run yamm-upscale bild.jpg                    # one image with the configured defaults
 uv run yamm-upscale ordner/ -r -s 2 -n remacri-4x   # folder incl. sub-folders
 uv run yamm-upscale ordner/ --dry-run           # only print the commands
+```
+
+**Upscale agent** (for the YAMM container): `uv run yamm-upscale-agent` starts a small
+HTTP service on `127.0.0.1:8010` (`<Upscaler> AgentHost`/`AgentPort`) that runs the
+configured binary with its own models and GPU; one image at a time. A YAMM with
+`<Upscaler> AgentUrl` (set in `docker-compose.yml`) sends the images there instead of
+starting the binary itself; inputs and results must have the same paths on both sides
+(see *YAMM in a container*). Containers reach it via `host.docker.internal` even though it
+only listens on localhost. To start it automatically with WSL (systemd):
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp docker/upscale-agent/yamm-upscale-agent.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now yamm-upscale-agent
+loginctl enable-linger "$USER"      # keep running without an open WSL terminal
+journalctl --user -u yamm-upscale-agent -f
 ```
 
 In the thumbnail viewer's catalog select images (☐ / Ctrl+click), pick model and factor

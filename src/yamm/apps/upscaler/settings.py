@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Any, Self
 
 from yamm.apps.upscaler.commands import UpscaleCommand, command_from_config
+from yamm.apps.upscaler.remote import AgentClient
+from yamm.apps.upscaler.runner import UpscaleResult, run_upscale_async
 from yamm.shared.config import PROJECT_ROOT, resolve_path
 
 DEFAULT_OUTPUT_DIR = Path("var/upscaled")
@@ -16,24 +18,42 @@ class UpscalerSettings:
     """Binary/model defaults (``section``) plus where results go.
 
     ``section`` holds the raw ``<Upscaler>`` keys understood by
-    :func:`~yamm.apps.upscaler.commands.command_from_config`; ``OutputDir`` and
-    ``Timeout`` (seconds per image) are read here.
+    :func:`~yamm.apps.upscaler.commands.command_from_config`; ``OutputDir``, ``Timeout``
+    (seconds per image) and ``AgentUrl`` (run on the upscale agent instead of locally)
+    are read here.
     """
 
     section: dict[str, Any] = field(default_factory=dict)
     output_dir: Path = PROJECT_ROOT / DEFAULT_OUTPUT_DIR
     timeout: float | None = DEFAULT_TIMEOUT
+    #: upscale agent (``yamm-upscale-agent``) running the binary; ``None``: run locally
+    agent_url: str | None = None
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Self:
         """Build settings from the full YAMM config."""
         section: dict[str, Any] = dict(config.get("Upscaler", {}))
         timeout = section.pop("Timeout", None)
+        agent_url = section.pop("AgentUrl", None)
+        for key in ("AgentHost", "AgentPort"):  # the agent's own listen address
+            section.pop(key, None)
         return cls(
             section=section,
             output_dir=resolve_path(config, section.pop("OutputDir", DEFAULT_OUTPUT_DIR)),
             timeout=float(timeout) if timeout is not None else DEFAULT_TIMEOUT,
+            agent_url=str(agent_url) if agent_url else None,
         )
+
+    @property
+    def agent(self) -> AgentClient | None:
+        """Return the client of the configured upscale agent, if any."""
+        return AgentClient(self.agent_url) if self.agent_url else None
+
+    async def run_async(self, command: UpscaleCommand, timeout: float | None) -> UpscaleResult:
+        """Run one command on the agent if configured, else locally."""
+        if (agent := self.agent) is not None:
+            return await agent.run_async(command, timeout)
+        return await run_upscale_async(command, timeout)
 
     def command(self, input_path: Path, output_path: Path, **overrides: Any) -> UpscaleCommand:
         """Return the command for one file (``overrides`` use dataclass field names)."""

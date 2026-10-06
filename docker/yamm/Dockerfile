@@ -40,6 +40,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+# docker-compose.yml points YAMM_CONFIG/TORCH_HOME at the project mounted at its host path
 ENV PATH=/opt/venv/bin:$PATH \
     YAMM_CONFIG=/app/config/yamm.conf \
     TORCH_HOME=/app/var/cache/torch

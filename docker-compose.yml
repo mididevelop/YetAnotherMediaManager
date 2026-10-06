@@ -5,11 +5,14 @@
 #   docker compose --profile app build    rebuild the YAMM image after code changes
 #   docker compose down                   stop   |   docker compose down -v: also delete the data
 #
-# YAMM reads config/yamm.conf; only the values that differ in the container are overridden
-# below (YAMM__<Section>__<Key>). Media folders are mounted at the same paths as on the host
-# (the catalog stores absolute paths): list them in docker-compose.override.yml, see
-# docker-compose.override.example.yml. Upscaling (Windows Upscayl + Vulkan) is not available
-# in the container.
+# Run these commands in the project folder: config/, var/ and darktable/ are mounted at the
+# same absolute paths as on the host (YAMM_PROJECT_DIR, default: the current folder), so
+# cache, backups, trash and upscale results have identical paths natively and in the
+# container. YAMM reads config/yamm.conf; only the values that differ in the container are
+# overridden below (YAMM__<Section>__<Key>). Media folders are mounted at the same paths as
+# on the host too (the catalog stores absolute paths): list them in
+# docker-compose.override.yml, see docker-compose.override.example.yml. Upscaling runs on
+# the upscale agent started natively in WSL (uv run yamm-upscale-agent).
 name: yamm
 
 services:
@@ -46,19 +49,24 @@ services:
     # run as the host user: cache, backups, trash and XMP sidecars belong to you, and
     # "~" in the config resolves to the same home directory as on the host
     user: "${YAMM_UID:-1000}:${YAMM_GID:-1000}"
+    working_dir: ${YAMM_PROJECT_DIR:-${PWD}}
     environment:
       HOME: ${HOME}
+      YAMM_CONFIG: ${YAMM_PROJECT_DIR:-${PWD}}/config/yamm.conf
+      TORCH_HOME: ${YAMM_PROJECT_DIR:-${PWD}}/var/cache/torch
       YAMM__Database__Url: postgresql+asyncpg://${POSTGRES_USER:-yamm}:${POSTGRES_PASSWORD:-yamm}@postgres:5432/${POSTGRES_DB:-yamm}
       YAMM__ThumbnailViewer__Host: 0.0.0.0
       YAMM__ThumbnailViewer__Port: "8001"
       # pg_dump is installed in the image and connects over the network
       YAMM__Backup__Container: ""
+      # Upscayl (Windows binary, Vulkan GPU) runs on the agent in WSL
+      YAMM__Upscaler__AgentUrl: http://host.docker.internal:${YAMM_AGENT_PORT:-8010}
     ports:
       - "127.0.0.1:${YAMM_PORT:-8001}:8001"
     volumes:
-      - ./config:/app/config:ro
-      - ./darktable:/app/darktable:ro
-      - ./var:/app/var
+      - ./config:${YAMM_PROJECT_DIR:-${PWD}}/config:ro
+      - ./darktable:${YAMM_PROJECT_DIR:-${PWD}}/darktable:ro
+      - ./var:${YAMM_PROJECT_DIR:-${PWD}}/var
 
 volumes:
   postgres-data:
