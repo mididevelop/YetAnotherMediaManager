@@ -1,4 +1,4 @@
-"""``yamm-catalog``: list, create, change, choose and delete catalogs.
+"""``yamm-catalog``: list, create, change, choose and delete catalogs; copy tag trees.
 
 Each catalog is a database of its own (see :mod:`yamm.shared.catalogs`). ``use`` sets the
 catalog the command line tools and the next server start work on; a running server
@@ -16,6 +16,8 @@ from yamm.shared.catalogs import Catalog, CatalogError, CatalogManager, CatalogS
 from yamm.shared.config import config_path, load_config
 from yamm.shared.logging import configure_logging
 
+SKIP_HELP = "leave out this tag with its sub-tags (repeat)"
+
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Manage YAMM catalogs (one database each).")
@@ -32,7 +34,15 @@ def _parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--embeddings-from", metavar="NAME", help="copy the CNN embeddings of this catalog"
     )
+    create.add_argument("--tags-from", metavar="NAME", help="copy the tag tree of this catalog")
+    create.add_argument("--skip-tag", action="append", default=[], metavar="PATH", help=SKIP_HELP)
     create.add_argument("--use", action="store_true", help="make it the catalog in use")
+
+    tags = sub.add_parser("tags", help="copy missing tags from one catalog into another")
+    tags.add_argument("source")
+    tags.add_argument("target")
+    tags.add_argument("--skip-tag", action="append", default=[], metavar="PATH", help=SKIP_HELP)
+    tags.add_argument("--dry-run", action="store_true", help="only list what would be created")
 
     change = sub.add_parser("set", help="change name, colour or file protection")
     change.add_argument("catalog")
@@ -61,6 +71,31 @@ def _line(catalog: Catalog, active: str) -> str:
     return f"{marker} {catalog.name:<24} {catalog.database:<32} {catalog.color or '-':<8}{extra}"
 
 
+async def _copy_tags(
+    manager: CatalogManager, source: str, target: str, skip: list[str], dry_run: bool = False
+) -> None:
+    from yamm.apps.thumbnail_viewer.tag_transfer import (
+        preview_between,
+        transfer_between,
+        with_subtrees,
+    )
+
+    previewed = await preview_between(manager, source, target)
+    exclude = with_subtrees((p.tag for p in previewed), skip)
+    if dry_run:
+        for item in previewed:
+            if item.tag.path in exclude:
+                print(f"  skip  {item.tag.path}")
+            elif not item.exists:
+                print(f"  new   {item.tag.path}  ({item.tag.images} images in {source})")
+        return
+    result = await transfer_between(manager, source, target, exclude)
+    print(
+        f"{len(result.created)} tags created, {result.existing} existed already, "
+        f"{result.excluded} left out"
+    )
+
+
 async def _run(
     args: argparse.Namespace, settings: CatalogSettings, backups: BackupSettings
 ) -> None:
@@ -79,9 +114,13 @@ async def _run(
             if source is not None:
                 copied = await manager.copy_embeddings(source.database, catalog.database)
                 print(f"{copied} embeddings copied from {source.name!r}")
+            if args.tags_from:
+                await _copy_tags(manager, args.tags_from, catalog.database, args.skip_tag)
             if args.use:
                 settings.set_active(catalog.database)
                 print(f"now using {catalog.name!r}")
+        case "tags":
+            await _copy_tags(manager, args.source, args.target, args.skip_tag, args.dry_run)
         case "set":
             catalog = await manager.find(args.catalog)
             catalog = await manager.update(

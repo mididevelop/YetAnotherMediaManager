@@ -1,4 +1,4 @@
-"""``/api/catalogs``: list, create, change, delete and switch catalogs.
+"""``/api/catalogs``: list, create, change, delete and switch catalogs; copy tag trees.
 
 Every API response carries the header ``X-YAMM-Catalog`` (the database in use), so an
 open browser tab notices that another one switched the catalog and reloads.
@@ -16,7 +16,11 @@ from yamm.apps.thumbnail_viewer.schemas import (
     CatalogsOut,
     CatalogSwitchIn,
     CatalogUpdateIn,
+    TagPreviewOut,
+    TagTransferIn,
+    TagTransferOut,
 )
+from yamm.apps.thumbnail_viewer.tag_transfer import preview_between, transfer_between
 from yamm.backup import BackupError, create_backup, find_tools
 from yamm.shared.catalogs import Catalog, CatalogError, CatalogManager
 from yamm.shared.instance import InstanceLockedError
@@ -70,6 +74,7 @@ async def create_catalog(body: CatalogCreateIn, state: StateDep) -> CatalogsOut:
     manager = _manager(state)
     try:
         source = await manager.find(body.embeddings_from) if body.embeddings_from else None
+        tags = await manager.find(body.tags_from) if body.tags_from else None
         catalog = await manager.create(
             body.name, color=body.color, protect_files=body.protect_files
         )
@@ -77,6 +82,8 @@ async def create_catalog(body: CatalogCreateIn, state: StateDep) -> CatalogsOut:
         raise _error(exc) from exc
     if source is not None:
         await manager.copy_embeddings(source.database, catalog.database)
+    if tags is not None:
+        await transfer_between(manager, tags.database, catalog.database, body.tags_exclude)
     if body.switch:
         await _switch(state, catalog.database)
     return await _state(state)
@@ -123,6 +130,39 @@ async def delete_catalog(database: str, state: StateDep, backup: bool = Query(Tr
             detail = f"safety backup failed, nothing was deleted: {exc}"
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail) from exc
     return await _state(state)
+
+
+@router.get("/{target}/tags-from/{source}")
+async def tag_preview(target: str, source: str, state: StateDep) -> list[TagPreviewOut]:
+    """List the tags of ``source`` and whether ``target`` has them already."""
+    try:
+        tags = await preview_between(_manager(state), source, target)
+    except CatalogError as exc:
+        raise _error(exc, status.HTTP_404_NOT_FOUND) from exc
+    return [
+        TagPreviewOut(
+            path=t.tag.path,
+            name=t.tag.name,
+            depth=t.tag.depth,
+            images=t.tag.images,
+            exists=t.exists,
+        )
+        for t in tags
+    ]
+
+
+@router.post("/{target}/tags-from/{source}")
+async def tag_transfer(
+    target: str, source: str, body: TagTransferIn, state: StateDep
+) -> TagTransferOut:
+    """Copy the tags of ``source`` missing in ``target`` (additive, without ``exclude``)."""
+    try:
+        result = await transfer_between(_manager(state), source, target, body.exclude)
+    except CatalogError as exc:
+        raise _error(exc, status.HTTP_404_NOT_FOUND) from exc
+    return TagTransferOut(
+        created=result.created, existing=result.existing, excluded=result.excluded
+    )
 
 
 async def _switch(state: AppState, database: str) -> None:

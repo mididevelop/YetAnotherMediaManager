@@ -499,6 +499,9 @@ class CatalogCreateIn(BaseModel):
     protect_files: bool = False
     #: database of the catalog whose CNN embeddings are copied
     embeddings_from: str | None = None
+    #: database of the catalog whose tag tree is copied (without ``tags_exclude``)
+    tags_from: str | None = None
+    tags_exclude: list[str] = []
     switch: bool = False
 
 
@@ -514,3 +517,27 @@ class CatalogSwitchIn(BaseModel):
     """The catalog to switch to (its database)."""
 
     database: str
+
+
+class TagPreviewOut(BaseModel):
+    """A tag of the source catalog; ``exists``: the target has it already."""
+
+    path: str
+    name: str
+    depth: int
+    images: int
+    exists: bool
+
+
+class TagTransferIn(BaseModel):
+    """Tags left out of a transfer (each one alone; the UI adds sub-tags itself)."""
+
+    exclude: list[str] = []
+
+
+class TagTransferOut(BaseModel):
+    """Result of a tag transfer."""
+
+    created: list[str]
+    existing: int
+    excluded: int

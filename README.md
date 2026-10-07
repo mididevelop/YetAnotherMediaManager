@@ -78,7 +78,8 @@ shared.
 ```bash
 uv run yamm-catalog list                         # * = in use
 uv run yamm-catalog create Privat [--use] [--protect-files] [--color '#0ea5e9'] \
-                           [--embeddings-from Standard]
+                           [--embeddings-from Standard] [--tags-from Standard [--skip-tag P]]
+uv run yamm-catalog tags Standard Privat [--skip-tag Personen] [--dry-run]
 uv run yamm-catalog set Privat --name Familie --no-protect-files
 uv run yamm-catalog use Arbeit                   # tools and the next server start use it
 uv run yamm-catalog delete Test                  # asks for the name, safety backup first
@@ -91,6 +92,17 @@ picks another one. `yamm-initdb` migrates all catalogs. A catalog in use by a se
 cannot be deleted. "File protection" is meant for test catalogs whose images belong to
 other catalogs too: no XMP export and no deleting into the trash (removing images from
 the catalog still works).
+
+**Copying tags** between catalogs copies the tag tree only (no image assignments; images
+travel with their tags via XMP export and folder import). Tags are matched by their
+full path, case-insensitively per level; the copy is additive: existing tags of the
+target are never renamed, changed or deleted, new ones get the source's synonyms.
+Darktable's `darktable|…` tags are never copied. Left-out tags are left out one by one
+(the API takes them individually, `--skip-tag` takes a tag with its sub-tags); a kept
+tag below a left-out one still gets that level as a plain structure level. API:
+`GET /api/catalogs/{target}/tags-from/{source}` (source tags with image counts and
+whether the target has them), `POST` the same with `{"exclude": [...]}`; creating a
+catalog takes `tags_from` and `tags_exclude`.
 
 The running server switches catalogs itself (`/api/catalogs`: list, create, change,
 delete, `POST /api/catalogs/switch`): it takes the instance lock of the new catalog
