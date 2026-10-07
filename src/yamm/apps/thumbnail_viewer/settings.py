@@ -7,7 +7,7 @@ from typing import Any, Self
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.backup import BackupSettings
-from yamm.shared.catalogs import catalog_database
+from yamm.shared.catalogs import CatalogSettings, catalog_database
 from yamm.shared.config import PROJECT_ROOT, as_list, resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
@@ -29,6 +29,8 @@ class ThumbnailViewerSettings:
     host: str = "127.0.0.1"
     port: int = 8001
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
+    #: where the catalogs live (``None``: only ``database``, no switching)
+    catalogs: CatalogSettings | None = None
     darktable: DarktableSettings = field(default_factory=DarktableSettings)
     upscaler: UpscalerSettings = field(default_factory=UpscalerSettings)
     #: database backups (scheduled only when built from the config)
@@ -75,6 +77,7 @@ class ThumbnailViewerSettings:
             host=str(section.get("Host", defaults.host)),
             port=int(section.get("Port", defaults.port)),
             database=catalog_database(config),
+            catalogs=CatalogSettings.from_config(config),
             darktable=DarktableSettings.from_config(config),
             upscaler=UpscalerSettings.from_config(config),
             backup=BackupSettings.from_config(config),

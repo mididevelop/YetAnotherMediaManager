@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.prompt_manager.models import Prompt
@@ -25,7 +26,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
 from yamm.apps.thumbnail_viewer.models import CAMERA_FIELDS, TEXT_FIELDS, CatalogImage
 from yamm.apps.thumbnail_viewer.xmp import LABEL_NAMES, XmpMetadata, write_sidecar
-from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.catalogs import add_catalog_argument, cli_database, read_catalog
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging, get_logger
@@ -197,6 +198,14 @@ async def _main(args: argparse.Namespace, database: DatabaseSettings) -> None:
         missing=MissingMode.SHOW,  # exported too, flagged with "missing": true
     )
     try:
+        if args.xmp:
+            catalog = await read_catalog(
+                engine, make_url(database.url).database or "", default=True
+            )
+            if catalog is not None and catalog.protect_files:
+                raise SystemExit(
+                    f"catalog {catalog.name!r} protects its files: no XMP export (use --json)"
+                )
         if args.json:
             async with factory() as session:
                 document = await export_json(session, f)

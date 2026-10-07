@@ -89,7 +89,17 @@ The server and all tools (`yamm-backup`, `yamm-restore`, `yamm-reset`,
 `yamm-catalog-export`, `yamm-upscale`) work on the catalog in use; `--catalog NAME`
 picks another one. `yamm-initdb` migrates all catalogs. A catalog in use by a server
 cannot be deleted. "File protection" is meant for test catalogs whose images belong to
-other catalogs too: no XMP export and no deleting into the trash.
+other catalogs too: no XMP export and no deleting into the trash (removing images from
+the catalog still works).
+
+The running server switches catalogs itself (`/api/catalogs`: list, create, change,
+delete, `POST /api/catalogs/switch`): it takes the instance lock of the new catalog
+first (so a catalog used by another server is refused and the old one stays), refuses
+while jobs are queued or running, migrates the new catalog, then resumes its jobs and
+backup schedule. Every API response names the catalog in use in the header
+`X-YAMM-Catalog`. A second server on another catalog runs next to it:
+`uv run yamm-thumbnails --catalog Test --port 8002`. If the catalog in use no longer
+exists at start, the server falls back to "Standard".
 
 ### YAMM in a container
 

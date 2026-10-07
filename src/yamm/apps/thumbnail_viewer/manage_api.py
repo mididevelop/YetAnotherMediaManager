@@ -359,9 +359,22 @@ async def remove(body: ImageIdsRequest, session: SessionDep) -> RemoveResultOut:
     return RemoveResultOut(removed=await remove_images(session, body.image_ids))
 
 
+def check_files_writable(state: AppState) -> None:
+    """Refuse writing or moving image files in a catalog with file protection."""
+    if state.catalog.protect_files:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"catalog {state.catalog.name!r} protects its files (no XMP export, no deleting); "
+            "remove the images from the catalog instead",
+        )
+
+
 @router.post("/images/delete/preview")
-async def delete_preview(body: ImageIdsRequest, session: SessionDep) -> DeletePreviewOut:
+async def delete_preview(
+    body: ImageIdsRequest, state: StateDep, session: SessionDep
+) -> DeletePreviewOut:
     """List the files deleting the images would move (images, XMP and prompt JSON)."""
+    check_files_writable(state)
     plan = await plan_deletion(session, body.image_ids)
     return DeletePreviewOut(
         images=len(plan.paths),
@@ -376,6 +389,7 @@ async def delete(body: ImageIdsRequest, state: StateDep, session: SessionDep) ->
 
     Images whose file cannot be moved stay in the catalog and are listed in ``failed``.
     """
+    check_files_writable(state)
     trash_dir = state.settings.trash_dir
     report = await delete_images(session, body.image_ids, trash_dir)
     return DeleteResultOut(
@@ -410,6 +424,7 @@ async def export_as_json(body: ExportRequest, session: SessionDep) -> Response:
 @router.post("/export/xmp", status_code=status.HTTP_202_ACCEPTED)
 async def start_xmp_export(body: ExportRequest, state: StateDep) -> JobOut:
     """Write the XMP sidecars of the selected/filtered images in the background."""
+    check_files_writable(state)
     _check_export(body)
     params = body.model_dump()
     progress = XmpExportProgress()

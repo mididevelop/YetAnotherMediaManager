@@ -5,33 +5,43 @@
 * ``/api/prompts/...``: the prompt manager's router (prompt sidecars of catalog images)
 * ``/api/duplicates/...``: the duplicate finder's router (CNN scans of catalog images)
 * ``/api/backup``: database backups (``pg_dump``), also on a schedule
+* ``/api/catalogs``: list, create, change, delete and switch catalogs (one database each)
 * ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync) plus YAMM's
   own tags (create/rename/delete, assign/remove); catalog images are served by id, so
   their folders need not be configured as media roots
 * ``/``: the built React UI (``frontend/dist``), if present
 """
 
-import asyncio
-from collections.abc import AsyncIterator
+import argparse
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
 
 from yamm.apps.duplicate_finder.api import CnnFactory, default_cnn_factory
 from yamm.apps.duplicate_finder.api import create_router as create_duplicate_router
 from yamm.apps.prompt_manager.api import create_router as create_prompt_router
-from yamm.apps.thumbnail_viewer import backup_api, catalog_api, manage_api, upscale_api
+from yamm.apps.thumbnail_viewer import (
+    backup_api,
+    catalog_api,
+    catalogs_api,
+    manage_api,
+    upscale_api,
+)
+from yamm.apps.thumbnail_viewer.catalogs_api import CATALOG_HEADER
 from yamm.apps.thumbnail_viewer.deps import (
     AppState,
     get_duplicates,
     get_media,
     get_session,
 )
+from yamm.apps.thumbnail_viewer.lifecycle import open_initial
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config, resolve_path
-from yamm.shared.instance import InstanceLock, InstanceLockedError
 from yamm.shared.logging import configure_logging
 from yamm.shared.media_api import create_media_router
 
@@ -64,29 +74,26 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        # one server per database: a second one would resume the same jobs
-        lock = InstanceLock(state.engine)
-        try:
-            await lock.acquire()
-        except InstanceLockedError:
-            await state.engine.dispose()
-            raise
-        # jobs interrupted by the last shutdown continue where possible
-        await state.jobs.restore(manage_api.resumers(state) | backup_api.resumers())
-        await state.upscale_jobs.restore(upscale_api.resumers(state))
-        await state.duplicates.jobs.restore(state.duplicates.resumers())
-        scheduler = asyncio.create_task(backup_api.run_scheduler(state))
+        # one server per catalog (instance lock): a second one would resume the same
+        # jobs; jobs interrupted by the last shutdown continue where possible
+        await open_initial(state)
         yield
-        scheduler.cancel()
-        await state.jobs.cancel_all()
-        await state.upscale_jobs.cancel_all()
-        await state.duplicates.jobs.cancel_all()
-        await lock.release()
-        await state.engine.dispose()
+        await state.context.close()
 
     app = FastAPI(title="YAMM Thumbnail Viewer", lifespan=lifespan)
     app.state.yamm = state
+
+    @app.middleware("http")
+    async def name_the_catalog(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers[CATALOG_HEADER] = state.catalog.database
+        return response
+
     app.include_router(api)
+    app.include_router(catalogs_api.router)
     app.include_router(catalog_api.router)
     app.include_router(manage_api.router)
     app.include_router(backup_api.router)
@@ -99,10 +106,19 @@ def create_app(
     return app
 
 
-def run() -> None:
-    """Start the server with settings from ``config/yamm.conf`` (or ``$YAMM_CONFIG``)."""
+def run(argv: list[str] | None = None) -> None:
+    """Start the server with settings from ``config/yamm.conf`` (or ``$YAMM_CONFIG``).
+
+    ``--catalog`` opens another catalog than the one in use (e.g. a test catalog next
+    to the main server, with ``--port``).
+    """
     import uvicorn
 
+    parser = argparse.ArgumentParser(description="YAMM thumbnail viewer server.")
+    add_catalog_argument(parser)
+    parser.add_argument("--host", help="address to listen on (default: from the config)")
+    parser.add_argument("--port", type=int, help="port (default: from the config)")
+    args = parser.parse_args(argv)
     config = load_default_config()
     log_dir = config.get("LogDir")
     configure_logging(
@@ -111,4 +127,8 @@ def run() -> None:
         filename="thumbnail_viewer.log",
     )
     settings = ThumbnailViewerSettings.from_config(config)
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port)
+    if args.catalog:
+        settings = replace(settings, database=cli_database(config, args.catalog))
+    uvicorn.run(
+        create_app(settings), host=args.host or settings.host, port=args.port or settings.port
+    )

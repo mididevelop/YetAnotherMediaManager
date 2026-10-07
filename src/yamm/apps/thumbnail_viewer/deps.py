@@ -1,17 +1,78 @@
-"""Shared state and FastAPI dependencies of the thumbnail viewer routers."""
+"""Shared state and FastAPI dependencies of the thumbnail viewer routers.
 
-from collections.abc import AsyncIterator
-from typing import Annotated
+Everything bound to one catalog's database (engine, job queues, duplicate finder,
+instance lock, backup schedule) lives in a :class:`CatalogContext`; the server has one
+active context and swaps it when the catalog is switched in the UI. :class:`AppState`
+forwards the familiar attributes (``state.jobs``, ``state.session_factory``, ...) to
+the active context, so routers and jobs always use the catalog in use.
+"""
+
+import asyncio
+from collections.abc import AsyncIterator, Callable, Coroutine
+from typing import Annotated, Any
 
 from fastapi import Depends, Request
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from yamm.apps.duplicate_finder.api import CnnFactory, DuplicateFinder, default_cnn_factory
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
-from yamm.shared.database import create_engine, create_session_factory, session_scope
+from yamm.backup import database_of
+from yamm.shared.catalogs import DEFAULT_NAME, Catalog, CatalogManager, read_catalog
+from yamm.shared.database import (
+    DatabaseSettings,
+    create_engine,
+    create_session_factory,
+    session_scope,
+)
+from yamm.shared.instance import InstanceLock
 from yamm.shared.job_store import SqlJobStore
 from yamm.shared.jobs import ACTIVE, Job, JobRunner
+from yamm.shared.logging import get_logger
 from yamm.shared.media_api import MediaSettings
+
+log = get_logger(__name__)
+
+#: started when a context opens (restoring jobs, the backup schedule), see ``api.py``
+Starter = Callable[["AppState"], Coroutine[Any, Any, list[asyncio.Task[None]]]]
+
+
+class CatalogContext:
+    """The objects bound to one catalog's database."""
+
+    def __init__(self, database: DatabaseSettings, cnn_factory: CnnFactory) -> None:
+        """Create engine, session factory and job runners (no I/O happens here)."""
+        self.database = database
+        self.engine: AsyncEngine = create_engine(database)
+        self.session_factory: async_sessionmaker[AsyncSession] = create_session_factory(self.engine)
+        store = SqlJobStore(self.session_factory, "thumbnail_viewer")
+        #: imports, checks and exports run one after another
+        self.jobs = JobRunner(store=store)
+        #: separate queue so a long upscale run never delays the catalog jobs
+        self.upscale_jobs = JobRunner(store=store)
+        #: duplicate scans, also with their own queue
+        self.duplicates = DuplicateFinder(self.session_factory, JobRunner(store=store), cnn_factory)
+        self.lock = InstanceLock(self.engine)
+        #: name, colour and file protection (read when the context opens)
+        self.catalog = Catalog(database_of(database), DEFAULT_NAME)
+        self.tasks: list[asyncio.Task[None]] = []
+
+    @property
+    def runners(self) -> tuple[JobRunner, ...]:
+        """Return the job queues of this catalog."""
+        return self.jobs, self.upscale_jobs, self.duplicates.jobs
+
+    def active_jobs(self) -> list[Job]:
+        """Return the queued or running jobs of all queues."""
+        return [j for runner in self.runners for j in runner.list() if j.status in ACTIVE]
+
+    async def close(self) -> None:
+        """Stop tasks and jobs, give the lock back and close the connections."""
+        for task in self.tasks:
+            task.cancel()
+        for runner in self.runners:
+            await runner.cancel_all()
+        await self.lock.release()
+        await self.engine.dispose()
 
 
 class AppState:
@@ -20,21 +81,77 @@ class AppState:
     def __init__(
         self, settings: ThumbnailViewerSettings, cnn_factory: CnnFactory = default_cnn_factory
     ) -> None:
-        """Create engine, session factory and job runners (no I/O happens here)."""
+        """Create the context of the catalog in ``settings`` (no I/O happens here)."""
         self.settings = settings
-        self.engine = create_engine(settings.database)
-        self.session_factory = create_session_factory(self.engine)
-        store = SqlJobStore(self.session_factory, "thumbnail_viewer")
-        #: imports, checks and exports run one after another
-        self.jobs = JobRunner(store=store)
-        #: separate queue so a long upscale run never delays the catalog jobs
-        self.upscale_jobs = JobRunner(store=store)
-        #: duplicate scans, also with their own queue
-        self.duplicates = DuplicateFinder(self.session_factory, JobRunner(store=store), cnn_factory)
+        self.cnn_factory = cnn_factory
+        #: ``None``: catalogs cannot be listed, created or switched (apps built in tests)
+        self.catalogs = CatalogManager(settings.catalogs) if settings.catalogs else None
+        self.context = CatalogContext(settings.database, cnn_factory)
+        #: serialises switching (and creating/deleting, which looks at the active catalog)
+        self.switching = asyncio.Lock()
+
+    # the active catalog's objects, under their familiar names
+    @property
+    def database(self) -> DatabaseSettings:
+        """Return the connection settings of the catalog in use."""
+        return self.context.database
+
+    @property
+    def catalog(self) -> Catalog:
+        """Return name, colour and options of the catalog in use."""
+        return self.context.catalog
+
+    @property
+    def engine(self) -> AsyncEngine:
+        """Return the engine of the catalog in use."""
+        return self.context.engine
+
+    @property
+    def session_factory(self) -> async_sessionmaker[AsyncSession]:
+        """Return the session factory of the catalog in use."""
+        return self.context.session_factory
+
+    @session_factory.setter
+    def session_factory(self, factory: async_sessionmaker[AsyncSession]) -> None:
+        self.context.session_factory = factory
+
+    @property
+    def jobs(self) -> JobRunner:
+        """Return the catalog job queue (imports, checks, exports, backups)."""
+        return self.context.jobs
+
+    @property
+    def upscale_jobs(self) -> JobRunner:
+        """Return the upscale queue."""
+        return self.context.upscale_jobs
+
+    @property
+    def duplicates(self) -> DuplicateFinder:
+        """Return the duplicate finder."""
+        return self.context.duplicates
 
     def pending(self, kind: str) -> Job | None:
         """Return a queued or running catalog job of ``kind``."""
         return next((j for j in self.jobs.list() if j.kind == kind and j.status in ACTIVE), None)
+
+    async def open(self, context: CatalogContext, start: Starter) -> None:
+        """Make ``context`` the active one: take its lock, read its info, start its jobs.
+
+        Raises :class:`~yamm.shared.instance.InstanceLockedError` (and disposes the
+        context) when another server uses that catalog; the previous context stays.
+        """
+        try:
+            await context.lock.acquire()
+            database = database_of(context.database)
+            default = self.catalogs is None or database == self.catalogs.settings.default_database
+            found = await read_catalog(context.engine, database, default=default)
+            context.catalog = found or context.catalog
+        except BaseException:
+            await context.lock.release()
+            await context.engine.dispose()
+            raise
+        self.context = context
+        context.tasks = await start(self)
 
 
 def get_state(request: Request) -> AppState:

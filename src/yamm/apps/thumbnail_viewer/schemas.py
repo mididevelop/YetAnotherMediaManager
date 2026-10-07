@@ -469,3 +469,48 @@ class BackupDirsOut(BaseModel):
     path: str
     parent: str | None
     dirs: list[str]
+
+
+class CatalogOut(BaseModel):
+    """A catalog (one database): name, colour, file protection."""
+
+    database: str
+    name: str
+    color: str | None
+    protect_files: bool
+    default: bool
+    active: bool
+    created_at: datetime | None
+
+
+class CatalogsOut(BaseModel):
+    """The catalog in use and all catalogs; ``manageable``: they can be changed here."""
+
+    active: CatalogOut
+    catalogs: list[CatalogOut]
+    manageable: bool
+
+
+class CatalogCreateIn(BaseModel):
+    """A new catalog; optionally with the embeddings of another one, and switched to."""
+
+    name: str = Field(min_length=1, max_length=64)
+    color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    protect_files: bool = False
+    #: database of the catalog whose CNN embeddings are copied
+    embeddings_from: str | None = None
+    switch: bool = False
+
+
+class CatalogUpdateIn(BaseModel):
+    """Changes of a catalog (``None``: unchanged)."""
+
+    name: str | None = Field(None, min_length=1, max_length=64)
+    color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    protect_files: bool | None = None
+
+
+class CatalogSwitchIn(BaseModel):
+    """The catalog to switch to (its database)."""
+
+    database: str

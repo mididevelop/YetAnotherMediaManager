@@ -160,6 +160,29 @@ class CatalogSettings:
         self.state_file.write_text(json.dumps({"database": database}, indent=2) + "\n")
 
 
+async def read_catalog(engine: AsyncEngine, database: str, *, default: bool) -> Catalog | None:
+    """Read ``catalog_info`` through ``engine`` (``None``: no catalog in ``database``).
+
+    The default catalog is listed even before its migration added ``catalog_info``.
+    """
+    try:
+        async with engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    text(
+                        "SELECT name, color, protect_files, created_at"
+                        " FROM catalog_info WHERE id = 1"
+                    )
+                )
+            ).first()
+    except DBAPIError:
+        row = None  # no catalog_info: not a catalog (or not migrated yet)
+    if row is None:
+        return Catalog(database, DEFAULT_NAME, default=True) if default else None
+    name, color, protect, created = row
+    return Catalog(database, name, color, protect, created, default)
+
+
 def _quote(database: str) -> str:
     if not re.fullmatch(r"[a-z0-9_]+", database):
         raise CatalogError(f"invalid database name {database!r}")
@@ -193,32 +216,20 @@ class CatalogManager:
         """Whether the database exists on the server."""
         return database in await self._databases()
 
-    async def _read(self, database: str) -> Catalog | None:
-        default = database == self.settings.default_database
+    async def read(self, database: str) -> Catalog | None:
+        """Return the catalog stored in ``database`` (``None``: it holds none)."""
         engine = create_engine(self.settings.settings_for(database))
         try:
-            async with engine.connect() as conn:
-                row = (
-                    await conn.execute(
-                        text(
-                            "SELECT name, color, protect_files, created_at"
-                            " FROM catalog_info WHERE id = 1"
-                        )
-                    )
-                ).first()
-        except DBAPIError:
-            row = None  # no catalog_info: not a catalog (or not migrated yet)
+            return await read_catalog(
+                engine, database, default=database == self.settings.default_database
+            )
         finally:
             await engine.dispose()
-        if row is None:
-            return Catalog(database, DEFAULT_NAME, default=True) if default else None
-        name, color, protect, created = row
-        return Catalog(database, name, color, protect, created, default)
 
     async def list_catalogs(self) -> list[Catalog]:
         """Return all catalogs, the default one first, then by name."""
         candidates = [d for d in await self._databases() if self.settings.is_catalog_database(d)]
-        found = [c for c in await asyncio.gather(*map(self._read, candidates)) if c]
+        found = [c for c in await asyncio.gather(*map(self.read, candidates)) if c]
         return sorted(found, key=lambda c: (not c.default, c.name.casefold()))
 
     async def find(self, ref: str) -> Catalog:
@@ -271,7 +282,7 @@ class CatalogManager:
         return await self._get(database)
 
     async def _get(self, database: str) -> Catalog:
-        catalog = await self._read(database)
+        catalog = await self.read(database)
         if catalog is None:
             raise CatalogError(f"database {database!r} holds no catalog")
         return catalog

@@ -54,11 +54,11 @@ async def _run_backup(state: AppState) -> dict[str, object]:
     backup = await asyncio.to_thread(
         create_backup,
         tools,
-        state.settings.database,
+        state.database,
         options.directory,
         embeddings=options.embeddings,
     )
-    database = database_of(state.settings.database)
+    database = database_of(state.database)
     deleted = await asyncio.to_thread(prune, options.directory, options.keep, database)
     return {
         "file": str(backup.path),
@@ -102,7 +102,7 @@ async def run_scheduler(state: AppState, check_seconds: float = CHECK_SECONDS) -
     while True:
         try:
             options = state.settings.backup.options()
-            database = database_of(state.settings.database)
+            database = database_of(state.database)
             backups = await asyncio.to_thread(list_backups, options.directory, database)
             if backup_due(options, backups, _last_job(state), datetime.now(UTC)):
                 log.info("scheduled backup into %s", options.directory)
@@ -114,7 +114,7 @@ async def run_scheduler(state: AppState, check_seconds: float = CHECK_SECONDS) -
 
 def _state_out(state: AppState) -> BackupStateOut:
     options = state.settings.backup.options()
-    backups = list_backups(options.directory, database_of(state.settings.database))
+    backups = list_backups(options.directory, database_of(state.database))
     last = _last_job(state)
     return BackupStateOut(
         options=BackupOptionsOut(
