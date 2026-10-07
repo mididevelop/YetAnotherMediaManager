@@ -491,3 +491,54 @@ export interface BackupDirs {
   parent: string | null;
   dirs: string[];
 }
+
+/** A catalog: one database of its own (`/api/catalogs`). */
+export interface CatalogInfo {
+  database: string;
+  name: string;
+  color: string | null;
+  /** No XMP export and no deleting into the trash (the files belong to other catalogs too). */
+  protect_files: boolean;
+  /** The database of `<Database> Url`: cannot be deleted. */
+  default: boolean;
+  active: boolean;
+  created_at: string | null;
+}
+
+export interface CatalogsState {
+  active: CatalogInfo;
+  catalogs: CatalogInfo[];
+  /** False: the server cannot list, create or switch catalogs. */
+  manageable: boolean;
+}
+
+export interface CatalogCreate {
+  name: string;
+  color?: string | null;
+  protect_files: boolean;
+  embeddings_from?: string | null;
+  tags_from?: string | null;
+  tags_exclude?: string[];
+  switch: boolean;
+}
+
+export interface CatalogUpdate {
+  name?: string;
+  color?: string;
+  protect_files?: boolean;
+}
+
+/** A tag of the source catalog; `exists`: the target has it already. */
+export interface TagPreview {
+  path: string;
+  name: string;
+  depth: number;
+  images: number;
+  exists: boolean;
+}
+
+export interface TagTransferResult {
+  created: string[];
+  existing: number;
+  excluded: number;
+}

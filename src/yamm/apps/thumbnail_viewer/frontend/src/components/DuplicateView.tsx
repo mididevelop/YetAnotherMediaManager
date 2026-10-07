@@ -1,6 +1,7 @@
 import { formatBytes, formatDimensions, formatDuration, Lightbox, parentDir, type LightboxItem } from "@yamm/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
+import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { confirmDelete, describeFiles } from "../deletion";
 import { loadValue, save } from "../storage";
 import {
@@ -195,6 +196,7 @@ function DuplicateTile({ file, keep, selected, onToggle, onOpen, onSimilar }: Ti
  * catalog (files with their sidecars into the trash folder).
  */
 export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged }: Props) {
+  const protectedFiles = useProtectedFiles();
   const [similarity, setSimilarity] = useState(() => loadValue(SIMILARITY_KEY, 0.95));
   const [embeddings, setEmbeddings] = useState<number | null>(null);
   const [job, setJob] = useState<DuplicateJob | null>(null);
@@ -426,7 +428,8 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
             <button
               type="button"
               onClick={deleteSelected}
-              disabled={!selected.size}
+              disabled={!selected.size || protectedFiles}
+              title={protectedFiles ? PROTECTED_HINT : undefined}
               className="rounded-lg bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-500 disabled:bg-neutral-800 disabled:text-neutral-500"
             >
               {selected.size} löschen ({formatBytes(selectedBytes)})

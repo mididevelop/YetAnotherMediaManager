@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { catalogApi } from "../api";
+import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { useJob } from "../hooks/useJob";
 import type { ExportTarget } from "../types";
 
@@ -16,6 +17,7 @@ const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 
 /** Export tags + metadata as a JSON download or as XMP sidecars next to the images. */
 export function ExportMenu({ target, scope, compact = false, dropUp = false }: Props) {
+  const protectedFiles = useProtectedFiles();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const xmp = useJob("xmp-export");
@@ -71,7 +73,8 @@ export function ExportMenu({ target, scope, compact = false, dropUp = false }: P
           <button
             type="button"
             onClick={writeXmp}
-            disabled={xmp.running}
+            disabled={xmp.running || protectedFiles}
+            title={protectedFiles ? PROTECTED_HINT : undefined}
             className="block w-full rounded px-2 py-1.5 text-left hover:bg-neutral-800 disabled:opacity-50"
           >
             XMP-Dateien schreiben

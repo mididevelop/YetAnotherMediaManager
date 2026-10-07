@@ -49,3 +49,27 @@ def test_a_second_server_on_the_same_database_does_not_start(
     assert run_async(_holder(test_database)) is None
     with TestClient(_app(test_database, tmp_path, "third")) as third:  # type: ignore[arg-type]
         assert third.get("/api/health").status_code == 200
+
+
+async def test_preflight_explains_why_the_server_cannot_start(
+    test_database: DatabaseSettings,
+) -> None:
+    from yamm.apps.thumbnail_viewer.lifecycle import preflight
+    from yamm.shared.instance import InstanceLock
+
+    assert await preflight(test_database) is None
+    down = DatabaseSettings(url="postgresql+asyncpg://yamm:yamm@127.0.0.1:1/down_test")
+    message = await preflight(down)
+    assert message is not None and "not reachable at 127.0.0.1:1" in message
+    assert "docker compose up -d" in message
+
+    engine = create_engine(test_database)
+    lock = InstanceLock(engine)
+    await lock.acquire()
+    try:
+        message = await preflight(test_database)
+        assert message is not None and "already used by yamm-server" in message
+        assert await preflight(test_database, check_lock=False) is None
+    finally:
+        await lock.release()
+        await engine.dispose()

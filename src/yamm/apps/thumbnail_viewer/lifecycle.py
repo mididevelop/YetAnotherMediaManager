@@ -8,11 +8,16 @@ was; it is refused while jobs are queued or running.
 
 import asyncio
 
+from sqlalchemy import make_url
+from sqlalchemy.exc import DBAPIError
+
 from yamm.apps.thumbnail_viewer import backup_api, manage_api, upscale_api
 from yamm.apps.thumbnail_viewer.deps import AppState, CatalogContext
 from yamm.backup import database_of
 from yamm.initdb import create_schema
 from yamm.shared.catalogs import CatalogError
+from yamm.shared.database import DatabaseSettings, create_engine
+from yamm.shared.instance import lock_holder
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -47,6 +52,35 @@ async def open_initial(state: AppState) -> None:
             )
             catalogs.set_active(catalogs.default_database)
     await state.open(context, start_context)
+
+
+async def preflight(database: DatabaseSettings, *, check_lock: bool = True) -> str | None:
+    """Say why the server cannot start on ``database`` (``None``: it can try).
+
+    Turns the common failures into one line instead of a traceback: PostgreSQL not
+    reachable, or (``check_lock``) another server using the catalog. Anything else (e.g. a catalog
+    that is gone) is left to the start itself.
+    """
+    url = make_url(database.url)
+    engine = create_engine(database)
+    try:
+        holder = await lock_holder(engine)
+    except OSError as exc:
+        return (
+            f"PostgreSQL not reachable at {url.host}:{url.port or 5432} ({exc}); is it running? "
+            "Start it with: docker compose up -d"
+        )
+    except DBAPIError:
+        return None
+    finally:
+        await engine.dispose()
+    if check_lock and holder is not None:
+        return (
+            f"catalog {url.database!r} is already used by {holder}; stop that server first "
+            "(container: docker compose --profile app stop yamm) or start this one with "
+            "--catalog on another catalog"
+        )
+    return None
 
 
 async def switch_catalog(state: AppState, database: str) -> None:

@@ -1,0 +1,156 @@
+"""Catalogs in the browser: create with tags, switch, file protection, other tabs, delete.
+
+Own databases: the default catalog ``yamm_cat_e2e`` and ``yamm_cat_e2e_*_e2e``.
+"""
+
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Page, expect
+from sqlalchemy import make_url, select, text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from tests.db import recreate_database, run_async, with_database
+from tests.e2e.conftest import LiveServer, require_frontend
+from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
+from yamm.apps.thumbnail_viewer.models import CatalogTag
+from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.tagging import ensure_tags
+from yamm.apps.upscaler import UpscalerSettings
+from yamm.backup import BackupError, BackupOptions, BackupSettings, find_tools
+from yamm.shared.catalogs import CatalogSettings
+from yamm.shared.database import DatabaseSettings, create_engine
+
+DEFAULT_DB = "yamm_cat_e2e"
+TEST_DB = f"{DEFAULT_DB}_test_e2e"
+
+
+async def _drop_siblings(url: str) -> None:
+    admin = create_async_engine(
+        make_url(url).set(database="postgres"), isolation_level="AUTOCOMMIT"
+    )
+    try:
+        async with admin.connect() as conn:
+            names = (
+                await conn.execute(
+                    text("SELECT datname FROM pg_database WHERE datname LIKE :p"),
+                    {"p": f"{DEFAULT_DB}\\_%\\_e2e"},
+                )
+            ).scalars()
+            for name in list(names):
+                await conn.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+    finally:
+        await admin.dispose()
+
+
+async def _seed(db: DatabaseSettings) -> None:
+    engine = create_engine(db)
+    try:
+        async with AsyncSession(engine) as session:
+            await ensure_tags(session, ["Orte|Berlin", "Personen|Anna"])
+            await session.commit()
+    finally:
+        await engine.dispose()
+
+
+async def _tag_paths(db: DatabaseSettings) -> list[str]:
+    engine = create_engine(db)
+    try:
+        async with AsyncSession(engine) as session:
+            return sorted(await session.scalars(select(CatalogTag.path)))
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+def catalogs(e2e_database: DatabaseSettings, tmp_path: Path) -> Iterator[CatalogSettings]:
+    url = with_database(e2e_database.url, DEFAULT_DB)
+    run_async(_drop_siblings(url))
+    base = run_async(recreate_database(url))
+    run_async(_seed(base))
+    yield CatalogSettings(base, state_file=tmp_path / "catalog.json", suffix="_e2e")
+    run_async(_drop_siblings(url))
+
+
+@pytest.fixture
+def server(
+    catalogs: CatalogSettings, tmp_path: Path, live_server: Callable[..., LiveServer]
+) -> Iterator[LiveServer]:
+    require_frontend(FRONTEND_DIST)
+    settings = ThumbnailViewerSettings(
+        roots=(tmp_path,),
+        cache_dir=tmp_path / "cache",
+        trash_dir=tmp_path / "trash",
+        database=catalogs.settings_for(DEFAULT_DB),
+        catalogs=catalogs,
+        upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+        # the safety backup before deleting goes to tmp_path, never to var/backups
+        backup=BackupSettings(
+            defaults=BackupOptions(directory=tmp_path / "backups", interval_hours=0),
+            state_file=tmp_path / "backup.json",
+        ),
+    )
+    server = live_server(create_app(settings))
+    yield server
+    server.stop()  # frees the catalogs (instance lock) before they are dropped
+
+
+def test_create_switch_protect_and_delete(
+    page: Page, server: LiveServer, catalogs: CatalogSettings, tmp_path: Path
+) -> None:
+    page.goto(server.url)
+    switcher = page.get_by_role("button", name="Katalog wechseln")
+    expect(switcher).to_contain_text("Standard")
+
+    # new catalog "Test" with file protection and the tags of Standard except "Personen"
+    switcher.click()
+    page.get_by_role("menuitem", name="＋ Neuer Katalog …").click()
+    form = page.get_by_role("form", name="Neuer Katalog")
+    form.get_by_label("Name des neuen Katalogs").fill("Test")
+    form.get_by_label("Tags übernehmen von").select_option(DEFAULT_DB)
+    form.get_by_text("🔒 Dateischutz").click()
+    form.get_by_role("button", name="Anlegen").click()
+
+    transfer = page.get_by_role("dialog", name="Tags übernehmen")
+    expect(transfer.get_by_label("Personen|Anna")).to_be_checked()
+    transfer.get_by_label("Personen", exact=True).uncheck()  # takes "Anna" along
+    expect(transfer.get_by_label("Personen|Anna")).not_to_be_checked()
+    transfer.get_by_role("button", name="2 Tags übernehmen").click()
+
+    # then switched (the page reloads into the new catalog)
+    expect(switcher).to_contain_text("Test")
+    expect(switcher).to_contain_text("🔒")
+    assert run_async(_tag_paths(catalogs.settings_for(TEST_DB))) == ["Orte", "Orte|Berlin"]
+    assert catalogs.active() == TEST_DB
+
+    # file protection: no XMP export
+    page.get_by_role("button", name="⇩ Export").click()
+    expect(page.get_by_role("button", name="XMP-Dateien schreiben")).to_be_disabled()
+    page.keyboard.press("Escape")
+
+    # a second tab notices a switch made in the first one and reloads
+    other = page.context.new_page()
+    other.goto(server.url)
+    expect(other.get_by_role("button", name="Katalog wechseln")).to_contain_text("Test")
+    page.bring_to_front()
+    switcher.click()
+    page.get_by_role("menuitem", name="Standard").click()
+    expect(switcher).to_contain_text("Standard")
+    other.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(other.get_by_role("button", name="Katalog wechseln")).to_contain_text("Standard")
+    other.close()
+
+    try:
+        find_tools(BackupSettings())
+    except BackupError:
+        return  # deleting writes a safety backup first: needs pg_dump
+    switcher.click()
+    page.get_by_role("menuitem", name="Kataloge verwalten …").click()
+    dialog = page.get_by_role("dialog", name="Kataloge")
+    row = dialog.get_by_role("listitem", name="Katalog Test")
+    page.once("dialog", lambda d: d.accept("Test"))
+    row.get_by_role("button", name="Löschen …").click()
+    expect(dialog.get_by_text("Katalog „Test“ gelöscht.")).to_be_visible()
+    expect(dialog.get_by_role("listitem", name="Katalog Test")).to_have_count(0)
+    assert len(list((tmp_path / "backups").glob(f"{TEST_DB}-*.dump"))) == 1

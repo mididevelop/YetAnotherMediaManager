@@ -1,8 +1,10 @@
 import { DirectoryPicker, SidebarLayout } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
-import { catalogApi, MISSING_LIST_URL, upscaleApi } from "./api";
+import { catalogApi, catalogsApi, MISSING_LIST_URL, upscaleApi } from "./api";
+import { ActiveCatalog } from "./catalog";
 import { BackupButton } from "./components/BackupButton";
 import { CatalogSidebar } from "./components/CatalogSidebar";
+import { CatalogSwitcher } from "./components/CatalogSwitcher";
 import { CatalogView } from "./components/CatalogView";
 import { DuplicateSidebar } from "./components/DuplicateSidebar";
 import { DuplicateView } from "./components/DuplicateView";
@@ -19,6 +21,7 @@ import {
   DEFAULT_FILTERS,
   type CatalogFolder,
   type CatalogImage,
+  type CatalogsState,
   type CatalogStats,
   type Cameras,
   type DuplicateFile,
@@ -63,6 +66,22 @@ export default function App() {
   const [upscaleDoneKey, setUpscaleDoneKey] = useState(0);
   const [maintenanceKey, setMaintenanceKey] = useState(0);
   const [duplicateScope, setDuplicateScope] = useState<DuplicateScope>(() => load(SCOPE_KEY, DEFAULT_SCOPE));
+  const [catalogs, setCatalogs] = useState<CatalogsState | null>(null);
+
+  // the catalog in use; checked again when the tab gets the focus back, so a switch in
+  // another tab is noticed (the response header makes the page reload)
+  useEffect(() => {
+    const refresh = () => {
+      catalogsApi
+        .state()
+        .then(setCatalogs)
+        .catch(() => setCatalogs(null));
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+
   const [recentFilters, setRecentFilters] = useState<Partial<Filters>[]>(() =>
     loadValue<Partial<Filters>[]>(RECENT_KEY, []),
   );
@@ -292,117 +311,120 @@ export default function App() {
   );
 
   return (
-    <SidebarLayout sidebar={sidebar}>
-      <header className="sticky top-0 z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-6 py-4 backdrop-blur">
-        <div className="flex items-center gap-4">
-          <h1 className="text-xl font-semibold">YAMM Thumbnail Viewer</h1>
-          {mode === "catalog" && stats && (
-            <span className="text-sm text-neutral-400">
-              {stats.images.toLocaleString("de-DE")} Bilder · {stats.tags} Tags
-              {stats.missing > 0 && (
-                <>
-                  {" · "}
-                  <button
-                    type="button"
-                    onClick={() => updateFilters({ missing: "only" })}
-                    className="text-red-300 hover:text-red-200"
-                    title="Fehlende Bilder anzeigen"
-                  >
-                    {stats.missing === 1 ? "1 Bild fehlt" : `${stats.missing.toLocaleString("de-DE")} Bilder fehlen`}
-                  </button>{" "}
-                  <a
-                    href={MISSING_LIST_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-neutral-500 hover:text-neutral-300"
-                    title="Darktable-Pfade der fehlenden Bilder (zum Entfernen in Darktable)"
-                  >
-                    (Liste)
-                  </a>
-                </>
-              )}
-            </span>
-          )}
-          <label className="ml-auto flex items-center gap-2 text-sm text-neutral-400">
-            Größe
-            <input
-              type="range"
-              min={120}
-              max={400}
-              step={20}
-              value={tileSize}
-              onChange={(e) => {
-                setTileSize(Number(e.target.value));
-                save("yamm.thumbnails.size", Number(e.target.value));
-              }}
-              className="w-28 accent-sky-500"
+    <ActiveCatalog.Provider value={catalogs?.active ?? null}>
+      <SidebarLayout sidebar={sidebar}>
+        <header className="sticky top-0 z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-6 py-4 backdrop-blur">
+          <div className="flex items-center gap-4">
+            <h1 className="text-xl font-semibold">YAMM</h1>
+            {catalogs && <CatalogSwitcher state={catalogs} onState={setCatalogs} />}
+            {mode === "catalog" && stats && (
+              <span className="text-sm text-neutral-400">
+                {stats.images.toLocaleString("de-DE")} Bilder · {stats.tags} Tags
+                {stats.missing > 0 && (
+                  <>
+                    {" · "}
+                    <button
+                      type="button"
+                      onClick={() => updateFilters({ missing: "only" })}
+                      className="text-red-300 hover:text-red-200"
+                      title="Fehlende Bilder anzeigen"
+                    >
+                      {stats.missing === 1 ? "1 Bild fehlt" : `${stats.missing.toLocaleString("de-DE")} Bilder fehlen`}
+                    </button>{" "}
+                    <a
+                      href={MISSING_LIST_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs text-neutral-500 hover:text-neutral-300"
+                      title="Darktable-Pfade der fehlenden Bilder (zum Entfernen in Darktable)"
+                    >
+                      (Liste)
+                    </a>
+                  </>
+                )}
+              </span>
+            )}
+            <label className="ml-auto flex items-center gap-2 text-sm text-neutral-400">
+              Größe
+              <input
+                type="range"
+                min={120}
+                max={400}
+                step={20}
+                value={tileSize}
+                onChange={(e) => {
+                  setTileSize(Number(e.target.value));
+                  save("yamm.thumbnails.size", Number(e.target.value));
+                }}
+                className="w-28 accent-sky-500"
+              />
+            </label>
+            <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
+            <BackupButton />
+            {mode === "catalog" && (
+              <MaintenanceButton refreshKey={maintenanceKey} onChanged={onMaintenanceChanged} />
+            )}
+            {mode === "catalog" && (
+              <button
+                type="button"
+                onClick={() =>
+                  scanDuplicates({ folder: filters.folder, tags: filters.tags, match_all: filters.match === "all" })
+                }
+                className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
+                title="Duplikat-Scan mit dem aktuellen Ordner und den Tags vorbereiten"
+              >
+                ⧉ Duplikate prüfen
+              </button>
+            )}
+            {mode === "catalog" && <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" />}
+          </div>
+          {mode === "catalog" && (
+            <FilterBar
+              filters={filters}
+              cameras={cameras}
+              onChange={updateFilters}
+              onReset={() => updateFilters(DEFAULT_FILTERS)}
             />
-          </label>
-          <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
-          <BackupButton />
-          {mode === "catalog" && (
-            <MaintenanceButton refreshKey={maintenanceKey} onChanged={onMaintenanceChanged} />
           )}
-          {mode === "catalog" && (
-            <button
-              type="button"
-              onClick={() =>
-                scanDuplicates({ folder: filters.folder, tags: filters.tags, match_all: filters.match === "all" })
-              }
-              className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
-              title="Duplikat-Scan mit dem aktuellen Ordner und den Tags vorbereiten"
-            >
-              ⧉ Duplikate prüfen
-            </button>
-          )}
-          {mode === "catalog" && <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" />}
-        </div>
-        {mode === "catalog" && (
-          <FilterBar
-            filters={filters}
-            cameras={cameras}
-            onChange={updateFilters}
-            onReset={() => updateFilters(DEFAULT_FILTERS)}
-          />
-        )}
-        {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
-      </header>
+          {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
+        </header>
 
-      <main className="px-6 py-5">
-        {mode === "catalog" ? (
-          <CatalogView
-            filters={filters}
-            tileSize={tileSize}
-            reloadKey={reloadKey}
-            tags={tags}
-            onTag={(path) => !filters.tags.includes(path) && toggleTag(path)}
-            onTagsChanged={setTags}
-            upscaleOptions={upscaleOptions}
-            onUpscaleStarted={() => setUpscaleKey((k) => k + 1)}
-            upscaleDoneKey={upscaleDoneKey}
-            onShowPromptImages={showPromptImages}
-            onSimilar={showSimilar}
-            onScanDuplicates={(folder) => scanDuplicates({ folder })}
-            onCatalogChanged={loadCatalogMeta}
-          />
-        ) : mode === "duplicates" ? (
-          <DuplicateView
-            scope={duplicateScope}
-            onShowGroup={showFiles}
-            onSimilar={showSimilarFile}
-            onCatalogChanged={onMaintenanceChanged}
-          />
-        ) : mode === "prompts" ? (
-          <PromptView
-            query={promptQuery}
-            onQuery={updatePromptQuery}
-            reloadKey={promptKey}
-            onShowImages={showPromptImages}
-          />
-        ) : (
-          <FolderView folder={folder} tileSize={tileSize} onImported={onImported} />
-        )}
-      </main>
-    </SidebarLayout>
+        <main className="px-6 py-5">
+          {mode === "catalog" ? (
+            <CatalogView
+              filters={filters}
+              tileSize={tileSize}
+              reloadKey={reloadKey}
+              tags={tags}
+              onTag={(path) => !filters.tags.includes(path) && toggleTag(path)}
+              onTagsChanged={setTags}
+              upscaleOptions={upscaleOptions}
+              onUpscaleStarted={() => setUpscaleKey((k) => k + 1)}
+              upscaleDoneKey={upscaleDoneKey}
+              onShowPromptImages={showPromptImages}
+              onSimilar={showSimilar}
+              onScanDuplicates={(folder) => scanDuplicates({ folder })}
+              onCatalogChanged={loadCatalogMeta}
+            />
+          ) : mode === "duplicates" ? (
+            <DuplicateView
+              scope={duplicateScope}
+              onShowGroup={showFiles}
+              onSimilar={showSimilarFile}
+              onCatalogChanged={onMaintenanceChanged}
+            />
+          ) : mode === "prompts" ? (
+            <PromptView
+              query={promptQuery}
+              onQuery={updatePromptQuery}
+              reloadKey={promptKey}
+              onShowImages={showPromptImages}
+            />
+          ) : (
+            <FolderView folder={folder} tileSize={tileSize} onImported={onImported} />
+          )}
+        </main>
+      </SidebarLayout>
+    </ActiveCatalog.Provider>
   );
 }

@@ -1,0 +1,330 @@
+import { useEffect, useState } from "react";
+import { catalogsApi } from "../api";
+import type { CatalogInfo, CatalogsState } from "../types";
+import { TagTransferDialog } from "./TagTransferDialog";
+
+interface Props {
+  state: CatalogsState;
+  /** Open with the form for a new catalog. */
+  creating: boolean;
+  onState: (state: CatalogsState) => void;
+  /** Switch the server to this catalog (reloads the page). */
+  onSwitch: (database: string) => void;
+  onClose: () => void;
+}
+
+const FALLBACK_COLOR = "#64748b";
+
+/** One catalog: name, colour, file protection; tags, switching and deleting. */
+function CatalogRow({
+  catalog,
+  onSaved,
+  onTags,
+  onSwitch,
+  onDelete,
+}: {
+  catalog: CatalogInfo;
+  onSaved: (state: CatalogsState) => void;
+  onTags: () => void;
+  onSwitch: () => void;
+  onDelete: () => void;
+}) {
+  const [name, setName] = useState(catalog.name);
+  const [color, setColor] = useState(catalog.color ?? FALLBACK_COLOR);
+  const [error, setError] = useState<string | null>(null);
+  const changed = name.trim() !== catalog.name || color !== (catalog.color ?? FALLBACK_COLOR);
+
+  function save(patch: { name?: string; color?: string; protect_files?: boolean }) {
+    setError(null);
+    catalogsApi
+      .update(catalog.database, patch)
+      .then(onSaved)
+      .catch((e: Error) => setError(e.message));
+  }
+
+  return (
+    <li className="flex flex-col gap-1 rounded-lg border border-neutral-800 p-2" aria-label={`Katalog ${catalog.name}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="color"
+          value={color}
+          onChange={(e) => setColor(e.target.value)}
+          className="h-7 w-8 cursor-pointer rounded border border-neutral-700 bg-transparent"
+          aria-label="Farbe"
+        />
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1"
+          aria-label="Name"
+        />
+        {changed && (
+          <button
+            type="button"
+            onClick={() => save({ name: name.trim(), color })}
+            className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white hover:bg-sky-500"
+          >
+            Speichern
+          </button>
+        )}
+        <span className="font-mono text-xs text-neutral-500">{catalog.database}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <label className="flex items-center gap-1.5" title="Kein XMP-Export und kein Löschen in den Papierkorb">
+          <input
+            type="checkbox"
+            checked={catalog.protect_files}
+            onChange={(e) => save({ protect_files: e.target.checked })}
+          />
+          🔒 Dateischutz
+        </label>
+        {catalog.default && <span className="text-neutral-500">Standard</span>}
+        <button type="button" onClick={onTags} className="text-sky-300 hover:underline">
+          Tags übernehmen …
+        </button>
+        {catalog.active ? (
+          <span className="ml-auto text-emerald-300">● in Benutzung</span>
+        ) : (
+          <>
+            <button type="button" onClick={onSwitch} className="ml-auto text-sky-300 hover:underline">
+              Wechseln
+            </button>
+            {!catalog.default && (
+              <button type="button" onClick={onDelete} className="text-red-300 hover:underline">
+                Löschen …
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      {error && <p className="text-xs text-red-300">{error}</p>}
+    </li>
+  );
+}
+
+/** Form for a new catalog; tags can be copied right after it was created. */
+function CreateForm({
+  catalogs,
+  onCreated,
+  onCancel,
+}: {
+  catalogs: CatalogInfo[];
+  onCreated: (state: CatalogsState, database: string, tagsFrom: string | null, switchTo: boolean) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [protect, setProtect] = useState(false);
+  const [embeddingsFrom, setEmbeddingsFrom] = useState("");
+  const [tagsFrom, setTagsFrom] = useState("");
+  const [switchTo, setSwitchTo] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function create() {
+    setBusy(true);
+    setError(null);
+    try {
+      const before = new Set(catalogs.map((c) => c.database));
+      // switching reloads the page: when tags are copied first, switch afterwards
+      const next = await catalogsApi.create({
+        name: name.trim(),
+        protect_files: protect,
+        embeddings_from: embeddingsFrom || null,
+        switch: switchTo && !tagsFrom,
+      });
+      const created = next.catalogs.find((c) => !before.has(c.database));
+      onCreated(next, created?.database ?? next.active.database, tagsFrom || null, switchTo);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  const select = (value: string, onChange: (v: string) => void, label: string) => (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1"
+      aria-label={label}
+    >
+      <option value="">– keine –</option>
+      {catalogs.map((c) => (
+        <option key={c.database} value={c.database}>
+          {c.name}
+        </option>
+      ))}
+    </select>
+  );
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void create();
+      }}
+      className="flex flex-col gap-2 rounded-lg border border-sky-900 bg-sky-950/30 p-3"
+      aria-label="Neuer Katalog"
+    >
+      <h3 className="font-medium">Neuer Katalog</h3>
+      <input
+        autoFocus
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Name, z. B. Privat, Arbeit, Test"
+        className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1"
+        aria-label="Name des neuen Katalogs"
+      />
+      <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 text-xs">
+        <span>Tags übernehmen von</span>
+        {select(tagsFrom, setTagsFrom, "Tags übernehmen von")}
+        <span title="Die Duplikat-Merkmale gleicher Dateien müssen dann nicht neu berechnet werden">
+          Embeddings kopieren von
+        </span>
+        {select(embeddingsFrom, setEmbeddingsFrom, "Embeddings kopieren von")}
+      </div>
+      <label className="flex items-center gap-2 text-xs" title="Für Testkataloge: kein XMP-Export, kein Löschen in den Papierkorb">
+        <input type="checkbox" checked={protect} onChange={(e) => setProtect(e.target.checked)} />
+        🔒 Dateischutz (empfohlen für Testkataloge, deren Bilder auch in anderen Katalogen liegen)
+      </label>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={switchTo} onChange={(e) => setSwitchTo(e.target.checked)} />
+        Danach zu diesem Katalog wechseln
+      </label>
+      {error && <p className="text-xs text-red-300">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800">
+          Abbrechen
+        </button>
+        <button
+          type="submit"
+          disabled={busy || !name.trim()}
+          className="rounded-lg bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500 disabled:bg-neutral-800 disabled:text-neutral-500"
+        >
+          {busy ? "Legt an …" : "Anlegen"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Manage catalogs (each a database of its own): create, rename, colour, file
+ * protection, copy tags, switch and delete (with a safety backup).
+ */
+export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: Props) {
+  const [showCreate, setShowCreate] = useState(creating);
+  const [tagTarget, setTagTarget] = useState<{ target: CatalogInfo; source: string | null; then?: () => void } | null>(
+    null,
+  );
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape" && !tagTarget) onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, tagTarget]);
+
+  async function remove(catalog: CatalogInfo) {
+    const answer = window.prompt(
+      `Katalog „${catalog.name}“ mit allen Tags, Bewertungen und Feldern löschen?\n\n` +
+        "Die Bilddateien bleiben. Vorher wird eine Sicherung geschrieben (yamm-restore holt den Katalog " +
+        "zurück).\n\nZum Bestätigen den Namen eintippen:",
+    );
+    if (answer?.trim() !== catalog.name) return;
+    setError(null);
+    try {
+      onState(await catalogsApi.remove(catalog.database));
+      setMessage(`Katalog „${catalog.name}“ gelöscht.`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  function created(next: CatalogsState, database: string, tagsFrom: string | null, switchTo: boolean) {
+    onState(next);
+    setShowCreate(false);
+    const catalog = next.catalogs.find((c) => c.database === database);
+    if (next.active.database === database) {
+      onSwitch(database); // created with switch: reload into it
+    } else if (catalog && tagsFrom) {
+      setTagTarget({ target: catalog, source: tagsFrom, then: switchTo ? () => onSwitch(database) : undefined });
+    } else {
+      setMessage(`Katalog „${catalog?.name}“ angelegt.`);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Kataloge"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-full w-full max-w-2xl flex-col gap-3 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
+      >
+        <div className="flex items-center">
+          <h2 className="text-base font-semibold">Kataloge</h2>
+          {!showCreate && (
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="ml-auto rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500"
+            >
+              ＋ Neuer Katalog
+            </button>
+          )}
+        </div>
+        <p className="text-neutral-400">
+          Jeder Katalog ist eine eigene Datenbank mit eigenen Tags, Bewertungen, Feldern und Sammlungen. Die Bilddateien,
+          der Vorschau-Cache und der Papierkorb werden geteilt.
+        </p>
+        {showCreate && <CreateForm catalogs={state.catalogs} onCreated={created} onCancel={() => setShowCreate(false)} />}
+        {message && <p className="text-emerald-300">{message}</p>}
+        {error && <p className="text-red-300">{error}</p>}
+        <ul className="flex flex-col gap-2">
+          {state.catalogs.map((catalog) => (
+            <CatalogRow
+              key={`${catalog.database}-${catalog.name}-${catalog.color}`}
+              catalog={catalog}
+              onSaved={onState}
+              onTags={() => setTagTarget({ target: catalog, source: null })}
+              onSwitch={() => onSwitch(catalog.database)}
+              onDelete={() => void remove(catalog)}
+            />
+          ))}
+        </ul>
+        <div className="flex justify-end">
+          <button type="button" onClick={onClose} className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800">
+            Schließen
+          </button>
+        </div>
+      </div>
+      {tagTarget && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <TagTransferDialog
+            target={tagTarget.target}
+            catalogs={state.catalogs}
+            initialSource={tagTarget.source}
+            onClose={(result) => {
+              const then = tagTarget.then;
+              setTagTarget(null);
+              if (result) {
+                setMessage(
+                  `${result.created.length} Tags nach „${tagTarget.target.name}“ übernommen` +
+                    (result.existing ? `, ${result.existing} waren schon vorhanden.` : "."),
+                );
+              }
+              then?.();
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

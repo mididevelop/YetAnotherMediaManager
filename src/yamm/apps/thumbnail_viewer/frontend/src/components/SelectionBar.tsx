@@ -1,4 +1,5 @@
 import type { CatalogImage, ImageEdit, MetadataClipboard, PasteOptions, Tag, UpscaleJob, UpscaleOptions } from "../types";
+import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { CopyPasteControls } from "./CopyPasteControls";
 import { ExportMenu } from "./ExportMenu";
 import { MetaControls } from "./MetaControls";
@@ -51,6 +52,7 @@ export function SelectionBar({
   onRemove,
   onDelete,
 }: Props) {
+  const protectedFiles = useProtectedFiles();
   const ids = selected.map((img) => img.id);
   return (
     <TagEditor
@@ -116,9 +118,9 @@ export function SelectionBar({
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || protectedFiles}
             onClick={onDelete}
-            title="Dateien samt JSON/XMP in den Papierkorb-Ordner verschieben"
+            title={protectedFiles ? PROTECTED_HINT : "Dateien samt JSON/XMP in den Papierkorb-Ordner verschieben"}
             className="rounded-md border border-red-800 px-2.5 py-1 text-xs text-red-200 hover:bg-red-900/50 disabled:opacity-50"
           >
             🗑 Löschen

@@ -9,6 +9,8 @@ import type {
   Filters,
   ImagePage,
   Tag,
+  TagPreview,
+  TagTransferResult,
   MaintenanceJob,
   PromptDetail,
   PromptPage,
@@ -18,6 +20,9 @@ import type {
   BackupDirs,
   BackupOptions,
   BackupState,
+  CatalogCreate,
+  CatalogsState,
+  CatalogUpdate,
   DuplicateJob,
   DuplicateScope,
   DeletePreview,
@@ -258,6 +263,27 @@ export const backupApi = {
     request<BackupState>("/api/backup/options", { method: "PUT", body: JSON.stringify(options) }),
   dirs: (path?: string) =>
     request<BackupDirs>(`/api/backup/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+};
+
+const db = (database: string) => encodeURIComponent(database);
+
+export const catalogsApi = {
+  state: () => request<CatalogsState>("/api/catalogs"),
+  create: (body: CatalogCreate) =>
+    request<CatalogsState>("/api/catalogs", { method: "POST", body: JSON.stringify(body) }),
+  update: (database: string, body: CatalogUpdate) =>
+    request<CatalogsState>(`/api/catalogs/${db(database)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  remove: (database: string, backup = true) =>
+    request<CatalogsState>(`/api/catalogs/${db(database)}?backup=${backup}`, { method: "DELETE" }),
+  switch: (database: string) =>
+    request<CatalogsState>("/api/catalogs/switch", { method: "POST", body: JSON.stringify({ database }) }),
+  tagPreview: (target: string, source: string) =>
+    request<TagPreview[]>(`/api/catalogs/${db(target)}/tags-from/${db(source)}`),
+  tagTransfer: (target: string, source: string, exclude: string[]) =>
+    request<TagTransferResult>(`/api/catalogs/${db(target)}/tags-from/${db(source)}`, {
+      method: "POST",
+      body: JSON.stringify({ exclude }),
+    }),
 };
 
 export const MISSING_LIST_URL = "/api/catalog/missing.txt";

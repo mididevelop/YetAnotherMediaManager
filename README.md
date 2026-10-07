@@ -104,6 +104,16 @@ tag below a left-out one still gets that level as a plain structure level. API:
 whether the target has them), `POST` the same with `{"exclude": [...]}`; creating a
 catalog takes `tags_from` and `tags_exclude`.
 
+**In the UI** the catalog button at the top left (colour dot, name, 🔒 with file
+protection) switches catalogs and opens "Neuer Katalog …" (name, copy tags from, copy
+embeddings from, file protection, switch afterwards) and "Kataloge verwalten …"
+(rename, colour, file protection, "Tags übernehmen …", switch, delete with a safety
+backup after typing the name). "Tags übernehmen" shows the source's tag tree with
+checkboxes and image counts; unticking a tag unticks its sub-tags, tags the target has
+are greyed out. With file protection "Löschen" and "XMP-Dateien schreiben" are disabled.
+After a switch the page reloads and forgets the old catalog's filters; other open tabs
+reload as soon as they talk to the server again (or get the focus).
+
 The running server switches catalogs itself (`/api/catalogs`: list, create, change,
 delete, `POST /api/catalogs/switch`): it takes the instance lock of the new catalog
 first (so a catalog used by another server is refused and the old one stays), refuses

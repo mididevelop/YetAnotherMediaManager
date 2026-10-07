@@ -13,6 +13,8 @@
 """
 
 import argparse
+import asyncio
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -20,6 +22,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Scope
 
 from yamm.apps.duplicate_finder.api import CnnFactory, default_cnn_factory
 from yamm.apps.duplicate_finder.api import create_router as create_duplicate_router
@@ -38,7 +41,7 @@ from yamm.apps.thumbnail_viewer.deps import (
     get_media,
     get_session,
 )
-from yamm.apps.thumbnail_viewer.lifecycle import open_initial
+from yamm.apps.thumbnail_viewer.lifecycle import open_initial, preflight
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config, resolve_path
@@ -51,6 +54,22 @@ FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
 
 
 api = APIRouter(prefix="/api")
+
+
+class FrontendFiles(StaticFiles):
+    """The built UI; ``index.html`` is revalidated on every load.
+
+    Without ``Cache-Control`` browsers may keep ``index.html`` for a while and keep
+    loading the previous build after an update. The bundles under ``assets/`` carry a
+    content hash in their name and may stay cached.
+    """
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        """Serve ``path``; everything outside ``assets/`` with ``no-cache``."""
+        response = await super().get_response(path, scope)
+        if not path.startswith("assets/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 @api.get("/health")
@@ -102,7 +121,7 @@ def create_app(
     app.include_router(upscale_api.router)
     app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():
-        app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+        app.mount("/", FrontendFiles(directory=FRONTEND_DIST, html=True), name="frontend")
     return app
 
 
@@ -127,8 +146,13 @@ def run(argv: list[str] | None = None) -> None:
         filename="thumbnail_viewer.log",
     )
     settings = ThumbnailViewerSettings.from_config(config)
+    # --catalog looks the catalog up: only the server must be reachable for that
     if args.catalog:
+        if problem := asyncio.run(preflight(settings.database, check_lock=False)):
+            sys.exit(f"YAMM cannot start: {problem}")
         settings = replace(settings, database=cli_database(config, args.catalog))
+    if problem := asyncio.run(preflight(settings.database)):
+        sys.exit(f"YAMM cannot start: {problem}")
     uvicorn.run(
         create_app(settings), host=args.host or settings.host, port=args.port or settings.port
     )
