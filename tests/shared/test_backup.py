@@ -5,7 +5,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from yamm.apps.thumbnail_viewer.backup_api import backup_due
-from yamm.backup import BackupFile, BackupOptions, BackupSettings, PgTools, list_backups, prune
+from yamm.backup import (
+    BackupFile,
+    BackupOptions,
+    BackupSettings,
+    PgTools,
+    archive_database,
+    list_backups,
+    prune,
+)
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.jobs import Job, JobStatus
 
@@ -51,6 +59,7 @@ def test_list_and_prune_keep_the_newest(tmp_path: Path) -> None:
         stamp = datetime(2026, 10, day, 12).timestamp()
         os.utime(path, (stamp, stamp))
     (tmp_path / "other.dump").write_text("not ours")
+    (tmp_path / "yamm_privat-2026-10-05_120000.dump").write_text("another catalog")
     names = [b.path.name for b in list_backups(tmp_path)]
     assert names[0] == "yamm-2026-10-04_120000.dump" and len(names) == 4
 
@@ -60,6 +69,11 @@ def test_list_and_prune_keep_the_newest(tmp_path: Path) -> None:
         "yamm-2026-10-02_120000.dump",
     ]
     assert len(list_backups(tmp_path)) == 2 and (tmp_path / "other.dump").exists()
+    assert [b.path.name for b in list_backups(tmp_path, "yamm_privat")] == [
+        "yamm_privat-2026-10-05_120000.dump"
+    ]
+    assert archive_database(tmp_path / "yamm_privat-2026-10-05_120000.dump") == "yamm_privat"
+    assert archive_database(tmp_path / "other.dump") is None
     assert list_backups(tmp_path / "missing") == []
 
 

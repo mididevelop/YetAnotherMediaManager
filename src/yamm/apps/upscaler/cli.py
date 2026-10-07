@@ -17,6 +17,7 @@ from yamm.apps.upscaler.commands import OUTPUT_FORMATS, SCALES
 from yamm.apps.upscaler.runner import path_formatter, resolve_binary
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import record_upscales
+from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging, get_logger
@@ -37,6 +38,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-db", action="store_true", help="do not record results (viewer marks/links)"
     )
+    add_catalog_argument(parser)
     return parser
 
 
@@ -101,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[-/{total}] skipped {item.input_path} ({item.output_path} exists)")
     run_batch(batch, settings.timeout, on_item=report)
     if not args.no_db and batch.count(ItemStatus.DONE):
-        record(DatabaseSettings.from_config(config.get("Database", {})), batch)
+        record(cli_database(config, args.catalog), batch)
 
     failed = batch.count(ItemStatus.FAILED)
     print(

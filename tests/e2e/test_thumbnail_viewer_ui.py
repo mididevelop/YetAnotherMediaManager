@@ -743,7 +743,7 @@ def test_backup_dialog_chooses_folder_and_backs_up(app: Page, tmp_path: Path) ->
     dialog.get_by_role("button", name="Jetzt sichern").click()
     expect(dialog.get_by_text("Vorhandene Sicherungen (1)")).to_be_visible(timeout=20_000)
     expect(header.get_by_role("button", name=re.compile(r"💾 Gesichert vor 0 min"))).to_be_visible()
-    (archive,) = target.glob("yamm-*.dump")
+    (archive,) = target.glob("yamm_e2e-*.dump")
     assert archive.stat().st_size > 0
 
     # the choice is kept by the server

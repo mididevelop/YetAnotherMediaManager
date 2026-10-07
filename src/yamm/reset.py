@@ -1,7 +1,8 @@
 """Reset the YAMM database to an empty catalog (``yamm-reset``).
 
-Deletes everything YAMM stores in PostgreSQL: catalog images, tags, collections,
-metadata, the list of removed Darktable images, prompts, upscale entries and jobs. The
+Deletes everything YAMM stores in a catalog's database: images, tags, collections,
+metadata, the list of removed Darktable images, prompts, upscale entries and jobs (the
+catalog keeps its name, colour and options). The
 CNN embeddings of the duplicate finder are kept by default (they belong to the files, not
 to the catalog, and take hours to recompute); ``--embeddings`` deletes them too and
 recreates the whole schema. Files are never touched (images, sidecars, prompt JSONs,
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from yamm.backup import EMBEDDINGS_TABLE, BackupError, BackupSettings, create_backup, find_tools
 from yamm.initdb import create_schema
+from yamm.shared.catalogs import CatalogError, add_catalog_argument, catalog_database
 from yamm.shared.config import config_path, load_config
 from yamm.shared.database import DatabaseSettings, create_engine
 from yamm.shared.instance import InstanceLock, InstanceLockedError
@@ -32,6 +34,9 @@ log = get_logger(__name__)
 
 #: Alembic's bookkeeping table: emptying it would make the next upgrade fail
 VERSION_TABLE = "alembic_version"
+#: name, colour and options of the catalog: kept by every reset
+INFO_TABLE = "catalog_info"
+INFO_COLUMNS = ("name", "color", "protect_files", "created_at")
 
 
 async def _tables(engine: AsyncEngine) -> list[str]:
@@ -55,11 +60,29 @@ async def reset_database(engine: AsyncEngine, *, embeddings: bool = False) -> li
             await conn.execute(text("DROP SCHEMA public CASCADE"))
             await conn.execute(text("CREATE SCHEMA public"))
             return tables
-        emptied = [t for t in tables if t not in {VERSION_TABLE, EMBEDDINGS_TABLE}]
+        emptied = [t for t in tables if t not in {VERSION_TABLE, EMBEDDINGS_TABLE, INFO_TABLE}]
         if emptied:
             names = ", ".join(f'"{t}"' for t in emptied)
             await conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
     return emptied
+
+
+async def read_info(engine: AsyncEngine) -> dict[str, object] | None:
+    """Return the row of ``catalog_info`` (``None``: no such table yet)."""
+    if INFO_TABLE not in await _tables(engine):
+        return None
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(text(f"SELECT {', '.join(INFO_COLUMNS)} FROM {INFO_TABLE}"))
+        ).first()
+    return dict(row._mapping) if row else None
+
+
+async def write_info(engine: AsyncEngine, info: dict[str, object]) -> None:
+    """Put a row read by :func:`read_info` back (after the schema was recreated)."""
+    sets = ", ".join(f"{column} = :{column}" for column in info)
+    async with engine.begin() as conn:
+        await conn.execute(text(f"UPDATE {INFO_TABLE} SET {sets} WHERE id = 1"), info)
 
 
 def clear_cache(cache_dir: Path) -> int:
@@ -101,20 +124,24 @@ async def _run(
                 directory = backups.options().directory
                 safety = await asyncio.to_thread(create_backup, tools, db, directory)
                 print(f"safety backup of the current state: {safety.path}")
+            info = await read_info(engine)
             emptied = await reset_database(engine, embeddings=embeddings)
             log.info("emptied %s", ", ".join(emptied) or "nothing")
+            # recreates the schema after --embeddings, else a no-op on an up-to-date database
+            await create_schema(db)
+            if embeddings and info is not None:
+                await write_info(engine, info)
         finally:
             await lock.release()
     finally:
         await engine.dispose()
-    # recreates the schema after --embeddings, otherwise a no-op on an up-to-date database
-    await create_schema(db)
 
 
 def main(argv: list[str] | None = None) -> None:
     """``yamm-reset``: empty the database (a safety backup comes first)."""
     parser = argparse.ArgumentParser(description="Reset the YAMM database to an empty catalog.")
     parser.add_argument("-c", "--config", type=Path, default=config_path())
+    add_catalog_argument(parser)
     parser.add_argument(
         "--embeddings", action="store_true", help="also delete the CNN embeddings (default: kept)"
     )
@@ -127,17 +154,19 @@ def main(argv: list[str] | None = None) -> None:
     from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 
     config = load_config(args.config)
+    try:
+        database = catalog_database(config, args.catalog)
+    except CatalogError as exc:
+        sys.exit(str(exc))
     settings = ThumbnailViewerSettings.from_config(config)
     backups = None if args.no_backup else BackupSettings.from_config(config)
     try:
-        asyncio.run(
-            _run(settings.database, backups, embeddings=args.embeddings, confirm=not args.yes)
-        )
+        asyncio.run(_run(database, backups, embeddings=args.embeddings, confirm=not args.yes))
     except InstanceLockedError as exc:
         sys.exit(f"reset refused: {exc}")
     except BackupError as exc:
         sys.exit(f"safety backup failed, nothing was deleted: {exc} (or use --no-backup)")
-    name = make_url(settings.database.url).database
+    name = make_url(database.url).database
     print(f"database {name!r} reset" + ("" if args.embeddings else " (embeddings kept)"))
     if args.cache:
         print(f"thumbnail cache emptied ({clear_cache(settings.cache_dir)} entries)")

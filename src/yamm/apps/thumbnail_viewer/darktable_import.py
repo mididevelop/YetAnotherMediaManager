@@ -32,6 +32,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogRemoved,
     CatalogTag,
 )
+from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging, get_logger
@@ -277,13 +278,15 @@ async def _main(darktable: DarktableSettings, database: DatabaseSettings) -> Imp
 
 def main(argv: list[str] | None = None) -> None:
     """``yamm-darktable-import``: one-time import of the Darktable library (additive)."""
-    argparse.ArgumentParser(description=main.__doc__).parse_args(argv)
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    add_catalog_argument(parser)
+    args = parser.parse_args(argv)
     config = load_default_config()
     configure_logging(config.get("LogLevel", "INFO"))
     report = asyncio.run(
         _main(
             DarktableSettings.from_config(config),
-            DatabaseSettings.from_config(config.get("Database", {})),
+            cli_database(config, args.catalog),
         )
     )
     print(

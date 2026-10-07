@@ -16,6 +16,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
 - Database Connection: Provide a centralized database engine and session factory supporting PostgreSQL and `pgvector`.
 - Config Parser: Dual support for Apache-style Key-Value configurations and standard JSON files.
 - Logging & Utils: Centralized structured file/directory handling and logger.
+- Catalogs: several separate catalogs (e.g. private, work, test), each a PostgreSQL database of its own on the same server (`yamm`, `yamm_privat`, ...; `yamm-catalog`, `--catalog` for every tool). Name, colour and file protection are stored in the catalog's `catalog_info`; tags are per catalog and can be copied from another catalog (selectively, additive by tag path).
 
 #### 2.2 Applications (`src/yamm/apps/`)
 

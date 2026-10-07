@@ -7,6 +7,7 @@ from typing import Any, Self
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.backup import BackupSettings
+from yamm.shared.catalogs import catalog_database
 from yamm.shared.config import PROJECT_ROOT, as_list, resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
@@ -52,7 +53,7 @@ class ThumbnailViewerSettings:
     def from_config(cls, config: dict[str, Any]) -> Self:
         """Build settings from ``<Media>``, ``CacheDir`` and the app sections.
 
-        Reads ``<Database>``, ``<Darktable>``, ``<Upscaler>`` and ``<Backup>``;
+        Reads ``<Database>`` (the catalog in use), ``<Darktable>``, ``<Upscaler>`` and ``<Backup>``;
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``TrashDir`` (default: the old ``<DuplicateViewer>
         TrashDir``) and optionally its own ``Root``.
@@ -73,7 +74,7 @@ class ThumbnailViewerSettings:
             ),
             host=str(section.get("Host", defaults.host)),
             port=int(section.get("Port", defaults.port)),
-            database=DatabaseSettings.from_config(config.get("Database", {})),
+            database=catalog_database(config),
             darktable=DarktableSettings.from_config(config),
             upscaler=UpscalerSettings.from_config(config),
             backup=BackupSettings.from_config(config),

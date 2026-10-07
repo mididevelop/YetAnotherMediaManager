@@ -25,6 +25,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
 from yamm.apps.thumbnail_viewer.models import CAMERA_FIELDS, TEXT_FIELDS, CatalogImage
 from yamm.apps.thumbnail_viewer.xmp import LABEL_NAMES, XmpMetadata, write_sidecar
+from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging, get_logger
@@ -227,9 +228,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("-r", "--recursive", action="store_true", help="include sub-folders")
     parser.add_argument("--tag", action="append", default=[], help="filter by tag (repeat)")
     parser.add_argument("--any", action="store_true", help="any of the tags instead of all")
+    add_catalog_argument(parser)
     args = parser.parse_args(argv)
     if not args.json and not args.xmp:
         parser.error("choose --json FILE and/or --xmp")
     config = load_default_config()
     configure_logging(config.get("LogLevel", "WARNING"))
-    asyncio.run(_main(args, DatabaseSettings.from_config(config.get("Database", {}))))
+    asyncio.run(_main(args, cli_database(config, args.catalog)))

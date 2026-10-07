@@ -1,0 +1,136 @@
+"""``yamm-catalog``: list, create, change, choose and delete catalogs.
+
+Each catalog is a database of its own (see :mod:`yamm.shared.catalogs`). ``use`` sets the
+catalog the command line tools and the next server start work on; a running server
+switches in its UI. ``delete`` writes a safety backup first and is refused while a
+server uses the catalog.
+"""
+
+import argparse
+import asyncio
+import sys
+from pathlib import Path
+
+from yamm.backup import BackupError, BackupSettings, create_backup, find_tools
+from yamm.shared.catalogs import Catalog, CatalogError, CatalogManager, CatalogSettings
+from yamm.shared.config import config_path, load_config
+from yamm.shared.logging import configure_logging
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Manage YAMM catalogs (one database each).")
+    parser.add_argument("-c", "--config", type=Path, default=config_path())
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("list", help="show all catalogs (* = in use)")
+
+    create = sub.add_parser("create", help="create a new, empty catalog")
+    create.add_argument("name", help="display name, e.g. Privat")
+    create.add_argument("--color", help="colour like #0ea5e9 (default: the next free one)")
+    create.add_argument(
+        "--protect-files", action="store_true", help="no XMP export, no deleting files"
+    )
+    create.add_argument(
+        "--embeddings-from", metavar="NAME", help="copy the CNN embeddings of this catalog"
+    )
+    create.add_argument("--use", action="store_true", help="make it the catalog in use")
+
+    change = sub.add_parser("set", help="change name, colour or file protection")
+    change.add_argument("catalog")
+    change.add_argument("--name")
+    change.add_argument("--color")
+    change.add_argument(
+        "--protect-files", action=argparse.BooleanOptionalAction, help="protect the files"
+    )
+
+    use = sub.add_parser("use", help="choose the catalog in use")
+    use.add_argument("catalog")
+
+    delete = sub.add_parser("delete", help="delete a catalog (its database)")
+    delete.add_argument("catalog")
+    delete.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
+    delete.add_argument("--no-backup", action="store_true", help="skip the safety backup")
+    return parser
+
+
+def _line(catalog: Catalog, active: str) -> str:
+    marker = "*" if catalog.database == active else " "
+    flags = [
+        f for f, on in (("Standard", catalog.default), ("Dateischutz", catalog.protect_files)) if on
+    ]
+    extra = f"  ({', '.join(flags)})" if flags else ""
+    return f"{marker} {catalog.name:<24} {catalog.database:<32} {catalog.color or '-':<8}{extra}"
+
+
+async def _run(
+    args: argparse.Namespace, settings: CatalogSettings, backups: BackupSettings
+) -> None:
+    manager = CatalogManager(settings)
+    match args.command:
+        case "list":
+            active = settings.active()
+            for catalog in await manager.list_catalogs():
+                print(_line(catalog, active))
+        case "create":
+            source = await manager.find(args.embeddings_from) if args.embeddings_from else None
+            catalog = await manager.create(
+                args.name, color=args.color, protect_files=args.protect_files
+            )
+            print(f"catalog {catalog.name!r} created (database {catalog.database})")
+            if source is not None:
+                copied = await manager.copy_embeddings(source.database, catalog.database)
+                print(f"{copied} embeddings copied from {source.name!r}")
+            if args.use:
+                settings.set_active(catalog.database)
+                print(f"now using {catalog.name!r}")
+        case "set":
+            catalog = await manager.find(args.catalog)
+            catalog = await manager.update(
+                catalog.database,
+                name=args.name,
+                color=args.color,
+                protect_files=args.protect_files,
+            )
+            print(_line(catalog, settings.active()))
+        case "use":
+            catalog = await manager.find(args.catalog)
+            settings.set_active(catalog.database)
+            print(
+                f"now using {catalog.name!r} ({catalog.database}); a running server keeps its "
+                "catalog until it is switched in the UI or restarted"
+            )
+        case "delete":
+            catalog = await manager.find(args.catalog)
+            if catalog.default:
+                raise CatalogError("the default catalog cannot be deleted (use yamm-reset)")
+            if not args.yes:
+                answer = await asyncio.to_thread(
+                    input,
+                    f"Delete catalog {catalog.name!r} (database {catalog.database}) with all its "
+                    "tags and metadata? Type its name to confirm: ",
+                )
+                if answer.strip() != catalog.name:
+                    sys.exit("aborted")
+            if not args.no_backup:
+                tools = find_tools(backups)
+                db = settings.settings_for(catalog.database)
+                safety = await asyncio.to_thread(
+                    create_backup, tools, db, backups.options().directory
+                )
+                print(f"safety backup: {safety.path} (yamm-restore brings the catalog back)")
+            await manager.delete(catalog.database)
+            print(f"catalog {catalog.name!r} deleted")
+
+
+def main(argv: list[str] | None = None) -> None:
+    """``yamm-catalog`` entry point."""
+    args = _parser().parse_args(argv)
+    configure_logging("WARNING")
+    config = load_config(args.config)
+    try:
+        asyncio.run(
+            _run(args, CatalogSettings.from_config(config), BackupSettings.from_config(config))
+        )
+    except CatalogError as exc:
+        sys.exit(str(exc))
+    except BackupError as exc:
+        sys.exit(f"safety backup failed, nothing was deleted: {exc} (or use --no-backup)")

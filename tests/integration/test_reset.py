@@ -143,6 +143,6 @@ def test_reset_writes_a_safety_backup_first(
     except BackupError as exc:
         pytest.skip(f"no pg_dump: {exc}")
     main(["-c", str(conf), "-y"])
-    backups = list((tmp_path / "backups").glob("yamm-*.dump"))
+    backups = list((tmp_path / "backups").glob(f"{RESET_DB}-*.dump"))
     assert len(backups) == 1 and backups[0].stat().st_size > 0
     assert _counts(db)[:2] == (0, 1)

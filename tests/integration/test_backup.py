@@ -63,7 +63,7 @@ async def test_dump_and_restore_into_another_database(
             await conn.execute(text("DELETE FROM catalog_collections"))
     finally:
         await engine.dispose()
-    assert backup.path.name.startswith("yamm-") and backup.size > 0
+    assert backup.path.name.startswith("yamm_test-") and backup.size > 0
     assert not list(tmp_path.glob("*.part"))
     contents = await asyncio.to_thread(list_archive, tools, test_database, backup.path)
     assert "TABLE DATA public catalog_collections" in contents

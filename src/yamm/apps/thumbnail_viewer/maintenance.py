@@ -13,7 +13,7 @@ import os
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import batched
 from pathlib import Path
@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.thumbnail_viewer.catalog import mark_missing
 from yamm.apps.thumbnail_viewer.models import TAKEN_FILE, CatalogImage
+from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory
 from yamm.shared.logging import configure_logging, get_logger
@@ -212,10 +213,13 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("--no-thumbnails", action="store_true", help="only check the files")
     parser.add_argument("-w", "--workers", type=int, help="threads (default: half the CPUs)")
+    add_catalog_argument(parser)
     args = parser.parse_args(argv)
     config = load_default_config()
     configure_logging(config.get("LogLevel", "WARNING"))
-    settings = ThumbnailViewerSettings.from_config(config)
+    settings = replace(
+        ThumbnailViewerSettings.from_config(config), database=cli_database(config, args.catalog)
+    )
     p = asyncio.run(_main(settings, not args.no_thumbnails, args.workers))
     print(
         f"{p.checked} Dateien geprüft in {p.seconds} s: {p.missing} fehlen "

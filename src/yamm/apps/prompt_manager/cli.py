@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from yamm.apps.prompt_manager.importer import PromptImportProgress, import_prompts
+from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging
@@ -39,11 +40,12 @@ def main(argv: list[str] | None = None) -> None:
         "folders", nargs="*", type=Path, help="folders to read (default: every catalog folder)"
     )
     parser.add_argument("-r", "--recursive", action="store_true", help="include sub-folders")
+    add_catalog_argument(parser)
     args = parser.parse_args(argv)
     config = load_default_config()
     configure_logging(config.get("LogLevel", "WARNING"))
     folders = [f.expanduser().resolve() for f in args.folders] or None
     if folders and (bad := [f for f in folders if not f.is_dir()]):
         parser.error(f"no directory: {', '.join(map(str, bad))}")
-    database = DatabaseSettings.from_config(config.get("Database", {}))
+    database = cli_database(config, args.catalog)
     asyncio.run(_run(folders, args.recursive, database))

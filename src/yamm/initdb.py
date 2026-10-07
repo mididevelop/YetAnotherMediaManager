@@ -1,4 +1,4 @@
-"""Bring the database schema up to date via Alembic migrations (``yamm-initdb``)."""
+"""Bring the schema of every catalog up to date via Alembic migrations (``yamm-initdb``)."""
 
 import argparse
 import asyncio
@@ -9,7 +9,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect
 
-from yamm.shared.config import config_path, load_config
+from yamm.shared.config import ConfigDict, config_path, load_config
 from yamm.shared.database import Base, DatabaseSettings, create_engine
 from yamm.shared.logging import configure_logging, get_logger
 
@@ -21,6 +21,7 @@ MODEL_MODULES = (
     "yamm.apps.prompt_manager.models",
     "yamm.apps.thumbnail_viewer.models",
     "yamm.apps.upscaler.models",
+    "yamm.shared.catalogs",
     "yamm.shared.job_store",
 )
 
@@ -52,13 +53,34 @@ async def create_schema(settings: DatabaseSettings, revision: str = "head") -> l
         await engine.dispose()
 
 
+async def migrate_all(config: ConfigDict, ref: str | None = None) -> dict[str, list[str]]:
+    """Migrate every catalog (or only ``ref``); return the tables per database."""
+    from yamm.shared.catalogs import CatalogManager, CatalogSettings
+
+    catalogs = CatalogSettings.from_config(config)
+    manager = CatalogManager(catalogs)
+    if ref is not None:
+        databases = [(await manager.find(ref)).database]
+    else:
+        # the default catalog first: it may predate catalog_info
+        others = [c.database for c in await manager.list_catalogs() if not c.default]
+        databases = [catalogs.default_database, *others]
+    return {db: await create_schema(catalogs.settings_for(db)) for db in databases}
+
+
 def main(argv: list[str] | None = None) -> None:
-    """Command-line entry point."""
+    """Command-line entry point: migrate all catalogs (``--catalog``: only that one)."""
+    from yamm.shared.catalogs import CatalogError, add_catalog_argument
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-c", "--config", type=Path, default=config_path())
+    add_catalog_argument(parser)
     args = parser.parse_args(argv)
 
     configure_logging("INFO")
-    settings = DatabaseSettings.from_config(load_config(args.config).get("Database", {}))
-    tables = asyncio.run(create_schema(settings))
-    log.info("database ready: %s", ", ".join(tables))
+    try:
+        migrated = asyncio.run(migrate_all(load_config(args.config), args.catalog))
+    except CatalogError as exc:
+        raise SystemExit(str(exc)) from exc
+    for database, tables in migrated.items():
+        log.info("database %s ready: %s", database, ", ".join(tables))

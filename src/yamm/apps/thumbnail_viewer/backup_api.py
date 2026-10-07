@@ -28,6 +28,7 @@ from yamm.backup import (
     BackupFile,
     BackupOptions,
     create_backup,
+    database_of,
     find_tools,
     list_backups,
     prune,
@@ -57,7 +58,8 @@ async def _run_backup(state: AppState) -> dict[str, object]:
         options.directory,
         embeddings=options.embeddings,
     )
-    deleted = await asyncio.to_thread(prune, options.directory, options.keep)
+    database = database_of(state.settings.database)
+    deleted = await asyncio.to_thread(prune, options.directory, options.keep, database)
     return {
         "file": str(backup.path),
         "size": backup.size,
@@ -100,7 +102,8 @@ async def run_scheduler(state: AppState, check_seconds: float = CHECK_SECONDS) -
     while True:
         try:
             options = state.settings.backup.options()
-            backups = await asyncio.to_thread(list_backups, options.directory)
+            database = database_of(state.settings.database)
+            backups = await asyncio.to_thread(list_backups, options.directory, database)
             if backup_due(options, backups, _last_job(state), datetime.now(UTC)):
                 log.info("scheduled backup into %s", options.directory)
                 submit_backup(state)
@@ -111,7 +114,7 @@ async def run_scheduler(state: AppState, check_seconds: float = CHECK_SECONDS) -
 
 def _state_out(state: AppState) -> BackupStateOut:
     options = state.settings.backup.options()
-    backups = list_backups(options.directory)
+    backups = list_backups(options.directory, database_of(state.settings.database))
     last = _last_job(state)
     return BackupStateOut(
         options=BackupOptionsOut(

@@ -58,10 +58,38 @@ PostgreSQL 18 with `pgvector` runs in Docker; the defaults match `<Database> Url
 cp .env.example .env      # optional: change user/password/port
 docker compose up -d      # starts yamm-postgres, creates the vector extension on first start
 docker compose ps         # wait for "healthy"
-uv run yamm-initdb        # alembic upgrade head: pgvector extension + all tables (idempotent)
+uv run yamm-initdb        # alembic upgrade head for every catalog (idempotent)
 docker compose down       # stop (data persists in volume yamm_postgres-data)
 docker compose down -v    # stop and delete all data
 ```
+
+### Catalogs
+
+Several separate catalogs (e.g. private, work, a test catalog) are separate PostgreSQL
+databases on the same server: the database of `<Database> Url` is the catalog
+"Standard", further ones are named after it (`yamm_privat`, `yamm_arbeit`). Names ending
+in `_test`/`_e2e` belong to the test suite, so a catalog "Test" gets `yamm_test_cat`.
+Each catalog keeps its name, colour and file protection in its table `catalog_info`
+(part of its backups); the catalog in use is stored in `var/catalog.json`
+(`<Database> CatalogStateFile`). Tags, metadata, collections, prompts, jobs and CNN
+embeddings belong to one catalog; the thumbnail cache, trash and upscale folder are
+shared.
+
+```bash
+uv run yamm-catalog list                         # * = in use
+uv run yamm-catalog create Privat [--use] [--protect-files] [--color '#0ea5e9'] \
+                           [--embeddings-from Standard]
+uv run yamm-catalog set Privat --name Familie --no-protect-files
+uv run yamm-catalog use Arbeit                   # tools and the next server start use it
+uv run yamm-catalog delete Test                  # asks for the name, safety backup first
+```
+
+The server and all tools (`yamm-backup`, `yamm-restore`, `yamm-reset`,
+`yamm-darktable-import`, `yamm-prompts-import`, `yamm-catalog-check`,
+`yamm-catalog-export`, `yamm-upscale`) work on the catalog in use; `--catalog NAME`
+picks another one. `yamm-initdb` migrates all catalogs. A catalog in use by a server
+cannot be deleted. "File protection" is meant for test catalogs whose images belong to
+other catalogs too: no XMP export and no deleting into the trash.
 
 ### YAMM in a container
 
@@ -401,22 +429,27 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
 * A backup is a catalog job running `pg_dump -Fc` **inside the PostgreSQL container**
   (`docker exec yamm-postgres`, the `pgvector/pgvector` image ships the client tools; from
   WSL `docker.exe` of Docker Desktop is used when `docker` does not work). The archive is
-  streamed into `yamm-YYYY-MM-DD_HHMMSS.dump`; older ones beyond the number kept are
-  deleted. The schedule is checked at server start and every 10 minutes.
-* `uv run yamm-backup [--dir D] [--no-embeddings]` does the same from the command line.
+  streamed into `<database>-YYYY-MM-DD_HHMMSS.dump` (`yamm-…`, `yamm_privat-…`); older
+  ones beyond the number kept are deleted per catalog. The schedule backs up the catalog
+  in use (the others do not change meanwhile); it is checked at server start and every
+  10 minutes.
+* `uv run yamm-backup [--catalog C | --all] [--dir D] [--no-embeddings]` does the same
+  from the command line.
 * **Restore:** stop the server (native or container; `yamm-restore` checks the instance
   lock and names a running one), then `uv run yamm-restore var/backups/yamm-….dump`
   (`--list` shows the contents). It asks for confirmation, first backs up the current
   state, replaces the database in one transaction (`pg_restore --clean`) and applies newer
-  migrations afterwards.
-* **Reset:** with the server stopped, `uv run yamm-reset` empties the database (catalog,
+  migrations afterwards. The target is the catalog named in the archive's file name
+  (`--catalog` chooses another one); the database of a deleted catalog is created again.
+* **Reset:** with the server stopped, `uv run yamm-reset [--catalog C]` empties a catalog (images,
   tags, collections, metadata, removed-image list, prompts, upscale entries, jobs) after
   asking for the database name and writing a safety backup (`--no-backup` skips it, `-y`
   the question). The CNN embeddings are kept, since they belong to the files and take long
   to recompute; `--embeddings` deletes them too and recreates the whole schema. `--cache`
   also empties the thumbnail cache. Files (images, sidecars, trash, backups, upscale
   results) are never touched. A new Darktable import afterwards brings back images that
-  had been removed from the catalog. In the container:
+  had been removed from the catalog. The catalog keeps its name, colour and options. In
+  the container:
   `docker compose --profile app stop yamm` and
   `docker compose --profile app run --rm yamm yamm-reset`.
 * `<Backup>` in `config/yamm.conf` sets the defaults, `Container` (empty: local

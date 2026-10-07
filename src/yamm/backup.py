@@ -4,7 +4,8 @@ The PostgreSQL client tools run inside the database container (``docker exec``, 
 ``pgvector/pgvector`` image ships them), so nothing has to be installed next to YAMM; the
 archive is streamed into the backup folder on this machine. Without a container the local
 binaries are used. Backups are ``pg_dump`` custom-format archives (compressed), named
-``yamm-YYYY-MM-DD_HHMMSS.dump``; the oldest beyond ``keep`` are deleted.
+after the catalog's database (``yamm-YYYY-MM-DD_HHMMSS.dump``, ``yamm_privat-….dump``);
+the oldest beyond ``keep`` are deleted per catalog.
 
 The thumbnail viewer runs them on a schedule; the folder, the number kept, the interval
 and whether the CNN embeddings are included can be changed in its UI (stored in a small
@@ -15,6 +16,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,8 +36,9 @@ log = get_logger(__name__)
 DEFAULT_DIR = Path("var/backups")
 DEFAULT_STATE_FILE = Path("var/backup.json")
 DEFAULT_CONTAINER = "yamm-postgres"
-PREFIX = "yamm-"
 SUFFIX = ".dump"
+#: ``<database>-YYYY-MM-DD_HHMMSS.dump``
+ARCHIVE_RE = re.compile(r"(?P<database>[a-z0-9_]+)-\d{4}-\d{2}-\d{2}_\d{6}\.dump")
 #: table whose data ``--no-embeddings`` leaves out (recomputable, but slow on a CPU)
 EMBEDDINGS_TABLE = "image_embeddings"
 #: docker CLIs tried in this order (``docker.exe``: Docker Desktop from WSL)
@@ -199,17 +202,27 @@ def _file(path: Path) -> BackupFile:
     return BackupFile(path, stat.st_size, datetime.fromtimestamp(stat.st_mtime).astimezone())
 
 
-def list_backups(directory: Path) -> list[BackupFile]:
-    """Return the backups in ``directory``, newest first."""
+def archive_database(path: Path) -> str | None:
+    """Return the database a backup archive was made of (from its name), if it is one."""
+    match = ARCHIVE_RE.fullmatch(path.name)
+    return match["database"] if match else None
+
+
+def list_backups(directory: Path, database: str = "yamm") -> list[BackupFile]:
+    """Return the backups of ``database`` in ``directory``, newest first."""
     if not directory.is_dir():
         return []
-    found = [_file(path) for path in directory.glob(f"{PREFIX}*{SUFFIX}")]
+    found = [
+        _file(path)
+        for path in directory.glob(f"{database}-*{SUFFIX}")
+        if archive_database(path) == database
+    ]
     return sorted(found, key=lambda b: (b.created, b.path.name), reverse=True)
 
 
-def prune(directory: Path, keep: int) -> list[Path]:
-    """Delete all but the newest ``keep`` backups; return the deleted files."""
-    gone = [b.path for b in list_backups(directory)[max(keep, 1) :]]
+def prune(directory: Path, keep: int, database: str = "yamm") -> list[Path]:
+    """Delete all but the newest ``keep`` backups of ``database``; return the deleted files."""
+    gone = [b.path for b in list_backups(directory, database)[max(keep, 1) :]]
     for path in gone:
         path.unlink(missing_ok=True)
     return gone
@@ -230,13 +243,18 @@ def _run(cmd: list[str], env: dict[str, str], *, stdin: Path | None, stdout: Pat
         raise BackupError(f"{Path(cmd[0]).name} failed ({done.returncode}): {message}")
 
 
+def database_of(db: DatabaseSettings) -> str:
+    """Return the database name of ``db``."""
+    return make_url(db.url).database or "yamm"
+
+
 def create_backup(
     tools: PgTools, db: DatabaseSettings, directory: Path, *, embeddings: bool = True
 ) -> BackupFile:
     """Dump ``db`` into a new archive in ``directory`` (blocking: use a thread)."""
     directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    target = directory / f"{PREFIX}{stamp}{SUFFIX}"
+    target = directory / f"{database_of(db)}-{stamp}{SUFFIX}"
     partial = target.with_name(target.name + ".part")
     args = ["-Fc", "--no-owner"]
     if not embeddings:
@@ -274,35 +292,52 @@ def list_archive(tools: PgTools, db: DatabaseSettings, archive: Path) -> str:
 # --- command line --------------------------------------------------------------------------
 
 
-def _load(config_file: Path) -> tuple[dict[str, Any], DatabaseSettings, BackupSettings]:
+def _load(config_file: Path) -> tuple[dict[str, Any], BackupSettings]:
     config = load_config(config_file)
-    db = DatabaseSettings.from_config(config.get("Database", {}))
-    return config, db, BackupSettings.from_config(config)
+    return config, BackupSettings.from_config(config)
 
 
 def main(argv: list[str] | None = None) -> None:
     """``yamm-backup``: write a backup now (the server does this on a schedule too)."""
+    from yamm.shared.catalogs import (
+        CatalogError,
+        CatalogManager,
+        CatalogSettings,
+        add_catalog_argument,
+        catalog_database,
+    )
+
     parser = argparse.ArgumentParser(description="Back up the YAMM database (pg_dump).")
     parser.add_argument("-c", "--config", type=Path, default=config_path())
+    add_catalog_argument(parser)
+    parser.add_argument("--all", action="store_true", help="back up every catalog")
     parser.add_argument("--dir", type=Path, help="backup folder (default: the chosen one)")
     parser.add_argument("--no-embeddings", action="store_true", help="leave out CNN embeddings")
     args = parser.parse_args(argv)
     configure_logging("INFO")
-    _, db, settings = _load(args.config)
+    config, settings = _load(args.config)
+    try:
+        if args.all:
+            catalogs = CatalogSettings.from_config(config)
+            listed = asyncio.run(CatalogManager(catalogs).list_catalogs())
+            targets = [catalogs.settings_for(c.database) for c in listed]
+        else:
+            targets = [catalog_database(config, args.catalog)]
+    except CatalogError as exc:
+        sys.exit(str(exc))
     options = settings.options()
     directory = args.dir.absolute() if args.dir else options.directory
     try:
-        backup = create_backup(
-            find_tools(settings),
-            db,
-            directory,
-            embeddings=options.embeddings and not args.no_embeddings,
-        )
+        tools = find_tools(settings)
+        for db in targets:
+            backup = create_backup(
+                tools, db, directory, embeddings=options.embeddings and not args.no_embeddings
+            )
+            for path in prune(directory, options.keep, database_of(db)):
+                log.info("deleted old backup %s", path.name)
+            print(backup.path)
     except BackupError as exc:
         sys.exit(f"backup failed: {exc}")
-    for path in prune(directory, options.keep):
-        log.info("deleted old backup %s", path.name)
-    print(backup.path)
 
 
 def _server_holding(db: DatabaseSettings) -> str | None:
@@ -321,33 +356,57 @@ def _server_holding(db: DatabaseSettings) -> str | None:
 
 
 def restore_main(argv: list[str] | None = None) -> None:
-    """``yamm-restore``: replace the database by a backup (a safety backup comes first)."""
-    parser = argparse.ArgumentParser(description="Restore the YAMM database from a backup.")
-    parser.add_argument("archive", type=Path, help="a yamm-*.dump file")
+    """``yamm-restore``: replace a catalog by a backup (a safety backup comes first).
+
+    The target is the catalog the archive was made of (from its name), ``--catalog``
+    or else the catalog in use; the database of a deleted catalog is created again.
+    """
+    from yamm.shared.catalogs import CatalogError, CatalogManager, CatalogSettings
+
+    parser = argparse.ArgumentParser(description="Restore a YAMM catalog from a backup.")
+    parser.add_argument("archive", type=Path, help="a <database>-*.dump file")
     parser.add_argument("-c", "--config", type=Path, default=config_path())
+    parser.add_argument(
+        "--catalog", metavar="NAME", help="restore into this catalog (default: the archive's)"
+    )
     parser.add_argument("--list", action="store_true", help="only show the archive's contents")
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     parser.add_argument("--force", action="store_true", help="even if a server uses the database")
     args = parser.parse_args(argv)
     configure_logging("INFO")
-    _, db, settings = _load(args.config)
+    config, settings = _load(args.config)
     if not args.archive.is_file():
         sys.exit(f"no such file: {args.archive}")
+    catalogs = CatalogSettings.from_config(config)
+    manager = CatalogManager(catalogs)
+    try:
+        if args.catalog:
+            name = asyncio.run(manager.find(args.catalog)).database
+        elif (made_of := archive_database(args.archive)) and catalogs.is_catalog_database(made_of):
+            name = made_of
+        else:
+            name = catalogs.active()
+    except CatalogError as exc:
+        sys.exit(str(exc))
+    db = catalogs.settings_for(name)
     try:
         tools = find_tools(settings)
         if args.list:
             print(list_archive(tools, db, args.archive))
             return
-        if (holder := _server_holding(db)) is not None and not args.force:
+        exists = asyncio.run(manager.exists(name))
+        if exists and (holder := _server_holding(db)) is not None and not args.force:
             sys.exit(f"a YAMM server uses the database ({holder}): stop it first")
-        name = make_url(db.url).database
         if not args.yes:
-            answer = input(f"Replace database {name!r} by {args.archive.name}? [ja/NEIN] ")
+            what = f"Replace database {name!r}" if exists else f"Create database {name!r} from"
+            answer = input(f"{what} by {args.archive.name}? [ja/NEIN] ")
             if answer.strip().lower() not in {"ja", "j", "yes", "y"}:
                 sys.exit("aborted")
-        options = settings.options()
-        safety = create_backup(tools, db, options.directory, embeddings=True)
-        print(f"safety backup of the current state: {safety.path}")
+        if exists:
+            safety = create_backup(tools, db, settings.options().directory, embeddings=True)
+            print(f"safety backup of the current state: {safety.path}")
+        else:
+            asyncio.run(manager.create_database(name))
         restore_backup(tools, db, args.archive)
     except BackupError as exc:
         sys.exit(f"restore failed: {exc}")
