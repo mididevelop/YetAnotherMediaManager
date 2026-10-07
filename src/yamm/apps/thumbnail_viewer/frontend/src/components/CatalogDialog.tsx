@@ -43,33 +43,32 @@ function CatalogRow({
   }
 
   return (
-    <li className="flex flex-col gap-1 rounded-lg border border-neutral-800 p-2" aria-label={`Katalog ${catalog.name}`}>
-      <div className="flex flex-wrap items-center gap-2">
+    <li className="rounded-lg border border-neutral-800 px-2 py-1.5" aria-label={`Katalog ${catalog.name}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <input
           type="color"
           value={color}
           onChange={(e) => setColor(e.target.value)}
-          className="h-7 w-8 cursor-pointer rounded border border-neutral-700 bg-transparent"
+          className="h-6 w-7 cursor-pointer rounded border border-neutral-700 bg-transparent"
           aria-label="Farbe"
         />
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1"
+          className="w-44 rounded border border-neutral-700 bg-neutral-950 px-2 py-0.5 text-sm"
           aria-label="Name"
         />
         {changed && (
           <button
             type="button"
             onClick={() => save({ name: name.trim(), color })}
-            className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white hover:bg-sky-500"
+            className="rounded bg-sky-600 px-2 py-0.5 font-medium text-white hover:bg-sky-500"
           >
             Speichern
           </button>
         )}
-        <span className="font-mono text-xs text-neutral-500">{catalog.database}</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <span className="font-mono text-neutral-500">{catalog.database}</span>
+        {catalog.default && <span className="text-neutral-500">Standard</span>}
         <label className="flex items-center gap-1.5" title="Kein XMP-Export und kein Löschen in den Papierkorb">
           <input
             type="checkbox"
@@ -78,7 +77,6 @@ function CatalogRow({
           />
           🔒 Dateischutz
         </label>
-        {catalog.default && <span className="text-neutral-500">Standard</span>}
         <button type="button" onClick={onTags} className="text-sky-300 hover:underline">
           Tags übernehmen …
         </button>
@@ -97,7 +95,7 @@ function CatalogRow({
           </>
         )}
       </div>
-      {error && <p className="text-xs text-red-300">{error}</p>}
+      {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
     </li>
   );
 }
@@ -162,43 +160,41 @@ function CreateForm({
         e.preventDefault();
         void create();
       }}
-      className="flex flex-col gap-2 rounded-lg border border-sky-900 bg-sky-950/30 p-3"
+      className="grid grid-cols-1 gap-2 rounded-lg border border-sky-900 bg-sky-950/30 p-3 text-xs md:grid-cols-[auto_1fr_auto_1fr] md:items-center"
       aria-label="Neuer Katalog"
     >
-      <h3 className="font-medium">Neuer Katalog</h3>
+      <span className="text-sm font-medium">Neuer Katalog</span>
       <input
         autoFocus
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder="Name, z. B. Privat, Arbeit, Test"
-        className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1"
+        className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm md:col-span-3"
         aria-label="Name des neuen Katalogs"
       />
-      <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 text-xs">
-        <span>Tags übernehmen von</span>
-        {select(tagsFrom, setTagsFrom, "Tags übernehmen von")}
-        <span title="Die Duplikat-Merkmale gleicher Dateien müssen dann nicht neu berechnet werden">
-          Embeddings kopieren von
-        </span>
-        {select(embeddingsFrom, setEmbeddingsFrom, "Embeddings kopieren von")}
-      </div>
-      <label className="flex items-center gap-2 text-xs" title="Für Testkataloge: kein XMP-Export, kein Löschen in den Papierkorb">
-        <input type="checkbox" checked={protect} onChange={(e) => setProtect(e.target.checked)} />
-        🔒 Dateischutz (empfohlen für Testkataloge, deren Bilder auch in anderen Katalogen liegen)
-      </label>
-      <label className="flex items-center gap-2 text-xs">
-        <input type="checkbox" checked={switchTo} onChange={(e) => setSwitchTo(e.target.checked)} />
-        Danach zu diesem Katalog wechseln
-      </label>
-      {error && <p className="text-xs text-red-300">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800">
+      <span>Tags übernehmen von</span>
+      {select(tagsFrom, setTagsFrom, "Tags übernehmen von")}
+      <span title="Die Duplikat-Merkmale gleicher Dateien müssen dann nicht neu berechnet werden">
+        Embeddings kopieren von
+      </span>
+      {select(embeddingsFrom, setEmbeddingsFrom, "Embeddings kopieren von")}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 md:col-span-4">
+        <label className="flex items-center gap-2" title="Für Testkataloge, deren Bilder auch in anderen Katalogen liegen: kein XMP-Export, kein Löschen in den Papierkorb">
+          <input type="checkbox" checked={protect} onChange={(e) => setProtect(e.target.checked)} />
+          🔒 Dateischutz (für Testkataloge)
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={switchTo} onChange={(e) => setSwitchTo(e.target.checked)} />
+          Danach zu diesem Katalog wechseln
+        </label>
+        {error && <p className="text-red-300">{error}</p>}
+        <button type="button" onClick={onCancel} className="ml-auto rounded-lg border border-neutral-700 px-3 py-1 text-sm hover:bg-neutral-800">
           Abbrechen
         </button>
         <button
           type="submit"
           disabled={busy || !name.trim()}
-          className="rounded-lg bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500 disabled:bg-neutral-800 disabled:text-neutral-500"
+          className="rounded-lg bg-sky-600 px-3 py-1 text-sm font-medium text-white hover:bg-sky-500 disabled:bg-neutral-800 disabled:text-neutral-500"
         >
           {busy ? "Legt an …" : "Anlegen"}
         </button>
@@ -258,7 +254,7 @@ export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: P
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-2 text-neutral-100 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -266,7 +262,7 @@ export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: P
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-full w-full max-w-2xl flex-col gap-3 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
+        className="flex max-h-full w-full max-w-4xl flex-col gap-2 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-900 p-4 text-sm shadow-2xl"
       >
         <div className="flex items-center">
           <h2 className="text-base font-semibold">Kataloge</h2>
@@ -279,15 +275,24 @@ export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: P
               ＋ Neuer Katalog
             </button>
           )}
+          <button
+            type="button"
+            onClick={onClose}
+            className={`${showCreate ? "ml-auto" : "ml-3"} rounded-lg px-2 py-1 text-neutral-400 hover:bg-neutral-800 hover:text-white`}
+            aria-label="Schließen"
+            title="Schließen (Esc)"
+          >
+            ✕
+          </button>
         </div>
-        <p className="text-neutral-400">
+        <p className="text-xs text-neutral-400">
           Jeder Katalog ist eine eigene Datenbank mit eigenen Tags, Bewertungen, Feldern und Sammlungen. Die Bilddateien,
           der Vorschau-Cache und der Papierkorb werden geteilt.
         </p>
         {showCreate && <CreateForm catalogs={state.catalogs} onCreated={created} onCancel={() => setShowCreate(false)} />}
         {message && <p className="text-emerald-300">{message}</p>}
         {error && <p className="text-red-300">{error}</p>}
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-1.5">
           {state.catalogs.map((catalog) => (
             <CatalogRow
               key={`${catalog.database}-${catalog.name}-${catalog.color}`}
@@ -299,11 +304,6 @@ export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: P
             />
           ))}
         </ul>
-        <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800">
-            Schließen
-          </button>
-        </div>
       </div>
       {tagTarget && (
         <div onClick={(e) => e.stopPropagation()}>

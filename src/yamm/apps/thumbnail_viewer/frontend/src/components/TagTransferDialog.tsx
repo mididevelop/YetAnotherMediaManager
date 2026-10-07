@@ -83,7 +83,7 @@ export function TagTransferDialog({ target, catalogs, initialSource, onClose }: 
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-full w-full max-w-2xl flex-col gap-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
+        className="flex max-h-full w-full max-w-3xl flex-col gap-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
       >
         <h2 className="text-base font-semibold">Tags übernehmen nach „{target.name}“</h2>
         <p className="text-neutral-400">

@@ -125,7 +125,7 @@ export function BackupDialog({ state, onState, onStart, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 text-neutral-100"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

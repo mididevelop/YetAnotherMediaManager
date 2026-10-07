@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { catalogsApi } from "../api";
 import { reloadInto } from "../catalog";
 import type { CatalogsState } from "../types";
@@ -103,15 +104,18 @@ export function CatalogSwitcher({ state, onState }: Props) {
           )}
         </div>
       )}
-      {dialog && (
-        <CatalogDialog
-          state={state}
-          creating={dialog === "create"}
-          onState={onState}
-          onSwitch={(database) => void switchTo(database)}
-          onClose={() => setDialog(null)}
-        />
-      )}
+      {/* in <body>: the header's backdrop blur would confine a fixed overlay to the header */}
+      {dialog &&
+        createPortal(
+          <CatalogDialog
+            state={state}
+            creating={dialog === "create"}
+            onState={onState}
+            onSwitch={(database) => void switchTo(database)}
+            onClose={() => setDialog(null)}
+          />,
+          document.body,
+        )}
     </div>
   );
 }

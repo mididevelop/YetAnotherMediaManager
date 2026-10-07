@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { backupApi } from "../api";
 import type { BackupState } from "../types";
 import { BackupDialog } from "./BackupDialog";
@@ -77,9 +78,13 @@ export function BackupButton() {
       >
         {label}
       </button>
-      {open && state && (
-        <BackupDialog state={state} onState={setState} onStart={start} onClose={() => setOpen(false)} />
-      )}
+      {/* in <body>: the header's backdrop blur would confine a fixed overlay to the header */}
+      {open &&
+        state &&
+        createPortal(
+          <BackupDialog state={state} onState={setState} onStart={start} onClose={() => setOpen(false)} />,
+          document.body,
+        )}
     </>
   );
 }
