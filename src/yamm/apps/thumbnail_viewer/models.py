@@ -116,6 +116,11 @@ class CatalogImage(Base):
     publisher: Mapped[str | None] = mapped_column(Text)
     rights: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
+    # set while the image points to an upscaled file next to its original (``path``);
+    # restoring the original copies them back
+    original_path: Mapped[str | None] = mapped_column(String(4096), index=True)
+    original_width: Mapped[int | None] = mapped_column(Integer)
+    original_height: Mapped[int | None] = mapped_column(Integer)
     synced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

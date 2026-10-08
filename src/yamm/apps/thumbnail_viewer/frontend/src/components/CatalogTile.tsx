@@ -2,6 +2,7 @@ import { formatDimensions } from "@yamm/ui";
 import type { MouseEvent } from "react";
 import { catalogThumbnailUrl } from "../api";
 import type { CatalogImage } from "../types";
+import { describeOriginal } from "../upscaled";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
 
@@ -70,14 +71,22 @@ export function CatalogTile({
           </span>
         ) : (
           <img
-            src={catalogThumbnailUrl(image.id, size <= 256 ? 256 : 512)}
+            src={catalogThumbnailUrl(image.id, size <= 256 ? 256 : 512, image.filename)}
             alt={image.filename}
             loading="lazy"
             className="max-h-full max-w-full object-contain"
           />
         )}
       </button>
-      {image.upscales.length > 0 && (
+      {image.original ? (
+        <span
+          className="absolute top-2 right-2 rounded-md bg-violet-700/90 px-1.5 py-0.5 text-xs font-medium text-white"
+          title={`${describeOriginal(image.original)}\nOriginal: ${image.original.path}`}
+          aria-label={`${image.filename} ist hochskaliert`}
+        >
+          ⤢ {image.original.scale ?? ""}×
+        </span>
+      ) : image.upscales.length > 0 && (
         <a
           href={image.upscales[0].url}
           target="_blank"

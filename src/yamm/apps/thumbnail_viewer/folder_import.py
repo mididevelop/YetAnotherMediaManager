@@ -224,10 +224,16 @@ async def import_folder(
         for chunk in batched(files, CHUNK, strict=False):
             progress.current = str(chunk[0])
             async with session_factory() as session:
+                names = [str(p) for p in chunk]
+                # originals of images switched to their upscaled file count as known
                 known = set(
                     await session.scalars(
-                        select(CatalogImage.path).where(
-                            CatalogImage.path.in_([str(p) for p in chunk])
+                        select(CatalogImage.path).where(CatalogImage.path.in_(names))
+                    )
+                ) | set(
+                    await session.scalars(
+                        select(CatalogImage.original_path).where(
+                            CatalogImage.original_path.in_(names)
                         )
                     )
                 )

@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import DateTime, Integer, column, delete, or_, select, update, values
+from sqlalchemy import DateTime, Integer, column, delete, func, or_, select, update, values
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -185,9 +185,13 @@ async def link_folder(session: AsyncSession, folder: Path) -> tuple[int, int, in
     image gets at most one prompt (the oldest matching one). Returns (linked images,
     prompts without image, images dated from their prompt).
     """
+    # an image switched to its upscaled file keeps the prompt of its original's name
     images = (
         await session.execute(
-            select(CatalogImage.id, CatalogImage.filename).where(CatalogImage.folder == str(folder))
+            select(
+                CatalogImage.id,
+                func.coalesce(CatalogImage.original_path, CatalogImage.filename),
+            ).where(CatalogImage.folder == str(folder))
         )
     ).all()
     prompts = (

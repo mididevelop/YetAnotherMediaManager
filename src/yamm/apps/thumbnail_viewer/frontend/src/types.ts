@@ -50,6 +50,8 @@ export interface CatalogImage extends TextFields, CameraFields {
   user_tags: string[];
   /** Upscaled versions (newest first) whose files still exist. */
   upscales: Upscale[];
+  /** Set while the image shows its upscaled file (`path`) instead of the original. */
+  original: UpscaledOriginal | null;
   /** The file was not found by the last check (moved/deleted). */
   missing: boolean;
   /** Path as stored in Darktable. */
@@ -242,6 +244,25 @@ export interface UpscaleOptions {
   scale: number;
   scales: number[];
   output_dir: string;
+  /** catalog images are written next to their original and then show the result */
+  beside_source: boolean;
+}
+
+/** The original of an image that shows its upscaled file. */
+export interface UpscaledOriginal {
+  path: string;
+  filename: string;
+  width: number | null;
+  height: number | null;
+  model: string | null;
+  scale: number | null;
+}
+
+export interface RestoreResult {
+  restored: number;
+  moved: Record<string, string>;
+  /** upscaled path → reason; these images keep their upscaled file */
+  failed: Record<string, string>;
 }
 
 export interface UpscaleItem {
@@ -412,6 +433,8 @@ export interface DeletePreview {
   files: string[];
   /** image paths whose file is already gone (only their sidecars move) */
   missing: string[];
+  /** upscaled images whose original exists (moved only with `withOriginals`) */
+  originals: number;
 }
 
 export interface DeleteResult {

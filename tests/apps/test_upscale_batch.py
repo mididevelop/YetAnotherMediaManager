@@ -125,3 +125,28 @@ def test_cli(
     _image(pics / "broken.png")
     assert cli.main([str(pics / "broken.png"), "--no-db"]) == 1
     assert cli.main([str(tmp_path / "nothing")]) == 1
+
+
+def test_plan_beside_the_source(settings: UpscalerSettings, tmp_path: Path) -> None:
+    jpeg = _image(tmp_path / "pics" / "a.jpeg")
+    tiff = tmp_path / "pics" / "b.tif"
+    _image(tmp_path / "pics" / "b.png").rename(tiff)
+    other = _image(tmp_path / "elsewhere" / "c.jpg")
+    _image(tmp_path / "pics" / "d.webp")
+    (tmp_path / "pics" / "d_x2.webp").touch()  # an existing result
+
+    batch = plan_batch(
+        [jpeg, tiff, other, tmp_path / "pics" / "d.webp"],
+        settings,
+        beside={jpeg, tiff, tmp_path / "pics" / "d.webp"},
+    )
+    planned = [
+        (i.output_path.relative_to(tmp_path), i.command.output_format, i.switch_catalog, i.status)
+        for i in batch.items
+    ]
+    assert planned == [
+        (Path("pics/a_x2.jpeg"), "jpg", True, ItemStatus.PENDING),  # format of the source
+        (Path("pics/b_x2.png"), "png", True, ItemStatus.PENDING),  # Upscayl writes no TIFF
+        (Path("out/c_x2.png"), "png", False, ItemStatus.PENDING),  # not beside: output folder
+        (Path("pics/d_x2.webp"), "webp", True, ItemStatus.SKIPPED),
+    ]

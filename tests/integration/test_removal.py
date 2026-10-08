@@ -120,6 +120,7 @@ async def test_delete_moves_image_xmp_and_prompt_json(
         "images": 1,
         "files": [str(folder / n) for n in ("a.jpg", "a.jpg.xmp", "x.info.json")],
         "missing": [],
+        "originals": 0,
     }
     assert (folder / "a.jpg").exists()
     response = await client.post("/api/catalog/images/delete", json={"image_ids": [ids["a.jpg"]]})

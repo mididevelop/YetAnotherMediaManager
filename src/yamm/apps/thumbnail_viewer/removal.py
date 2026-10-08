@@ -6,7 +6,8 @@
   ``a.json`` / ``a.info.json``). A sidecar shared by name with another image that stays
   (``a.png`` next to ``a.jpg``) is kept, so is a prompt still linked to such an image.
   Every catalog row of the file (all Darktable versions) goes, with its embedding and
-  the prompt rows of the moved JSON files.
+  the prompt rows of the moved JSON files. An image showing its upscaled file keeps its
+  original file (with its sidecars and prompt JSON) unless ``with_originals`` is set.
 
 Removed or deleted Darktable images are remembered in ``catalog_removed``, so a repeated
 Darktable import does not bring them back. A folder import adds files found on disk
@@ -26,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved
+from yamm.apps.upscaler.models import UpscaleResult
 from yamm.shared.files import is_image
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
@@ -125,6 +127,10 @@ class DeletionPlan:
     rows: list[CatalogImage] = field(default_factory=list)
     #: image path → files moved with it (the image first if it exists, then its sidecars)
     groups: dict[str, list[Path]] = field(default_factory=dict)
+    #: image path → its original, for images showing their upscaled file
+    originals: dict[str, Path] = field(default_factory=dict)
+    #: number of those originals that exist (moved only ``with_originals``)
+    existing_originals: int = 0
 
     @property
     def files(self) -> list[Path]:
@@ -132,8 +138,14 @@ class DeletionPlan:
         return [f for group in self.groups.values() for f in group]
 
 
-async def plan_deletion(session: AsyncSession, image_ids: Sequence[int]) -> DeletionPlan:
-    """Find the catalog rows and files deleting ``image_ids`` would move (nothing changes)."""
+async def plan_deletion(
+    session: AsyncSession, image_ids: Sequence[int], *, with_originals: bool = False
+) -> DeletionPlan:
+    """Find the catalog rows and files deleting ``image_ids`` would move (nothing changes).
+
+    Originals of images showing their upscaled file stay (with their sidecars and the
+    prompt JSON) unless ``with_originals``.
+    """
     selected = await session.scalars(
         select(CatalogImage.path).where(CatalogImage.id.in_(list(image_ids)))
     )
@@ -142,11 +154,14 @@ async def plan_deletion(session: AsyncSession, image_ids: Sequence[int]) -> Dele
         await session.scalars(select(CatalogImage).where(CatalogImage.path.in_(plan.paths)))
     )
     prompt_files = await _prompt_files(session, {r.id for r in plan.rows})
+    plan.originals = {r.path: Path(r.original_path) for r in plan.rows if r.original_path}
 
     deleted = {Path(p) for p in plan.paths}
+    if with_originals:
+        deleted |= set(plan.originals.values())
     by_folder: dict[Path, set[Path]] = defaultdict(set)
-    for path in deleted:
-        by_folder[path.parent].add(path)
+    for path in plan.paths:  # originals join the group of their upscaled image
+        by_folder[Path(path).parent].add(Path(path))
 
     def collect() -> None:
         for folder, images in sorted(by_folder.items()):
@@ -154,7 +169,16 @@ async def plan_deletion(session: AsyncSession, image_ids: Sequence[int]) -> Dele
             for image in sorted(images):
                 group = [image] if image.is_file() else []  # a missing file: sidecars only
                 group += sidecars_of(image, staying)
-                group += [f for f in sorted(prompt_files.get(str(image), ())) if f.is_file()]
+                prompts = [f for f in sorted(prompt_files.get(str(image), ())) if f.is_file()]
+                original = plan.originals.get(str(image))
+                if original is not None and original.is_file():
+                    plan.existing_originals += 1
+                if original is None:
+                    group += prompts
+                elif with_originals:
+                    group += [original] if original.is_file() else []
+                    group += sidecars_of(original, staying) + prompts
+                # else: the original stays a plain file, with its sidecars and prompt
                 plan.groups[str(image)] = list(dict.fromkeys(group))
 
     await asyncio.to_thread(collect)
@@ -162,11 +186,18 @@ async def plan_deletion(session: AsyncSession, image_ids: Sequence[int]) -> Dele
 
 
 async def delete_images(
-    session: AsyncSession, image_ids: Sequence[int], trash_dir: Path
+    session: AsyncSession,
+    image_ids: Sequence[int],
+    trash_dir: Path,
+    *,
+    with_originals: bool = False,
 ) -> DeleteReport:
-    """Move the image files with their sidecars into ``trash_dir`` and drop them."""
+    """Move the image files with their sidecars into ``trash_dir`` and drop them.
+
+    ``with_originals`` also moves the originals of images showing their upscaled file.
+    """
     report = DeleteReport()
-    plan = await plan_deletion(session, image_ids)
+    plan = await plan_deletion(session, image_ids, with_originals=with_originals)
     paths, rows = plan.paths, plan.rows
 
     def move_all() -> None:
@@ -184,7 +215,12 @@ async def delete_images(
     gone = [r for r in rows if r.path in done]
     await _remember(session, gone, ACTION_DELETE)
     await session.execute(delete(CatalogImage).where(CatalogImage.id.in_([r.id for r in gone])))
-    await session.execute(delete(ImageEmbedding).where(ImageEmbedding.file_path.in_(done)))
+    originals = [str(o) for p, o in plan.originals.items() if p in done]
+    moved_originals = [o for o in originals if o in report.moved]
+    await session.execute(
+        delete(ImageEmbedding).where(ImageEmbedding.file_path.in_(done + moved_originals))
+    )
+    await session.execute(delete(UpscaleResult).where(UpscaleResult.output_path.in_(done)))
     removed_prompts = await session.execute(
         delete(Prompt).where(Prompt.source_path.in_(list(report.moved))).returning(Prompt.id)
     )

@@ -371,8 +371,9 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
     const ids = [...selected];
     if (!ids.length) return;
     try {
-      if (!(await confirmDelete(ids))) return;
-      const res = await catalogApi.deleteImages(ids);
+      const choice = await confirmDelete(ids);
+      if (!choice) return;
+      const res = await catalogApi.deleteImages(ids, choice.withOriginals);
       const failed = new Set(Object.keys(res.failed));
       const gone = new Set(allFiles.filter((f) => selected.has(f.image_id) && !failed.has(f.path)).map((f) => f.image_id));
       setResult(

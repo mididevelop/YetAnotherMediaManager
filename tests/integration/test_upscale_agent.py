@@ -91,6 +91,7 @@ async def client(
             database=test_database,
             roots=(pics,),
             cache_dir=tmp_path / "cache",
+            trash_dir=tmp_path / "trash",
             # like the container: no usable binary here, everything runs on the agent
             upscaler=UpscalerSettings(
                 section={"Binary": "/mnt/c/missing/upscayl-bin.exe"},
@@ -107,6 +108,7 @@ async def client(
     transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
         c.out = tmp_path / "upscaled"  # type: ignore[attr-defined]
+        c.pics = pics  # type: ignore[attr-defined]
         c.app = app  # type: ignore[attr-defined]
         yield c
 
@@ -124,8 +126,9 @@ async def test_thumbnail_viewer_upscales_on_the_agent(client: httpx2.AsyncClient
             break
         await asyncio.sleep(0.02)
     assert (job["status"], job["done"]) == ("done", 1), job
-    out: Path = client.out  # type: ignore[attr-defined]
-    assert [p.name for p in out.iterdir()] == ["img1_x2.png"]
+    pics: Path = client.pics  # type: ignore[attr-defined]
+    # a catalog image: written by the agent next to its original, in its format
+    assert sorted(p.name for p in pics.iterdir()) == ["img1.jpg", "img1_x2.jpg"]
 
 
 async def test_options_when_the_agent_is_down(tmp_path: Path) -> None:

@@ -35,7 +35,12 @@ export function UpscaleControls({ imageIds, options, onStarted }: Props) {
   }
 
   return (
-    <div className="flex items-center gap-1.5" title={options.reason ?? `Ziel: ${options.output_dir}`}>
+    <div className="flex items-center gap-1.5" title={
+        options.reason ??
+        (options.beside_source
+          ? "Ziel: neben dem Original (z. B. bild_x2.jpeg); das Katalogbild zeigt danach die hochskalierte Datei"
+          : `Ziel: ${options.output_dir}`)
+      }>
       {options.models.length > 1 && (
         <select
           value={chosenModel}

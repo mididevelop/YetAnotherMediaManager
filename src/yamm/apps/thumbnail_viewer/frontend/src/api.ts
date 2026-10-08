@@ -1,6 +1,7 @@
 import { request } from "@yamm/ui";
 import type {
   CatalogFolder,
+  CatalogImage,
   CatalogJob,
   ExportTarget,
   ImageEdit,
@@ -28,6 +29,7 @@ import type {
   DuplicateScope,
   DeletePreview,
   DeleteResult,
+  RestoreResult,
   Collection,
   MetadataClipboard,
   PasteOptions,
@@ -169,17 +171,26 @@ export const catalogApi = {
       body: JSON.stringify({ image_ids: imageIds }),
     }),
   /** The files deleting these images would move (nothing changes). */
-  deletePreview: (imageIds: number[]) =>
+  deletePreview: (imageIds: number[], withOriginals = false) =>
     request<DeletePreview>("/api/catalog/images/delete/preview", {
       method: "POST",
-      body: JSON.stringify({ image_ids: imageIds }),
+      body: JSON.stringify({ image_ids: imageIds, with_originals: withOriginals }),
     }),
-  /** Move image files with their sidecars into the trash folder. */
-  deleteImages: (imageIds: number[]) =>
+  /** Move image files with their sidecars into the trash folder (originals of upscaled ones optionally). */
+  deleteImages: (imageIds: number[], withOriginals = false) =>
     request<DeleteResult>("/api/catalog/images/delete", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, with_originals: withOriginals }),
+    }),
+  /** Show the original again; the upscaled files go into the trash folder. */
+  restoreOriginal: (imageIds: number[]) =>
+    request<RestoreResult>("/api/catalog/images/restore-original", {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds }),
     }),
+  /** Fresh state of loaded images (e.g. after upscaling switched their file). */
+  byId: (ids: number[]) =>
+    request<Record<string, CatalogImage>>(`/api/catalog/images/by-id?${ids.map((id) => `ids=${id}`).join("&")}`),
   exportXmp: (target: ExportTarget) =>
     request<CatalogJob>("/api/catalog/export/xmp", { method: "POST", body: JSON.stringify(exportBody(target)) }),
   /** Fetch the JSON export and hand it to the browser as a download. */
@@ -303,6 +314,8 @@ export const upscaleApi = {
     request<Record<string, Upscale[]>>(`/api/upscale/images?${ids.map((id) => `ids=${id}`).join("&")}`),
 };
 
-export const catalogThumbnailUrl = (id: number, size = 256) =>
-  `/api/catalog/images/${id}/thumbnail?size=${size}`;
-export const catalogFileUrl = (id: number) => `/api/catalog/images/${id}/file`;
+/** `file` (the image's file name) makes browsers fetch anew once the image shows another file. */
+export const catalogThumbnailUrl = (id: number, size = 256, file?: string) =>
+  `/api/catalog/images/${id}/thumbnail?size=${size}${file ? `&f=${encodeURIComponent(file)}` : ""}`;
+export const catalogFileUrl = (id: number, file?: string) =>
+  `/api/catalog/images/${id}/file${file ? `?f=${encodeURIComponent(file)}` : ""}`;

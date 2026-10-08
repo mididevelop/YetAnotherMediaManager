@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import make_url
+from sqlalchemy import make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.prompt_manager.models import Prompt
@@ -26,6 +26,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
 from yamm.apps.thumbnail_viewer.models import CAMERA_FIELDS, TEXT_FIELDS, CatalogImage
 from yamm.apps.thumbnail_viewer.xmp import LABEL_NAMES, XmpMetadata, write_sidecar
+from yamm.apps.upscaler.models import UpscaleResult
 from yamm.shared.catalogs import add_catalog_argument, cli_database, read_catalog
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
@@ -64,10 +65,31 @@ def prompt_record(prompt: Prompt) -> dict[str, Any]:
     }
 
 
+def original_record(image: CatalogImage, upscale: UpscaleResult | None) -> dict[str, Any] | None:
+    """Return the original of an image showing its upscaled file (``None`` otherwise)."""
+    if image.original_path is None:
+        return None
+    return {
+        "path": image.original_path,
+        "filename": Path(image.original_path).name,
+        "width": image.original_width,
+        "height": image.original_height,
+        "model": upscale.model if upscale else None,
+        "scale": upscale.scale if upscale else None,
+    }
+
+
 def image_record(
-    image: CatalogImage, tags: list[str], prompt: Prompt | None = None
+    image: CatalogImage,
+    tags: list[str],
+    prompt: Prompt | None = None,
+    upscale: UpscaleResult | None = None,
 ) -> dict[str, Any]:
-    """Return the JSON export record of one image."""
+    """Return the JSON export record of one image.
+
+    For an image showing its upscaled file, ``path``, ``filename`` and the size describe
+    that file and ``original`` the original (with the upscale model and factor).
+    """
     return {
         "id": image.id,
         "path": image.path,
@@ -88,6 +110,7 @@ def image_record(
         "camera": {f: getattr(image, f) for f in CAMERA_FIELDS},
         **{f: getattr(image, f) or None for f in TEXT_FIELDS},
         "prompt": prompt_record(prompt) if prompt else None,
+        "original": original_record(image, upscale),
     }
 
 
@@ -98,12 +121,22 @@ async def export_json(
     images = await matching_images(session, f, image_ids)
     tags = await _tags(session, images)
     prompts = await prompts_of_images(session, [i.id for i in images])
+    switched = [i.path for i in images if i.original_path]
+    upscales = {
+        r.output_path: r
+        for r in await session.scalars(
+            select(UpscaleResult).where(UpscaleResult.output_path.in_(switched))
+        )
+    }
     return {
         "format": "yamm-catalog-export",
         "version": FORMAT_VERSION,
         "exported_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "count": len(images),
-        "images": [image_record(i, tags.get(i.id, []), prompts.get(i.id)) for i in images],
+        "images": [
+            image_record(i, tags.get(i.id, []), prompts.get(i.id), upscales.get(i.path))
+            for i in images
+        ],
     }
 
 

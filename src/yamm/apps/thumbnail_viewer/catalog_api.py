@@ -6,7 +6,7 @@ Imports, edits, removal, exports and saved filters live in :mod:`manage_api`.
 """
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
@@ -50,6 +50,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     ImagePageOut,
     ImageTagsOut,
     MetadataPasteRequest,
+    OriginalOut,
     PastedImageOut,
     PasteResultOut,
     SimilarPageOut,
@@ -69,7 +70,7 @@ from yamm.apps.thumbnail_viewer.tagging import (
     rename_tag,
     unassign_tags,
 )
-from yamm.apps.thumbnail_viewer.upscale_api import upscales_by_image
+from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
 from yamm.shared.thumbnails import get_thumbnail
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -80,6 +81,7 @@ def _image_out(
     tags: ImageTags,
     upscales: list[UpscaleOut] | None = None,
     prompt_id: int | None = None,
+    original: OriginalOut | None = None,
 ) -> CatalogImageOut:
     return CatalogImageOut(
         id=image.id,
@@ -96,6 +98,7 @@ def _image_out(
         tags=tags.all,
         user_tags=tags.user,
         upscales=upscales or [],
+        original=original,
         missing=image.missing,
         source_path=image.source_path,
         prompt_id=prompt_id,
@@ -159,16 +162,43 @@ async def images(
         lens=lens,
     )
     result = await search_images(session, image_filter, order=order, limit=limit, offset=offset)
-    upscales = await upscales_by_image(session, result.images)
-    prompts = await prompt_ids_of_images(session, [i.id for i in result.images])
-    return ImagePageOut(
-        total=result.total,
-        offset=offset,
-        images=[
-            _image_out(i, result.tags.get(i.id, ImageTags()), upscales[i.id], prompts.get(i.id))
-            for i in result.images
-        ],
-    )
+    outs = await _images_out(session, result.images, result.tags)
+    return ImagePageOut(total=result.total, offset=offset, images=list(outs.values()))
+
+
+async def _images_out(
+    session: AsyncSession,
+    images: Sequence[CatalogImage],
+    tags: Mapping[int, ImageTags] | None = None,
+) -> dict[int, CatalogImageOut]:
+    """Convert ``images`` with their upscales, original and prompt (in order, by id)."""
+    images = list(images)
+    ids = [i.id for i in images]
+    if tags is None:
+        tags = await tags_of_images(session, ids)
+    upscales = await upscales_by_image(session, images)
+    originals = await originals_by_image(session, images)
+    prompts = await prompt_ids_of_images(session, ids)
+    return {
+        i.id: _image_out(
+            i,
+            tags.get(i.id, ImageTags()),
+            upscales[i.id],
+            prompts.get(i.id),
+            originals.get(i.id),
+        )
+        for i in images
+    }
+
+
+@router.get("/images/by-id")
+async def images_by_id(
+    session: SessionDep,
+    ids: Annotated[list[int], Query(max_length=1000)] = [],  # noqa: B006
+) -> dict[int, CatalogImageOut]:
+    """Return catalog images by id (to refresh loaded tiles in place, e.g. after upscaling)."""
+    images = await session.scalars(select(CatalogImage).where(CatalogImage.id.in_(ids)))
+    return await _images_out(session, list(images))
 
 
 async def _tree(session: AsyncSession) -> list[TagOut]:
@@ -340,14 +370,10 @@ async def similar_images(
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown image")
     images = [found.source, *(image for image, _ in found.matches)]
-    tags = await tags_of_images(session, [i.id for i in images])
-    upscales = await upscales_by_image(session, images)
-    prompts = await prompt_ids_of_images(session, [i.id for i in images])
+    outs = await _images_out(session, images)
 
     def out(image: CatalogImage, distance: float | None = None) -> CatalogImageOut:
-        result = _image_out(
-            image, tags.get(image.id, ImageTags()), upscales[image.id], prompts.get(image.id)
-        )
+        result = outs[image.id].model_copy()
         result.distance = distance
         return result
 

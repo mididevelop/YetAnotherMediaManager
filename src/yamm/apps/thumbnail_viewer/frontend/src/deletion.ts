@@ -1,4 +1,6 @@
-import { catalogApi } from "./api";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { DeleteDialog, type DeleteChoice } from "./components/DeleteDialog";
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("de-DE")} ${n === 1 ? one : many}`;
 
@@ -23,22 +25,19 @@ export function describeFiles(paths: string[]): string {
 
 /**
  * Ask before deleting images: the dialog names exactly the files that would be moved
- * into the trash folder (asked from the server). False when cancelled.
+ * into the trash folder (asked from the server) and, for upscaled images, offers
+ * "Original mit löschen". `null` when cancelled.
  */
-export async function confirmDelete(imageIds: number[]): Promise<boolean> {
-  const preview = await catalogApi.deletePreview(imageIds);
-  const lines = [
-    `${plural(preview.images, "Bild", "Bilder")} löschen?`,
-    "",
-    `In den Papierkorb-Ordner verschoben werden: ${describeFiles(preview.files)}.`,
-  ];
-  if (preview.missing.length) {
-    lines.push(
-      preview.missing.length === 1
-        ? "1 Bild fehlt bereits – von ihm werden nur die Begleitdateien verschoben."
-        : `${preview.missing.length} Bilder fehlen bereits – von ihnen werden nur die Begleitdateien verschoben.`,
-    );
-  }
-  lines.push("Die Bilder werden aus dem Katalog entfernt.");
-  return window.confirm(lines.join("\n"));
+export function confirmDelete(imageIds: number[]): Promise<DeleteChoice | null> {
+  return new Promise((resolve) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const close = (choice: DeleteChoice | null) => {
+      root.unmount();
+      host.remove();
+      resolve(choice);
+    };
+    root.render(createElement(DeleteDialog, { imageIds, onClose: close, describeFiles }));
+  });
 }

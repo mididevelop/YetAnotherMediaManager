@@ -36,6 +36,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     CollectionOut,
     CollectionUpdate,
     DeletePreviewOut,
+    DeleteRequest,
     DeleteResultOut,
     ExportRequest,
     FilterIn,
@@ -48,8 +49,10 @@ from yamm.apps.thumbnail_viewer.schemas import (
     MaintenanceRequest,
     PromptImportRequest,
     RemoveResultOut,
+    RestoreResultOut,
 )
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
+from yamm.apps.thumbnail_viewer.upscaled import restore_originals
 from yamm.shared.jobs import Job, Resumer, Work
 from yamm.shared.media_api import allowed_path
 
@@ -387,27 +390,34 @@ def check_files_writable(state: AppState) -> None:
 
 @router.post("/images/delete/preview")
 async def delete_preview(
-    body: ImageIdsRequest, state: StateDep, session: SessionDep
+    body: DeleteRequest, state: StateDep, session: SessionDep
 ) -> DeletePreviewOut:
-    """List the files deleting the images would move (images, XMP and prompt JSON)."""
+    """List the files deleting the images would move (images, XMP and prompt JSON).
+
+    ``originals`` counts upscaled images whose original exists (moved ``with_originals``).
+    """
     check_files_writable(state)
-    plan = await plan_deletion(session, body.image_ids)
+    plan = await plan_deletion(session, body.image_ids, with_originals=body.with_originals)
     return DeletePreviewOut(
         images=len(plan.paths),
         files=[str(f) for f in plan.files],
         missing=[p for p, group in plan.groups.items() if Path(p) not in group],
+        originals=plan.existing_originals,
     )
 
 
 @router.post("/images/delete")
-async def delete(body: ImageIdsRequest, state: StateDep, session: SessionDep) -> DeleteResultOut:
+async def delete(body: DeleteRequest, state: StateDep, session: SessionDep) -> DeleteResultOut:
     """Move the image files with their XMP and prompt JSON sidecars into the trash folder.
 
     Images whose file cannot be moved stay in the catalog and are listed in ``failed``.
+    The original of an upscaled image stays unless ``with_originals``.
     """
     check_files_writable(state)
     trash_dir = state.settings.trash_dir
-    report = await delete_images(session, body.image_ids, trash_dir)
+    report = await delete_images(
+        session, body.image_ids, trash_dir, with_originals=body.with_originals
+    )
     return DeleteResultOut(
         images=report.images,
         moved=report.moved,
@@ -415,6 +425,17 @@ async def delete(body: ImageIdsRequest, state: StateDep, session: SessionDep) ->
         prompts=report.prompts,
         trash_dir=str(trash_dir),
     )
+
+
+@router.post("/images/restore-original")
+async def restore_original(
+    body: ImageIdsRequest, state: StateDep, session: SessionDep
+) -> RestoreResultOut:
+    """Point upscaled images back to their original; the upscaled files go into the trash."""
+    check_files_writable(state)
+    report = await restore_originals(session, body.image_ids, state.settings.trash_dir)
+    queue_analysis(state)  # embeddings of originals may be missing (analysed after the switch)
+    return RestoreResultOut(restored=report.restored, moved=report.moved, failed=report.failed)
 
 
 def _check_export(body: ExportRequest) -> None:

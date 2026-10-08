@@ -19,6 +19,18 @@ class UpscaleOut(BaseModel):
     url: str
 
 
+class OriginalOut(BaseModel):
+    """The original of an image that points to its upscaled file."""
+
+    path: str
+    filename: str
+    width: int | None
+    height: int | None
+    #: how it was upscaled (``None`` if the upscale record is gone)
+    model: str | None = None
+    scale: int | None = None
+
+
 class TextFields(BaseModel):
     """Descriptive fields (Darktable's metadata editor); ``""``: cleared in YAMM."""
 
@@ -62,6 +74,8 @@ class CatalogImageOut(TextFields, CameraFields):
     user_tags: list[str]
     #: upscaled versions whose files still exist, newest first
     upscales: list[UpscaleOut] = Field(default_factory=list)
+    #: set while the image points to its upscaled file (``path``) instead of the original
+    original: OriginalOut | None = None
     #: the file was not found by the last check
     missing: bool = False
     #: path as stored in Darktable (e.g. ``C:\\...``), to remove the image there
@@ -225,6 +239,9 @@ class UpscaleOptionsOut(BaseModel):
     scale: int
     scales: list[int]
     output_dir: str
+    #: catalog images are written next to their original and then point to the result
+    #: (false in a catalog with file protection: results go to ``output_dir``)
+    beside_source: bool = False
 
 
 class UpscaleRequest(BaseModel):
@@ -332,6 +349,21 @@ class ImageIdsRequest(BaseModel):
     image_ids: list[int] = Field(min_length=1)
 
 
+class DeleteRequest(ImageIdsRequest):
+    """Images to delete; ``with_originals`` also moves the originals of upscaled ones."""
+
+    with_originals: bool = False
+
+
+class RestoreResultOut(BaseModel):
+    """Images pointing to their original again; upscaled files moved into the trash."""
+
+    restored: int
+    moved: dict[str, str]
+    #: upscaled path → reason; these images keep their upscaled file
+    failed: dict[str, str]
+
+
 class RemoveResultOut(BaseModel):
     """Images removed from the catalog (files untouched)."""
 
@@ -347,6 +379,8 @@ class DeletePreviewOut(BaseModel):
     files: list[str]
     #: image paths whose file is already gone (only their sidecars move)
     missing: list[str]
+    #: images showing an upscaled file whose original exists (``with_originals`` moves it)
+    originals: int = 0
 
 
 class DeleteResultOut(BaseModel):

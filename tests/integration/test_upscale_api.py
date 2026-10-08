@@ -1,7 +1,10 @@
 """Upscale queue of the thumbnail viewer with a fake ``upscayl-bin``."""
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import httpx2
@@ -37,6 +40,7 @@ async def client(
         database=test_database,
         roots=(pics,),
         cache_dir=tmp_path / "cache",
+        trash_dir=tmp_path / "trash",
         upscaler=UpscalerSettings(
             section={
                 "Binary": str(write_fake_upscayl(tmp_path)),
@@ -50,11 +54,18 @@ async def client(
     async def same_session() -> AsyncIterator[AsyncSession]:
         yield session
 
+    @asynccontextmanager
+    async def factory() -> AsyncIterator[AsyncSession]:
+        yield session
+
     app.dependency_overrides[get_session] = same_session
+    app.state.yamm.session_factory = factory  # jobs see the rolled-back test data
     transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
         c.pics = pics  # type: ignore[attr-defined]
         c.out = tmp_path / "upscaled"  # type: ignore[attr-defined]
+        c.trash = tmp_path / "trash"  # type: ignore[attr-defined]
+        c.app = app  # type: ignore[attr-defined]
         yield c
 
 
@@ -78,11 +89,18 @@ async def test_options(client: httpx2.AsyncClient) -> None:
     )
 
 
+async def _images(client: httpx2.AsyncClient) -> dict[str, dict]:
+    page = (await client.get("/api/catalog/images", params={"order": "name"})).json()
+    return {i["filename"]: i for i in page["images"]}
+
+
 async def test_upscale_catalog_images_and_paths(client: httpx2.AsyncClient) -> None:
     pics: Path = client.pics  # type: ignore[attr-defined]
     out: Path = client.out  # type: ignore[attr-defined]
     ids = [i["id"] for i in (await client.get("/api/catalog/images")).json()["images"]]
 
+    options = (await client.get("/api/upscale/options")).json()
+    assert options["beside_source"] is True
     started = await client.post(
         "/api/upscale",
         json={"image_ids": ids, "paths": [str(pics / "broken.png")], "scale": 2},
@@ -93,34 +111,179 @@ async def test_upscale_catalog_images_and_paths(client: httpx2.AsyncClient) -> N
     job = await _wait(client, started.json()["id"])
     assert job["status"] == "done"  # failed images do not fail the whole job
     assert (job["done"], job["failed"], job["finished"], job["current"]) == (2, 1, 3, None)
-    assert sorted(p.name for p in out.iterdir()) == ["img1_x2.png", "img2_x2.png"]
     failed = next(i for i in job["items"] if i["status"] == "failed")
     assert failed["error"] == "decode image failed"
+    assert failed["output"] == str(out / "broken_x2.png")  # a file of the folder view
+    # catalog images: next to the original, in its format; the original stays
+    assert sorted(p.name for p in pics.iterdir()) == [
+        "broken.png", "img1.jpg", "img1_x2.jpg", "img2.jpg", "img2_x2.jpg",
+    ]  # fmt: skip
 
-    # the output folder is browsable through the media API
-    listed = (await client.get("/api/images", params={"path": str(out)})).json()
-    assert len(listed) == 2
+    # the catalog images now show the upscaled files
+    images = await _images(client)
+    assert sorted(images) == ["img1_x2.jpg", "img2_x2.jpg"]
+    img1 = images["img1_x2.jpg"]
+    assert (img1["path"], img1["width"], img1["height"]) == (str(pics / "img1_x2.jpg"), 80, 60)
+    assert img1["original"] == {
+        "path": str(pics / "img1.jpg"),
+        "filename": "img1.jpg",
+        "width": 100,  # as the catalog knew it
+        "height": 80,
+        "model": "upscayl-standard-4x",
+        "scale": 2,
+    }
+    assert img1["upscales"] == []  # the file it shows is not listed as another version
+    file = await client.get(f"/api/catalog/images/{img1['id']}/file")
+    assert file.status_code == 200 and file.headers["content-type"] == "image/jpeg"
+    by_id = (await client.get("/api/catalog/images/by-id", params={"ids": ids})).json()
+    assert sorted(i["filename"] for i in by_id.values()) == ["img1_x2.jpg", "img2_x2.jpg"]
 
-    # the sources are marked and link to their results
-    page = (await client.get("/api/catalog/images", params={"order": "name"})).json()
-    marks = {i["filename"]: i["upscales"] for i in page["images"]}
-    assert [u["name"] for u in marks["img1.jpg"]] == ["img1_x2.png"]
-    upscale = marks["img1.jpg"][0]
-    assert (upscale["scale"], upscale["model"]) == (2, "upscayl-standard-4x")
-    file = await client.get(upscale["url"])
-    assert file.status_code == 200 and file.headers["content-type"] == "image/png"
-    by_id = (await client.get("/api/upscale/images", params={"ids": ids})).json()
-    assert sorted(len(v) for v in by_id.values()) == [1, 1]
-
-    (out / "img1_x2.png").unlink()  # deleted results are no longer linked
-    by_id = (await client.get("/api/upscale/images", params={"ids": ids})).json()
-    assert sorted(len(v) for v in by_id.values()) == [0, 1]
-    assert (await client.get("/api/upscale/results/999999999/file")).status_code == 404
-
-    again = await client.post("/api/upscale", json={"image_ids": ids[:1], "scale": 2})
+    # the same factor again: the result exists, nothing changes
+    again = await client.post("/api/upscale", json={"image_ids": [img1["id"]], "scale": 2})
     job = await _wait(client, again.json()["id"])
     assert (job["skipped"], job["done"]) == (1, 0)
+    assert job["items"][0]["input"] == str(pics / "img1.jpg")  # always from the original
+
+    # another factor: from the original; the previous result goes into the trash
+    four = await client.post("/api/upscale", json={"image_ids": [img1["id"]], "scale": 4})
+    job = await _wait(client, four.json()["id"])
+    assert job["done"] == 1
+    images = await _images(client)
+    assert images["img1_x4.jpg"]["original"]["path"] == str(pics / "img1.jpg")
+    assert (images["img1_x4.jpg"]["width"], images["img1_x4.jpg"]["original"]["scale"]) == (160, 4)
+    assert not (pics / "img1_x2.jpg").exists()
+    trash: Path = client.trash  # type: ignore[attr-defined]
+    assert [p.name for p in trash.rglob("img1_x2.jpg")] == ["img1_x2.jpg"]
     assert [j["id"] for j in (await client.get("/api/upscale")).json()][0] == job["id"]
+
+
+async def test_restore_original(client: httpx2.AsyncClient) -> None:
+    pics: Path = client.pics  # type: ignore[attr-defined]
+    trash: Path = client.trash  # type: ignore[attr-defined]
+    ids = [i["id"] for i in (await client.get("/api/catalog/images")).json()["images"]]
+    (pics / "img1_x2.jpg.xmp").write_text("<x/>")  # an XMP export of the upscaled file
+    job = await client.post("/api/upscale", json={"image_ids": ids, "scale": 2})
+    await _wait(client, job.json()["id"])
+    images = await _images(client)
+
+    restored = await client.post(
+        "/api/catalog/images/restore-original", json={"image_ids": [images["img1_x2.jpg"]["id"]]}
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["restored"] == 1 and restored.json()["failed"] == {}
+    assert sorted(Path(p).name for p in restored.json()["moved"]) == [
+        "img1_x2.jpg", "img1_x2.jpg.xmp",
+    ]  # fmt: skip
+    assert len(list(trash.rglob("img1_x2.jpg"))) == 1
+    images = await _images(client)
+    img1 = images["img1.jpg"]
+    assert (img1["path"], img1["width"], img1["original"]) == (str(pics / "img1.jpg"), 100, None)
+    assert "img2_x2.jpg" in images  # only the chosen image
+
+    # the original of the other one is gone: it keeps its upscaled file
+    (pics / "img2.jpg").unlink()
+    failed = await client.post(
+        "/api/catalog/images/restore-original", json={"image_ids": [images["img2_x2.jpg"]["id"]]}
+    )
+    assert failed.json()["restored"] == 0
+    assert "original is gone" in failed.json()["failed"][str(pics / "img2_x2.jpg")]
+
+
+async def test_delete_keeps_or_moves_the_original(client: httpx2.AsyncClient) -> None:
+    pics: Path = client.pics  # type: ignore[attr-defined]
+    for n in (1, 2):
+        (pics / f"img{n}.json").write_text("{}")  # sidecar named after the original
+    ids = [i["id"] for i in (await client.get("/api/catalog/images")).json()["images"]]
+    job = await client.post("/api/upscale", json={"image_ids": ids, "scale": 2})
+    await _wait(client, job.json()["id"])
+    images = await _images(client)
+    one, two = images["img1_x2.jpg"]["id"], images["img2_x2.jpg"]["id"]
+
+    preview = await client.post("/api/catalog/images/delete/preview", json={"image_ids": [one]})
+    assert preview.json()["originals"] == 1
+    assert [Path(f).name for f in preview.json()["files"]] == ["img1_x2.jpg"]
+    deleted = await client.post("/api/catalog/images/delete", json={"image_ids": [one]})
+    assert deleted.json()["images"] == 1
+    assert (pics / "img1.jpg").exists() and (pics / "img1.json").exists()  # kept
+    assert not (pics / "img1_x2.jpg").exists()
+
+    body = {"image_ids": [two], "with_originals": True}
+    preview = await client.post("/api/catalog/images/delete/preview", json=body)
+    assert sorted(Path(f).name for f in preview.json()["files"]) == [
+        "img2.jpg", "img2.json", "img2_x2.jpg",
+    ]  # fmt: skip
+    await client.post("/api/catalog/images/delete", json=body)
+    assert not (pics / "img2.jpg").exists() and not (pics / "img2.json").exists()
+    assert await _images(client) == {}
+
+
+async def test_folder_import_skips_originals(client: httpx2.AsyncClient) -> None:
+    pics: Path = client.pics  # type: ignore[attr-defined]
+    img1 = (await _images(client))["img1.jpg"]["id"]
+    job = await client.post("/api/upscale", json={"image_ids": [img1], "scale": 2})
+    await _wait(client, job.json()["id"])
+    (pics / "broken.png").unlink()
+
+    started = await client.post("/api/catalog/import/folder", json={"folder": str(pics)})
+    assert started.status_code == 202, started.text
+    for _ in range(300):
+        state = (await client.get(f"/api/catalog/jobs/{started.json()['id']}")).json()
+        if state["status"] in {"done", "failed"}:
+            break
+        await asyncio.sleep(0.02)
+    assert state["status"] == "done", state["error"]
+    assert (state["result"]["imported"], state["result"]["already_known"]) == (0, 3)
+    assert sorted(await _images(client)) == ["img1_x2.jpg", "img2.jpg"]
+    await client.app.state.yamm.jobs.wait_idle()  # type: ignore[attr-defined]
+
+
+async def test_prompt_and_json_export_of_an_upscaled_image(client: httpx2.AsyncClient) -> None:
+    pics: Path = client.pics  # type: ignore[attr-defined]
+    (pics / "img1.json").write_text(json.dumps({"filename": "img1.jpg", "prompt": "a fox"}))
+    img1 = (await _images(client))["img1.jpg"]["id"]
+    job = await client.post("/api/upscale", json={"image_ids": [img1], "scale": 2})
+    await _wait(client, job.json()["id"])
+
+    # the prompt sidecar is named after the original: it still belongs to the image
+    started = await client.post("/api/catalog/import/prompts", json={"folder": str(pics)})
+    for _ in range(300):
+        state = (await client.get(f"/api/catalog/jobs/{started.json()['id']}")).json()
+        if state["status"] in {"done", "failed"}:
+            break
+        await asyncio.sleep(0.02)
+    assert state["status"] == "done", state["error"]
+    assert (await _images(client))["img1_x2.jpg"]["prompt_id"] is not None
+
+    exported = await client.post("/api/catalog/export/json", json={"image_ids": [img1]})
+    (record,) = exported.json()["images"]
+    assert (record["path"], record["filename"]) == (str(pics / "img1_x2.jpg"), "img1_x2.jpg")
+    assert (record["version"], record["width"], record["height"]) == (0, 80, 60)
+    assert record["original"] == {
+        "path": str(pics / "img1.jpg"),
+        "filename": "img1.jpg",
+        "width": 100,
+        "height": 80,
+        "model": "upscayl-standard-4x",
+        "scale": 2,
+    }
+    assert record["prompt"]["effective"] == "a fox"
+    await client.app.state.yamm.jobs.wait_idle()  # type: ignore[attr-defined]
+
+
+async def test_file_protection_keeps_the_output_folder(client: httpx2.AsyncClient) -> None:
+    out: Path = client.out  # type: ignore[attr-defined]
+    state = client.app.state.yamm  # type: ignore[attr-defined]
+    state.context.catalog = replace(state.context.catalog, protect_files=True)
+    assert (await client.get("/api/upscale/options")).json()["beside_source"] is False
+    ids = [i["id"] for i in (await client.get("/api/catalog/images")).json()["images"]]
+    job = await client.post("/api/upscale", json={"image_ids": ids, "scale": 2})
+    await _wait(client, job.json()["id"])
+    assert sorted(p.name for p in out.iterdir()) == ["img1_x2.png", "img2_x2.png"]
+    images = await _images(client)
+    assert sorted(images) == ["img1.jpg", "img2.jpg"]  # not switched, marked instead
+    assert [u["name"] for u in images["img1.jpg"]["upscales"]] == ["img1_x2.png"]
+    restore = await client.post("/api/catalog/images/restore-original", json={"image_ids": ids})
+    assert restore.status_code == 403
 
 
 @pytest.mark.parametrize(

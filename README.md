@@ -180,9 +180,10 @@ New model modules must be listed in `MODEL_MODULES` in `src/yamm/initdb.py`.
 ## Upscaler
 
 Calls Upscayl's Vulkan binary (`<Upscaler>` in `config/yamm.conf`; a Windows `.exe` gets
-Windows paths via `wslpath`). Results are written as `<name>_x<scale>.<format>` to
-`OutputDir` (default `var/upscaled/`); existing results are skipped, equal names from
-different folders are numbered.
+Windows paths via `wslpath`). `yamm-upscale` and files of the folder view write
+`<name>_x<scale>.<format>` to `OutputDir` (default `var/upscaled/`); existing results are
+skipped, equal names from different folders are numbered. Catalog images are upscaled
+next to their original instead (see below).
 
 ```bash
 uv run yamm-upscale bild.jpg                    # one image with the configured defaults
@@ -207,10 +208,26 @@ journalctl --user -u yamm-upscale-agent -f
 ```
 
 In the thumbnail viewer's catalog select images (☐ / Ctrl+click), pick model and factor
-in the bottom bar and click "Hochskalieren" (catalog images only, not in the folder
-view). Jobs queue up and run one image at a time; the header shows progress, the list
-per file and "Ergebnisse ansehen" opens `OutputDir` in the (read-only) folder view; add
-it to the catalog to rate or tag the results.
+in the bottom bar and click "Hochskalieren". Jobs queue up and run one image at a time;
+the header shows progress and the list per file.
+
+* The result is written **next to the original** as `<name>_x<scale><suffix>` in the
+  original's format (`bild.jpeg` → `bild_x2.jpeg`; formats Upscayl cannot write, e.g.
+  TIFF, become PNG). An existing result is skipped.
+* The **catalog image then shows the result**: path, file name and size change; tags,
+  rating, labels, texts, dates and the prompt stay. The original file stays in its
+  folder; the image remembers it (`catalog_images.original_*`). The tile shows "⤢ 2×"
+  (tooltip: original, size, model), the full-size view "Hochskaliert (2×, model) von …".
+* Upscaling again starts from the original; the previous result goes into `TrashDir`.
+* **"↶ Original wiederherstellen"** (full-size view, or the bottom bar) shows the original
+  again and moves the upscaled file (with its XMP sidecars) into `TrashDir`.
+* **Deleting** an upscaled image moves the upscaled file; the original stays with its
+  sidecars and prompt JSON unless "Original mit löschen" is ticked in the dialog.
+* The folder import skips originals of upscaled images; prompt sidecars still link by
+  the original's name. The JSON export describes the upscaled file and adds `original`
+  (path, file name, size, model, factor).
+* In a catalog with **file protection** nothing is written next to the images: results
+  go to `OutputDir` and the image is only marked ("⤢ 2×" links the result), as before.
 
 ## Frontends
 
@@ -353,7 +370,8 @@ selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--ta
 
 * **JSON** download: path, size, dates, rating, reject, color labels, tags, missing flag,
   the original Darktable path, camera data, the descriptive fields and the prompt (all
-  parts and parameters) per image.
+  parts and parameters) per image; for an upscaled image `original` with the original
+  file's path, name, size, the model and the factor.
 * **XMP sidecars** next to the images (`bild.jpg.xmp`, a background job): `xmp:Rating`
   (`-1` = rejected), `xmp:Label`, `darktable:colorlabels`, `dc:subject`,
   `lr:hierarchicalSubject`, `digiKam:TagsList`, `dc:description` (the own description,

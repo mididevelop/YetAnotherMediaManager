@@ -4,12 +4,11 @@ import re
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urljoin
 
 import pytest
 from fastapi import FastAPI
 from PIL import Image
-from playwright.sync_api import Dialog, Locator, Page, expect
+from playwright.sync_api import Locator, Page, expect
 from sqlalchemy import delete, insert, text
 
 from tests.db import run_async
@@ -203,34 +202,54 @@ def test_folder_view_browses_media_root(app: Page, media_root: Path) -> None:
     expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
 
 
-def test_upscale_selection_and_open_results(app: Page) -> None:
-    app.get_by_role("checkbox", name="beach1.png auswählen").click()
-    app.get_by_label("Faktor").select_option("2")
-    app.get_by_role("button", name="⤢ Hochskalieren").click()
+def test_upscale_switches_the_image_and_restores_it(app: Page, media_root: Path) -> None:
+    folder = media_root / "a"
+    try:
+        app.get_by_role("checkbox", name="beach1.png auswählen").click()
+        app.get_by_label("Faktor").select_option("2")
+        app.get_by_role("button", name="⤢ Hochskalieren").click()
+        expect(app.get_by_role("button", name=re.compile("1 fertig"))).to_be_visible()
 
-    queue = app.get_by_role("button", name=re.compile("1 fertig"))
-    expect(queue).to_be_visible()
+        # the tile shows the upscaled file next to the original (selection stays)
+        expect(app.get_by_role("img", name="beach1_x2.png")).to_be_visible()
+        badge = app.get_by_label("beach1_x2.png ist hochskaliert")
+        expect(badge).to_have_text("⤢ 2×")
+        expect(app.get_by_text("1 ausgewählt")).to_be_visible()
+        assert sorted(p.name for p in folder.iterdir()) == [
+            "beach1.png",
+            "beach1_x2.png",
+            "beach2.png",
+        ]
 
-    # the source is marked without reloading (selection stays) ...
-    badge = app.get_by_role("link", name="beach1.png hochskaliert öffnen")
-    expect(badge).to_have_text("⤢ 2×")
-    expect(app.get_by_text("1 ausgewählt")).to_be_visible()
-    # ... and the info bar of the lightbox links the result
-    app.get_by_role("img", name="beach1.png").click()
-    link = app.get_by_role("dialog").get_by_role("link", name="⤢ 2× beach1_x2.png")
-    expect(link).to_be_visible()
-    href = link.get_attribute("href")
-    assert href is not None
-    assert app.request.get(urljoin(app.url, href)).headers["content-type"] == "image/png"
-    app.keyboard.press("Escape")
-    expect(app.get_by_role("link", name="beach2.png hochskaliert öffnen")).to_have_count(0)
+        # the lightbox names the original and restores it
+        app.get_by_role("img", name="beach1_x2.png").click()
+        lightbox = app.get_by_role("dialog")
+        expect(lightbox).to_contain_text("Hochskaliert (2×, upscayl-standard-4x) von beach1.png")
+        app.once("dialog", lambda dialog: dialog.accept())
+        lightbox.get_by_role("button", name="↶ Original wiederherstellen").click()
+        expect(app.get_by_role("status")).to_contain_text("1 Original wiederhergestellt.")
+        app.keyboard.press("Escape")
+        expect(app.get_by_role("img", name="beach1.png")).to_be_visible()
+        expect(app.get_by_label("beach1.png ist hochskaliert")).to_have_count(0)
+        assert not (folder / "beach1_x2.png").exists()  # into the trash folder
 
-    queue.click()
-    app.get_by_role("button", name="Ergebnisse ansehen →").click()
-
-    expect(app.get_by_role("tab", name="Ordner")).to_have_attribute("aria-selected", "true")
-    expect(app.get_by_role("img", name="beach1_x2.png")).to_be_visible()
-    expect(app.get_by_text("240 × 160")).to_be_visible()  # 120 × 80 doubled
+        # deleting an upscaled image keeps its original unless asked otherwise
+        app.get_by_role("button", name="⤢ Hochskalieren").click()
+        expect(app.get_by_role("img", name="beach1_x2.png")).to_be_visible()
+        app.get_by_role("button", name="🗑 Löschen").click()
+        confirm = app.get_by_role("dialog", name="Bilder löschen")
+        original = confirm.get_by_role("checkbox", name=re.compile("Original mit löschen"))
+        expect(original).not_to_be_checked()
+        expect(confirm).to_contain_text("verschoben werden: 1 Bild.")
+        original.check()
+        expect(confirm).to_contain_text("verschoben werden: 2 Bilder.")
+        original.uncheck()
+        expect(confirm).to_contain_text("verschoben werden: 1 Bild.")
+        confirm.get_by_role("button", name="Löschen").click()
+        expect(app.get_by_role("img", name="beach1_x2.png")).to_have_count(0)
+        assert sorted(p.name for p in folder.iterdir()) == ["beach1.png", "beach2.png"]
+    finally:
+        (folder / "beach1_x2.png").unlink(missing_ok=True)  # the media folder is shared
 
 
 def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
@@ -448,20 +467,18 @@ def test_remove_and_delete_images_with_their_sidecars(
         expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
 
         # the confirmation names exactly the files that will move
-        messages: list[str] = []
-
-        def accept(dialog: Dialog) -> None:
-            messages.append(dialog.message)
-            dialog.accept()
-
-        app.once("dialog", accept)
         app.get_by_role("checkbox", name="gone.png auswählen").click()
         app.get_by_role("button", name="🗑 Löschen").click()
+        confirm = app.get_by_role("dialog", name="Bilder löschen")
+        expect(confirm).to_contain_text("1 Bild löschen?")
+        expect(confirm).to_contain_text(
+            "verschoben werden: 1 Bild, 1 Prompt-Datei (JSON) und 1 XMP-Datei."
+        )
+        expect(confirm.get_by_text("Original mit löschen")).to_have_count(0)  # not upscaled
+        confirm.get_by_role("button", name="Löschen").click()
         expect(app.get_by_role("status")).to_contain_text(
             "verschoben: 1 Bild, 1 Prompt-Datei (JSON) und 1 XMP-Datei."
         )
-        assert messages[0].startswith("1 Bild löschen?")
-        assert "verschoben werden: 1 Bild, 1 Prompt-Datei (JSON) und 1 XMP-Datei." in messages[0]
         expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
         assert sorted(p.name for p in folder.iterdir()) == ["keep.png"]
 

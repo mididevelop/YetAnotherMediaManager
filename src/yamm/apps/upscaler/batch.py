@@ -6,8 +6,8 @@ each :class:`UpscaleItem` in place so callers can report progress while it runs.
 """
 
 import time
-from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Collection, Iterable
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,8 @@ class UpscaleItem:
     status: ItemStatus = ItemStatus.PENDING
     error: str | None = None
     seconds: float | None = None
+    #: the output lies next to the source; its catalog image switches to it when done
+    switch_catalog: bool = False
 
     @property
     def input_path(self) -> Path:
@@ -93,24 +95,53 @@ def output_name(input_path: Path, command: UpscaleCommand) -> str:
     return f"{input_path.stem}_x{command.scale}.{command.output_format}"
 
 
+#: source suffixes Upscayl can write again; other sources become PNG
+SOURCE_FORMATS = {".jpg": "jpg", ".jpeg": "jpg", ".png": "png", ".webp": "webp"}
+
+
+def beside_source(input_path: Path, command: UpscaleCommand) -> UpscaleCommand:
+    """Target ``<stem>_x<scale><suffix>`` next to the source, in the source's format.
+
+    E.g. ``/pics/beach.jpeg`` at 2x becomes ``/pics/beach_x2.jpeg`` (JPEG); a TIFF
+    becomes ``beach_x2.png``.
+    """
+    fmt = SOURCE_FORMATS.get(input_path.suffix.lower())
+    suffix = input_path.suffix if fmt else ".png"
+    output = input_path.with_name(f"{input_path.stem}_x{command.scale}{suffix}")
+    return replace(command, input_path=input_path, output_path=output, output_format=fmt or "png")
+
+
 def plan_batch(
     inputs: Iterable[Path],
     settings: UpscalerSettings,
     *,
     output_dir: Path | None = None,
     overwrite: bool = False,
+    beside: Collection[Path] = (),
     **overrides: Any,
 ) -> UpscaleBatch:
     """Create the items for ``inputs``; existing outputs are skipped unless ``overwrite``.
 
     Inputs with the same name (from different folders) get numbered outputs
-    (``beach_x4.png``, ``beach_x4-2.png``) instead of overwriting each other.
+    (``beach_x4.png``, ``beach_x4-2.png``) instead of overwriting each other. Inputs in
+    ``beside`` (catalog images) are written next to their source (:func:`beside_source`)
+    and switch their catalog image to the result.
     """
     target_dir = output_dir or settings.output_dir
     template = settings.command(Path(), Path(), **overrides)
     batch = UpscaleBatch()
     taken: set[Path] = set()
     for input_path in inputs:
+        if input_path in beside:
+            command = beside_source(input_path, template)
+            if command.output_path in taken:
+                continue  # the same source twice
+            taken.add(command.output_path)
+            item = UpscaleItem(command, switch_catalog=True)
+            if command.output_path.exists() and not overwrite:
+                item.status, item.error = ItemStatus.SKIPPED, "output exists"
+            batch.items.append(item)
+            continue
         name = Path(output_name(input_path, template))
         output, n = target_dir / name, 1
         while output in taken:

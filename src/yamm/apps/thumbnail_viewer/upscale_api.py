@@ -1,6 +1,9 @@
 """Upscaling endpoints (``/api/upscale``): queue catalog images or files for Upscayl.
 
-Batches run on their own job queue, one image at a time, and survive a restart.
+Batches run on their own job queue, one image at a time, and survive a restart. Catalog
+images are upscaled next to their original (``beach_x2.jpeg``) and then point to the
+result (see :mod:`~yamm.apps.thumbnail_viewer.upscaled`); in a catalog with file
+protection, and for files of the folder view, results go to ``<Upscaler> OutputDir``.
 """
 
 import asyncio
@@ -10,7 +13,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer.deps import (
@@ -20,12 +23,14 @@ from yamm.apps.thumbnail_viewer.deps import (
 )
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.schemas import (
+    OriginalOut,
     UpscaleItemOut,
     UpscaleJobOut,
     UpscaleOptionsOut,
     UpscaleOut,
     UpscaleRequest,
 )
+from yamm.apps.thumbnail_viewer.upscaled import switch_to_upscaled
 from yamm.apps.upscaler.batch import (
     ItemStatus,
     UpscaleBatch,
@@ -56,17 +61,59 @@ def upscale_out(result: UpscaleResult) -> UpscaleOut:
     )
 
 
+def _source(image: CatalogImage) -> str:
+    return image.original_path or image.path
+
+
 async def upscales_by_image(
     session: AsyncSession, images: list[CatalogImage]
 ) -> dict[int, list[UpscaleOut]]:
-    """Return the existing upscaled versions of ``images`` by image id."""
-    found = await upscales_of(session, [i.path for i in images])
+    """Return the other upscaled versions of ``images`` by image id.
+
+    Results of the original count too; the file an image points to is not listed.
+    """
+    found = await upscales_of(session, [_source(i) for i in images])
     found = await asyncio.to_thread(existing, found)
-    return {i.id: [upscale_out(r) for r in found.get(i.path, [])] for i in images}
+    return {
+        i.id: [upscale_out(r) for r in found.get(_source(i), []) if r.output_path != i.path]
+        for i in images
+    }
 
 
-def _upscale_options(settings: UpscalerSettings) -> UpscaleOptionsOut:
+async def originals_by_image(
+    session: AsyncSession, images: list[CatalogImage]
+) -> dict[int, OriginalOut]:
+    """Return the original of each image that points to its upscaled file."""
+    switched = [i for i in images if i.original_path]
+    if not switched:
+        return {}
+    rows = await session.scalars(
+        select(UpscaleResult).where(UpscaleResult.output_path.in_({i.path for i in switched}))
+    )
+    records = {r.output_path: r for r in rows}
+    result = {}
+    for image in switched:
+        assert image.original_path is not None
+        record = records.get(image.path)
+        result[image.id] = OriginalOut(
+            path=image.original_path,
+            filename=Path(image.original_path).name,
+            width=image.original_width,
+            height=image.original_height,
+            model=record.model if record else None,
+            scale=record.scale if record else None,
+        )
+    return result
+
+
+def _upscale_options(settings: UpscalerSettings, beside: bool) -> UpscaleOptionsOut:
     """Check binary and model, or ask the upscale agent (blocking)."""
+    options = _binary_options(settings)
+    options.beside_source = beside
+    return options
+
+
+def _binary_options(settings: UpscalerSettings) -> UpscaleOptionsOut:
     if (agent := settings.agent) is not None:
         return _agent_options(settings, agent)
     defaults = settings.defaults
@@ -155,9 +202,19 @@ def _upscale_work(state: AppState, batch: UpscaleBatch) -> Work:
     """Run ``batch`` and record every finished image (marks/links in the catalog)."""
 
     async def record(item: UpscaleItem) -> None:
-        if item.status is ItemStatus.DONE:
-            async with state.session_factory() as s, s.begin():
-                await record_upscales(s, [item])
+        if item.status is not ItemStatus.DONE:
+            return
+        async with state.session_factory() as s:
+            await record_upscales(s, [item])
+            await s.commit()
+            if item.switch_catalog:
+                trash_dir = state.settings.trash_dir
+                await switch_to_upscaled(s, item.input_path, item.output_path, trash_dir)
+        if item.switch_catalog:
+            # the catalog now shows a new file: analyse it for the similar-image search
+            from yamm.apps.thumbnail_viewer.manage_api import queue_analysis
+
+            queue_analysis(state)
 
     settings = state.settings.upscaler
     return lambda: run_batch_async(
@@ -184,6 +241,7 @@ def _resume_upscale(state: AppState, job: Job) -> Work:
                 status=ItemStatus.PENDING if status_ is ItemStatus.RUNNING else status_,
                 error=stored["error"],
                 seconds=stored["seconds"],
+                switch_catalog=stored.get("switch_catalog", False),
             )
         )
     job.progress = UpscaleBatch(items)
@@ -197,28 +255,38 @@ def resumers(state: AppState) -> dict[str, Resumer]:
 
 async def _upscale_inputs(
     state: AppState, session: AsyncSession, body: UpscaleRequest
-) -> list[Path]:
-    """Resolve catalog ids and media paths to files (404/403 for unknown or foreign ones)."""
+) -> tuple[list[Path], set[Path]]:
+    """Resolve catalog ids and media paths to files (404/403 for unknown or foreign ones).
+
+    Returns the inputs and those written next to their source: catalog images (their
+    original if they show an upscaled file) unless the catalog protects its files.
+    """
     inputs: list[Path] = []
+    beside: set[Path] = set()
     if body.image_ids:
         rows = await session.execute(
-            select(CatalogImage.id, CatalogImage.path).where(CatalogImage.id.in_(body.image_ids))
+            select(
+                CatalogImage.id, func.coalesce(CatalogImage.original_path, CatalogImage.path)
+            ).where(CatalogImage.id.in_(body.image_ids))
         )
         by_id = {image_id: Path(path) for image_id, path in rows}
         if missing := sorted(set(body.image_ids) - set(by_id)):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown images: {missing}")
         inputs += [by_id[i] for i in body.image_ids]
+        if not state.catalog.protect_files:
+            beside = set(by_id.values())
     media = state.settings.media
     inputs += [allowed_path(media, raw, image=True) for raw in body.paths]
     if not inputs:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "no images given")
-    return inputs
+    return inputs, beside
 
 
 @router.get("/options")
 async def upscale_options(state: StateDep) -> UpscaleOptionsOut:
     """Return models, defaults and whether Upscayl can run at all."""
-    return await asyncio.to_thread(_upscale_options, state.settings.upscaler)
+    beside = not state.catalog.protect_files
+    return await asyncio.to_thread(_upscale_options, state.settings.upscaler, beside)
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
@@ -227,7 +295,7 @@ async def start_upscale(
 ) -> UpscaleJobOut:
     """Queue images for upscaling; jobs run one after another, one image at a time."""
     settings = state.settings.upscaler
-    inputs = await _upscale_inputs(state, session, body)
+    inputs, beside = await _upscale_inputs(state, session, body)
     overrides = {k: v for k, v in (("model", body.model), ("scale", body.scale)) if v is not None}
     if body.model is not None:
         models = await asyncio.to_thread(settings.models)
@@ -237,7 +305,9 @@ async def start_upscale(
             )
     try:
         batch = await asyncio.to_thread(
-            lambda: plan_batch(inputs, settings, overwrite=body.overwrite, **overrides)
+            lambda: plan_batch(
+                inputs, settings, overwrite=body.overwrite, beside=beside, **overrides
+            )
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc

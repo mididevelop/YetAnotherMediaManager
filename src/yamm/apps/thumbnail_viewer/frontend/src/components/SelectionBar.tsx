@@ -27,6 +27,7 @@ interface Props {
   onPasteOptions: (options: PasteOptions) => void;
   onRemove: () => void;
   onDelete: () => void;
+  onRestoreOriginal: () => void;
 }
 
 /** Bottom bar for the selected catalog images: tags, metadata and all bulk actions. */
@@ -51,9 +52,11 @@ export function SelectionBar({
   onPasteOptions,
   onRemove,
   onDelete,
+  onRestoreOriginal,
 }: Props) {
   const protectedFiles = useProtectedFiles();
   const ids = selected.map((img) => img.id);
+  const upscaled = selected.filter((img) => img.original).length;
   return (
     <TagEditor
       selected={selected}
@@ -107,6 +110,21 @@ export function SelectionBar({
             onPaste={onPaste}
             onOptions={onPasteOptions}
           />
+          {upscaled > 0 && (
+            <button
+              type="button"
+              disabled={busy || protectedFiles}
+              onClick={onRestoreOriginal}
+              title={
+                protectedFiles
+                  ? PROTECTED_HINT
+                  : "Die Originale wieder zeigen; die hochskalierten Dateien kommen in den Papierkorb-Ordner"
+              }
+              className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
+            >
+              ↶ Original{upscaled > 1 ? `e (${upscaled})` : ""} wiederherstellen
+            </button>
+          )}
           <button
             type="button"
             disabled={busy}

@@ -1,6 +1,6 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { catalogApi, catalogFileUrl, upscaleApi } from "../api";
+import { catalogApi, catalogFileUrl } from "../api";
 import { confirmDelete, describeFiles } from "../deletion";
 import { useGridKeys } from "../hooks/useGridKeys";
 import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
@@ -124,16 +124,44 @@ export function CatalogView({
   // Refresh only the upscale marks: a full reload would drop the selection.
   const imagesRef = useRef(images);
   imagesRef.current = images;
+  // Upscaling switches catalog images to the new file: name, size and marks change.
   useEffect(() => {
     const ids = imagesRef.current.map((img) => img.id);
     if (!upscaleDoneKey || !ids.length) return;
-    upscaleApi
-      .ofImages(ids)
-      .then((byId) =>
-        setImages((current) => current.map((img) => (byId[img.id] ? { ...img, upscales: byId[img.id] } : img))),
-      )
-      .catch((e: Error) => setError(e.message));
+    refreshImages(ids);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [upscaleDoneKey]);
+
+  /** Reload `ids` from the server and replace them in place (keeps the selection). */
+  function refreshImages(ids: number[]) {
+    catalogApi
+      .byId(ids)
+      .then((byId) => setImages((current) => current.map((img) => byId[img.id] ?? img)))
+      .catch((e: Error) => setError(e.message));
+  }
+
+  async function restoreOriginals(ids: number[]) {
+    const upscaled = images.filter((img) => ids.includes(img.id) && img.original);
+    if (!upscaled.length) return;
+    const question =
+      upscaled.length === 1
+        ? `Original von „${upscaled[0].filename}“ wiederherstellen?`
+        : `Originale von ${upscaled.length} Bildern wiederherstellen?`;
+    if (!window.confirm(`${question}\n\nDie hochskalierten Dateien werden in den Papierkorb-Ordner verschoben.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await catalogApi.restoreOriginal(upscaled.map((img) => img.id));
+      const failed = Object.entries(result.failed);
+      setNotice(`${result.restored} Original${result.restored === 1 ? "" : "e"} wiederhergestellt.`);
+      if (failed.length) setError(`Nicht wiederhergestellt: ${failed.map(([p, e]) => `${p}: ${e}`).join("; ")}`);
+      refreshImages(upscaled.map((img) => img.id));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   /** Change metadata of `ids` and update the loaded images in place; false on an error. */
   async function editImages(ids: number[], change: ImageEdit): Promise<boolean> {
@@ -277,8 +305,9 @@ export function CatalogView({
     setBusy(true);
     setError(null);
     try {
-      if (!(await confirmDelete(ids))) return;
-      const result = await catalogApi.deleteImages(ids);
+      const choice = await confirmDelete(ids);
+      if (!choice) return;
+      const result = await catalogApi.deleteImages(ids, choice.withOriginals);
       const failed = Object.entries(result.failed);
       const failedPaths = new Set(failed.map(([path]) => path));
       setNotice(`Gelöscht – nach ${result.trash_dir} verschoben: ${describeFiles(Object.keys(result.moved))}.`);
@@ -302,7 +331,7 @@ export function CatalogView({
     () =>
       images.map((img) => ({
         key: String(img.id),
-        src: catalogFileUrl(img.id),
+        src: catalogFileUrl(img.id, img.filename),
         title: img.path,
         details: `${img.rejected ? "⊘ abgelehnt" : "★".repeat(img.rating) || "☆"} ${formatDimensions(img.width, img.height)}${img.tags.length ? " · " + img.tags.join(", ") : ""} · 0–5 / R / F1–F5`,
         links: img.upscales.map((u) => ({
@@ -316,6 +345,7 @@ export function CatalogView({
             onSimilar={onSimilar}
             onEditFields={(image) => setFieldIds([image.id])}
             onShowPromptImages={onShowPromptImages}
+            onRestoreOriginal={(image) => void restoreOriginals([image.id])}
           />
         ),
       })),
@@ -414,6 +444,7 @@ export function CatalogView({
           onPasteOptions={changePasteOptions}
           onRemove={() => void removeSelected()}
           onDelete={() => void deleteSelected()}
+          onRestoreOriginal={() => void restoreOriginals([...selected])}
         />
       )}
       {fieldIds !== null && (
