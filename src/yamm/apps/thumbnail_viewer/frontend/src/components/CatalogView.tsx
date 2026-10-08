@@ -403,6 +403,7 @@ export function CatalogView({
               onOpen={() => setLightbox(i)}
               onTag={onTag}
               onRate={(rating) => void editImages([image.id], { rating })}
+              onReject={() => void editImages([image.id], { rejected: !image.rejected })}
               onRemoveTag={(path) => {
                 const tagId = tagIds.get(path);
                 if (tagId !== undefined) void tagging([image.id], [], [tagId]);

@@ -1,4 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { catalogThumbnailUrl } from "../api";
+import { loadValue, save } from "../storage";
 import type { CatalogImage, Tag } from "../types";
 
 interface Props {
@@ -11,15 +13,18 @@ interface Props {
   onSelectPage: () => void;
   /** Metadata controls shown next to the selection count (rating, labels, …). */
   edit?: ReactNode;
-  /** Further actions, right-aligned in the first row (upscaling, export, …). */
+  /** Frequent actions, right-aligned in the first row (compare, fields, delete, …). */
   actions?: ReactNode;
-  /** Rarely used / destructive actions, right-aligned in the second row. */
-  trailing?: ReactNode;
+  /** Rarely used actions in a row folded out with "⋯ Mehr" (upscaling, export, …). */
+  more?: ReactNode;
 }
 
+const MORE_KEY = "yamm.thumbnails.selectionMore";
+
 /**
- * Bottom bar for the current selection in two rows: selection, `edit` and `actions` on top,
- * the tag input and the tags of the selection below.
+ * Bottom bar for the current selection: selection, `edit` and `actions` on top, the tag
+ * input and the tags of the selection below, `more` folded out on demand. A single
+ * selected image is shown with its thumbnail and name.
  */
 export function TagEditor({
   selected,
@@ -31,9 +36,16 @@ export function TagEditor({
   onSelectPage,
   edit,
   actions,
-  trailing,
+  more,
 }: Props) {
   const [input, setInput] = useState("");
+  const [showMore, setShowMore] = useState(() => loadValue(MORE_KEY, false));
+  const single = selected.length === 1 ? selected[0] : null;
+
+  function toggleMore() {
+    setShowMore(!showMore);
+    save(MORE_KEY, !showMore);
+  }
   const byPath = useMemo(() => new Map(tags.map((t) => [t.path, t])), [tags]);
 
   // tag path -> number of selected images having it
@@ -62,17 +74,55 @@ export function TagEditor({
       aria-label="Auswahl"
     >
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <div className="flex items-center gap-3">
-          <span className="font-medium text-sky-200">{selected.length} ausgewählt</span>
-          <button type="button" onClick={onSelectPage} className="text-xs text-sky-400 hover:text-sky-300">
-            alle geladenen
-          </button>
-          <button type="button" onClick={onClear} className="text-xs text-neutral-400 hover:text-neutral-200">
-            Auswahl aufheben
-          </button>
+        <div className="flex min-w-0 items-center gap-3">
+          {single ? (
+            <>
+              <img
+                src={catalogThumbnailUrl(single.id, 256, single.filename)}
+                alt=""
+                className="size-10 shrink-0 rounded object-cover"
+              />
+              <span className="min-w-0">
+                <span className="block max-w-56 truncate font-medium text-sky-200" title={single.path}>
+                  {single.filename}
+                </span>
+                <span className="flex gap-3 text-xs">
+                  <button type="button" onClick={onSelectPage} className="text-sky-400 hover:text-sky-300">
+                    alle geladenen
+                  </button>
+                  <button type="button" onClick={onClear} className="text-neutral-400 hover:text-neutral-200">
+                    aufheben
+                  </button>
+                </span>
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="font-medium text-sky-200">{selected.length} ausgewählt</span>
+              <button type="button" onClick={onSelectPage} className="text-xs text-sky-400 hover:text-sky-300">
+                alle geladenen
+              </button>
+              <button type="button" onClick={onClear} className="text-xs text-neutral-400 hover:text-neutral-200">
+                aufheben
+              </button>
+            </>
+          )}
         </div>
         {edit}
-        {actions && <div className="ml-auto flex flex-wrap items-center gap-3">{actions}</div>}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {actions}
+          {more && (
+            <button
+              type="button"
+              onClick={toggleMore}
+              aria-expanded={showMore}
+              className={`rounded-md border px-2.5 py-1 text-xs ${showMore ? "border-sky-600 text-sky-100" : "border-neutral-700 text-neutral-300"} hover:bg-neutral-800`}
+              title="Hochskalieren, Export, Metadaten kopieren/einfügen, aus dem Katalog entfernen"
+            >
+              ⋯ Mehr {showMore ? "▴" : "▾"}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -82,7 +132,7 @@ export function TagEditor({
             onChange={(e) => setInput(e.target.value)}
             list="yamm-tag-paths"
             placeholder="Tag vergeben, z. B. Urlaub|2025"
-            className="w-72 max-w-[60vw] rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 outline-none focus:border-sky-500"
+            className="w-72 max-w-[55vw] rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 outline-none focus:border-sky-500"
             aria-label="Tag hinzufügen"
           />
           <datalist id="yamm-tag-paths">
@@ -124,8 +174,11 @@ export function TagEditor({
             </span>
           );
         })}
-        {trailing && <div className="ml-auto flex items-center gap-2">{trailing}</div>}
       </div>
+
+      {more && showMore && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-neutral-800 pt-2">{more}</div>
+      )}
     </div>
   );
 }

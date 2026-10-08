@@ -30,7 +30,7 @@ interface Props {
   onRestoreOriginal: () => void;
 }
 
-/** Bottom bar for the selected catalog images: tags, metadata and all bulk actions. */
+/** Bottom bar for the selected catalog images: reject, rating, labels, tags and the bulk actions. */
 export function SelectionBar({
   selected,
   tags,
@@ -69,15 +69,17 @@ export function SelectionBar({
       edit={<MetaControls selected={selected} busy={busy} onEdit={onEdit} />}
       actions={
         <>
-          <button
-            type="button"
-            disabled={selected.length < 2 || selected.length > 4}
-            onClick={onCompare}
-            title="2 bis 4 ausgewählte Bilder nebeneinander vergleichen"
-            className="rounded-md border border-amber-800 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-900/40 disabled:border-neutral-800 disabled:text-neutral-600"
-          >
-            ⧉ Vergleichen
-          </button>
+          {selected.length > 1 && (
+            <button
+              type="button"
+              disabled={selected.length < 2 || selected.length > 4}
+              onClick={onCompare}
+              title="2 bis 4 ausgewählte Bilder nebeneinander vergleichen"
+              className="rounded-md border border-amber-800 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-900/40 disabled:border-neutral-800 disabled:text-neutral-600"
+            >
+              ⧉ Vergleichen
+            </button>
+          )}
           {selected.length === 1 && (
             <button
               type="button"
@@ -87,12 +89,6 @@ export function SelectionBar({
               ≈ Ähnliche
             </button>
           )}
-          <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />
-          <ExportMenu target={{ image_ids: ids }} scope={`${ids.length} ausgewählte Bilder`} compact dropUp />
-        </>
-      }
-      trailing={
-        <>
           <button
             type="button"
             onClick={onEditFields}
@@ -101,6 +97,21 @@ export function SelectionBar({
           >
             ✎ Felder
           </button>
+          <button
+            type="button"
+            disabled={busy || protectedFiles}
+            onClick={onDelete}
+            title={protectedFiles ? PROTECTED_HINT : "Dateien samt JSON/XMP in den Papierkorb-Ordner verschieben"}
+            className="rounded-md border border-red-800 px-2.5 py-1 text-xs text-red-200 hover:bg-red-900/50 disabled:opacity-50"
+          >
+            🗑 Löschen
+          </button>
+        </>
+      }
+      more={
+        <>
+          <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />
+          <ExportMenu target={{ image_ids: ids }} scope={`${ids.length} ausgewählte Bilder`} compact dropUp />
           <CopyPasteControls
             canCopy={selected.length === 1}
             copied={copied}
@@ -130,18 +141,9 @@ export function SelectionBar({
             disabled={busy}
             onClick={onRemove}
             title="Aus dem Katalog entfernen, Dateien bleiben"
-            className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+            className="ml-auto rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
           >
-            Entfernen
-          </button>
-          <button
-            type="button"
-            disabled={busy || protectedFiles}
-            onClick={onDelete}
-            title={protectedFiles ? PROTECTED_HINT : "Dateien samt JSON/XMP in den Papierkorb-Ordner verschieben"}
-            className="rounded-md border border-red-800 px-2.5 py-1 text-xs text-red-200 hover:bg-red-900/50 disabled:opacity-50"
-          >
-            🗑 Löschen
+            Aus Katalog entfernen
           </button>
         </>
       }

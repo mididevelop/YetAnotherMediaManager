@@ -14,6 +14,10 @@ All notable changes to YAMM. The format follows
   missing, date, camera, lens and prompt filters fold out under "Filter ▾" and show as
   removable chips while folded.
 - Tag combination (AND/OR, sub-tags) moved next to the tag list in the sidebar.
+- Selection bar: reject sits right before the rating, a single image shows its thumbnail
+  and name, compare/similar/fields/delete stay in front, upscaling, export, copy/paste
+  and removing from the catalog fold out under "⋯ Mehr".
+- Tiles: reject toggle (⊘) next to the stars.
 
 ## [0.1.0] – 2026-10-08
 

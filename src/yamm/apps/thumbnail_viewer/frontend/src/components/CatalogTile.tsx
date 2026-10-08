@@ -18,6 +18,8 @@ interface Props {
   onTag: (path: string) => void;
   onRemoveTag: (path: string) => void;
   onRate: (rating: number) => void;
+  /** Toggle the reject flag. */
+  onReject: () => void;
 }
 
 const rateTitle = (n: number, active: boolean) => (active ? "Bewertung entfernen" : `${n} Sterne vergeben`);
@@ -43,6 +45,7 @@ export function CatalogTile({
   onTag,
   onRemoveTag,
   onRate,
+  onReject,
 }: Props) {
   return (
     <figure
@@ -124,11 +127,19 @@ export function CatalogTile({
       <figcaption className="flex flex-col gap-1 p-2 text-xs">
         <div className="flex items-center gap-2">
           <Stars value={image.rating} onChange={onRate} title={rateTitle} className="-ml-0.5 [&_button]:text-sm" />
-          {image.rejected && <span className="text-red-400" title="abgelehnt">⊘</span>}
+          <button
+            type="button"
+            onClick={onReject}
+            aria-pressed={image.rejected}
+            title={image.rejected ? "Ablehnung aufheben (R)" : "Ablehnen (R)"}
+            className={`text-sm leading-none ${image.rejected ? "text-red-400 hover:text-red-300" : "text-neutral-600 opacity-0 group-hover:opacity-100 hover:text-red-400 focus-visible:opacity-100 pointer-coarse:opacity-100"}`}
+          >
+            ⊘
+          </button>
           {image.color_labels.map((c) => (
             <span key={c} className={`size-2.5 rounded-full ${COLOR_LABELS[c]?.className ?? ""}`} />
           ))}
-          <span className="ml-auto text-neutral-500">{formatDimensions(image.width, image.height)}</span>
+          <span className="ml-auto truncate whitespace-nowrap text-neutral-500">{formatDimensions(image.width, image.height)}</span>
         </div>
         <div className="flex justify-between gap-2 text-neutral-500">
           <span className="truncate" title={image.filename}>
