@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { CatalogFolder, DuplicateScope, Filters, Tag } from "../types";
+import { TagMatch } from "./TagMatch";
 
 interface Props {
   folders: CatalogFolder[];
@@ -12,9 +13,6 @@ const shortFolder = (path: string) => {
   const parts = path.split("/").filter(Boolean);
   return parts.length > 3 ? `…/${parts.slice(-3).join("/")}` : path;
 };
-
-const toggle = (active: boolean) =>
-  `rounded-md border px-2 py-0.5 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
 
 /** Folder and tags of the duplicate scan's filter (the filter bar sets the rest). */
 export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
@@ -69,14 +67,7 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
 
       <div className="flex items-center gap-2 border-t border-neutral-800 px-3 pt-3 pb-1">
         <h2 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">Tags</h2>
-        <span className="ml-auto flex gap-1" role="group" aria-label="Tag-Verknüpfung">
-          <button type="button" className={toggle(filters.match === "all")} onClick={() => patch({ match: "all" })}>
-            UND
-          </button>
-          <button type="button" className={toggle(filters.match === "any")} onClick={() => patch({ match: "any" })}>
-            ODER
-          </button>
-        </span>
+        <TagMatch filters={filters} onChange={patch} />
       </div>
       <div className="px-3 pb-2">
         <input

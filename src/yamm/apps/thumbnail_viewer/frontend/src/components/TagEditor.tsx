@@ -57,7 +57,7 @@ export function TagEditor({
 
   return (
     <div
-      className="sticky bottom-0 z-20 -mx-6 mt-4 space-y-2 border-t border-sky-900 bg-neutral-900/95 px-6 py-3 text-sm backdrop-blur"
+      className="sticky bottom-0 z-20 -mx-3 mt-4 space-y-2 border-t border-sky-900 bg-neutral-900/95 px-3 py-3 sm:-mx-6 sm:px-6 text-sm backdrop-blur"
       role="region"
       aria-label="Auswahl"
     >

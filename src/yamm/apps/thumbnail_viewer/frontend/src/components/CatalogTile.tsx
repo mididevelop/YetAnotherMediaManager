@@ -60,8 +60,8 @@ export function CatalogTile({
         type="button"
         onClick={(e) => (e.ctrlKey || e.metaKey || e.shiftKey ? onSelect(e) : onOpen())}
         title={`${image.path}\nKlick: Vollbild · Strg/Shift+Klick: auswählen`}
-        className="flex items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
-        style={{ height: size }}
+        className="relative flex aspect-square w-full items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
+        style={{ maxHeight: size }} // square while the column is narrower than the tile size
       >
         {image.missing ? (
           <span className="flex flex-col items-center gap-1 px-3 text-center text-xs text-red-300" title={image.source_path}>
@@ -76,6 +76,14 @@ export function CatalogTile({
             loading="lazy"
             className="max-h-full max-w-full object-contain"
           />
+        )}
+        {image.distance != null && (
+          <span
+            className="absolute right-2 bottom-2 rounded-md bg-emerald-800/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            title={`Kosinus-Abstand ${image.distance.toFixed(4)}`}
+          >
+            ≈ {Math.round((1 - image.distance) * 100)} %
+          </span>
         )}
       </button>
       {image.original ? (
@@ -98,17 +106,8 @@ export function CatalogTile({
           ⤢ {image.upscales[0].scale}×{image.upscales.length > 1 ? ` +${image.upscales.length - 1}` : ""}
         </a>
       )}
-      {image.distance != null && (
-        <span
-          className="absolute right-2 rounded-md bg-emerald-800/90 px-1.5 py-0.5 text-xs font-medium text-white"
-          style={{ top: size - 30 }} // bottom edge of the image area
-          title={`Kosinus-Abstand ${image.distance.toFixed(4)}`}
-        >
-          ≈ {Math.round((1 - image.distance) * 100)} %
-        </span>
-      )}
       <label
-        className={`absolute top-2 left-2 flex cursor-pointer items-center rounded-md bg-black/70 p-1.5 ${selected ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}
+        className={`absolute top-2 left-2 flex cursor-pointer items-center rounded-md bg-black/70 p-1.5 ${selected ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}
         onClick={(e) => {
           e.preventDefault();
           onSelect(e);

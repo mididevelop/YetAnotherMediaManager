@@ -8,6 +8,7 @@ import {
   type FileInfo,
 } from "@yamm/ui";
 import { useEffect, useState } from "react";
+import { gridColumns } from "../grid";
 import type { CatalogJob } from "../types";
 import { FolderImport } from "./ImportControls";
 
@@ -64,7 +65,7 @@ export function FolderView({ folder, tileSize, onImported }: Props) {
       {!images && !error && <p className="py-16 text-center text-neutral-500">lädt …</p>}
       {images?.length === 0 && <p className="py-16 text-center text-neutral-500">Keine Bilder in diesem Ordner.</p>}
       {images && images.length > 0 && (
-        <ul className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tileSize}px, 1fr))` }}>
+        <ul className="grid gap-3" style={{ gridTemplateColumns: gridColumns(tileSize) }}>
           {images.map((file, i) => (
             <li key={file.path}>
               <button
@@ -74,8 +75,8 @@ export function FolderView({ folder, tileSize, onImported }: Props) {
                 title={file.path}
               >
                 <span
-                  className="flex items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
-                  style={{ height: tileSize }}
+                  className="flex aspect-square w-full items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
+                  style={{ maxHeight: tileSize }}
                 >
                   <img
                     src={thumbnailUrl(file.path, tileSize <= 256 ? 256 : 512)}

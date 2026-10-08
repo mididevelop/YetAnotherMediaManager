@@ -1,4 +1,4 @@
-import { DirectoryPicker, SidebarLayout } from "@yamm/ui";
+import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { catalogApi, catalogsApi, MISSING_LIST_URL, upscaleApi, versionApi } from "./api";
 import { ActiveCatalog } from "./catalog";
@@ -84,6 +84,9 @@ export default function App() {
   const [duplicateScope, setDuplicateScope] = useState<DuplicateScope>(loadScope);
   const [catalogs, setCatalogs] = useState<CatalogsState | null>(null);
   const [version, setVersion] = useState<string | null>(null);
+  // narrow screens: the sidebar is a drawer
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
 
   useEffect(() => {
     versionApi
@@ -225,6 +228,7 @@ export default function App() {
 
   function changeMode(next: Mode) {
     setMode(next);
+    setMenuOpen(false);
     save("yamm.thumbnails.mode", next);
   }
 
@@ -322,6 +326,7 @@ export default function App() {
           filters={filters}
           recentFilters={recentFilters}
           onApplyFilters={(saved) => updateFilters(restore(saved))}
+          onFiltersChange={updateFilters}
         />
       ) : (
         <DirectoryPicker
@@ -337,9 +342,10 @@ export default function App() {
 
   return (
     <ActiveCatalog.Provider value={catalogs?.active ?? null}>
-      <SidebarLayout sidebar={sidebar}>
-        <header className="sticky top-0 z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-6 py-4 backdrop-blur">
-          <div className="flex items-center gap-4">
+      <SidebarLayout sidebar={sidebar} open={menuOpen} onClose={closeMenu}>
+        <header className="z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-3 py-3 backdrop-blur sm:px-6 sm:py-4 md:sticky md:top-0">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <SidebarToggle open={menuOpen} onToggle={() => setMenuOpen(!menuOpen)} />
             <h1 className="flex items-baseline gap-2 text-xl font-semibold">
               YAMM
               {version && (
@@ -376,39 +382,41 @@ export default function App() {
                 )}
               </span>
             )}
-            <label className="ml-auto flex items-center gap-2 text-sm text-neutral-400">
-              Größe
-              <input
-                type="range"
-                min={120}
-                max={400}
-                step={20}
-                value={tileSize}
-                onChange={(e) => {
-                  setTileSize(Number(e.target.value));
-                  save("yamm.thumbnails.size", Number(e.target.value));
-                }}
-                className="w-28 accent-sky-500"
-              />
-            </label>
-            <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
-            <BackupButton />
-            {mode === "catalog" && (
-              <MaintenanceButton refreshKey={maintenanceKey} onChanged={onMaintenanceChanged} />
-            )}
-            {mode === "catalog" && (
-              <button
-                type="button"
-                onClick={() =>
-                  scanDuplicates(filters)
-                }
-                className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
-                title="Duplikat-Scan mit dem aktuellen Filter vorbereiten"
-              >
-                ⧉ Duplikate prüfen
-              </button>
-            )}
-            {mode === "catalog" && <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" />}
+            <div className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
+              <label className="hidden items-center gap-2 text-sm text-neutral-400 sm:flex" title="Kachelgröße">
+                <span className="hidden 2xl:inline">Größe</span>
+                <input
+                  type="range"
+                  min={120}
+                  max={400}
+                  step={20}
+                  value={tileSize}
+                  onChange={(e) => {
+                    setTileSize(Number(e.target.value));
+                    save("yamm.thumbnails.size", Number(e.target.value));
+                  }}
+                  className="w-20 accent-sky-500 2xl:w-28"
+                />
+              </label>
+              <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
+              <BackupButton />
+              {mode === "catalog" && (
+                <MaintenanceButton refreshKey={maintenanceKey} onChanged={onMaintenanceChanged} />
+              )}
+              {mode === "catalog" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    scanDuplicates(filters)
+                  }
+                  className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
+                  title="Duplikat-Scan mit dem aktuellen Filter vorbereiten"
+                >
+                  ⧉ Duplikate prüfen
+                </button>
+              )}
+              {mode === "catalog" && <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" />}
+            </div>
           </div>
           {mode === "catalog" && stats && stats.unreachable.length > 0 && (
             <div
@@ -461,7 +469,7 @@ export default function App() {
           {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
         </header>
 
-        <main className="px-6 py-5">
+        <main className="px-3 py-4 sm:px-6 sm:py-5">
           {mode === "catalog" ? (
             <CatalogView
               filters={filters}

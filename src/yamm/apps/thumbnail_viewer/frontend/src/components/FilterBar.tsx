@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Cameras, Filters, MissingMode, PromptPresence, RatingOp, SortOrder } from "../types";
 import { cameraName } from "../camera";
+import { loadValue, save } from "../storage";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
 
@@ -79,33 +80,90 @@ function SearchInput({ value, onChange, placeholder, label, title, className = "
   );
 }
 
-const toggleButton = (active: boolean) =>
-  `rounded-md border px-2 py-1 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
+const MORE_KEY = "yamm.thumbnails.moreFilters";
+
+/** `YYYY-MM-DD` as a German date. */
+const germanDate = (value: string) => value.split("-").reverse().join(".");
+
+interface Chip {
+  key: string;
+  label: string;
+  title?: string;
+  clear: Partial<Filters>;
+}
+
+/** The filters behind "Filter ▾" that differ from the default, as removable chips. */
+function moreChips(filters: Filters): Chip[] {
+  const chips: Chip[] = [];
+  const reject = rejectMode(filters);
+  if (reject !== "hide") {
+    chips.push({
+      key: "rejected",
+      label: REJECT_MODES.find((m) => m.value === reject)!.label,
+      clear: { rejected: false, rejectedOnly: false },
+    });
+  }
+  if (filters.missing !== "hide") {
+    chips.push({
+      key: "missing",
+      label: MISSING.find((m) => m.value === filters.missing)!.label,
+      clear: { missing: "hide" },
+    });
+  }
+  if (filters.takenFrom || filters.takenTo) {
+    const from = filters.takenFrom ? germanDate(filters.takenFrom) : "…";
+    const to = filters.takenTo ? germanDate(filters.takenTo) : "…";
+    chips.push({ key: "date", label: `📅 ${from} – ${to}`, clear: { takenFrom: "", takenTo: "" } });
+  }
+  if (filters.camera) chips.push({ key: "camera", label: `📷 ${filters.camera}`, clear: { camera: null } });
+  if (filters.lens) chips.push({ key: "lens", label: `◎ ${filters.lens}`, clear: { lens: null } });
+  if (filters.prompt.trim()) {
+    chips.push({ key: "prompt", label: `Prompt enthält „${filters.prompt.trim()}“`, clear: { prompt: "" } });
+  }
+  if (filters.hasPrompt !== "any") {
+    chips.push({
+      key: "hasPrompt",
+      label: PRESENCE.find((m) => m.value === filters.hasPrompt)!.label,
+      clear: { hasPrompt: "any" },
+    });
+  }
+  return chips;
+}
+
+const selectClass = (changed: boolean, extra = "") =>
+  `rounded-md border bg-neutral-950 px-2 py-1 text-xs ${changed ? "border-sky-600" : "border-neutral-700"} ${extra}`;
 
 export function FilterBar({ filters, onChange, onReset, cameras = null }: Props) {
+  const [more, setMore] = useState(() => loadValue(MORE_KEY, false));
+  const chips = moreChips(filters);
   const active =
     filters.tags.length > 0 ||
     filters.minRating > 0 ||
     filters.ratingOp !== "ge" ||
     filters.colors.length > 0 ||
-    filters.rejected ||
-    filters.rejectedOnly ||
     filters.filename.trim() !== "" ||
-    filters.camera !== null ||
-    filters.lens !== null ||
     filters.folder ||
-    filters.missing !== "hide" ||
-    filters.prompt.trim() !== "" ||
     filters.promptHash !== null ||
-    filters.hasPrompt !== "any" ||
     filters.paths.length > 0 ||
-    filters.takenFrom !== "" ||
-    filters.takenTo !== "" ||
-    filters.similarTo !== null;
+    filters.similarTo !== null ||
+    chips.length > 0;
+
+  function toggleMore() {
+    setMore(!more);
+    save(MORE_KEY, !more);
+  }
+
+  const showChips =
+    filters.tags.length > 0 ||
+    filters.folder ||
+    filters.promptHash ||
+    filters.paths.length > 0 ||
+    filters.similarTo ||
+    (!more && chips.length > 0);
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
         <span className="flex items-center gap-1 text-neutral-400" role="group" aria-label="Bewertung">
           <select
             value={filters.ratingOp}
@@ -159,151 +217,156 @@ export function FilterBar({ filters, onChange, onReset, cameras = null }: Props)
           )}
         </span>
 
-        <span className="flex gap-1" role="group" aria-label="Tag-Verknüpfung">
-          <button type="button" className={toggleButton(filters.match === "all")} onClick={() => onChange({ match: "all" })}>
-            alle Tags (UND)
-          </button>
-          <button type="button" className={toggleButton(filters.match === "any")} onClick={() => onChange({ match: "any" })}>
-            ein Tag (ODER)
-          </button>
-        </span>
-        <button
-          type="button"
-          className={toggleButton(filters.children)}
-          aria-pressed={filters.children}
-          onClick={() => onChange({ children: !filters.children })}
-          title="Ein Eltern-Tag findet auch Bilder mit Unter-Tags"
-        >
-          inkl. Unter-Tags
-        </button>
-        <select
-          value={rejectMode(filters)}
-          onChange={(e) => {
-            const mode = e.target.value as RejectMode;
-            onChange({ rejected: mode !== "hide", rejectedOnly: mode === "only" });
-          }}
-          aria-label="Abgelehnte Bilder"
-          className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${rejectMode(filters) === "hide" ? "border-neutral-700" : "border-sky-600"}`}
-        >
-          {REJECT_MODES.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={filters.missing}
-          onChange={(e) => onChange({ missing: e.target.value as MissingMode })}
-          className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.missing === "hide" ? "border-neutral-700" : "border-red-700 text-red-200"}`}
-          aria-label="Fehlende Dateien"
-          title="Bilder, deren Datei bei der letzten Prüfung nicht gefunden wurde"
-        >
-          {MISSING.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-
-        <span className="flex items-center gap-1 text-xs text-neutral-400" role="group" aria-label="Datum">
-          <input
-            type="date"
-            value={filters.takenFrom}
-            max={filters.takenTo || undefined}
-            onChange={(e) => onChange({ takenFrom: e.target.value })}
-            aria-label="Datum von"
-            className={`rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs [color-scheme:dark] ${filters.takenFrom ? "border-sky-600" : "border-neutral-700"}`}
-          />
-          –
-          <input
-            type="date"
-            value={filters.takenTo}
-            min={filters.takenFrom || undefined}
-            onChange={(e) => onChange({ takenTo: e.target.value })}
-            aria-label="Datum bis"
-            className={`rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs [color-scheme:dark] ${filters.takenTo ? "border-sky-600" : "border-neutral-700"}`}
-          />
-        </span>
-
         <SearchInput
           value={filters.filename}
           onChange={(filename) => onChange({ filename })}
           placeholder="Name oder Text enthält …"
           label="Name oder Text enthält"
           title="Dateiname, Titel, Beschreibung, Urheber, Herausgeber, Rechte oder Notizen"
-          className="w-36"
+          className="w-full sm:w-44"
         />
-        {cameras && cameras.cameras.length > 0 && (
-          <select
-            value={filters.camera ?? ""}
-            onChange={(e) => onChange({ camera: e.target.value || null })}
-            aria-label="Kamera"
-            className={`max-w-44 rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.camera ? "border-sky-600" : "border-neutral-700"}`}
-          >
-            <option value="">alle Kameras</option>
-            {cameras.cameras.map((c) => (
-              <option key={c.name} value={c.name}>
-                {cameraName({ camera_maker: c.maker, camera_model: c.name })} ({c.images})
-              </option>
-            ))}
-          </select>
-        )}
-        {cameras && cameras.lenses.length > 0 && (
-          <select
-            value={filters.lens ?? ""}
-            onChange={(e) => onChange({ lens: e.target.value || null })}
-            aria-label="Objektiv"
-            className={`max-w-44 rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.lens ? "border-sky-600" : "border-neutral-700"}`}
-          >
-            <option value="">alle Objektive</option>
-            {cameras.lenses.map((l) => (
-              <option key={l.name} value={l.name}>
-                {l.name} ({l.images})
-              </option>
-            ))}
-          </select>
-        )}
-        <SearchInput
-          value={filters.prompt}
-          onChange={(prompt) => onChange({ prompt })}
-          placeholder="Prompt enthält …"
-          label="Prompt enthält"
-          title='Volltextsuche in den Prompts: Wörter, "Phrase", or, -ausschließen'
-        />
-        <select
-          value={filters.hasPrompt}
-          onChange={(e) => onChange({ hasPrompt: e.target.value as PromptPresence })}
-          className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.hasPrompt === "any" ? "border-neutral-700" : "border-sky-600"}`}
-          aria-label="Prompt vorhanden"
-        >
-          {PRESENCE.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
 
-        <select
-          value={filters.order}
-          onChange={(e) => onChange({ order: e.target.value as SortOrder })}
-          className="ml-auto rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
-          aria-label="Sortierung"
+        <button
+          type="button"
+          onClick={toggleMore}
+          aria-expanded={more}
+          className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${more || chips.length ? "border-sky-600 text-sky-100" : "border-neutral-700 text-neutral-300"} hover:bg-neutral-800`}
+          title="Abgelehnte, fehlende, Datum, Kamera, Objektiv und Prompt"
         >
-          {ORDERS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        {active && (
-          <button type="button" onClick={onReset} className="text-xs text-sky-400 hover:text-sky-300">
-            Filter zurücksetzen
-          </button>
-        )}
+          Filter
+          {chips.length > 0 && (
+            <span className="rounded-full bg-sky-600 px-1.5 text-[10px] leading-4 text-white">{chips.length}</span>
+          )}
+          <span aria-hidden="true">{more ? "▴" : "▾"}</span>
+        </button>
+
+        <span className="ml-auto flex items-center gap-3">
+          {active && (
+            <button type="button" onClick={onReset} className="text-xs text-sky-400 hover:text-sky-300">
+              zurücksetzen
+            </button>
+          )}
+          <select
+            value={filters.order}
+            onChange={(e) => onChange({ order: e.target.value as SortOrder })}
+            className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+            aria-label="Sortierung"
+          >
+            {ORDERS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </span>
       </div>
 
-      {(filters.tags.length > 0 || filters.folder || filters.promptHash || filters.paths.length > 0 || filters.similarTo) && (
+      {more && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-neutral-800 bg-neutral-900/60 p-2 text-sm">
+          <select
+            value={rejectMode(filters)}
+            onChange={(e) => {
+              const mode = e.target.value as RejectMode;
+              onChange({ rejected: mode !== "hide", rejectedOnly: mode === "only" });
+            }}
+            aria-label="Abgelehnte Bilder"
+            className={selectClass(rejectMode(filters) !== "hide")}
+          >
+            {REJECT_MODES.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filters.missing}
+            onChange={(e) => onChange({ missing: e.target.value as MissingMode })}
+            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.missing === "hide" ? "border-neutral-700" : "border-red-700 text-red-200"}`}
+            aria-label="Fehlende Dateien"
+            title="Bilder, deren Datei bei der letzten Prüfung nicht gefunden wurde"
+          >
+            {MISSING.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+
+          <span className="flex items-center gap-1 text-xs text-neutral-400" role="group" aria-label="Datum">
+            <input
+              type="date"
+              value={filters.takenFrom}
+              max={filters.takenTo || undefined}
+              onChange={(e) => onChange({ takenFrom: e.target.value })}
+              aria-label="Datum von"
+              className={`rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs [color-scheme:dark] ${filters.takenFrom ? "border-sky-600" : "border-neutral-700"}`}
+            />
+            –
+            <input
+              type="date"
+              value={filters.takenTo}
+              min={filters.takenFrom || undefined}
+              onChange={(e) => onChange({ takenTo: e.target.value })}
+              aria-label="Datum bis"
+              className={`rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs [color-scheme:dark] ${filters.takenTo ? "border-sky-600" : "border-neutral-700"}`}
+            />
+          </span>
+
+          {cameras && cameras.cameras.length > 0 && (
+            <select
+              value={filters.camera ?? ""}
+              onChange={(e) => onChange({ camera: e.target.value || null })}
+              aria-label="Kamera"
+              className={selectClass(filters.camera !== null, "max-w-44")}
+            >
+              <option value="">alle Kameras</option>
+              {cameras.cameras.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {cameraName({ camera_maker: c.maker, camera_model: c.name })} ({c.images})
+                </option>
+              ))}
+            </select>
+          )}
+          {cameras && cameras.lenses.length > 0 && (
+            <select
+              value={filters.lens ?? ""}
+              onChange={(e) => onChange({ lens: e.target.value || null })}
+              aria-label="Objektiv"
+              className={selectClass(filters.lens !== null, "max-w-44")}
+            >
+              <option value="">alle Objektive</option>
+              {cameras.lenses.map((l) => (
+                <option key={l.name} value={l.name}>
+                  {l.name} ({l.images})
+                </option>
+              ))}
+            </select>
+          )}
+
+          <SearchInput
+            value={filters.prompt}
+            onChange={(prompt) => onChange({ prompt })}
+            placeholder="Prompt enthält …"
+            label="Prompt enthält"
+            title='Volltextsuche in den Prompts: Wörter, "Phrase", or, -ausschließen'
+          />
+          <select
+            value={filters.hasPrompt}
+            onChange={(e) => onChange({ hasPrompt: e.target.value as PromptPresence })}
+            className={selectClass(filters.hasPrompt !== "any")}
+            aria-label="Prompt vorhanden"
+          >
+            {PRESENCE.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {showChips && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {filters.similarTo && (
             <>
@@ -362,6 +425,18 @@ export function FilterBar({ filters, onChange, onReset, cameras = null }: Props)
               📁 {filters.folder.split("/").pop()} ✕
             </button>
           )}
+          {!more &&
+            chips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => onChange(chip.clear)}
+                className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-200 hover:bg-neutral-700"
+                title="Filter entfernen"
+              >
+                {chip.label} ✕
+              </button>
+            ))}
           {filters.tags.map((tag, i) => (
             <span key={tag} className="flex items-center gap-1.5">
               {i > 0 && <span className="text-neutral-500">{filters.match === "all" ? "UND" : "ODER"}</span>}

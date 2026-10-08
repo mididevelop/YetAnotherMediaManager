@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Narrow screens (phone, tablet): the sidebar opens as a drawer (☰), header and filters
+  wrap, the grid keeps two columns and tile checkboxes stay visible on touch screens.
+- Filter bar: rating, colors, name search and sort order stay in front; rejected,
+  missing, date, camera, lens and prompt filters fold out under "Filter ▾" and show as
+  removable chips while folded.
+- Tag combination (AND/OR, sub-tags) moved next to the tag list in the sidebar.
+
 ## [0.1.0] – 2026-10-08
 
 First tagged version: the thumbnail viewer replaces Darktable as the image catalog.

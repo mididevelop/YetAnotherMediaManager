@@ -1,6 +1,7 @@
 import type { CatalogFolder, CatalogJob, Filters, Tag } from "../types";
 import { CollectionsPanel } from "./CollectionsPanel";
 import { DarktableImport } from "./ImportControls";
+import { TagMatch } from "./TagMatch";
 import { TagTree } from "./TagTree";
 
 interface Props {
@@ -19,6 +20,8 @@ interface Props {
   filters: Filters;
   recentFilters: Partial<Filters>[];
   onApplyFilters: (filters: Partial<Filters>) => void;
+  /** Change the tag combination (UND/ODER, sub-tags). */
+  onFiltersChange: (patch: Partial<Filters>) => void;
 }
 
 const shortFolder = (folder: string) => folder.split("/").filter(Boolean).slice(-2).join("/");
@@ -38,6 +41,7 @@ export function CatalogSidebar({
   filters,
   recentFilters,
   onApplyFilters,
+  onFiltersChange,
 }: Props) {
   const total = folders.reduce((sum, f) => sum + f.images, 0);
   return (
@@ -61,7 +65,10 @@ export function CatalogSidebar({
           ))}
         </ul>
       </section>
-      <h3 className="px-4 pt-3 pb-2 text-xs font-semibold tracking-wider text-neutral-500 uppercase">Tags</h3>
+      <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+        <h3 className="text-xs font-semibold tracking-wider text-neutral-500 uppercase">Tags</h3>
+        <TagMatch filters={filters} onChange={onFiltersChange} />
+      </div>
       <TagTree
         tags={tags}
         selected={selectedTags}

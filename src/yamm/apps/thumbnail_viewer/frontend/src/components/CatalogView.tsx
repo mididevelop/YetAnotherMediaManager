@@ -2,6 +2,7 @@ import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { catalogApi, catalogFileUrl } from "../api";
 import { confirmDelete, describeFiles } from "../deletion";
+import { gridColumns } from "../grid";
 import { useGridKeys } from "../hooks/useGridKeys";
 import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
 import { editForKey, isTyping } from "../keys";
@@ -359,7 +360,7 @@ export function CatalogView({
         {total !== null && images.length < total && ` · ${images.length} geladen`}
         {images.length > 0 && selected.size === 0 && (
           <span
-            className="text-neutral-600"
+            className="hidden text-neutral-600 md:inline"
             title={
               "Pfeiltasten: Cursor (Shift: Auswahl erweitern) · Leertaste: auswählen · Strg+A: alle\n" +
               "Enter: Vollbild · Esc: Auswahl aufheben · 0–5 / R / F1–F5: Auswahl oder Bild unter dem Cursor"
@@ -389,7 +390,7 @@ export function CatalogView({
           {similar ? "Keine ähnlichen Bilder – Schwelle in der Filterleiste lockern." : "Keine Bilder für diese Filter."}
         </p>
       )}
-      <ul ref={gridRef} className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tileSize}px, 1fr))` }}>
+      <ul ref={gridRef} className="grid gap-3" style={{ gridTemplateColumns: gridColumns(tileSize) }}>
         {images.map((image, i) => (
           <li key={image.id}>
             <CatalogTile
