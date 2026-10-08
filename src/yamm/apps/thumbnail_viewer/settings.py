@@ -39,6 +39,9 @@ class ThumbnailViewerSettings:
     pregen_sizes: tuple[int, ...] = (256,)
     #: threads of the maintenance job (``None``: half of the CPUs)
     maintenance_workers: int | None = None
+    #: login asked for every request (HTTP Basic); ``None``: no password (local use)
+    user: str = "yamm"
+    password: str | None = None
     #: analyse new catalog images for the similar-image search after each check job
     #: (needs the ``ml`` extra; on only when built from the config)
     auto_analyse: bool = False
@@ -61,8 +64,9 @@ class ThumbnailViewerSettings:
         Reads ``<Database>`` (the catalog in use), ``<Darktable>``, ``<Upscaler>``, ``<Backup>``
         and ``<Duplicates> AutoAnalyse`` (default on);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
-        ``MaintenanceWorkers``, ``TrashDir`` (default: the old ``<DuplicateViewer>
-        TrashDir``) and optionally its own ``Root``.
+        ``MaintenanceWorkers``, ``User`` and ``Password`` (login, see
+        :mod:`~yamm.apps.thumbnail_viewer.auth`), ``TrashDir`` (default: the old
+        ``<DuplicateViewer> TrashDir``) and optionally its own ``Root``.
         """
         defaults = cls()
         section: dict[str, Any] = config.get("ThumbnailViewer", {})
@@ -92,5 +96,7 @@ class ThumbnailViewerSettings:
             )
             or defaults.pregen_sizes,
             maintenance_workers=int(w) if (w := section.get("MaintenanceWorkers")) else None,
+            user=str(section.get("User", defaults.user)),
+            password=str(pw) if (pw := section.get("Password")) else None,
             auto_analyse=as_bool(config.get("Duplicates", {}).get("AutoAnalyse"), default=True),
         )

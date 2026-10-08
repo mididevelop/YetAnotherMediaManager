@@ -171,6 +171,27 @@ docker compose logs -f yamm
   `docker compose` inside WSL: folders in the WSL file system are mounted without the
   slow Windows file sharing (`/mnt/<drive>` stays slower either way).
 
+### Access from other devices
+
+By default YAMM only answers on this computer (`127.0.0.1`). To use it from a phone or
+another computer in the home network:
+
+1. **Set a password** – YAMM has no accounts, so without one every device in the network
+   could edit and delete images. In the config:
+   `"ThumbnailViewer": {"User": "yamm", "Password": "…"}` (`User` defaults to `yamm`).
+   The browser asks once (HTTP Basic); every page, API call and image needs it, except
+   `/api/health`. Without HTTPS the password crosses the network readable: it keeps
+   guests out, not someone recording the traffic.
+2. **Open the port** – container: `YAMM_BIND=0.0.0.0` in `.env` (next to
+   `docker-compose.yml`, not committed), then `docker compose --profile app up -d`.
+   Docker Desktop then listens on the Windows computer's network address, e.g.
+   `http://192.168.178.32:8001`; Windows may ask to allow it in the firewall (private
+   networks only). Native in WSL: `"Host": "0.0.0.0"` is not enough, because WSL sits
+   behind its own NAT; use the container, or WSL's mirrored networking
+   (`networkingMode=mirrored` in `%UserProfile%\.wslconfig`).
+
+The native server logs a warning when it listens beyond this computer without a password.
+
 ### Migrations (Alembic)
 
 Migrations live in `src/yamm/migrations/versions/`; the URL comes from `config/yamm.json` / `yamm.conf`

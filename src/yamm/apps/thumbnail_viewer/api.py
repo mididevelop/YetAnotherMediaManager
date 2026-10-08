@@ -14,6 +14,7 @@
 
 import argparse
 import asyncio
+import logging
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -34,6 +35,7 @@ from yamm.apps.thumbnail_viewer import (
     manage_api,
     upscale_api,
 )
+from yamm.apps.thumbnail_viewer.auth import basic_auth
 from yamm.apps.thumbnail_viewer.catalogs_api import CATALOG_HEADER
 from yamm.apps.thumbnail_viewer.deps import (
     AppState,
@@ -46,6 +48,7 @@ from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.logging import configure_logging
+from yamm.shared.media import in_container
 from yamm.shared.media_api import create_media_router
 
 __all__ = ["create_app", "get_session", "run"]
@@ -111,6 +114,10 @@ def create_app(
             response.headers[CATALOG_HEADER] = state.catalog.database
         return response
 
+    if state.settings.password:
+        # added last, so it runs first: nothing is answered without the password
+        app.middleware("http")(basic_auth(state.settings.user, state.settings.password))
+
     app.include_router(api)
     app.include_router(catalogs_api.router)
     app.include_router(catalog_api.router)
@@ -153,6 +160,13 @@ def run(argv: list[str] | None = None) -> None:
         settings = replace(settings, database=cli_database(config, args.catalog))
     if problem := asyncio.run(preflight(settings.database)):
         sys.exit(f"YAMM cannot start: {problem}")
-    uvicorn.run(
-        create_app(settings), host=args.host or settings.host, port=args.port or settings.port
-    )
+    host = args.host or settings.host
+    # in a container the published port decides who reaches it (YAMM_BIND), not the host
+    local = host in {"127.0.0.1", "localhost", "::1"} or in_container()
+    if not local and not settings.password:
+        logging.getLogger(__name__).warning(
+            "listening on %s without a password: everyone who reaches this server can edit "
+            "and delete images (set <ThumbnailViewer> Password)",
+            host,
+        )
+    uvicorn.run(create_app(settings), host=host, port=args.port or settings.port)
