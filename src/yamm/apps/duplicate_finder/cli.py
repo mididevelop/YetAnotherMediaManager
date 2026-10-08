@@ -1,0 +1,71 @@
+"""``yamm-analyse``: compute the CNN embeddings of catalog images that have none yet.
+
+The same work as the server's analysis job (similar-image search, duplicate scans reuse
+the result), for a first run over a large catalog in a terminal. Embeddings are stored
+every 100 images, so stopping with Ctrl+C keeps what was done.
+"""
+
+import argparse
+import asyncio
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from yamm.apps.duplicate_finder.api import catalog_files, default_cnn_factory, ml_installed
+from yamm.apps.duplicate_finder.service import ScanProgress, encode_outdated
+from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.config import config_path, load_config
+from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+from yamm.shared.logging import configure_logging
+
+if TYPE_CHECKING:
+    from imagededup.methods import CNN
+
+
+async def _report_until_done(progress: ScanProgress, task: asyncio.Task) -> None:
+    while not task.done():
+        await asyncio.wait({task}, timeout=10)
+        if progress.phase == "encoding":
+            eta = f" · noch ca. {progress.eta_seconds / 60:.0f} min" if progress.eta_seconds else ""
+            print(f"{progress.processed}/{progress.to_encode} analysiert{eta}", flush=True)
+
+
+async def _analyse(database: DatabaseSettings) -> ScanProgress:
+    engine = create_engine(database)
+    progress = ScanProgress()
+
+    async def load_cnn() -> CNN:
+        print("Lädt das ResNet-50-Modell …", flush=True)
+        return await asyncio.to_thread(default_cnn_factory)
+
+    try:
+        async with create_session_factory(engine)() as session:
+            files = await catalog_files(session)
+            print(f"{len(files)} Katalogbilder, prüfe gespeicherte Analysen …", flush=True)
+            task = asyncio.create_task(
+                encode_outdated(
+                    session, load_cnn, files, progress=progress, checkpoint=session.commit
+                )
+            )
+            await _report_until_done(progress, task)
+            await task
+            await session.commit()
+        return progress
+    finally:
+        await engine.dispose()
+
+
+def main(argv: list[str] | None = None) -> None:
+    """``yamm-analyse``: analyse catalog images for the similar-image search."""
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("-c", "--config", type=Path, default=config_path())
+    add_catalog_argument(parser)
+    args = parser.parse_args(argv)
+    config = load_config(args.config)
+    configure_logging(config.get("LogLevel", "WARNING"))
+    if not ml_installed():
+        raise SystemExit("ML dependencies missing, run: uv sync --extra ml")
+    p = asyncio.run(_analyse(cli_database(config, args.catalog)))
+    print(
+        f"{p.total} Katalogbilder: {p.encoded} neu analysiert, {p.reused} waren schon "
+        f"analysiert, {p.unreadable} nicht lesbar"
+    )

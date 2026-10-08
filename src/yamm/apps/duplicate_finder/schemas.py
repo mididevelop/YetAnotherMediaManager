@@ -61,6 +61,15 @@ class ScanResultOut(BaseModel):
     encoded: int
 
 
+class AnalysisResultOut(BaseModel):
+    """Outcome of an analysis job: catalog images looked at, reused and newly encoded."""
+
+    images: int
+    reused: int
+    encoded: int
+    unreadable: int
+
+
 class ScanProgressOut(BaseModel):
     """Live state of a scan (see :class:`~yamm.apps.duplicate_finder.service.ScanProgress`)."""
 
@@ -85,7 +94,8 @@ class JobOut(BaseModel):
     finished_at: datetime | None
     error: str | None
     progress: ScanProgressOut | None = None
-    result: ScanResultOut | None = None
+    #: a scan's groups or an analysis' counts (see ``kind``)
+    result: ScanResultOut | AnalysisResultOut | None = None
     #: a queued or running scan that can still be cancelled
     cancellable: bool = False
 
@@ -101,3 +111,7 @@ class StatsOut(BaseModel):
     """Database statistics."""
 
     embeddings: int
+    #: catalog images (files not flagged missing) without a stored embedding
+    unanalysed: int = 0
+    #: images can be analysed (the ``ml`` extra is installed)
+    available: bool = True

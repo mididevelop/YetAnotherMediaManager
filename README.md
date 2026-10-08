@@ -87,7 +87,7 @@ uv run yamm-catalog delete Test                  # asks for the name, safety bac
 
 The server and all tools (`yamm-backup`, `yamm-restore`, `yamm-reset`,
 `yamm-darktable-import`, `yamm-prompts-import`, `yamm-catalog-check`,
-`yamm-catalog-export`, `yamm-upscale`) work on the catalog in use; `--catalog NAME`
+`yamm-catalog-export`, `yamm-analyse`, `yamm-upscale`) work on the catalog in use; `--catalog NAME`
 picks another one. `yamm-initdb` migrates all catalogs. A catalog in use by a server
 cannot be deleted. "File protection" is meant for test catalogs whose images belong to
 other catalogs too: no XMP export and no deleting into the trash (removing images from
@@ -426,6 +426,14 @@ outside the catalog are added in the *Ordner* tab first.
   "x / y Bilder" with a progress bar and the remaining time, comparing) and an
   "Abbrechen" button. New embeddings are stored every 100 images, so a cancelled or
   interrupted scan (server restart) keeps them and the next scan continues from there.
+* **Automatic analysis:** after every check job (so after each import) an analysis job
+  encodes the catalog images without a current embedding, on the duplicate finder's own
+  queue (imports and exports never wait for it); nothing is compared. It needs
+  `--extra ml` (otherwise it is skipped silently) and is switched off with
+  `<Duplicates> AutoAnalyse Off`. Its banner in the tab shows the same progress and
+  "Abbrechen"; "N fehlende analysieren" next to "Scannen" starts it by hand.
+  `uv run yamm-analyse [--catalog C]` does the same in a terminal (e.g. the first run over
+  a large catalog; Ctrl+C keeps what was stored).
 * Each group is sorted best-to-keep first (most pixels, then largest file). "Alle außer
   bester markieren" and "N löschen" delete the marked copies like the catalog's delete:
   files with their XMP and prompt sidecars into `TrashDir`, out of the catalog.
@@ -443,9 +451,10 @@ outside the catalog are added in the *Ordner* tab first.
 **"≈ Ähnliche Bilder"** (full-size view, or "≈ Ähnliche" in the bottom bar with one image
 selected) shows the visually similar catalog images, nearest first with their similarity
 on the tile; the slider next to the "≈ Ähnlich zu …" chip sets the threshold (default
-85 %). It only reads the embeddings stored by duplicate scans (SQL cosine distance, no ML
-libraries): an image not analysed yet offers "Ordner auf Duplikate scannen →", which opens
-the *Duplikate* tab with its folder preset.
+85 %). It only reads the stored embeddings (SQL cosine distance, no ML libraries), which
+the automatic analysis computes for new images after each import: an image not analysed
+yet offers "Ordner auf Duplikate scannen →", which opens the *Duplikate* tab with its
+folder preset.
 
 ### Backups
 
@@ -489,12 +498,12 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
 
 ### Background jobs
 
-Imports (images and prompts), catalog checks, XMP exports, backups, upscaling and duplicate scans
-run as background jobs, one at a time per queue. They are stored in the table `jobs`
+Imports (images and prompts), catalog checks, XMP exports, backups, upscaling, duplicate scans
+and analyses run as background jobs, one at a time per queue. They are stored in the table `jobs`
 (status, parameters,
 progress and result as JSON; progress is saved every 2 s), so the job lists, progress
 and results survive a server restart. Jobs that were queued or running when the server
 stopped are resumed at the next start: an upscale batch continues with the images that
-were not finished yet, imports, checks, exports and scans start over (existing thumbnails and
+were not finished yet, imports, checks, exports, scans and analyses start over (existing thumbnails and
 embeddings are reused, so that is cheap). An interrupted backup is marked failed; the
 schedule makes a new one.

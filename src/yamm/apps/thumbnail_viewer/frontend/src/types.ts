@@ -92,7 +92,25 @@ export interface ScanResult {
   encoded: number;
 }
 
-/** Live state of a duplicate scan. */
+/** Outcome of an analysis job (embeddings only, no comparison). */
+export interface AnalysisResult {
+  images: number;
+  reused: number;
+  encoded: number;
+  unreadable: number;
+}
+
+/** Statistics of the duplicate finder. */
+export interface DuplicateStats {
+  /** stored analyses (embeddings) */
+  embeddings: number;
+  /** catalog images without an analysis */
+  unanalysed: number;
+  /** images can be analysed (the server has the ML extra) */
+  available: boolean;
+}
+
+/** Live state of a duplicate scan or an analysis. */
 export interface ScanProgress {
   phase: "queued" | "loading" | "checking" | "encoding" | "comparing" | "done";
   total: number;
@@ -106,7 +124,8 @@ export interface ScanProgress {
 
 export interface DuplicateJob {
   id: string;
-  kind: string;
+  /** a scan compares images, an analysis only stores their embeddings */
+  kind: "duplicate_scan" | "duplicate_analysis";
   status: "queued" | "running" | "done" | "failed" | "cancelled";
   progress: ScanProgress | null;
   /** queued or running and can still be cancelled */
@@ -116,7 +135,7 @@ export interface DuplicateJob {
   started_at: string | null;
   finished_at: string | null;
   error: string | null;
-  result: ScanResult | null;
+  result: ScanResult | AnalysisResult | null;
 }
 
 export interface Upscale {

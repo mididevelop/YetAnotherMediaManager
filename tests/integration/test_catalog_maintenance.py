@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from fastapi import FastAPI
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -185,7 +186,8 @@ async def test_duplicate_scan_of_catalog_and_delete(
         (group,) = result["groups"]
         assert [f["name"] for f in group] == ["a1.jpg", "a2.jpg"]  # larger image first
         ids = {f["name"]: f["image_id"] for f in group}
-        assert (await client.get("/api/duplicates/stats")).json() == {"embeddings": 2}
+        stats = (await client.get("/api/duplicates/stats")).json()
+        assert (stats["embeddings"], stats["unanalysed"]) == (2, 2)  # b1, c1 (not flagged)
 
         again = await client.post("/api/duplicates/scan", json={"folder": str(pics)})
         job = await _wait(client, f"/api/duplicates/jobs/{again.json()['id']}")
@@ -199,7 +201,8 @@ async def test_duplicate_scan_of_catalog_and_delete(
         deleted = await client.post("/api/catalog/images/delete", json=body)
         assert deleted.status_code == 200, deleted.text
         assert not (pics / "sub" / "a2.jpg").exists()
-        assert (await client.get("/api/duplicates/stats")).json() == {"embeddings": 2}  # a1 + b1
+        stats = (await client.get("/api/duplicates/stats")).json()
+        assert (stats["embeddings"], stats["unanalysed"]) == (2, 1)  # a1 + b1; c1
         await app.state.yamm.duplicates.jobs.wait_idle()
 
     # a2.jpg left the catalog; c1.jpg is gone too, but only a check (maintenance) notices
@@ -256,3 +259,132 @@ async def test_cancel_a_running_scan_keeps_finished_embeddings(
         stored = (await client.get("/api/duplicates/stats")).json()["embeddings"]
         assert 1 <= stored < 3  # what was encoded before the cancel stays stored
         await app.state.yamm.duplicates.jobs.wait_idle()
+
+
+def _app_on_session(
+    session: AsyncSession,
+    tmp_path: Path,
+    database: DatabaseSettings,
+    cnn_factory: object = FakeCNN,
+    *,
+    auto_analyse: bool = True,
+) -> FastAPI:
+    """An app whose requests and jobs all use the rolled-back test session."""
+    app = tv_api.create_app(
+        ThumbnailViewerSettings(
+            database=database,
+            cache_dir=tmp_path / "cache",
+            upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+            auto_analyse=auto_analyse,
+        ),
+        cnn_factory=cnn_factory,  # type: ignore[arg-type]
+    )
+
+    async def same_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    app.dependency_overrides[tv_api.get_session] = same_session
+    app.state.yamm.session_factory = _factory(session)
+    app.state.yamm.duplicates.session_factory = _factory(session)
+    return app
+
+
+async def _analyses(client: httpx2.AsyncClient) -> list[dict]:
+    jobs = (await client.get("/api/duplicates/jobs")).json()
+    return [j for j in jobs if j["kind"] == "duplicate_analysis"]
+
+
+async def test_check_job_queues_the_analysis_of_new_images(
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    app = _app_on_session(session, tmp_path, test_database)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        stats = (await client.get("/api/duplicates/stats")).json()
+        assert stats == {"embeddings": 0, "unanalysed": 4, "available": True}
+
+        started = await client.post("/api/catalog/maintenance", json={"thumbnails": False})
+        await _wait(client, f"/api/catalog/maintenance/{started.json()['id']}")
+        await app.state.yamm.jobs.wait_idle()
+        (analysis,) = await _analyses(client)
+        job = await _wait(client, f"/api/duplicates/jobs/{analysis['id']}")
+        assert job["status"] == "done", job["error"]
+        assert job["result"] == {"images": 3, "reused": 0, "encoded": 3, "unreadable": 0}
+        assert job["progress"]["phase"] == "done"
+        # c1.jpg is gone (flagged missing by the check): not counted as unanalysed
+        stats = (await client.get("/api/duplicates/stats")).json()
+        assert stats == {"embeddings": 3, "unanalysed": 0, "available": True}
+
+        # started by hand: nothing left to do
+        again = await client.post("/api/duplicates/analyse")
+        assert again.status_code == 202, again.text
+        job = await _wait(client, f"/api/duplicates/jobs/{again.json()['id']}")
+        assert job["result"] == {"images": 3, "reused": 3, "encoded": 0, "unreadable": 0}
+        await app.state.yamm.duplicates.jobs.wait_idle()
+
+
+async def test_no_analysis_when_switched_off_or_without_ml(
+    session: AsyncSession,
+    pics: Path,
+    tmp_path: Path,
+    test_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _app_on_session(session, tmp_path, test_database, auto_analyse=False)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        started = await client.post("/api/catalog/maintenance", json={"thumbnails": False})
+        await _wait(client, f"/api/catalog/maintenance/{started.json()['id']}")
+        await app.state.yamm.jobs.wait_idle()
+        assert await _analyses(client) == []
+
+    from yamm.apps.duplicate_finder import api as dup_api
+
+    monkeypatch.setattr(dup_api, "ml_installed", lambda: False)
+    app = _app_on_session(session, tmp_path, test_database, dup_api.default_cnn_factory)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        assert (await client.get("/api/duplicates/stats")).json()["available"] is False
+        refused = await client.post("/api/duplicates/analyse")
+        assert refused.status_code == 503 and "uv sync --extra ml" in refused.text
+        started = await client.post("/api/catalog/maintenance", json={"thumbnails": False})
+        await _wait(client, f"/api/catalog/maintenance/{started.json()['id']}")
+        await app.state.yamm.jobs.wait_idle()
+        assert await _analyses(client) == []  # silently skipped
+
+
+async def test_cancel_an_analysis_keeps_finished_embeddings(
+    session: AsyncSession,
+    pics: Path,
+    tmp_path: Path,
+    test_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from yamm.apps.duplicate_finder import service
+
+    monkeypatch.setattr(service, "ENCODE_CHUNK", 1)  # store after every file
+    app = _app_on_session(session, tmp_path, test_database, SlowCNN)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        job = (await client.post("/api/duplicates/analyse")).json()
+        assert job["cancellable"] is True
+        for _ in range(300):
+            job = (await client.get(f"/api/duplicates/jobs/{job['id']}")).json()
+            if (job["progress"] or {}).get("encoded", 0) >= 1:
+                break
+            await asyncio.sleep(0.02)
+        assert job["progress"]["phase"] == "encoding" and job["progress"]["to_encode"] == 3
+        await client.post(f"/api/duplicates/jobs/{job['id']}/cancel")
+        job = await _wait(client, f"/api/duplicates/jobs/{job['id']}", {"cancelled"})
+        assert job["status"] == "cancelled"
+        stored = (await client.get("/api/duplicates/stats")).json()
+        assert 1 <= stored["embeddings"] < 3
+        assert stored["unanalysed"] == 4 - stored["embeddings"]
+        await app.state.yamm.duplicates.jobs.wait_idle()
+
+
+def test_auto_analyse_setting() -> None:
+    assert ThumbnailViewerSettings.from_config({}).auto_analyse is True
+    off = {"Duplicates": {"AutoAnalyse": "Off"}}
+    assert ThumbnailViewerSettings.from_config(off).auto_analyse is False
+    assert ThumbnailViewerSettings().auto_analyse is False  # apps built in code

@@ -23,8 +23,8 @@ export function SimilarBanner({ source, indexed, onScanDuplicates }: Props) {
         </span>
       ) : (
         <span>
-          <strong>{source.filename}</strong> wurde noch nicht analysiert – ähnliche Bilder findet erst ein
-          Duplikat-Scan seines Ordners.{" "}
+          <strong>{source.filename}</strong> wurde noch nicht analysiert – neue Bilder werden nach dem Import
+          im Hintergrund analysiert (Fortschritt im Tab „Duplikate“), sonst hilft ein Duplikat-Scan seines Ordners.{" "}
           <button type="button" onClick={() => onScanDuplicates(source.folder)} className="text-sky-400 hover:text-sky-300">
             Ordner auf Duplikate scannen →
           </button>

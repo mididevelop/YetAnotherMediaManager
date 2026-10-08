@@ -141,13 +141,29 @@ def to_filter(f: FilterIn) -> ImageFilter:
 
 def _maintenance_work(state: AppState, thumbnails: bool, progress: MaintenanceProgress) -> Work:
     settings = state.settings
-    return lambda: run_maintenance(
-        state.session_factory,
-        settings.cache_dir,
-        sizes=settings.pregen_sizes if thumbnails else (),
-        workers=settings.maintenance_workers,
-        progress=progress,
-    )
+
+    async def work() -> MaintenanceProgress:
+        done = await run_maintenance(
+            state.session_factory,
+            settings.cache_dir,
+            sizes=settings.pregen_sizes if thumbnails else (),
+            workers=settings.maintenance_workers,
+            progress=progress,
+        )
+        queue_analysis(state)
+        return done
+
+    return work
+
+
+def queue_analysis(state: AppState) -> Job | None:
+    """Queue analysing new catalog images when ``AutoAnalyse`` is on and ML is installed.
+
+    It runs on the duplicate finder's own queue, so imports and exports never wait for it.
+    """
+    if not (state.settings.auto_analyse and state.duplicates.available):
+        return None
+    return state.duplicates.submit_analysis()
 
 
 def _darktable_work(state: AppState) -> Work:

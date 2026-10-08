@@ -2,11 +2,14 @@
 
 Scans compare catalog images (a folder and/or tags of the catalog): stored embeddings are
 reused, new or changed files are encoded with the CNN, which is loaded lazily on the first
-scan, so the hosting app starts without the ``ml`` extra. Duplicates are deleted through
-the catalog (``/api/catalog/images/delete``), which also moves the sidecars.
+scan, so the hosting app starts without the ``ml`` extra. An analysis job only encodes
+the catalog images without a current embedding (queued after each import, so the
+similar-image search knows new images). Duplicates are deleted through the catalog
+(``/api/catalog/images/delete``), which also moves the sidecars.
 """
 
 import asyncio
+import importlib.util
 from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -17,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.duplicate_finder.schemas import (
+    AnalysisResultOut,
     DuplicateFileOut,
     JobOut,
     ScanProgressOut,
@@ -24,10 +28,15 @@ from yamm.apps.duplicate_finder.schemas import (
     ScanResultOut,
     StatsOut,
 )
-from yamm.apps.duplicate_finder.service import ScanProgress, group_duplicates, scan_files
-from yamm.apps.thumbnail_viewer.catalog import image_paths
+from yamm.apps.duplicate_finder.service import (
+    ScanProgress,
+    encode_outdated,
+    group_duplicates,
+    scan_files,
+)
+from yamm.apps.thumbnail_viewer.catalog import ImageFilter, image_paths
 from yamm.apps.thumbnail_viewer.models import CatalogImage
-from yamm.shared.jobs import CancelToken, Job, JobRunner, Resumer, Work
+from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, JobStatus, Resumer, Work
 from yamm.shared.media import file_info
 
 if TYPE_CHECKING:
@@ -35,6 +44,8 @@ if TYPE_CHECKING:
 
 #: job kind of a duplicate scan
 SCAN = "duplicate_scan"
+#: job kind of analysing (encoding) catalog images without comparing them
+ANALYSIS = "duplicate_analysis"
 
 type CnnFactory = Callable[[], CNN]
 type SessionGetter = Callable[..., AsyncIterator[AsyncSession]]
@@ -47,6 +58,11 @@ def default_cnn_factory() -> CNN:
     except ImportError as exc:
         raise RuntimeError("ML dependencies missing, run: uv sync --extra ml") from exc
     return create_cnn()
+
+
+def ml_installed() -> bool:
+    """Whether the ``ml`` extra (torch, imagededup) is installed."""
+    return all(importlib.util.find_spec(name) is not None for name in ("torch", "imagededup"))
 
 
 class DuplicateFinder:
@@ -73,6 +89,11 @@ class DuplicateFinder:
                 self._cnn = await asyncio.to_thread(self._cnn_factory)
             return self._cnn
 
+    @property
+    def available(self) -> bool:
+        """Whether images can be analysed (the ``ml`` extra or a test CNN is there)."""
+        return self._cnn_factory is not default_cnn_factory or ml_installed()
+
     def submit(self, request: ScanRequest) -> Job:
         """Queue a scan (cancellable; progress in ``job.progress``)."""
         progress, token = ScanProgress(), CancelToken()
@@ -84,32 +105,78 @@ class DuplicateFinder:
             cancel_token=token,
         )
 
+    def submit_analysis(self) -> Job:
+        """Queue analysing the catalog images without a current embedding.
+
+        A queued analysis is reused; while one runs, another one is queued (it covers
+        images imported meanwhile and only encodes what the running one left).
+        """
+        queued = (j for j in self.jobs.list() if j.kind == ANALYSIS)
+        if (job := next((j for j in queued if j.status == JobStatus.QUEUED), None)) is not None:
+            return job
+        progress, token = ScanProgress(), CancelToken()
+        return self.jobs.submit(
+            ANALYSIS,
+            {},
+            lambda: self._analyse(progress, token),
+            progress=progress,
+            cancel_token=token,
+        )
+
+    def pending_analysis(self) -> Job | None:
+        """Return a queued or running analysis."""
+        jobs = self.jobs.list()
+        return next((j for j in jobs if j.kind == ANALYSIS and j.status in ACTIVE), None)
+
     def resumers(self) -> Mapping[str, Resumer]:
-        """Rerun interrupted scans after a restart (stored embeddings are reused)."""
+        """Rerun interrupted scans and analyses after a restart (stored embeddings are reused)."""
 
         def resume(job: Job) -> Work:
             job.progress, job.cancel_token = ScanProgress(), CancelToken()
             request = ScanRequest.model_validate(job.params)
             return self._work(request, job.progress, job.cancel_token)
 
-        return {SCAN: resume}
+        def resume_analysis(job: Job) -> Work:
+            progress, token = ScanProgress(), CancelToken()
+            job.progress, job.cancel_token = progress, token
+            return lambda: self._analyse(progress, token)
+
+        return {SCAN: resume, ANALYSIS: resume_analysis}
 
     def _work(self, request: ScanRequest, progress: ScanProgress, token: CancelToken) -> Work:
         return lambda: self._scan(request, progress, token)
+
+    async def _analyse(self, progress: ScanProgress, token: CancelToken) -> AnalysisResultOut:
+        """Background work of an analysis job: encode and store, no comparison."""
+        async with self.session_factory() as session:
+            files = await catalog_files(session)
+            await encode_outdated(
+                session,
+                self.cnn,
+                files,
+                progress=progress,
+                cancel=token,
+                checkpoint=session.commit,
+            )
+            await session.commit()
+        progress.phase = "done"
+        return AnalysisResultOut(
+            images=progress.total,
+            reused=progress.reused,
+            encoded=progress.encoded,
+            unreadable=progress.unreadable,
+        )
 
     async def _scan(
         self, request: ScanRequest, progress: ScanProgress, token: CancelToken
     ) -> ScanResultOut:
         """Background work of a scan job: encode, store, find and group duplicates."""
-        progress.phase = "loading"
-        cnn = await self.cnn()
-        token.check()
         async with self.session_factory() as session:
             files = await image_paths(session, request.to_filter())
             files = await asyncio.to_thread(lambda: [f for f in files if f.is_file()])
             count, encoded, matches = await scan_files(
                 session,
-                cnn,
+                self.cnn,
                 files,
                 min_similarity=request.min_similarity,
                 progress=progress,
@@ -139,6 +206,12 @@ class DuplicateFinder:
             groups=await asyncio.to_thread(describe),
             encoded=encoded,
         )
+
+
+async def catalog_files(session: AsyncSession) -> list[Path]:
+    """Return the existing files of all catalog images (rejected ones included)."""
+    files = await image_paths(session, ImageFilter(include_rejected=True))
+    return await asyncio.to_thread(lambda: [f for f in files if f.is_file()])
 
 
 async def _image_ids(session: AsyncSession, paths: list[Path]) -> dict[Path, int]:
@@ -186,10 +259,30 @@ def create_router(
     finder_dep = Annotated[DuplicateFinder, Depends(get_finder)]
 
     @router.get("/stats")
-    async def stats(session: session_dep) -> StatsOut:
-        """Return the number of stored embeddings."""
+    async def stats(session: session_dep, finder: finder_dep) -> StatsOut:
+        """Return the number of stored embeddings and of catalog images without one."""
         count = await session.scalar(select(func.count()).select_from(ImageEmbedding))
-        return StatsOut(embeddings=count or 0)
+        unanalysed = await session.scalar(
+            select(func.count(func.distinct(CatalogImage.path))).where(
+                CatalogImage.missing.is_(False),
+                ~select(ImageEmbedding.file_path)
+                .where(ImageEmbedding.file_path == CatalogImage.path)
+                .exists(),
+            )
+        )
+        return StatsOut(
+            embeddings=count or 0, unanalysed=unanalysed or 0, available=finder.available
+        )
+
+    @router.post("/analyse", status_code=status.HTTP_202_ACCEPTED)
+    async def start_analysis(finder: finder_dep) -> JobOut:
+        """Analyse the catalog images without a current embedding in the background."""
+        if not finder.available:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "ML dependencies missing, run: uv sync --extra ml",
+            )
+        return _job_out(finder.submit_analysis())
 
     @router.post("/scan", status_code=status.HTTP_202_ACCEPTED)
     async def start_scan(body: ScanRequest, finder: finder_dep) -> JobOut:
@@ -198,7 +291,7 @@ def create_router(
 
     @router.get("/jobs")
     async def list_jobs(finder: finder_dep) -> list[JobOut]:
-        """Return all known scans, newest first."""
+        """Return all known scans and analyses, newest first."""
         return [_job_out(j) for j in finder.jobs.list()]
 
     @router.post("/jobs/{job_id}/cancel")

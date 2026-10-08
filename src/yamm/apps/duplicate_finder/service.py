@@ -275,8 +275,9 @@ ENCODE_CHUNK = 100
 class ScanProgress:
     """Live state of a scan of a file list (read by the UI while the job runs).
 
-    ``phase``: ``queued``, ``loading`` (CNN weights), ``checking`` (stored embeddings,
-    file times), ``encoding``, ``comparing``, ``done``.
+    ``phase``: ``queued``, ``checking`` (stored embeddings, file times), ``loading``
+    (CNN weights, only when files need encoding), ``encoding``, ``comparing`` (scans
+    only), ``done``.
     """
 
     phase: str = "queued"
@@ -323,25 +324,26 @@ def _encode_files(
     return encoded
 
 
-async def scan_files(
+type CnnLoader = Callable[[], Awaitable[CNN]]
+
+
+async def encode_outdated(
     session: AsyncSession,
-    cnn: CNN,
+    load_cnn: CnnLoader,
     files: Sequence[Path],
     *,
-    min_similarity: float = 1 - DEFAULT_MAX_DISTANCE,
     progress: ScanProgress | None = None,
     cancel: CancelToken | None = None,
     checkpoint: Callable[[], Awaitable[None]] | None = None,
-) -> tuple[int, int, ScanResult]:
-    """Find duplicates among ``files``; only new or changed files are encoded.
+) -> tuple[dict[Path, list[float]], dict[Path, list[float]]]:
+    """Encode the files of ``files`` without a current embedding and store them.
 
-    New embeddings are stored every :data:`ENCODE_CHUNK` files, followed by
-    ``checkpoint`` (e.g. a commit), so a cancelled or interrupted scan keeps them.
-    ``cancel`` stops the scan with :class:`~yamm.shared.jobs.JobCancelledError` after
-    storing what was encoded. Returns ``(images compared, images newly encoded, matches)``.
+    ``load_cnn`` is only awaited when there is something to encode. New embeddings are
+    stored every :data:`ENCODE_CHUNK` files, followed by ``checkpoint`` (e.g. a commit),
+    so a cancelled or interrupted run keeps them; ``cancel`` stops with
+    :class:`~yamm.shared.jobs.JobCancelledError` after storing what was encoded.
+    Returns ``(reused embeddings, newly encoded embeddings)``.
     """
-    import numpy as np
-
     from yamm.apps.duplicate_finder.features import MODEL_NAME
 
     progress = progress if progress is not None else ScanProgress()
@@ -349,7 +351,15 @@ async def scan_files(
     stored = await stored_embeddings(session, files, MODEL_NAME)
     todo = await asyncio.to_thread(_outdated, files, stored)
     progress.reused, progress.to_encode = len(files) - len(todo), len(todo)
+    outdated = set(todo)
+    reused = {path: vec for path, (vec, _) in stored.items() if path not in outdated}
+    if not todo:
+        return reused, {}
 
+    progress.phase = "loading"
+    cnn = await load_cnn()
+    if cancel is not None:
+        cancel.check()
     progress.phase = "encoding"
     encoded: dict[Path, list[float]] = {}
     started = time.monotonic()
@@ -362,15 +372,40 @@ async def scan_files(
         encoded |= done
         if cancel is not None:
             cancel.check()
-    progress.eta_seconds = 0.0 if todo else None
+    progress.eta_seconds = 0.0
+    return reused, encoded
+
+
+async def scan_files(
+    session: AsyncSession,
+    load_cnn: CnnLoader,
+    files: Sequence[Path],
+    *,
+    min_similarity: float = 1 - DEFAULT_MAX_DISTANCE,
+    progress: ScanProgress | None = None,
+    cancel: CancelToken | None = None,
+    checkpoint: Callable[[], Awaitable[None]] | None = None,
+) -> tuple[int, int, ScanResult]:
+    """Find duplicates among ``files``; only new or changed files are encoded.
+
+    Encoding, storing and cancelling work as in :func:`encode_outdated`.
+    Returns ``(images compared, images newly encoded, matches)``.
+    """
+    import numpy as np
+
+    progress = progress if progress is not None else ScanProgress()
+    reused, encoded = await encode_outdated(
+        session, load_cnn, files, progress=progress, cancel=cancel, checkpoint=checkpoint
+    )
     if cancel is not None:
         cancel.check()
 
     progress.phase = "comparing"
-    vectors = {path: vec for path, (vec, _) in stored.items()} | encoded
+    vectors = reused | encoded
     if len(vectors) < 2:
         return len(vectors), len(encoded), {}
     encoding_map = {str(p): np.asarray(v, dtype=np.float32) for p, v in vectors.items()}
+    cnn = await load_cnn()
     result = await asyncio.to_thread(
         cnn.find_duplicates,
         encoding_map=encoding_map,

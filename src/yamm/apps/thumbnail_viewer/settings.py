@@ -8,7 +8,7 @@ from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.backup import BackupSettings
 from yamm.shared.catalogs import CatalogSettings, catalog_database
-from yamm.shared.config import PROJECT_ROOT, as_list, resolve_path
+from yamm.shared.config import PROJECT_ROOT, as_bool, as_list, resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
@@ -39,6 +39,9 @@ class ThumbnailViewerSettings:
     pregen_sizes: tuple[int, ...] = (256,)
     #: threads of the maintenance job (``None``: half of the CPUs)
     maintenance_workers: int | None = None
+    #: analyse new catalog images for the similar-image search after each check job
+    #: (needs the ``ml`` extra; on only when built from the config)
+    auto_analyse: bool = False
 
     @property
     def media(self) -> MediaSettings:
@@ -55,7 +58,8 @@ class ThumbnailViewerSettings:
     def from_config(cls, config: dict[str, Any]) -> Self:
         """Build settings from ``<Media>``, ``CacheDir`` and the app sections.
 
-        Reads ``<Database>`` (the catalog in use), ``<Darktable>``, ``<Upscaler>`` and ``<Backup>``;
+        Reads ``<Database>`` (the catalog in use), ``<Darktable>``, ``<Upscaler>``, ``<Backup>``
+        and ``<Duplicates> AutoAnalyse`` (default on);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``TrashDir`` (default: the old ``<DuplicateViewer>
         TrashDir``) and optionally its own ``Root``.
@@ -88,4 +92,5 @@ class ThumbnailViewerSettings:
             )
             or defaults.pregen_sizes,
             maintenance_workers=int(w) if (w := section.get("MaintenanceWorkers")) else None,
+            auto_analyse=as_bool(config.get("Duplicates", {}).get("AutoAnalyse"), default=True),
         )

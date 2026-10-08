@@ -10,6 +10,7 @@ import {
   type DuplicateFile,
   type DuplicateJob,
   type DuplicateScope,
+  type DuplicateStats,
   type ImageEdit,
   type ScanResult,
 } from "../types";
@@ -46,9 +47,27 @@ function remaining(seconds: number): string {
   return minutes < 60 ? `noch ca. ${minutes} min` : `noch ca. ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+const isActive = (job: DuplicateJob | null) => job?.status === "queued" || job?.status === "running";
+
+/** The result of a finished scan (an analysis has no groups). */
+const scanResult = (job: DuplicateJob): ScanResult | null =>
+  job.kind === "duplicate_scan" && job.result && "groups" in job.result ? job.result : null;
+
+/** Poll `job` while it is queued or running; `onUpdate` gets each new state. */
+function usePolling(job: DuplicateJob | null, onUpdate: (next: DuplicateJob) => void, onError: (e: Error) => void) {
+  useEffect(() => {
+    if (!job || !isActive(job)) return;
+    const timer = setTimeout(() => {
+      duplicatesApi.job(job.id).then(onUpdate).catch(onError);
+    }, POLL_MS);
+    return () => clearTimeout(timer);
+  }, [job, onUpdate, onError]);
+}
+
 function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () => void }) {
   const [now, setNow] = useState(() => Date.now());
-  const active = job.status === "queued" || job.status === "running";
+  const active = isActive(job);
+  const analysis = job.kind === "duplicate_analysis";
 
   useEffect(() => {
     if (!active) return;
@@ -59,7 +78,7 @@ function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () => void 
   if (job.status === "failed") {
     return (
       <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-3 text-sm text-red-200">
-        Scan fehlgeschlagen: <span className="font-mono">{job.error}</span>
+        {analysis ? "Analyse" : "Scan"} fehlgeschlagen: <span className="font-mono">{job.error}</span>
       </p>
     );
   }
@@ -67,8 +86,8 @@ function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () => void 
     const p = job.progress;
     return (
       <p className="rounded-lg border border-amber-900 bg-amber-950/40 px-4 py-3 text-sm text-amber-100" role="status">
-        Scan abgebrochen
-        {p && p.encoded > 0 && ` – ${fmt(p.encoded)} neu analysierte Bilder bleiben gespeichert, der nächste Scan macht dort weiter`}.
+        {analysis ? "Analyse" : "Scan"} abgebrochen
+        {p && p.encoded > 0 && ` – ${fmt(p.encoded)} neu analysierte Bilder bleiben gespeichert, der nächste Lauf macht dort weiter`}.
       </p>
     );
   }
@@ -84,7 +103,7 @@ function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () => void 
       : {
           queued: "Wartet",
           loading: "Lädt das ResNet-50-Modell",
-          checking: `Prüft ${fmt(p.total)} Bilder`,
+          checking: `Prüft ${fmt(p.total)} ${analysis ? "Katalogbilder" : "Bilder"}`,
           encoding: `Analysiert ${fmt(done)} / ${fmt(p.to_encode)} Bilder`,
           comparing: `Vergleicht ${fmt(p.total)} Bilder`,
           done: "Fertig",
@@ -98,7 +117,9 @@ function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () => void 
           <span className="text-sky-300/70">({fmt(p.reused)} schon analysiert)</span>
         )}
         <span className="font-mono text-xs text-sky-300/80">
-          {describeScope({ folder: null, recursive: true, tags: [], match_all: true, ...job.params })}
+          {analysis
+            ? "Analyse neuer Katalogbilder für die Ähnlichkeitssuche"
+            : describeScope({ folder: null, recursive: true, tags: [], match_all: true, ...job.params })}
         </span>
         <span className="ml-auto font-mono text-sky-300">{formatDuration(now - start)}</span>
         {encoding && p?.eta_seconds != null && <span className="text-sky-300">{remaining(p.eta_seconds)}</span>}
@@ -116,7 +137,7 @@ function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () => void 
         <div
           className="h-1.5 overflow-hidden rounded-full bg-sky-900/60"
           role="progressbar"
-          aria-label="Analysefortschritt"
+          aria-label={analysis ? "Fortschritt der Analyse" : "Analysefortschritt"}
           aria-valuenow={percent}
           aria-valuemin={0}
           aria-valuemax={100}
@@ -198,8 +219,10 @@ function DuplicateTile({ file, keep, selected, onToggle, onOpen, onSimilar }: Ti
 export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged }: Props) {
   const protectedFiles = useProtectedFiles();
   const [similarity, setSimilarity] = useState(() => loadValue(SIMILARITY_KEY, 0.95));
-  const [embeddings, setEmbeddings] = useState<number | null>(null);
+  const [stats, setStats] = useState<DuplicateStats | null>(null);
+  // the latest scan and the latest analysis (new catalog images, queued after imports)
   const [job, setJob] = useState<DuplicateJob | null>(null);
+  const [analysis, setAnalysis] = useState<DuplicateJob | null>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [lightbox, setLightbox] = useState<{ files: DuplicateFile[]; index: number } | null>(null);
@@ -211,9 +234,10 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
   const refreshStats = useCallback(() => {
     duplicatesApi
       .stats()
-      .then((s) => setEmbeddings(s.embeddings))
+      .then(setStats)
       .catch((e: Error) => setError(e.message));
   }, []);
+  const showError = useCallback((e: Error) => setError(e.message), []);
 
   // restore the latest scan (and its result) after a reload or a tab change
   useEffect(() => {
@@ -221,35 +245,44 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
     duplicatesApi
       .jobs()
       .then((jobs) => {
-        const latest = jobs[0];
-        if (!latest) return;
-        setJob(latest);
-        if (latest.result) setResult(latest.result);
+        const scan = jobs.find((j) => j.kind === "duplicate_scan");
+        if (scan) {
+          setJob(scan);
+          setResult(scanResult(scan));
+        }
+        // a finished analysis needs no banner: the counts above tell the outcome
+        const latestAnalysis = jobs.find((j) => j.kind === "duplicate_analysis");
+        if (latestAnalysis && isActive(latestAnalysis)) setAnalysis(latestAnalysis);
       })
-      .catch((e: Error) => setError(e.message));
-  }, [refreshStats]);
+      .catch(showError);
+  }, [refreshStats, showError]);
 
-  // poll the active scan until it finishes
-  useEffect(() => {
-    if (!job || (job.status !== "queued" && job.status !== "running")) return;
-    const timer = setTimeout(() => {
-      duplicatesApi
-        .job(job.id)
-        .then((next) => {
-          setJob(next);
-          if (next.status === "cancelled") refreshStats();
-          if (next.status === "done" && next.result) {
-            setResult(next.result);
-            setSelected(new Set());
-            refreshStats();
-          }
-        })
-        .catch((e: Error) => setError(e.message));
-    }, POLL_MS);
-    return () => clearTimeout(timer);
-  }, [job, refreshStats]);
+  // poll the active scan and analysis until they finish
+  const scanUpdated = useCallback(
+    (next: DuplicateJob) => {
+      setJob(next);
+      if (next.status === "cancelled") refreshStats();
+      const done = next.status === "done" ? scanResult(next) : null;
+      if (done) {
+        setResult(done);
+        setSelected(new Set());
+        refreshStats();
+      }
+    },
+    [refreshStats],
+  );
+  const analysisUpdated = useCallback(
+    (next: DuplicateJob) => {
+      setAnalysis(next.status === "done" ? null : next);
+      if (!isActive(next)) refreshStats();
+    },
+    [refreshStats],
+  );
+  usePolling(job, scanUpdated, showError);
+  usePolling(analysis, analysisUpdated, showError);
 
-  const busy = job?.status === "queued" || job?.status === "running";
+  const busy = isActive(job);
+  const analysing = isActive(analysis);
   const allFiles = useMemo(() => result?.groups.flat() ?? [], [result]);
   const selectedBytes = useMemo(
     () => allFiles.filter((f) => selected.has(f.image_id)).reduce((sum, f) => sum + f.size, 0),
@@ -280,6 +313,22 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
     duplicatesApi
       .cancel(job.id)
       .then(setJob)
+      .catch((e: Error) => setError(e.message));
+  }
+
+  function startAnalysis() {
+    setError(null);
+    duplicatesApi
+      .analyse()
+      .then(setAnalysis)
+      .catch((e: Error) => setError(e.message));
+  }
+
+  function cancelAnalysis() {
+    if (!analysis) return;
+    duplicatesApi
+      .cancel(analysis.id)
+      .then(setAnalysis)
       .catch((e: Error) => setError(e.message));
   }
 
@@ -356,7 +405,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
       >
         <div className="flex min-w-72 flex-1 flex-col gap-1 text-sm">
           <span className="text-neutral-400">
-            Auswahl (links){embeddings !== null && ` · ${embeddings.toLocaleString("de-DE")} Bilder bereits analysiert`}
+            Auswahl (links){stats && ` · ${fmt(stats.embeddings)} Bilder bereits analysiert`}
           </span>
           <span className="truncate rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono" title={describeScope(scope)}>
             {describeScope(scope)}
@@ -387,8 +436,20 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
         >
           {busy ? "Scan läuft …" : "Scannen"}
         </button>
+        {stats?.available && stats.unanalysed > 0 && (
+          <button
+            type="button"
+            onClick={startAnalysis}
+            disabled={analysing}
+            title="Katalogbilder ohne Analyse für die Ähnlichkeitssuche analysieren (läuft nach jedem Import auch von selbst)"
+            className="rounded-lg border border-sky-800 px-4 py-2 text-sm text-sky-200 hover:bg-sky-900/40 disabled:cursor-not-allowed disabled:border-neutral-800 disabled:text-neutral-500"
+          >
+            {analysing ? "Analyse läuft …" : `${fmt(stats.unanalysed)} fehlende analysieren`}
+          </button>
+        )}
       </form>
 
+      {analysis && <JobBanner job={analysis} onCancel={cancelAnalysis} />}
       {job && <JobBanner job={job} onCancel={cancelScan} />}
       {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
 

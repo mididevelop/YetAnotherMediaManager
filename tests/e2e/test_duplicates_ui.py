@@ -161,3 +161,25 @@ def test_scan_shows_progress_and_can_be_cancelled(app: Page) -> None:
     banner.get_by_role("button", name="Abbrechen").click()
     expect(app.get_by_text("Scan abgebrochen")).to_be_visible(timeout=10_000)
     expect(app.get_by_role("button", name="Scannen")).to_be_enabled()
+
+
+@pytest.mark.parametrize("cnn_factory", [SlowCNN])
+def test_analyse_missing_images(app: Page) -> None:
+    app.get_by_role("tab", name="Duplikate").click()
+    expect(app.get_by_text("0 Bilder bereits analysiert")).to_be_visible()
+    app.get_by_role("button", name="3 fehlende analysieren").click()
+    banner = app.get_by_role("status").filter(has_text="Analyse neuer Katalogbilder")
+    expect(banner).to_contain_text(re.compile(r"Analysiert \d / 3 Bilder"), timeout=15_000)
+    expect(app.get_by_role("progressbar", name="Fortschritt der Analyse")).to_be_visible()
+    expect(app.get_by_role("button", name="Analyse läuft …")).to_be_disabled()
+    expect(app.get_by_role("button", name="Scannen")).to_be_enabled()  # the scan stays usable
+
+    banner.get_by_role("button", name="Abbrechen").click()
+    expect(app.get_by_text("Analyse abgebrochen")).to_be_visible(timeout=10_000)
+    # what was analysed before the cancel stays; the rest is analysed on the next run
+    rest = app.get_by_role("button", name=re.compile(r"^[123] fehlende analysieren"))
+    expect(rest).to_be_enabled()
+    rest.click()
+    expect(app.get_by_text("3 Bilder bereits analysiert")).to_be_visible(timeout=15_000)
+    expect(app.get_by_role("button", name=re.compile("fehlende analysieren"))).to_have_count(0)
+    expect(app.get_by_text("Analyse neuer Katalogbilder")).to_have_count(0)

@@ -24,6 +24,7 @@ import type {
   CatalogsState,
   CatalogUpdate,
   DuplicateJob,
+  DuplicateStats,
   DuplicateScope,
   DeletePreview,
   DeleteResult,
@@ -245,7 +246,9 @@ export const collectionsApi = {
 };
 
 export const duplicatesApi = {
-  stats: () => request<{ embeddings: number }>("/api/duplicates/stats"),
+  stats: () => request<DuplicateStats>("/api/duplicates/stats"),
+  /** Analyse the catalog images without a stored analysis (in the background). */
+  analyse: () => request<DuplicateJob>("/api/duplicates/analyse", { method: "POST" }),
   jobs: () => request<DuplicateJob[]>("/api/duplicates/jobs"),
   job: (id: string) => request<DuplicateJob>(`/api/duplicates/jobs/${id}`),
   cancel: (id: string) => request<DuplicateJob>(`/api/duplicates/jobs/${id}/cancel`, { method: "POST" }),
