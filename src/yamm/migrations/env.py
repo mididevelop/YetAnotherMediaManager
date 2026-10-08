@@ -2,7 +2,7 @@
 
 The database URL is taken from ``config.attributes["database_url"]`` when called
 programmatically (see :mod:`yamm.initdb`), otherwise from the ``<Database>`` section of
-``$YAMM_CONFIG`` (default ``config/yamm.conf``).
+``$YAMM_CONFIG`` (default ``config/yamm.json`` or ``config/yamm.conf``).
 """
 
 import asyncio

@@ -22,10 +22,17 @@ tests/
 ```bash
 uv sync
 uv sync --extra ml        # imagededup + CPU-only torch (duplicate scans)
-cp config/yamm.example.conf config/yamm.conf
+cp config/yamm.example.json config/yamm.json   # or yamm.example.conf → yamm.conf
 uv run pytest
 uv run ruff format . && uv run ruff check .
 ```
+
+The configuration is `config/yamm.json` (JSON) or `config/yamm.conf` (Apache-style
+key-value, allows comments); both have the same sections and keys, repeated keys
+(`Root`) become JSON lists. YAMM finds it from any sub-folder of the project; with both
+files present `yamm.json` wins (with a warning). `$YAMM_CONFIG` points to another file or
+to a folder holding one of them. The examples below use the Apache notation
+(`<Media> Root` = `"Media": {"Root": [...]}`).
 
 ## Tests
 
@@ -143,7 +150,7 @@ docker compose logs -f yamm
 * The image (`docker/yamm/Dockerfile`) builds the frontend, installs the `ml` extra (CPU
   torch for duplicate scans) and `pg_dump` 18; at start it runs `yamm-initdb`, then
   `yamm-thumbnails`.
-* It reads the same `config/yamm.conf` (mounted read-only); only the values that differ
+* It reads the same `config/yamm.json` or `config/yamm.conf` (mounted read-only); only the values that differ
   are set in `docker-compose.yml` as environment variables `YAMM__<Section>__<Key>`
   (database host `postgres`, listen on `0.0.0.0`, backups with the local `pg_dump`,
   upscaling on the agent).
@@ -166,7 +173,7 @@ docker compose logs -f yamm
 
 ### Migrations (Alembic)
 
-Migrations live in `src/yamm/migrations/versions/`; the URL comes from `config/yamm.conf`
+Migrations live in `src/yamm/migrations/versions/`; the URL comes from `config/yamm.json` / `yamm.conf`
 (override with `YAMM_CONFIG=...`). After changing an ORM model:
 
 ```bash
@@ -179,7 +186,7 @@ New model modules must be listed in `MODEL_MODULES` in `src/yamm/initdb.py`.
 
 ## Upscaler
 
-Calls Upscayl's Vulkan binary (`<Upscaler>` in `config/yamm.conf`; a Windows `.exe` gets
+Calls Upscayl's Vulkan binary (`<Upscaler>` in the config; a Windows `.exe` gets
 Windows paths via `wslpath`). `yamm-upscale` and files of the folder view write
 `<name>_x<scale>.<format>` to `OutputDir` (default `var/upscaled/`); existing results are
 skipped, equal names from different folders are numbered. Catalog images are upscaled
@@ -511,7 +518,7 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
   the container:
   `docker compose --profile app stop yamm` and
   `docker compose --profile app run --rm yamm yamm-reset`.
-* `<Backup>` in `config/yamm.conf` sets the defaults, `Container` (empty: local
+* `<Backup>` in the config sets the defaults, `Container` (empty: local
   `pg_dump`) and `Docker`.
 
 ### Background jobs

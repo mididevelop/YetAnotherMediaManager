@@ -1,13 +1,25 @@
 {
   "LogLevel": "INFO",
+  "LogDir": "var/logs",
+  "CacheDir": "var/cache",
   "Database": {
-    "Url": "postgresql+asyncpg://yamm:yamm@localhost:5432/yamm"
+    "Url": "postgresql+asyncpg://yamm:yamm@localhost:5432/yamm",
+    "Echo": false
   },
   "Upscaler": {
     "Binary": "/mnt/c/Program Files/Upscayl/resources/bin/upscayl-bin.exe",
     "ModelsDir": "/mnt/c/Program Files/Upscayl/resources/models",
     "Model": "upscayl-standard-4x",
-    "GpuId": 0
+    "Scale": 4,
+    "GpuId": 0,
+    "TileSize": 0,
+    "OutputDir": "var/upscaled",
+    "Timeout": 600
+  },
+  "Darktable": {
+    "Library": "darktable/library.db",
+    "Data": "darktable/data.db",
+    "SnapshotDir": "var/cache/darktable"
   },
   "Media": {
     "Root": [
@@ -16,18 +28,17 @@
     ]
   },
   "ThumbnailViewer": {
-    "TrashDir": "var/trash",
-    "Port": 8001
+    "Port": 8001,
+    "TrashDir": "var/trash"
+  },
+  "Duplicates": {
+    "AutoAnalyse": "On"
   },
   "Backup": {
     "Dir": "var/backups",
     "Keep": 10,
     "IntervalHours": 24,
+    "Embeddings": true,
     "Container": "yamm-postgres"
-  },
-  "Darktable": {
-    "Library": "darktable/library.db",
-    "Data": "darktable/data.db",
-    "SnapshotDir": "var/cache/darktable"
   }
 }

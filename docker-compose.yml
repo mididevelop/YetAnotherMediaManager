@@ -8,7 +8,7 @@
 # Run these commands in the project folder: config/, var/ and darktable/ are mounted at the
 # same absolute paths as on the host (YAMM_PROJECT_DIR, default: the current folder), so
 # cache, backups, trash and upscale results have identical paths natively and in the
-# container. YAMM reads config/yamm.conf; only the values that differ in the container are
+# container. YAMM reads config/yamm.json (or config/yamm.conf); only the values that differ in the container are
 # overridden below (YAMM__<Section>__<Key>). Media folders are mounted at the same paths as
 # on the host too (the catalog stores absolute paths): list them in
 # docker-compose.override.yml, see docker-compose.override.example.yml. Upscaling runs on
@@ -52,7 +52,8 @@ services:
     working_dir: ${YAMM_PROJECT_DIR:-${PWD}}
     environment:
       HOME: ${HOME}
-      YAMM_CONFIG: ${YAMM_PROJECT_DIR:-${PWD}}/config/yamm.conf
+      # the folder: YAMM reads config/yamm.json, else config/yamm.conf
+      YAMM_CONFIG: ${YAMM_PROJECT_DIR:-${PWD}}/config
       TORCH_HOME: ${YAMM_PROJECT_DIR:-${PWD}}/var/cache/torch
       YAMM__Database__Url: postgresql+asyncpg://${POSTGRES_USER:-yamm}:${POSTGRES_PASSWORD:-yamm}@postgres:5432/${POSTGRES_DB:-yamm}
       YAMM__ThumbnailViewer__Host: 0.0.0.0

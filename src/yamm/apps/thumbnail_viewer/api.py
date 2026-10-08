@@ -126,7 +126,7 @@ def create_app(
 
 
 def run(argv: list[str] | None = None) -> None:
-    """Start the server with settings from ``config/yamm.conf`` (or ``$YAMM_CONFIG``).
+    """Start the server with settings from ``config/yamm.json`` or ``yamm.conf`` (``$YAMM_CONFIG``).
 
     ``--catalog`` opens another catalog than the one in use (e.g. a test catalog next
     to the main server, with ``--port``).

@@ -105,3 +105,34 @@ def test_environment_overrides_config_values(
     assert config["Database"] == {"Url": "postgresql://postgres/yamm"}  # existing key kept
     assert config["Backup"] == {"Container": ""} and config["LogLevel"] == "DEBUG"
     assert apply_env_overrides({"A": "x"}, {"YAMM__A__B": "1"}) == {"A": {"B": "1"}}
+
+
+def test_json_config_is_found_and_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from yamm.shared.config import config_path, load_default_config
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "yamm.json").write_text('{"Media": {"Root": ["~/a", "/b"]}}')
+    sub = tmp_path / "src"
+    sub.mkdir()
+    monkeypatch.delenv("YAMM_CONFIG", raising=False)
+    monkeypatch.chdir(sub)
+    assert config_path() == tmp_path / "config" / "yamm.json"
+    assert load_default_config()["Media"]["Root"] == ["~/a", "/b"]
+
+    (tmp_path / "config" / "yamm.conf").write_text("LogLevel DEBUG\n")
+    with caplog.at_level("WARNING", logger="yamm.config"):
+        assert config_path() == tmp_path / "config" / "yamm.json"
+    assert "yamm.json" in caplog.text and "yamm.conf" in caplog.text
+
+
+def test_yamm_config_may_name_a_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from yamm.shared.config import config_path
+
+    monkeypatch.setenv("YAMM_CONFIG", str(tmp_path))
+    assert config_path() == tmp_path / "yamm.conf"  # neither exists: the classic name
+    (tmp_path / "yamm.conf").write_text("LogLevel INFO\n")
+    assert config_path() == tmp_path / "yamm.conf"
+    (tmp_path / "yamm.json").write_text("{}")
+    assert config_path() == tmp_path / "yamm.json"

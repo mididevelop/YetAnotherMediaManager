@@ -139,6 +139,8 @@ def apply_env_overrides(config: ConfigDict, environ: dict[str, str] | None = Non
 
 
 DEFAULT_CONFIG_PATH = Path("config/yamm.conf")
+#: names looked for in a ``config/`` folder, the first one found wins
+CONFIG_NAMES = ("yamm.json", "yamm.conf")
 
 #: Key added by :func:`load_config`: directory that relative paths in the config refer to.
 BASE_DIR_KEY = "_base_dir"
@@ -149,19 +151,34 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 log = logging.getLogger("yamm.config")
 
 
+def config_in(directory: Path) -> Path | None:
+    """Return ``yamm.json`` or ``yamm.conf`` in ``directory`` (``None`` if neither exists).
+
+    With both present ``yamm.json`` is used, with a warning.
+    """
+    found = [directory / name for name in CONFIG_NAMES if (directory / name).is_file()]
+    if len(found) > 1:
+        log.warning("both %s exist; using %s", " and ".join(map(str, found)), found[0])
+    return found[0] if found else None
+
+
 def config_path() -> Path:
     """Return the active config file, independent of the working directory.
 
-    Order: ``$YAMM_CONFIG``; ``config/yamm.conf`` in the working directory or one of its
-    parents; ``config/yamm.conf`` in the project the package was installed from.
+    Order: ``$YAMM_CONFIG`` (a file, or a folder holding ``yamm.json``/``yamm.conf``);
+    ``config/yamm.json`` or ``config/yamm.conf`` in the working directory or one of its
+    parents; the same in the project the package was installed from.
     """
     if env := os.environ.get("YAMM_CONFIG"):
-        return Path(env).expanduser().resolve()
+        path = Path(env).expanduser().resolve()
+        if path.is_dir():
+            return config_in(path) or path / DEFAULT_CONFIG_PATH.name
+        return path
     cwd = Path.cwd()
     for directory in (cwd, *cwd.parents):
-        if (candidate := directory / DEFAULT_CONFIG_PATH).is_file():
-            return candidate
-    return PROJECT_ROOT / DEFAULT_CONFIG_PATH
+        if (found := config_in(directory / DEFAULT_CONFIG_PATH.parent)) is not None:
+            return found
+    return config_in(PROJECT_ROOT / "config") or PROJECT_ROOT / DEFAULT_CONFIG_PATH
 
 
 def base_dir_for(path: Path) -> Path:

@@ -42,7 +42,7 @@ RUN apt-get update \
 WORKDIR /app
 # docker-compose.yml points YAMM_CONFIG/TORCH_HOME at the project mounted at its host path
 ENV PATH=/opt/venv/bin:$PATH \
-    YAMM_CONFIG=/app/config/yamm.conf \
+    YAMM_CONFIG=/app/config \
     TORCH_HOME=/app/var/cache/torch
 COPY --from=python /opt/venv /opt/venv
 COPY --from=python /app /app
@@ -53,5 +53,5 @@ RUN chmod -R a+rX /opt/venv /app
 EXPOSE 8001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/api/health', timeout=4)"
-# migrations first, then the server (config: /app/config/yamm.conf, overridable by YAMM__*)
+# migrations first, then the server (config: /app/config/yamm.json or yamm.conf, overridable by YAMM__*)
 CMD ["sh", "-c", "yamm-initdb && exec yamm-thumbnails"]

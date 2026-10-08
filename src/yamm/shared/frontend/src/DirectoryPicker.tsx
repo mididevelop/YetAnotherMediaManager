@@ -160,8 +160,8 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner" }: Props)
         {roots === null && !error && <p className="p-2 text-sm text-neutral-500">lädt …</p>}
         {roots?.length === 0 && (
           <p className="p-2 text-sm text-neutral-500">
-            Keine Ordner freigegeben. Trage in <code>config/yamm.conf</code> unter{" "}
-            <code>&lt;Media&gt;</code> einen <code>Root</code> ein.
+            Keine Ordner freigegeben. Trage in <code>config/yamm.json</code> (oder <code>yamm.conf</code>) unter{" "}
+            <code>Media</code> einen <code>Root</code> ein.
           </p>
         )}
         <ul>{roots?.map((root) => renderNode(root, 0, true))}</ul>
