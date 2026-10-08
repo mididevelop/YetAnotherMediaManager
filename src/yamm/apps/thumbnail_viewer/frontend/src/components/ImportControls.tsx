@@ -6,17 +6,27 @@ import type { CatalogJob } from "../types";
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 
 interface DarktableProps {
+  /** Darktable database the import reads (`null` while loading). */
+  library: string | null;
   onImported: (job: CatalogJob) => void;
 }
 
+/** "…/Local/darktable/library.db": the file and two folders above it. */
+function shortPath(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts.length > 3 ? `…/${parts.slice(-3).join("/")}` : path;
+}
+
 /** One-time import of the Darktable library (additive: never overwrites YAMM data). */
-export function DarktableImport({ onImported }: DarktableProps) {
+export function DarktableImport({ library, onImported }: DarktableProps) {
   const { job, error, start, running } = useJob("darktable-import", onImported);
   const result = job?.status === "done" ? job.result : null;
 
   function run() {
     const ok = window.confirm(
-      "Bilder aus Darktable importieren?\n\nNur Bilder, die noch nicht im Katalog sind, werden hinzugefügt. " +
+      "Bilder aus Darktable importieren?\n\n" +
+        `Quelle: ${library ?? "(unbekannt)"}\n\n` +
+        "Nur Bilder, die noch nicht im Katalog sind, werden hinzugefügt. " +
         "Bewertungen, Tags und andere Änderungen in YAMM bleiben unverändert; Darktable wird nur gelesen.",
     );
     if (ok) start(catalogApi.importDarktable);
@@ -29,10 +39,15 @@ export function DarktableImport({ onImported }: DarktableProps) {
         onClick={run}
         disabled={running}
         className="text-neutral-400 hover:text-neutral-200 disabled:opacity-60"
-        title={job ? `Quelle: ${String(job.params.library ?? "")}` : undefined}
+        title={library ? `Quelle: ${library}` : undefined}
       >
         {running ? "Importiere aus Darktable …" : "⇧ Aus Darktable importieren …"}
       </button>
+      {library && (
+        <p className="truncate font-mono text-neutral-600" title={library} aria-label="Darktable-Datenbank">
+          {shortPath(library)}
+        </p>
+      )}
       {result && (
         <p className="text-neutral-500">
           Letzter Import: {fmt(result.images)} neue Bilder, {fmt(result.tags)} neue Tags

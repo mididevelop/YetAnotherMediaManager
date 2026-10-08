@@ -182,6 +182,10 @@ export interface CatalogStats {
   last_synced: string | null;
   darktable_library: string;
   missing: number;
+  /** folders that cannot be reached at all (drive not connected, not mounted) */
+  unreachable: { path: string; images: number }[];
+  /** the server runs in a container: unreachable folders must be mounted there */
+  in_container: boolean;
 }
 
 export interface MaintenanceJob {

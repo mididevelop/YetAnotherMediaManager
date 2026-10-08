@@ -34,6 +34,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
     search_images,
     tag_tree,
     tags_of_images,
+    unreachable_folders,
 )
 from yamm.apps.thumbnail_viewer.deps import (
     SessionDep,
@@ -59,6 +60,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     TaggingResultOut,
     TagOut,
     TagRename,
+    UnreachableFolderOut,
     UpscaleOut,
 )
 from yamm.apps.thumbnail_viewer.tagging import (
@@ -71,6 +73,7 @@ from yamm.apps.thumbnail_viewer.tagging import (
     unassign_tags,
 )
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
+from yamm.shared.media import in_container
 from yamm.shared.thumbnails import get_thumbnail
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -323,12 +326,15 @@ async def folders(session: SessionDep) -> list[FolderOut]:
 async def stats(state: StateDep, session: SessionDep) -> CatalogStatsOut:
     """Return catalog size and the time of the last sync."""
     s = await catalog_stats(session)
+    unreachable = await unreachable_folders(session) if s.missing else []
     return CatalogStatsOut(
         images=s.images,
         tags=s.tags,
         last_synced=s.last_synced,
         darktable_library=str(state.settings.darktable.library),
         missing=s.missing,
+        unreachable=[UnreachableFolderOut(path=u.path, images=u.images) for u in unreachable],
+        in_container=in_container(),
     )
 
 

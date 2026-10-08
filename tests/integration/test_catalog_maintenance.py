@@ -388,3 +388,38 @@ def test_auto_analyse_setting() -> None:
     off = {"Duplicates": {"AutoAnalyse": "Off"}}
     assert ThumbnailViewerSettings.from_config(off).auto_analyse is False
     assert ThumbnailViewerSettings().auto_analyse is False  # apps built in code
+
+
+def test_unreachable_folders_are_grouped_by_their_topmost_missing_folder(tmp_path: Path) -> None:
+    from yamm.apps.thumbnail_viewer.catalog import UnreachableFolder, _unreachable
+
+    (tmp_path / "here").mkdir()
+    gone = tmp_path / "drive"
+    counts = [
+        (str(tmp_path / "here"), 5),  # reachable
+        (str(gone / "a"), 2),
+        (str(gone / "a" / "b"), 3),
+        (str(gone / "c"), 1),
+        ("C:\\Bilder", 4),  # not a path of this system: ignored
+    ]
+    assert _unreachable(counts) == [UnreachableFolder(str(gone), 6)]
+
+
+async def test_stats_name_unreachable_folders(
+    session: AsyncSession, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    gone = tmp_path / "not-mounted"
+    await load_catalog(
+        session, DarktableData([_img(1, str(gone / "x")), _img(2, str(gone / "y"))], [], [])
+    )
+    app = _app_on_session(session, tmp_path, test_database, auto_analyse=False)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        assert (await client.get("/api/catalog/stats")).json()["unreachable"] == []  # not checked
+        started = await client.post("/api/catalog/maintenance", json={"thumbnails": False})
+        await _wait(client, f"/api/catalog/maintenance/{started.json()['id']}")
+        stats = (await client.get("/api/catalog/stats")).json()
+        assert stats["missing"] == 2
+        assert stats["unreachable"] == [{"path": str(gone), "images": 2}]
+        assert stats["in_container"] is False
+        await app.state.yamm.jobs.wait_idle()

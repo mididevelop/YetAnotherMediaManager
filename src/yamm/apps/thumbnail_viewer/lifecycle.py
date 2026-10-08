@@ -12,6 +12,7 @@ from sqlalchemy import make_url
 from sqlalchemy.exc import DBAPIError
 
 from yamm.apps.thumbnail_viewer import backup_api, manage_api, upscale_api
+from yamm.apps.thumbnail_viewer.catalog import unreachable_folders
 from yamm.apps.thumbnail_viewer.deps import AppState, CatalogContext
 from yamm.backup import database_of
 from yamm.initdb import create_schema
@@ -19,6 +20,7 @@ from yamm.shared.catalogs import CatalogError
 from yamm.shared.database import DatabaseSettings, create_engine
 from yamm.shared.instance import lock_holder
 from yamm.shared.logging import get_logger
+from yamm.shared.media import in_container
 
 log = get_logger(__name__)
 
@@ -32,7 +34,31 @@ async def start_context(state: AppState) -> list[asyncio.Task[None]]:
     await state.jobs.restore(manage_api.resumers(state) | backup_api.resumers())
     await state.upscale_jobs.restore(upscale_api.resumers(state))
     await state.duplicates.jobs.restore(state.duplicates.resumers())
-    return [asyncio.create_task(backup_api.run_scheduler(state))]
+    return [
+        asyncio.create_task(backup_api.run_scheduler(state)),
+        asyncio.create_task(warn_unreachable(state)),
+    ]
+
+
+async def warn_unreachable(state: AppState) -> None:
+    """Log catalog folders that cannot be reached (e.g. not mounted into the container)."""
+    try:
+        async with state.session_factory() as session:
+            found = await unreachable_folders(session)
+    except Exception:
+        log.exception("could not check the catalog folders")
+        return
+    hint = (
+        "mount it in docker-compose.override.yml" if in_container() else "is the drive connected?"
+    )
+    for folder in found:
+        log.warning(
+            "catalog %r: %s is not reachable (%d images below it); %s",
+            state.catalog.name,
+            folder.path,
+            folder.images,
+            hint,
+        )
 
 
 async def open_initial(state: AppState) -> None:

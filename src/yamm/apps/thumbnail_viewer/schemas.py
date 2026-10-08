@@ -139,6 +139,13 @@ class FolderOut(BaseModel):
     images: int
 
 
+class UnreachableFolderOut(BaseModel):
+    """A folder that does not exist although catalog images lie below it."""
+
+    path: str
+    images: int
+
+
 class CatalogStatsOut(BaseModel):
     """Catalog size, last sync and the running sync job (if any)."""
 
@@ -147,6 +154,10 @@ class CatalogStatsOut(BaseModel):
     last_synced: datetime | None
     darktable_library: str
     missing: int = 0
+    #: folders that cannot be reached at all (drive not connected, not mounted)
+    unreachable: list[UnreachableFolderOut] = Field(default_factory=list)
+    #: the server runs in a container (unreachable folders must be mounted there)
+    in_container: bool = False
 
 
 class JobOut(BaseModel):

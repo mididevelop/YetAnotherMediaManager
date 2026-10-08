@@ -5,6 +5,7 @@ tag closure: with ``match_all`` an image must hit *every* requested tag (``Beach
 ``Caribbean``); with ``include_children`` a tag also matches all of its sub-tags.
 """
 
+import asyncio
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -371,6 +372,51 @@ async def folder_counts(session: AsyncSession) -> list[FolderCount]:
         .order_by(CatalogImage.folder)
     )
     return [FolderCount(folder, count) for folder, count in rows]
+
+
+@dataclass(frozen=True, slots=True)
+class UnreachableFolder:
+    """A folder that does not exist although catalog images lie below it."""
+
+    #: the topmost missing folder (its parent exists): what has to be mounted or connected
+    path: str
+    images: int
+
+
+def _unreachable(counts: list[tuple[str, int]]) -> list[UnreachableFolder]:
+    """Group missing catalog folders by their topmost missing ancestor (blocking)."""
+    exists: dict[Path, bool] = {}
+
+    def is_dir(path: Path) -> bool:
+        if path not in exists:
+            exists[path] = path.is_dir()
+        return exists[path]
+
+    found: dict[Path, int] = {}
+    for folder, images in counts:
+        path = Path(folder)
+        if not path.is_absolute() or is_dir(path):
+            continue
+        top = path
+        for parent in path.parents:
+            if is_dir(parent):
+                break
+            top = parent
+        found[top] = found.get(top, 0) + images
+    return [UnreachableFolder(str(p), n) for p, n in sorted(found.items())]
+
+
+async def unreachable_folders(session: AsyncSession) -> list[UnreachableFolder]:
+    """Return folders of catalog images that cannot be reached at all.
+
+    E.g. a drive that is not connected, or a folder not mounted into the container: all
+    images below it count as missing, but the files are probably fine.
+    """
+    rows = await session.execute(
+        select(CatalogImage.folder, func.count()).group_by(CatalogImage.folder)
+    )
+    counts = [(folder, count) for folder, count in rows]
+    return await asyncio.to_thread(_unreachable, counts)
 
 
 async def catalog_stats(session: AsyncSession) -> CatalogStats:

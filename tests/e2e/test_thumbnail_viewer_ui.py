@@ -8,13 +8,14 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from PIL import Image
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Dialog, Locator, Page, expect
 from sqlalchemy import delete, insert, text
 
 from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
 from tests.fakes import write_fake_upscayl
 from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, ImageTag
+from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
@@ -108,6 +109,12 @@ def server(
         cache_dir=tmp_path_factory.mktemp("thumbs"),
         trash_dir=tmp_path_factory.mktemp("trash"),
         database=e2e_database,
+        # never the real Darktable library (the import below is cancelled anyway)
+        darktable=DarktableSettings(
+            library=tools / "darktable" / "library-privat.db",
+            data=tools / "darktable" / "data.db",
+            snapshot_dir=tools / "snapshots",
+        ),
         upscaler=UpscalerSettings(
             section={"Binary": str(write_fake_upscayl(tools))},
             output_dir=tools / "upscaled",
@@ -252,6 +259,24 @@ def test_upscale_switches_the_image_and_restores_it(app: Page, media_root: Path)
         (folder / "beach1_x2.png").unlink(missing_ok=True)  # the media folder is shared
 
 
+def test_darktable_import_names_its_database(app: Page) -> None:
+    source = app.get_by_label("Darktable-Datenbank")
+    expect(source).to_have_text(re.compile(r"^…/[^/]+/darktable/library-privat.db$"))
+    library = source.get_attribute("title")
+    assert library is not None and library.endswith("/darktable/library-privat.db")
+
+    messages: list[str] = []
+
+    def cancel(dialog: Dialog) -> None:
+        messages.append(dialog.message)
+        dialog.dismiss()
+
+    app.once("dialog", cancel)
+    app.get_by_role("button", name="⇧ Aus Darktable importieren …").click()
+    expect(app.get_by_role("button", name="⇧ Aus Darktable importieren …")).to_be_enabled()
+    assert f"Quelle: {library}" in messages[0]
+
+
 def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
     beach2 = media_root / "a" / "beach2.png"
     hidden = beach2.with_name("beach2.moved")
@@ -271,6 +296,22 @@ def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
         expect(app.get_by_text("Datei fehlt")).to_be_visible()
     finally:
         hidden.rename(beach2)
+
+
+def test_unreachable_folder_is_named(app: Page, media_root: Path) -> None:
+    folder = media_root / "a"
+    hidden = media_root / "a.moved"  # like a folder that is not mounted
+    folder.rename(hidden)
+    try:
+        expect(app.get_by_role("alert")).to_have_count(0)
+        app.get_by_role("button", name="🖼 Prüfen & Vorschaubilder").click()
+        expect(app.get_by_role("button", name="2 Bilder fehlen")).to_be_visible()
+        alert = app.get_by_role("alert")
+        expect(alert).to_contain_text("Ein Ordner ist nicht erreichbar")
+        expect(alert).to_contain_text(f"{folder} (2 Bilder)")
+        expect(alert).to_contain_text("Ist das Laufwerk verbunden?")  # not in a container
+    finally:
+        hidden.rename(folder)
 
 
 def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> None:

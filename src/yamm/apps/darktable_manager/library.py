@@ -29,6 +29,7 @@ from yamm.apps.darktable_manager.paths import windows_to_local
 from yamm.apps.darktable_manager.tags import is_internal
 from yamm.shared.files import ensure_dir
 from yamm.shared.logging import get_logger
+from yamm.shared.media import in_container
 
 log = get_logger(__name__)
 
@@ -54,7 +55,13 @@ class DarktableFiles:
         """Raise :class:`DarktableError` unless both files exist."""
         for path in (self.library, self.data):
             if not path.is_file():
-                raise DarktableError(f"Darktable database not found: {path}")
+                hint = ""
+                if in_container():
+                    hint = (
+                        " (inside the container: mount its folder read-only in "
+                        "docker-compose.override.yml)"
+                    )
+                raise DarktableError(f"Darktable database not found: {path}{hint}")
 
 
 def _uri(path: Path, *, immutable: bool) -> str:

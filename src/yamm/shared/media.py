@@ -158,3 +158,8 @@ def list_images(path: Path) -> list[Path]:
     except OSError:
         return []
     return sorted(files, key=lambda p: p.name.casefold())
+
+
+def in_container() -> bool:
+    """Whether this process runs in a Docker container (folders must be mounted)."""
+    return Path("/.dockerenv").exists()

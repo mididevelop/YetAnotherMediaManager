@@ -294,6 +294,7 @@ export default function App() {
           onRenameTag={renameTag}
           onDeleteTag={deleteTag}
           onImported={onImported}
+          darktableLibrary={stats?.darktable_library ?? null}
           filters={filters}
           recentFilters={recentFilters}
           onApplyFilters={(saved) => updateFilters(restore(saved))}
@@ -378,6 +379,36 @@ export default function App() {
             )}
             {mode === "catalog" && <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" />}
           </div>
+          {mode === "catalog" && stats && stats.unreachable.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-lg border border-amber-800 bg-amber-950/40 px-4 py-2 text-sm text-amber-100"
+            >
+              <p>
+                ⚠ {stats.unreachable.length === 1 ? "Ein Ordner ist" : `${stats.unreachable.length} Ordner sind`} nicht
+                erreichbar – die Bilder darin gelten als fehlend, die Dateien sind vermutlich in Ordnung:
+              </p>
+              <ul className="my-1 ml-5 list-disc">
+                {stats.unreachable.map((u) => (
+                  <li key={u.path}>
+                    <code className="font-mono">{u.path}</code> ({u.images.toLocaleString("de-DE")} Bilder)
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-amber-200/80">
+                {stats.in_container ? (
+                  <>
+                    YAMM läuft im Container: den Ordner in <code>docker-compose.override.yml</code> unter{" "}
+                    <code>volumes</code> mit demselben Pfad eintragen (z. B.{" "}
+                    <code>- {stats.unreachable[0].path}:{stats.unreachable[0].path}</code>), dann{" "}
+                    <code>docker compose --profile app up -d</code> und „Prüfen &amp; Vorschaubilder“.
+                  </>
+                ) : (
+                  <>Ist das Laufwerk verbunden? Danach „Prüfen &amp; Vorschaubilder“ ausführen.</>
+                )}
+              </p>
+            </div>
+          )}
           {mode === "catalog" && (
             <FilterBar
               filters={filters}
