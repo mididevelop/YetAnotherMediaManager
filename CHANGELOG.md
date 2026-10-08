@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to YAMM. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
+[Semantic Versioning](https://semver.org) (see README "Versioning").
+
+## [Unreleased]
+
+## [0.1.0] – 2026-10-08
+
+First tagged version: the thumbnail viewer replaces Darktable as the image catalog.
+
+### Added
+
+- Catalogs: one PostgreSQL database each, switchable in the running server; tag trees can
+  be copied between catalogs.
+- Thumbnail viewer: browse, import folders, edit tags, rating, color labels, reject and
+  descriptive fields; collections, filters, compare view, metadata copy/paste; remove or
+  delete images with their sidecars; XMP and JSON export.
+- One-time, additive Darktable import (read-only access to `library.db` / `data.db`).
+- Prompt manager: prompt sidecars linked to catalog images, full-text search, export.
+- Duplicate finder: CNN embeddings in pgvector, duplicates tab, similar-image search,
+  automatic analysis after imports.
+- Upscaler: Upscayl next to the original with restore, upscale agent for the container.
+- Backups (`pg_dump`, scheduled and on demand), `yamm-restore`, `yamm-reset`.
+- Docker compose for PostgreSQL and YAMM, optional password and network access.
+- Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
+  `/api/version`, version next to the title in the UI.
+
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mididevelop/YetAnotherMediaManager/releases/tag/v0.1.0

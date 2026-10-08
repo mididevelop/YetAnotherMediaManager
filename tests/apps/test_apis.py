@@ -11,6 +11,13 @@ def test_health() -> None:
     assert TestClient(app).get("/api/health").json() == {"status": "ok"}
 
 
+def test_version_is_the_installed_package_version() -> None:
+    from importlib.metadata import version
+
+    app = create_app(ThumbnailViewerSettings(database=UNUSED_DATABASE))
+    assert TestClient(app).get("/api/version").json() == {"version": version("yamm")}
+
+
 def test_index_html_is_revalidated_but_bundles_may_be_cached() -> None:
     from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST
 

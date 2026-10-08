@@ -1,6 +1,6 @@
 [project]
 name = "yamm"
-version = "0.1.0"
+dynamic = ["version"]
 description = "YetAnotherMediaManager – prompt, Darktable, thumbnail, upscaling and duplicate management."
 readme = "README.md"
 requires-python = ">=3.14"
@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
+yamm-version = "yamm:main"
 yamm-thumbnails = "yamm.apps.thumbnail_viewer.api:run"
 yamm-initdb = "yamm.initdb:main"
 yamm-backup = "yamm.backup:main"
@@ -46,6 +47,8 @@ torchvision = [{ index = "pytorch-cpu" }]
 [tool.uv]
 # `uv run` keeps Playwright installed; the Chromium binary is installed separately.
 default-groups = ["dev", "e2e"]
+# The version comes from the git tag: reinstall the project after a commit or a new tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 
 [[tool.uv.index]]
 # CPU-only wheels: the AMD RX 5500 gets no CUDA/ROCm, so CUDA/triton would be dead weight.
@@ -54,8 +57,17 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+# Semantic Versioning from the git tag (v0.2.0 -> 0.2.0; later commits -> 0.2.1.devN+g<hash>).
+# Without .git (Docker build context) the version is passed in: see docker/yamm/Dockerfile.
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+version_scheme = "guess-next-dev"
+local_scheme = "node-and-date"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/yamm"]

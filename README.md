@@ -34,6 +34,34 @@ files present `yamm.json` wins (with a warning). `$YAMM_CONFIG` points to anothe
 to a folder holding one of them. The examples below use the Apache notation
 (`<Media> Root` = `"Media": {"Root": [...]}`).
 
+## Versioning
+
+YAMM follows [Semantic Versioning](https://semver.org) (`MAJOR.MINOR.PATCH`); the git
+tag is the only place the version is written down (`hatch-vcs`, `[tool.hatch.version]`
+in `pyproject.toml`). The UI shows it next to the title, `/api/version` and
+`uv run yamm-version` print it.
+
+| Change | Bump | Examples |
+|---|---|---|
+| Needs action on update / incompatible | MAJOR | config key renamed, CLI option removed, JSON/XMP export format changed, irreversible migration |
+| New, compatible feature | MINOR | new tab or endpoint, new Alembic migration that only adds |
+| Bug fix | PATCH | no schema or config change |
+
+While the version starts with `0.` a MINOR release may also be incompatible; `1.0.0`
+follows once YAMM has replaced Darktable in daily use. Every Alembic migration is at
+least a MINOR release.
+
+```bash
+# release: move "Unreleased" in CHANGELOG.md under the new version, commit, then
+git tag -a v0.2.0 -m "YAMM 0.2.0"
+git push --follow-tags
+```
+
+Commits after a tag get a development version such as `0.2.1.dev3+g1a2b3c4`
+(`.dYYYYMMDD` with uncommitted changes). `uv run` reinstalls the project after every
+commit or tag (`cache-keys` in `pyproject.toml`), so the version stays current. The
+frontend `package.json` files are private and keep `0.0.0`.
+
 ## Tests
 
 - `tests/` unit tests; `tests/integration/` need PostgreSQL (skipped if unreachable).
@@ -142,11 +170,13 @@ server stops.
 
 ```bash
 cp docker-compose.override.example.yml docker-compose.override.yml   # media folders, see below
-docker compose --profile app build    # once and after code changes (~2 GB, CPU torch)
+YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   # once and after code changes (~2 GB, CPU torch)
 docker compose --profile app up -d
 docker compose logs -f yamm
 ```
 
+* The build context holds no `.git`, so the version comes from `YAMM_VERSION` (see
+  [Versioning](#versioning)); without it the UI shows `0+unknown`.
 * The image (`docker/yamm/Dockerfile`) builds the frontend, installs the `ml` extra (CPU
   torch for duplicate scans) and `pg_dump` 18; at start it runs `yamm-initdb`, then
   `yamm-thumbnails`.

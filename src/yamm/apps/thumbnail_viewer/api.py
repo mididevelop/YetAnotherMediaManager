@@ -25,6 +25,7 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from yamm import __version__
 from yamm.apps.duplicate_finder.api import CnnFactory, default_cnn_factory
 from yamm.apps.duplicate_finder.api import create_router as create_duplicate_router
 from yamm.apps.prompt_manager.api import create_router as create_prompt_router
@@ -79,6 +80,12 @@ class FrontendFiles(StaticFiles):
 async def health() -> dict[str, str]:
     """Liveness probe."""
     return {"status": "ok"}
+
+
+@api.get("/version")
+async def app_version() -> dict[str, str]:
+    """Return the installed YAMM version (Semantic Versioning, from the git tag)."""
+    return {"version": __version__}
 
 
 def create_app(

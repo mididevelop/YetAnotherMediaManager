@@ -1,5 +1,5 @@
 # YAMM (thumbnail viewer with prompts, duplicates and backups) as a container.
-# Build: docker compose --profile app build   |   see README "Docker".
+# Build: YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   |   see README "Docker".
 
 # --- 1. frontend (React + Tailwind) --------------------------------------------------------
 FROM node:22-bookworm-slim AS frontend
@@ -26,8 +26,13 @@ COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-default-groups --extra ml --no-install-project
 COPY src ./src
+# the build context has no .git, so hatch-vcs gets the version from the build argument;
+# --reinstall-package: the uv cache would otherwise keep the version of an earlier build
+# (docker compose passes YAMM_VERSION; see README "YAMM in a container")
+ARG YAMM_VERSION=""
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-default-groups --extra ml
+    SETUPTOOLS_SCM_PRETEND_VERSION="${YAMM_VERSION:-0+unknown}" \
+    uv sync --frozen --no-default-groups --extra ml --reinstall-package yamm
 
 # --- 3. runtime ------------------------------------------------------------------------------
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim

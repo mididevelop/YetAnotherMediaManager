@@ -1,7 +1,7 @@
 {
   "name": "yamm-thumbnail-viewer",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@yamm/ui": "0.1.0",
+    "@yamm/ui": "*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

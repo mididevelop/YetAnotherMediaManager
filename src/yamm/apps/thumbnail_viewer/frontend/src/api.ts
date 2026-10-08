@@ -122,6 +122,11 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   return params.toString();
 }
 
+/** The installed YAMM version (from the git tag, e.g. `0.2.0` or `0.2.1.dev3+g1a2b3c4`). */
+export const versionApi = {
+  get: () => request<{ version: string }>("/api/version"),
+};
+
 export const catalogApi = {
   images: (filters: Filters, offset: number, limit: number) =>
     request<ImagePage>(`/api/catalog/images?${searchParams(filters, offset, limit)}`),

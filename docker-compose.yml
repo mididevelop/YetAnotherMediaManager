@@ -3,6 +3,7 @@
 #   docker compose up -d                  only PostgreSQL (YAMM runs natively: uv run yamm-thumbnails)
 #   docker compose --profile app up -d    PostgreSQL + YAMM on http://127.0.0.1:8001
 #   docker compose --profile app build    rebuild the YAMM image after code changes
+#                                         (YAMM_VERSION=$(uv run yamm-version) names its version)
 #   docker compose down                   stop   |   docker compose down -v: also delete the data
 #
 # Run these commands in the project folder: config/, var/ and darktable/ are mounted at the
@@ -40,6 +41,9 @@ services:
     build:
       context: .
       dockerfile: docker/yamm/Dockerfile
+      args:
+        # the version shown in the UI: YAMM_VERSION=$(uv run yamm-version) docker compose ...
+        YAMM_VERSION: ${YAMM_VERSION:-}
     image: yamm:latest
     container_name: yamm
     restart: unless-stopped

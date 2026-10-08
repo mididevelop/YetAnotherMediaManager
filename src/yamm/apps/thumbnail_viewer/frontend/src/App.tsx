@@ -1,6 +1,6 @@
 import { DirectoryPicker, SidebarLayout } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
-import { catalogApi, catalogsApi, MISSING_LIST_URL, upscaleApi } from "./api";
+import { catalogApi, catalogsApi, MISSING_LIST_URL, upscaleApi, versionApi } from "./api";
 import { ActiveCatalog } from "./catalog";
 import { BackupButton } from "./components/BackupButton";
 import { CatalogSidebar } from "./components/CatalogSidebar";
@@ -83,6 +83,14 @@ export default function App() {
   const [maintenanceKey, setMaintenanceKey] = useState(0);
   const [duplicateScope, setDuplicateScope] = useState<DuplicateScope>(loadScope);
   const [catalogs, setCatalogs] = useState<CatalogsState | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    versionApi
+      .get()
+      .then((v) => setVersion(v.version))
+      .catch(() => setVersion(null));
+  }, []);
 
   // the catalog in use; checked again when the tab gets the focus back, so a switch in
   // another tab is noticed (the response header makes the page reload)
@@ -332,7 +340,14 @@ export default function App() {
       <SidebarLayout sidebar={sidebar}>
         <header className="sticky top-0 z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-6 py-4 backdrop-blur">
           <div className="flex items-center gap-4">
-            <h1 className="text-xl font-semibold">YAMM</h1>
+            <h1 className="flex items-baseline gap-2 text-xl font-semibold">
+              YAMM
+              {version && (
+                <span className="text-xs font-normal text-neutral-500">
+                  {version}
+                </span>
+              )}
+            </h1>
             {catalogs && <CatalogSwitcher state={catalogs} onState={setCatalogs} />}
             {mode === "catalog" && stats && (
               <span className="text-sm text-neutral-400">

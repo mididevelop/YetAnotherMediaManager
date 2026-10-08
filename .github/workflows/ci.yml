@@ -53,6 +53,8 @@ jobs:
       YAMM_NO_SKIP: "1"
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # tags: hatch-vcs derives the version from them
 
       - uses: actions/setup-node@v7
         with:
