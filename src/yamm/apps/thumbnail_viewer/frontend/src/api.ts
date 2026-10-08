@@ -266,7 +266,10 @@ export const duplicatesApi = {
   scan: (scope: DuplicateScope, minSimilarity: number) =>
     request<DuplicateJob>("/api/duplicates/scan", {
       method: "POST",
-      body: JSON.stringify({ ...scope, min_similarity: minSimilarity }),
+      body: JSON.stringify({
+        filter: { ...filterBody(scope.filters), recursive: scope.recursive },
+        min_similarity: minSimilarity,
+      }),
     }),
 };
 

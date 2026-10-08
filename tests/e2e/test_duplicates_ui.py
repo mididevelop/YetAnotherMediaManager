@@ -96,19 +96,32 @@ def app(
 
 
 def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_path: Path) -> None:
-    # the catalog's "check for duplicates" presets the scan with the current folder and tags
+    # the catalog's "check for duplicates" presets the scan with the catalog filter
     app.get_by_title("Farben", exact=True).get_by_role("checkbox").check()
     app.get_by_role("button", name="⧉ Duplikate prüfen").click()
     expect(app.get_by_role("tab", name="Duplikate")).to_have_attribute("aria-selected", "true")
-    expect(app.get_by_text("Katalog: alle Ordner · Tags: Farben", exact=True)).to_be_visible()
+    chosen = app.get_by_label("Gewählte Bilder")
+    expect(chosen).to_have_text("Farben")
 
-    # the whole catalog instead: untick the tag in the scan selection
+    # untick the tag in the scan selection; the filter bar narrows the scan further
     selection = app.get_by_role("navigation", name="Scan-Auswahl")
     selection.get_by_role("checkbox", name="Farben").uncheck()
+    expect(chosen).to_have_text("Alle Bilder")
+    app.get_by_label("Name oder Text enthält").fill("a")
+    expect(chosen).to_have_text("Text „a“")
+    app.get_by_role("button", name="Scannen").click()
+    summary = app.get_by_text(re.compile(r"1 Gruppen · 2 Dateien · 2 Bilder verglichen"))
+    expect(summary).to_be_visible(timeout=30_000)
+    expect(app.get_by_text("Datei: a", exact=False)).to_be_visible()  # the server's scope
+
+    # reset: the whole catalog; a1/a2 are analysed already, only b1 is new
+    app.get_by_role("button", name="Filter zurücksetzen").click()
+    expect(chosen).to_have_text("Alle Bilder")
+    expect(app.get_by_label("Name oder Text enthält")).to_have_value("")
     app.get_by_role("button", name="Scannen").click()
     summary = app.get_by_text(re.compile(r"1 Gruppen · 2 Dateien · 3 Bilder verglichen"))
     expect(summary).to_be_visible(timeout=30_000)
-    expect(app.get_by_text("(3 neu analysiert)", exact=False)).to_be_visible()
+    expect(app.get_by_text("(1 neu analysiert)", exact=False)).to_be_visible()
     expect(app.get_by_text("Beste Qualität")).to_have_count(1)
     expect(app.get_by_role("img", name="a1.png")).to_be_visible()  # served by catalog id
 

@@ -39,7 +39,23 @@ const RECENT_MAX = 8;
 const RECENT_DELAY_MS = 1500;
 
 const SCOPE_KEY = "yamm.thumbnails.duplicateScope";
-const DEFAULT_SCOPE: DuplicateScope = { folder: null, recursive: true, tags: [], match_all: true };
+const DEFAULT_SCOPE: DuplicateScope = { filters: DEFAULT_FILTERS, recursive: true };
+
+/** The stored duplicate scope; older versions stored only folder and tags. */
+function loadScope(): DuplicateScope {
+  const stored = loadValue<Record<string, unknown> | null>(SCOPE_KEY, null);
+  if (!stored) return DEFAULT_SCOPE;
+  const recursive = stored.recursive !== false;
+  if (stored.filters) return { filters: restore(stored.filters as Partial<Filters>), recursive };
+  return {
+    filters: restore({
+      folder: (stored.folder as string | null) ?? null,
+      tags: (stored.tags as string[]) ?? [],
+      match: stored.match_all === false ? "any" : "all",
+    }),
+    recursive,
+  };
+}
 
 const DEFAULT_PROMPT_QUERY: PromptQuery = { q: "", favorites: false, linkedOnly: false, order: "newest" };
 
@@ -65,7 +81,7 @@ export default function App() {
   const [upscaleKey, setUpscaleKey] = useState(0);
   const [upscaleDoneKey, setUpscaleDoneKey] = useState(0);
   const [maintenanceKey, setMaintenanceKey] = useState(0);
-  const [duplicateScope, setDuplicateScope] = useState<DuplicateScope>(() => load(SCOPE_KEY, DEFAULT_SCOPE));
+  const [duplicateScope, setDuplicateScope] = useState<DuplicateScope>(loadScope);
   const [catalogs, setCatalogs] = useState<CatalogsState | null>(null);
 
   // the catalog in use; checked again when the tab gets the focus back, so a switch in
@@ -206,12 +222,12 @@ export default function App() {
 
   function changeScope(next: DuplicateScope) {
     setDuplicateScope(next);
-    save(SCOPE_KEY, next);
+    save(SCOPE_KEY, { ...next, filters: savable(next.filters) });
   }
 
-  /** Open the duplicate scan with this selection (from the catalog). */
-  function scanDuplicates(patch: Partial<DuplicateScope>) {
-    changeScope({ ...DEFAULT_SCOPE, recursive: duplicateScope.recursive, ...patch });
+  /** Open the duplicate scan with this filter (from the catalog). */
+  function scanDuplicates(patch: Partial<Filters>) {
+    changeScope({ filters: { ...DEFAULT_FILTERS, ...patch, similarTo: null }, recursive: duplicateScope.recursive });
     changeMode("duplicates");
   }
 
@@ -369,10 +385,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() =>
-                  scanDuplicates({ folder: filters.folder, tags: filters.tags, match_all: filters.match === "all" })
+                  scanDuplicates(filters)
                 }
                 className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
-                title="Duplikat-Scan mit dem aktuellen Ordner und den Tags vorbereiten"
+                title="Duplikat-Scan mit dem aktuellen Filter vorbereiten"
               >
                 ⧉ Duplikate prüfen
               </button>
@@ -415,6 +431,16 @@ export default function App() {
               cameras={cameras}
               onChange={updateFilters}
               onReset={() => updateFilters(DEFAULT_FILTERS)}
+            />
+          )}
+          {mode === "duplicates" && (
+            <FilterBar
+              filters={duplicateScope.filters}
+              cameras={cameras}
+              onChange={(patch) =>
+                changeScope({ ...duplicateScope, filters: { ...duplicateScope.filters, ...patch } })
+              }
+              onReset={() => changeScope(DEFAULT_SCOPE)}
             />
           )}
           {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}

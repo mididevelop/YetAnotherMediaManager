@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { CatalogFolder, DuplicateScope, Tag } from "../types";
+import type { CatalogFolder, DuplicateScope, Filters, Tag } from "../types";
 
 interface Props {
   folders: CatalogFolder[];
@@ -16,8 +16,10 @@ const shortFolder = (path: string) => {
 const toggle = (active: boolean) =>
   `rounded-md border px-2 py-0.5 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
 
-/** What a duplicate scan compares: one catalog folder (or all) and optional tags. */
+/** Folder and tags of the duplicate scan's filter (the filter bar sets the rest). */
 export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
+  const filters = scope.filters;
+  const patch = (change: Partial<Filters>) => onChange({ ...scope, filters: { ...filters, ...change } });
   const [query, setQuery] = useState("");
   const needle = query.trim().toLocaleLowerCase("de");
   const visibleTags = useMemo(
@@ -27,18 +29,18 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
   const total = folders.reduce((n, f) => n + f.images, 0);
 
   function toggleTag(path: string) {
-    const next = scope.tags.includes(path) ? scope.tags.filter((t) => t !== path) : [...scope.tags, path];
-    onChange({ ...scope, tags: next });
+    const next = filters.tags.includes(path) ? filters.tags.filter((t) => t !== path) : [...filters.tags, path];
+    patch({ tags: next });
   }
 
   const folderButton = (folder: string | null, label: string, count: number) => (
     <li key={folder ?? ""}>
       <button
         type="button"
-        onClick={() => onChange({ ...scope, folder })}
+        onClick={() => patch({ folder })}
         title={folder ?? "alle Ordner"}
-        aria-pressed={scope.folder === folder}
-        className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm ${scope.folder === folder ? "bg-sky-600/30 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
+        aria-pressed={filters.folder === folder}
+        className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm ${filters.folder === folder ? "bg-sky-600/30 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
       >
         <span className="truncate">{label}</span>
         <span className="ml-auto shrink-0 font-mono text-xs text-neutral-500">{count}</span>
@@ -68,10 +70,10 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
       <div className="flex items-center gap-2 border-t border-neutral-800 px-3 pt-3 pb-1">
         <h2 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">Tags</h2>
         <span className="ml-auto flex gap-1" role="group" aria-label="Tag-Verknüpfung">
-          <button type="button" className={toggle(scope.match_all)} onClick={() => onChange({ ...scope, match_all: true })}>
+          <button type="button" className={toggle(filters.match === "all")} onClick={() => patch({ match: "all" })}>
             UND
           </button>
-          <button type="button" className={toggle(!scope.match_all)} onClick={() => onChange({ ...scope, match_all: false })}>
+          <button type="button" className={toggle(filters.match === "any")} onClick={() => patch({ match: "any" })}>
             ODER
           </button>
         </span>
@@ -94,7 +96,7 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
             >
               <input
                 type="checkbox"
-                checked={scope.tags.includes(tag.path)}
+                checked={filters.tags.includes(tag.path)}
                 onChange={() => toggleTag(tag.path)}
                 className="size-3.5 accent-sky-500"
               />

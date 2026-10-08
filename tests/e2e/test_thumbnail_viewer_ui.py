@@ -483,7 +483,7 @@ def test_similar_images_and_the_duplicates_tab(
         expect(app.get_by_role("status")).to_contain_text("wurde noch nicht analysiert")
         app.get_by_role("button", name="Ordner auf Duplikate scannen →").click()
         expect(app.get_by_role("tab", name="Duplikate")).to_have_attribute("aria-selected", "true")
-        expect(app.get_by_text(f"Katalog: {city.parent}", exact=True)).to_be_visible()
+        expect(app.get_by_label("Gewählte Bilder")).to_have_text(f"📁 {city.parent.name}")
     finally:
         run_async(_set_embeddings(e2e_database, dict.fromkeys(vectors)))
 

@@ -1,0 +1,85 @@
+"""The UI's catalog filter (:class:`FilterIn`): conversion and a readable description.
+
+Shared by the catalog (exports) and the duplicate finder, whose scans compare exactly
+the images a filter selects.
+"""
+
+from datetime import timedelta
+
+from yamm.apps.thumbnail_viewer.catalog import ImageFilter, MissingMode, RatingOp
+from yamm.apps.thumbnail_viewer.schemas import FilterIn
+
+#: Darktable colour labels in UI order (index = ``color_labels.color``)
+COLOR_NAMES = ("Rot", "Gelb", "Grün", "Blau", "Lila")
+_RATING_OPS = {"ge": "≥", "eq": "=", "le": "≤"}
+
+
+def to_filter(f: FilterIn) -> ImageFilter:
+    """Convert the UI filter into the catalog's :class:`ImageFilter`."""
+    return ImageFilter(
+        tags=tuple(f.tags),
+        match_all=f.match == "all",
+        include_children=f.children,
+        min_rating=f.min_rating,
+        rating_op=RatingOp(f.rating_op),
+        include_rejected=f.rejected,
+        only_rejected=f.rejected_only,
+        color_labels=tuple(f.colors),
+        colors_match_all=f.color_match == "all",
+        filename=f.filename,
+        folder=f.folder,
+        recursive=f.recursive,
+        taken_from=f.taken_from,
+        taken_to=f.taken_to,
+        missing=MissingMode(f.missing),
+        prompt_text=f.prompt,
+        prompt_hash=f.prompt_hash,
+        has_prompt=f.has_prompt,
+        paths=tuple(f.paths),
+        camera=f.camera,
+        lens=f.lens,
+    )
+
+
+def describe_filter(f: FilterIn) -> str:
+    """Describe a filter, e.g. ``Katalog: /pics · Tags: a + b · ★ ≥ 3 · Kamera: X``.
+
+    Only parts that narrow the selection are named (defaults are left out).
+    """
+    folder = f.folder or "alle Ordner"
+    if f.folder and not f.recursive:
+        folder += " (ohne Unterordner)"
+    parts = [f"Katalog: {folder}"]
+    if f.tags:
+        parts.append(f"Tags: {(' + ' if f.match == 'all' else ' | ').join(f.tags)}")
+    if f.min_rating or f.rating_op == "eq":
+        parts.append(f"★ {_RATING_OPS[f.rating_op]} {f.min_rating}")
+    if f.rejected_only:
+        parts.append("nur abgelehnte")
+    elif f.rejected:
+        parts.append("mit abgelehnten")
+    if f.colors:
+        names = [COLOR_NAMES[c] if 0 <= c < len(COLOR_NAMES) else str(c) for c in f.colors]
+        parts.append(f"Farben: {(' + ' if f.color_match == 'all' else ' | ').join(names)}")
+    if f.filename:
+        parts.append(f"Datei: {f.filename}")
+    if f.taken_from or f.taken_to:
+        start = f.taken_from.date().isoformat() if f.taken_from else "…"
+        # taken_to is exclusive (the day after the last one)
+        end = (f.taken_to - timedelta(days=1)).date().isoformat() if f.taken_to else "…"
+        parts.append(f"Datum: {start} – {end}")
+    if f.camera:
+        parts.append(f"Kamera: {f.camera}")
+    if f.lens:
+        parts.append(f"Objektiv: {f.lens}")
+    if f.prompt:
+        parts.append(f"Prompt: {f.prompt}")
+    if f.prompt_hash:
+        parts.append("gleicher Prompt")
+    if f.has_prompt is not None:
+        parts.append("mit Prompt" if f.has_prompt else "ohne Prompt")
+    if f.paths:
+        parts.append(f"{len(f.paths)} bestimmte Dateien")
+    if f.missing == "only":
+        parts.append("nur fehlende")
+    return " · ".join(parts)

@@ -423,3 +423,30 @@ async def test_stats_name_unreachable_folders(
         assert stats["unreachable"] == [{"path": str(gone), "images": 2}]
         assert stats["in_container"] is False
         await app.state.yamm.jobs.wait_idle()
+
+
+async def test_duplicate_scan_with_the_catalog_filter(
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    app = _app_on_session(session, tmp_path, test_database, auto_analyse=False)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        # only the folder itself: a2.jpg lies in a sub-folder, so no pair
+        body = {"filter": {"folder": str(pics), "recursive": False}}
+        job = (await client.post("/api/duplicates/scan", json=body)).json()
+        assert job["scope"] == f"Katalog: {pics} (ohne Unterordner)"
+        job = await _wait(client, f"/api/duplicates/jobs/{job['id']}")
+        assert job["status"] == "done", job["error"]
+        assert (job["result"]["image_count"], job["result"]["groups"]) == (2, [])
+
+        body = {"filter": {"folder": str(pics), "recursive": True, "min_rating": 1}}
+        job = (await client.post("/api/duplicates/scan", json=body)).json()
+        job = await _wait(client, f"/api/duplicates/jobs/{job['id']}")
+        assert job["result"]["scope"] == f"Katalog: {pics} · ★ ≥ 1"
+        assert [[f["name"] for f in g] for g in job["result"]["groups"]] == [["a1.jpg", "a2.jpg"]]
+
+        # older requests (folder and tags only) still work
+        job = (await client.post("/api/duplicates/scan", json={"tags": ["red"]})).json()
+        assert job["scope"] == "Katalog: alle Ordner · Tags: red"
+        await _wait(client, f"/api/duplicates/jobs/{job['id']}")
+        await app.state.yamm.duplicates.jobs.wait_idle()

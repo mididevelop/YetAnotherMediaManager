@@ -21,3 +21,31 @@ def test_index_html_is_revalidated_but_bundles_may_be_cached() -> None:
     assert index.status_code == 200 and index.headers["cache-control"] == "no-cache"
     bundle = next(p for p in index.text.split('"') if p.startswith("/assets/"))
     assert "cache-control" not in client.get(bundle).headers
+
+
+def test_describe_filter() -> None:
+    from datetime import datetime
+
+    from yamm.apps.thumbnail_viewer.filters import describe_filter
+    from yamm.apps.thumbnail_viewer.schemas import FilterIn
+
+    assert describe_filter(FilterIn()) == "Katalog: alle Ordner"
+    f = FilterIn(
+        folder="/pics",
+        recursive=True,
+        tags=["a", "b"],
+        match="any",
+        min_rating=3,
+        rejected=True,
+        colors=[0, 4],
+        filename="fox",
+        taken_from=datetime(2025, 1, 1),
+        taken_to=datetime(2025, 2, 1),  # exclusive: the last day is 31 January
+        camera="X100",
+        has_prompt=False,
+    )
+    assert describe_filter(f) == (
+        "Katalog: /pics · Tags: a | b · ★ ≥ 3 · mit abgelehnten · Farben: Rot | Lila · "
+        "Datei: fox · Datum: 2025-01-01 – 2025-01-31 · Kamera: X100 · ohne Prompt"
+    )
+    assert describe_filter(FilterIn(rating_op="eq")) == "Katalog: alle Ordner · ★ = 0"

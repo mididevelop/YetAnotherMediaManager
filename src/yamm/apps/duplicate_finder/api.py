@@ -99,7 +99,7 @@ class DuplicateFinder:
         progress, token = ScanProgress(), CancelToken()
         return self.jobs.submit(
             SCAN,
-            request.model_dump(),
+            request.model_dump(mode="json"),
             self._work(request, progress, token),
             progress=progress,
             cancel_token=token,
@@ -239,7 +239,18 @@ def _job_out(job: Job) -> JobOut:
         progress=_progress(job),
         result=job.snapshot()[1],  # live result or one restored from the database
         cancellable=job.cancellable,
+        scope=_scope(job),
     )
+
+
+def _scope(job: Job) -> str | None:
+    """Describe the images a scan compares (from its stored parameters)."""
+    if job.kind != SCAN:
+        return None
+    try:
+        return ScanRequest.model_validate(job.params).describe()
+    except ValueError:
+        return None
 
 
 def _progress(job: Job) -> ScanProgressOut | None:

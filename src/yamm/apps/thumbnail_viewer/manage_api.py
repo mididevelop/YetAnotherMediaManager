@@ -14,11 +14,11 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import Response
 
 from yamm.apps.prompt_manager.importer import PromptImportProgress, import_prompts
-from yamm.apps.thumbnail_viewer.catalog import ImageFilter, MissingMode, RatingOp
 from yamm.apps.thumbnail_viewer.darktable_import import run_import
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
 from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.exporting import XmpExportProgress, export_json, export_xmp
+from yamm.apps.thumbnail_viewer.filters import to_filter
 from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, import_folder
 from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
 from yamm.apps.thumbnail_viewer.models import TEXT_FIELDS, CatalogCollection
@@ -39,7 +39,6 @@ from yamm.apps.thumbnail_viewer.schemas import (
     DeleteRequest,
     DeleteResultOut,
     ExportRequest,
-    FilterIn,
     FolderImportRequest,
     ImageEditRequest,
     ImageIdsRequest,
@@ -109,33 +108,6 @@ def _maintenance_out(job: Job) -> MaintenanceJobOut:
         finished_at=job.finished_at,
         thumbnails=job.params["thumbnails"],
         **{k: progress.get(k, 0) for k in MAINTENANCE_COUNTERS},
-    )
-
-
-def to_filter(f: FilterIn) -> ImageFilter:
-    """Convert the UI filter into the catalog's :class:`ImageFilter`."""
-    return ImageFilter(
-        tags=tuple(f.tags),
-        match_all=f.match == "all",
-        include_children=f.children,
-        min_rating=f.min_rating,
-        rating_op=RatingOp(f.rating_op),
-        include_rejected=f.rejected,
-        only_rejected=f.rejected_only,
-        color_labels=tuple(f.colors),
-        colors_match_all=f.color_match == "all",
-        filename=f.filename,
-        folder=f.folder,
-        recursive=f.recursive,
-        taken_from=f.taken_from,
-        taken_to=f.taken_to,
-        missing=MissingMode(f.missing),
-        prompt_text=f.prompt,
-        prompt_hash=f.prompt_hash,
-        has_prompt=f.has_prompt,
-        paths=tuple(f.paths),
-        camera=f.camera,
-        lens=f.lens,
     )
 
 

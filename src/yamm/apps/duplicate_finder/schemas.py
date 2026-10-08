@@ -5,14 +5,21 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter
+from yamm.apps.thumbnail_viewer.filters import describe_filter, to_filter
+from yamm.apps.thumbnail_viewer.schemas import FilterIn
 from yamm.shared.jobs import JobStatus
 from yamm.shared.media import FileInfo
 from yamm.shared.media_api import FileOut
 
 
 class ScanRequest(BaseModel):
-    """Catalog images to scan: a catalog folder and/or tags (missing files excluded)."""
+    """Catalog images to scan: the catalog filter of the UI (missing files excluded).
 
+    Without ``filter`` the older fields select a catalog folder and/or tags (rejected
+    images included), as stored in jobs of earlier versions.
+    """
+
+    filter: FilterIn | None = None
     folder: str | None = None
     recursive: bool = True
     tags: list[str] = Field(default_factory=list)
@@ -20,7 +27,9 @@ class ScanRequest(BaseModel):
     min_similarity: float = Field(0.95, ge=0.5, le=1.0)
 
     def to_filter(self) -> ImageFilter:
-        """Return the catalog filter selecting the images (rejected ones included)."""
+        """Return the catalog filter selecting the images."""
+        if self.filter is not None:
+            return to_filter(self.filter)
         return ImageFilter(
             tags=tuple(self.tags),
             match_all=self.match_all,
@@ -30,7 +39,9 @@ class ScanRequest(BaseModel):
         )
 
     def describe(self) -> str:
-        """Describe the scanned images, e.g. ``Katalog: /pics · Tags: a + b``."""
+        """Describe the scanned images, e.g. ``Katalog: /pics · Tags: a + b · ★ ≥ 3``."""
+        if self.filter is not None:
+            return describe_filter(self.filter)
         parts = [f"Katalog: {self.folder or 'alle Ordner'}"]
         if self.tags:
             parts.append(f"Tags: {(' + ' if self.match_all else ' | ').join(self.tags)}")
@@ -96,6 +107,8 @@ class JobOut(BaseModel):
     progress: ScanProgressOut | None = None
     #: a scan's groups or an analysis' counts (see ``kind``)
     result: ScanResultOut | AnalysisResultOut | None = None
+    #: what a scan compares, e.g. ``Katalog: /pics · ★ ≥ 3`` (``None`` for analyses)
+    scope: str | None = None
     #: a queued or running scan that can still be cancelled
     cancellable: bool = False
 

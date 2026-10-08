@@ -72,11 +72,11 @@ export interface SimilarPage {
 }
 
 /** Catalog images a duplicate scan compares: one folder (or all) and optional tags. */
+/** What a duplicate scan compares: the catalog filter, a folder with its sub-folders. */
 export interface DuplicateScope {
-  folder: string | null;
+  filters: Filters;
+  /** include the sub-folders of `filters.folder` */
   recursive: boolean;
-  tags: string[];
-  match_all: boolean;
 }
 
 /** A file of a duplicate group with its catalog image. */
@@ -132,7 +132,9 @@ export interface DuplicateJob {
   progress: ScanProgress | null;
   /** queued or running and can still be cancelled */
   cancellable: boolean;
-  params: Partial<DuplicateScope> & { min_similarity?: number };
+  params: Record<string, unknown>;
+  /** what a scan compares, e.g. "Katalog: /pics · ★ ≥ 3" (as the server describes it) */
+  scope: string | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;

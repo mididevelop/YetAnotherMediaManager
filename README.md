@@ -438,9 +438,11 @@ fehlende" (tiles show the Darktable path), the header shows "N Bilder fehlen" an
 ### Duplicates
 
 The **Duplikate** tab (module `duplicate_finder`, router `/api/duplicates`, hosted by the
-thumbnail viewer) compares catalog images: a catalog folder (or all, optionally without
-sub-folders) and/or tags (AND/OR, incl. sub-tags) chosen in the left column. Folders
-outside the catalog are added in the *Ordner* tab first.
+thumbnail viewer) compares the catalog images a filter selects: folder (or all, optionally
+without sub-folders) and tags (AND/OR, incl. sub-tags) in the left column, everything else
+(rating, colour labels, rejected, date, camera, lens, text, prompt) in the same filter bar
+as the catalog; "Filter zurücksetzen" clears it. Rejected images are left out unless the
+filter includes them. Folders outside the catalog are added in the *Ordner* tab first.
 
 * A scan encodes each image once with ResNet-50 (`layer3` + GeM pooling, 1024-d), stores
   the embeddings in PostgreSQL (pgvector) and groups duplicates via `imagededup`; the
@@ -468,8 +470,8 @@ outside the catalog are added in the *Ordner* tab first.
 * **"Im Katalog zeigen →"** shows exactly the files of a group in the catalog (chip
   "Duplikatgruppe") to rate, tag or reject them; "≈ Ähnliche im Katalog" on a tile starts
   the similarity search.
-* **"⧉ Duplikate prüfen"** in the catalog header opens the tab with the current folder and
-  tags preset.
+* **"⧉ Duplikate prüfen"** in the catalog header opens the tab with the catalog's current
+  filter preset.
 
 ### Similar images
 

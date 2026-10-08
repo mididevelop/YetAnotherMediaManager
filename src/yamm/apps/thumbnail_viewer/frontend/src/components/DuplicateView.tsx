@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { confirmDelete, describeFiles } from "../deletion";
+import { describe } from "../filters";
 import { loadValue, save } from "../storage";
 import {
   DEFAULT_FILTERS,
@@ -32,10 +33,10 @@ interface Props {
   onCatalogChanged: () => void;
 }
 
-/** Description of a scope, e.g. "Katalog: /pics · Tags: a + b" (as the server writes it). */
+/** Short description of a scope, e.g. "📁 pics · Beach + Sea · ★≥3". */
 export function describeScope(scope: DuplicateScope): string {
-  const tags = scope.tags.length ? ` · Tags: ${scope.tags.join(scope.match_all ? " + " : " | ")}` : "";
-  return `Katalog: ${scope.folder ?? "alle Ordner"}${tags}`;
+  const text = describe(scope.filters) || "Alle Bilder";
+  return scope.filters.folder && !scope.recursive ? `${text} (ohne Unterordner)` : text;
 }
 
 const fmt = (n: number) => n.toLocaleString("de-DE");
@@ -119,7 +120,7 @@ function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () => void 
         <span className="font-mono text-xs text-sky-300/80">
           {analysis
             ? "Analyse neuer Katalogbilder für die Ähnlichkeitssuche"
-            : describeScope({ folder: null, recursive: true, tags: [], match_all: true, ...job.params })}
+            : (job.scope ?? "")}
         </span>
         <span className="ml-auto font-mono text-sky-300">{formatDuration(now - start)}</span>
         {encoding && p?.eta_seconds != null && <span className="text-sky-300">{remaining(p.eta_seconds)}</span>}
@@ -406,11 +407,14 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
       >
         <div className="flex min-w-72 flex-1 flex-col gap-1 text-sm">
           <span className="text-neutral-400">
-            Auswahl (links){stats && ` · ${fmt(stats.embeddings)} Bilder bereits analysiert`}
+            Auswahl (links und Filterleiste){stats && ` · ${fmt(stats.embeddings)} Bilder bereits analysiert`}
           </span>
-          <span className="truncate rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono" title={describeScope(scope)}>
+          <span
+            className="truncate rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono"
+            title={describeScope(scope)}
+            aria-label="Gewählte Bilder"
+          >
             {describeScope(scope)}
-            {scope.folder && !scope.recursive && " (ohne Unterordner)"}
           </span>
         </div>
         <label className="flex w-56 flex-col gap-1 text-sm">
@@ -505,7 +509,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
       )}
       {!result && !busy && (
         <p className="py-16 text-center text-neutral-500">
-          Links einen Katalog-Ordner und Tags wählen und scannen – Bilder werden mit ResNet-50 analysiert, bereits
+          Links Ordner und Tags, oben weitere Filter wählen und scannen – Bilder werden mit ResNet-50 analysiert, bereits
           gespeicherte Analysen werden wiederverwendet. Ordner außerhalb des Katalogs vorher im Tab „Ordner“ aufnehmen.
         </p>
       )}
