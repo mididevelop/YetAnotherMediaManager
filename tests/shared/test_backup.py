@@ -7,13 +7,19 @@ from pathlib import Path
 from yamm.apps.thumbnail_viewer.backup_api import backup_due
 from yamm.backup import (
     BackupFile,
+    BackupInfo,
     BackupOptions,
     BackupSettings,
     PgTools,
     archive_database,
+    info_path,
     list_backups,
     prune,
+    read_info,
+    restorable,
+    write_info,
 )
+from yamm.initdb import _migrations
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.jobs import Job, JobStatus
 
@@ -95,3 +101,35 @@ def test_schedule() -> None:
     running = Job(kind="backup", params={})
     running.status, running.created_at = JobStatus.RUNNING, now - timedelta(hours=3)
     assert not backup_due(daily, old, running, now)
+
+
+def test_info_is_written_read_and_pruned_with_the_archive(tmp_path: Path) -> None:
+    old = tmp_path / "yamm-2026-10-01_120000.dump"
+    new = tmp_path / "yamm-2026-10-02_120000.dump"
+    for day, path in ((1, old), (2, new)):
+        path.write_bytes(b"x")
+        stamp = datetime(2026, 10, day, 12).timestamp()
+        os.utime(path, (stamp, stamp))
+    info = BackupInfo("0.3.0", "d5f1b3c7a902", "yamm", embeddings=False)
+    write_info(new, info)
+    write_info(old, info)
+    assert info_path(new).name == "yamm-2026-10-02_120000.dump.json"
+    assert read_info(new) == info
+    assert [b.info for b in list_backups(tmp_path)] == [info, info]  # JSON files not listed
+
+    info_path(old).write_text("{broken")
+    assert read_info(old) is None
+    assert prune(tmp_path, 1) == [old]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [new.name, info_path(new).name]
+
+
+def test_restorable_compares_the_schema_with_the_migrations() -> None:
+    head = _migrations().get_heads()[0]
+    assert restorable(None)[0] is True  # backups made before versions were stored
+    ok, note = restorable(BackupInfo("0.2.0", head, "yamm"))
+    assert ok and "the schema of this YAMM" in note
+    ok, note = restorable(BackupInfo("0.1.0", "c4e8a2f61d35", "yamm"))
+    assert ok and "older schema, migrated" in note
+    ok, note = restorable(BackupInfo("9.0.0", "0123456789ab", "yamm"))
+    assert not ok and "made by YAMM 9.0.0" in note and "update it first" in note
+    assert restorable(BackupInfo("0.3.0", None, "yamm"))[0] is True  # revision unreadable

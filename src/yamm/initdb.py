@@ -3,10 +3,14 @@
 import argparse
 import asyncio
 import importlib
+from enum import StrEnum
+from functools import cache
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
+from alembic.util import CommandError
 from sqlalchemy import inspect
 
 from yamm.shared.config import ConfigDict, config_path, load_config
@@ -39,6 +43,30 @@ def alembic_config(url: str) -> Config:
     cfg.set_main_option("script_location", "yamm:migrations")
     cfg.attributes["database_url"] = url
     return cfg
+
+
+class SchemaAge(StrEnum):
+    """How a database's schema revision relates to the migrations of this YAMM."""
+
+    CURRENT = "current"  # the newest migration
+    OLDER = "older"  # known: migrating to ``head`` brings it up to date
+    NEWER = "newer"  # unknown here: written by a newer YAMM (or not a YAMM database)
+
+
+@cache
+def _migrations() -> ScriptDirectory:
+    """Return the packaged migrations (read once)."""
+    return ScriptDirectory.from_config(alembic_config(""))
+
+
+def schema_age(revision: str) -> SchemaAge:
+    """Compare the Alembic ``revision`` of a database with the packaged migrations."""
+    script = _migrations()
+    try:
+        script.get_revision(revision)
+    except CommandError:
+        return SchemaAge.NEWER
+    return SchemaAge.CURRENT if revision in script.get_heads() else SchemaAge.OLDER
 
 
 async def create_schema(settings: DatabaseSettings, revision: str = "head") -> list[str]:

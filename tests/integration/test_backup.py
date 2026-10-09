@@ -14,6 +14,7 @@ from sqlalchemy import insert, make_url, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.db import with_database
+from yamm import __version__
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.models import CatalogCollection
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -50,6 +51,15 @@ async def _admin(db: DatabaseSettings, sql: str) -> None:
         await engine.dispose()
 
 
+async def _revision(db: DatabaseSettings) -> str | None:
+    engine = create_engine(db)
+    try:
+        async with engine.connect() as conn:
+            return await conn.scalar(text("SELECT version_num FROM alembic_version"))
+    finally:
+        await engine.dispose()
+
+
 async def test_dump_and_restore_into_another_database(
     tools: PgTools, test_database: DatabaseSettings, tmp_path: Path
 ) -> None:
@@ -64,6 +74,10 @@ async def test_dump_and_restore_into_another_database(
     finally:
         await engine.dispose()
     assert backup.path.name.startswith("yamm_test-") and backup.size > 0
+    # the JSON file next to it names this YAMM and the schema revision of the database
+    assert backup.info is not None
+    assert (backup.info.yamm_version, backup.info.database) == (__version__, "yamm_test")
+    assert backup.info.revision == await _revision(test_database)
     assert not list(tmp_path.glob("*.part"))
     contents = await asyncio.to_thread(list_archive, tools, test_database, backup.path)
     assert "TABLE DATA public catalog_collections" in contents
@@ -126,6 +140,12 @@ async def test_backup_api(tools: PgTools, test_database: DatabaseSettings, tmp_p
 
         state = (await client.get("/api/backup")).json()
         assert [b["name"] for b in state["backups"]] == [Path(job["result"]["file"]).name]
+        (listed,) = state["backups"]
+        assert (listed["yamm_version"], listed["restorable"]) == (__version__, True)
+        assert "the schema of this YAMM" in listed["restore_note"]
+        # pruning took the JSON file of the first backup along
+        files = sorted(p.name for p in target.iterdir())
+        assert files == [listed["name"], listed["name"] + ".json"]
         assert state["job"]["id"] == job["id"] and state["persisted"] is True
 
         dirs = (await client.get("/api/backup/dirs", params={"path": str(tmp_path)})).json()

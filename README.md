@@ -560,27 +560,34 @@ folder preset.
 
 Since YAMM owns all catalog data, the thumbnail viewer backs up the database itself:
 
-* **"💾 Gesichert vor …"** in the header (amber when the newest backup is older than twice
-  the interval, red after a failure) opens the dialog: target folder (typed or chosen with
+* **"💾 Datenbank-Sicherung …"** in the ⚙ menu of the header (with "Gesichert vor …";
+  the ⚙ gets an amber dot when the newest backup is older than twice the interval, a red
+  one after a failure) opens the dialog: target folder (typed or chosen with
   "Durchsuchen …" in the server's file system, created if missing; default `var/backups`),
   schedule (off, every 6/12 h, daily, every 3 days, weekly), number of backups kept,
   whether the CNN embeddings are included (the largest part; without them a restore
-  needs new duplicate scans), "Jetzt sichern" and the list of existing backups. The
+  needs new duplicate scans), "Jetzt sichern" and the list of existing backups with the
+  YAMM version that wrote each (⚠: made by a newer YAMM). The
   choice is stored in `var/backup.json`, so restoring an old backup does not change it.
 * A backup is a catalog job running `pg_dump -Fc` **inside the PostgreSQL container**
   (`docker exec yamm-postgres`, the `pgvector/pgvector` image ships the client tools; from
   WSL `docker.exe` of Docker Desktop is used when `docker` does not work). The archive is
-  streamed into `<database>-YYYY-MM-DD_HHMMSS.dump` (`yamm-…`, `yamm_privat-…`); older
-  ones beyond the number kept are deleted per catalog. The schedule backs up the catalog
+  streamed into `<database>-YYYY-MM-DD_HHMMSS.dump` (`yamm-…`, `yamm_privat-…`); next to
+  it `….dump.json` names the YAMM version and the schema revision (Alembic, read with
+  `psql`). Older backups beyond the number kept are deleted per catalog, with their JSON. The schedule backs up the catalog
   in use (the others do not change meanwhile); it is checked at server start and every
   10 minutes.
 * `uv run yamm-backup [--catalog C | --all] [--dir D] [--no-embeddings]` does the same
   from the command line.
 * **Restore:** stop the server (native or container; `yamm-restore` checks the instance
   lock and names a running one), then `uv run yamm-restore var/backups/yamm-….dump`
-  (`--list` shows the contents). It asks for confirmation, first backs up the current
-  state, replaces the database in one transaction (`pg_restore --clean`) and applies newer
-  migrations afterwards. The target is the catalog named in the archive's file name
+  (`--list` shows the contents). It names the YAMM version and schema of the backup and
+  compares the schema with the migrations of the installed YAMM: a backup of an older
+  YAMM is migrated after restoring, one whose schema is unknown here (written by a newer
+  YAMM) is refused until YAMM is updated (`--ignore-version` restores it anyway). Backups
+  made before versions were stored count as older. It asks for confirmation, first backs
+  up the current state, replaces the database in one transaction (`pg_restore --clean`)
+  and applies newer migrations afterwards. The target is the catalog named in the archive's file name
   (`--catalog` chooses another one); the database of a deleted catalog is created again.
 * **Reset:** with the server stopped, `uv run yamm-reset [--catalog C]` empties a catalog (images,
   tags, collections, metadata, removed-image list, prompts, upscale entries, jobs) after

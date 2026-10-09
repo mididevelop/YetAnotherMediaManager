@@ -7,6 +7,10 @@ binaries are used. Backups are ``pg_dump`` custom-format archives (compressed), 
 after the catalog's database (``yamm-YYYY-MM-DD_HHMMSS.dump``, ``yamm_privat-….dump``);
 the oldest beyond ``keep`` are deleted per catalog.
 
+Next to each archive a small JSON file (``….dump.json``) names the YAMM version that wrote
+it and the schema revision (Alembic) it holds, so ``yamm-restore`` refuses a backup made
+by a newer YAMM (whose schema this version does not know) and migrates an older one.
+
 The thumbnail viewer runs them on a schedule; the folder, the number kept, the interval
 and whether the CNN embeddings are included can be changed in its UI (stored in a small
 JSON state file, so restoring an old backup does not change them).
@@ -37,6 +41,8 @@ DEFAULT_DIR = Path("var/backups")
 DEFAULT_STATE_FILE = Path("var/backup.json")
 DEFAULT_CONTAINER = "yamm-postgres"
 SUFFIX = ".dump"
+#: appended to the archive name for its :class:`BackupInfo`
+INFO_SUFFIX = ".json"
 #: ``<database>-YYYY-MM-DD_HHMMSS.dump``
 ARCHIVE_RE = re.compile(r"(?P<database>[a-z0-9_]+)-\d{4}-\d{2}-\d{2}_\d{6}\.dump")
 #: table whose data ``--no-embeddings`` leaves out (recomputable, but slow on a CPU)
@@ -125,12 +131,49 @@ class BackupSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class BackupInfo:
+    """What wrote a backup and the schema it holds (stored next to the archive)."""
+
+    yamm_version: str
+    #: Alembic revision of the dumped database; ``None`` if it could not be read
+    revision: str | None
+    database: str
+    embeddings: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class BackupFile:
     """A backup archive in the backup folder."""
 
     path: Path
     size: int
     created: datetime
+    #: ``None`` for archives written before YAMM 0.3 (or without their JSON file)
+    info: BackupInfo | None = None
+
+
+def info_path(archive: Path) -> Path:
+    """Return the JSON file describing ``archive``."""
+    return archive.with_name(archive.name + INFO_SUFFIX)
+
+
+def read_info(archive: Path) -> BackupInfo | None:
+    """Return the description of ``archive``, ``None`` if it is missing or unreadable."""
+    try:
+        data = json.loads(info_path(archive).read_text())
+        return BackupInfo(
+            yamm_version=str(data["yamm_version"]),
+            revision=data.get("revision"),
+            database=str(data["database"]),
+            embeddings=bool(data.get("embeddings", True)),
+        )
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+
+
+def write_info(archive: Path, info: BackupInfo) -> None:
+    """Store the description of ``archive`` next to it."""
+    info_path(archive).write_text(json.dumps(asdict(info), indent=2) + "\n")
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,7 +242,8 @@ def find_tools(settings: BackupSettings) -> PgTools:
 
 def _file(path: Path) -> BackupFile:
     stat = path.stat()
-    return BackupFile(path, stat.st_size, datetime.fromtimestamp(stat.st_mtime).astimezone())
+    created = datetime.fromtimestamp(stat.st_mtime).astimezone()
+    return BackupFile(path, stat.st_size, created, read_info(path))
 
 
 def archive_database(path: Path) -> str | None:
@@ -225,6 +269,7 @@ def prune(directory: Path, keep: int, database: str = "yamm") -> list[Path]:
     gone = [b.path for b in list_backups(directory, database)[max(keep, 1) :]]
     for path in gone:
         path.unlink(missing_ok=True)
+        info_path(path).unlink(missing_ok=True)
     return gone
 
 
@@ -248,11 +293,31 @@ def database_of(db: DatabaseSettings) -> str:
     return make_url(db.url).database or "yamm"
 
 
+def schema_revision(tools: PgTools, db: DatabaseSettings) -> str | None:
+    """Return the Alembic revision of ``db`` (via ``psql``), ``None`` if it cannot be read."""
+    cmd, env = tools.command("psql", db, "-tAc", "SELECT version_num FROM alembic_version")
+    try:
+        done = subprocess.run(cmd, capture_output=True, env=env, check=False)
+    except OSError as exc:
+        log.warning("cannot read the schema revision: %s", exc)
+        return None
+    if done.returncode != 0:
+        log.warning("cannot read the schema revision: %s", done.stderr.decode(errors="replace"))
+        return None
+    return done.stdout.decode(errors="replace").strip() or None
+
+
 def create_backup(
     tools: PgTools, db: DatabaseSettings, directory: Path, *, embeddings: bool = True
 ) -> BackupFile:
-    """Dump ``db`` into a new archive in ``directory`` (blocking: use a thread)."""
+    """Dump ``db`` into a new archive in ``directory`` (blocking: use a thread).
+
+    The archive's :class:`BackupInfo` (YAMM version, schema revision) is written next to it.
+    """
+    from yamm import __version__
+
     directory.mkdir(parents=True, exist_ok=True)
+    revision = schema_revision(tools, db)
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     target = directory / f"{database_of(db)}-{stamp}{SUFFIX}"
     partial = target.with_name(target.name + ".part")
@@ -265,6 +330,7 @@ def create_backup(
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
+    write_info(target, BackupInfo(__version__, revision, database_of(db), embeddings))
     backup = _file(target)
     log.info("backup written: %s (%d bytes)", target, backup.size)
     return backup
@@ -287,6 +353,30 @@ def list_archive(tools: PgTools, db: DatabaseSettings, archive: Path) -> str:
     if done.returncode != 0:
         raise BackupError(done.stderr.decode(errors="replace").strip())
     return done.stdout.decode(errors="replace")
+
+
+def restorable(info: BackupInfo | None) -> tuple[bool, str]:
+    """Return whether this YAMM can restore a backup, and a line saying why.
+
+    A backup whose schema revision is unknown here was written by a newer YAMM: its
+    tables may have columns this version does not know, so it is refused. Older ones are
+    migrated after restoring; archives without a description predate the check.
+    """
+    from yamm import __version__
+    from yamm.initdb import SchemaAge, schema_age
+
+    if info is None:
+        return True, "no version stored (older backup): migrated after restoring if needed"
+    made = f"made by YAMM {info.yamm_version}, schema {info.revision or 'unknown'}"
+    if info.revision is None:
+        return True, f"{made}: migrated after restoring if needed"
+    match schema_age(info.revision):
+        case SchemaAge.CURRENT:
+            return True, f"{made}: the schema of this YAMM ({__version__})"
+        case SchemaAge.OLDER:
+            return True, f"{made}: older schema, migrated to this YAMM ({__version__})"
+        case SchemaAge.NEWER:
+            return False, f"{made}: schema unknown to this YAMM ({__version__}), update it first"
 
 
 # --- command line --------------------------------------------------------------------------
@@ -372,6 +462,9 @@ def restore_main(argv: list[str] | None = None) -> None:
     parser.add_argument("--list", action="store_true", help="only show the archive's contents")
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     parser.add_argument("--force", action="store_true", help="even if a server uses the database")
+    parser.add_argument(
+        "--ignore-version", action="store_true", help="even a backup of a newer YAMM version"
+    )
     args = parser.parse_args(argv)
     configure_logging("INFO")
     config, settings = _load(args.config)
@@ -389,11 +482,15 @@ def restore_main(argv: list[str] | None = None) -> None:
     except CatalogError as exc:
         sys.exit(str(exc))
     db = catalogs.settings_for(name)
+    ok, reason = restorable(read_info(args.archive))
+    print(f"{args.archive.name}: {reason}")
     try:
         tools = find_tools(settings)
         if args.list:
             print(list_archive(tools, db, args.archive))
             return
+        if not ok and not args.ignore_version:
+            sys.exit("refused: update YAMM first (or --ignore-version)")
         exists = asyncio.run(manager.exists(name))
         if exists and (holder := _server_holding(db)) is not None and not args.force:
             sys.exit(f"a YAMM server uses the database ({holder}): stop it first")

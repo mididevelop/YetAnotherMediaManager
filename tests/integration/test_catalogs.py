@@ -15,7 +15,14 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from tests.db import recreate_database, run_async, with_database
 from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
 from yamm.apps.thumbnail_viewer.models import CatalogCollection
-from yamm.backup import BackupError, BackupSettings, find_tools, restore_main
+from yamm.backup import (
+    BackupError,
+    BackupInfo,
+    BackupSettings,
+    find_tools,
+    restore_main,
+    write_info,
+)
 from yamm.catalog_cli import main as catalog_main
 from yamm.initdb import migrate_all
 from yamm.reset import main as reset_main
@@ -233,3 +240,8 @@ def test_backup_and_restore_a_deleted_catalog(
     restored = run_async(manager.find("Privat"))
     assert restored.database == PRIVAT_DB and restored.color == privat.color
     assert run_async(_count(db, CatalogCollection)) == 1
+
+    # a backup of a newer YAMM (schema revision unknown here) is refused
+    write_info(archive, BackupInfo("9.0.0", "0123456789ab", PRIVAT_DB))
+    with pytest.raises(SystemExit, match="update YAMM first"):
+        restore_main([str(archive), "-c", str(conf), "-y"])

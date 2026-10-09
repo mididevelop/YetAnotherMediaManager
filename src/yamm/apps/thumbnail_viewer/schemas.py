@@ -504,6 +504,12 @@ class BackupFileOut(BaseModel):
     name: str
     size: int
     created: datetime
+    #: YAMM version that wrote it; ``None`` for backups made before versions were stored
+    yamm_version: str | None = None
+    #: this YAMM can restore it (``False``: written by a newer YAMM)
+    restorable: bool = True
+    #: why (or why not), e.g. "older schema, migrated to this YAMM (0.3.0)"
+    restore_note: str = ""
 
 
 class BackupStateOut(BaseModel):

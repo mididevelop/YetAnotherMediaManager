@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Backups record the YAMM version and the schema revision in a `….dump.json` next to the
+  archive; the backup dialog lists the version of each backup. `yamm-restore` migrates
+  backups of an older YAMM and refuses those of a newer one (`--ignore-version`).
+
 ## [0.2.0] – 2026-10-09
 
 Damaged image files are detected, and the GUI works on phones and tablets.

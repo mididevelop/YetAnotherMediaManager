@@ -539,6 +539,11 @@ export interface BackupFile {
   name: string;
   size: number;
   created: string;
+  /** YAMM version that wrote it; null for backups made before versions were stored. */
+  yamm_version: string | null;
+  /** This YAMM can restore it (false: written by a newer YAMM). */
+  restorable: boolean;
+  restore_note: string;
 }
 
 export interface BackupState {

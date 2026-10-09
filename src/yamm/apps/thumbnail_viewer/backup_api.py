@@ -32,6 +32,7 @@ from yamm.backup import (
     find_tools,
     list_backups,
     prune,
+    restorable,
 )
 from yamm.shared.jobs import ACTIVE, Job, Resumer
 from yamm.shared.logging import get_logger
@@ -112,6 +113,18 @@ async def run_scheduler(state: AppState, check_seconds: float = CHECK_SECONDS) -
         await asyncio.sleep(check_seconds)
 
 
+def _backup_out(backup: BackupFile) -> BackupFileOut:
+    ok, note = restorable(backup.info)
+    return BackupFileOut(
+        name=backup.path.name,
+        size=backup.size,
+        created=backup.created,
+        yamm_version=backup.info.yamm_version if backup.info else None,
+        restorable=ok,
+        restore_note=note,
+    )
+
+
 def _state_out(state: AppState) -> BackupStateOut:
     options = state.settings.backup.options()
     backups = list_backups(options.directory, database_of(state.database))
@@ -123,7 +136,7 @@ def _state_out(state: AppState) -> BackupStateOut:
             interval_hours=options.interval_hours,
             embeddings=options.embeddings,
         ),
-        backups=[BackupFileOut(name=b.path.name, size=b.size, created=b.created) for b in backups],
+        backups=[_backup_out(b) for b in backups],
         job=job_out(last) if last else None,
         persisted=state.settings.backup.state_file is not None,
     )

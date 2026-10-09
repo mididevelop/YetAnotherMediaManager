@@ -264,9 +264,16 @@ export function BackupDialog({ state, onState, onStart, onClose }: Props) {
           ) : (
             <ul className="max-h-48 overflow-y-auto font-mono text-xs">
               {state.backups.map((b) => (
-                <li key={b.name} className="flex gap-3 py-0.5 text-neutral-300">
+                <li key={b.name} className="flex gap-3 py-0.5 text-neutral-300" title={b.restore_note}>
                   <span className="truncate">{b.name}</span>
-                  <span className="ml-auto shrink-0 text-neutral-500">{dateTime(b.created)}</span>
+                  <span
+                    className={`ml-auto shrink-0 ${b.restorable ? "text-neutral-500" : "text-amber-300"}`}
+                    aria-label="YAMM-Version"
+                  >
+                    {b.yamm_version ? `v${b.yamm_version}` : "–"}
+                    {!b.restorable && " ⚠"}
+                  </span>
+                  <span className="shrink-0 text-neutral-500">{dateTime(b.created)}</span>
                   <span className="w-20 shrink-0 text-right text-neutral-500">{formatBytes(b.size)}</span>
                 </li>
               ))}
@@ -274,7 +281,8 @@ export function BackupDialog({ state, onState, onStart, onClose }: Props) {
           )}
           <p className="mt-1 text-xs text-neutral-500">
             Wiederherstellen: Server stoppen, dann <code>uv run yamm-restore &lt;Datei&gt;</code> – vorher wird der aktuelle
-            Stand automatisch gesichert.
+            Stand automatisch gesichert. Ältere Sicherungen werden danach auf den aktuellen Stand migriert; ⚠
+            markiert Sicherungen einer neueren YAMM-Version, die erst nach einem Update eingespielt werden können.
           </p>
         </section>
 
