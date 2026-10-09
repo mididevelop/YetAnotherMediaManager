@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { maintenanceApi } from "../api";
 import type { MaintenanceJob } from "../types";
+import type { AdminStatus } from "./AdminMenu";
 
 interface Props {
   /** Changes when a job may have been queued elsewhere (a sync queues one). */
   refreshKey: number;
   /** Called when a finished run changed missing flags. */
   onChanged: () => void;
+  /** Reports a running or failed check (the badge on the ⚙ button). */
+  onStatus?: (status: AdminStatus) => void;
 }
 
 const POLL_MS = 1500;
 const fmt = (n: number) => n.toLocaleString("de-DE");
 const active = (job: MaintenanceJob | null) => job?.status === "queued" || job?.status === "running";
 
-/** Starts/monitors the maintenance job: file check + thumbnail pre-generation. */
-export function MaintenanceButton({ refreshKey, onChanged }: Props) {
+/** ⚙ menu entry that starts/monitors the maintenance job: file check + thumbnail pre-generation. */
+export function MaintenanceButton({ refreshKey, onChanged, onStatus }: Props) {
   const [job, setJob] = useState<MaintenanceJob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [poll, setPoll] = useState(0);
@@ -55,6 +58,14 @@ export function MaintenanceButton({ refreshKey, onChanged }: Props) {
   }
 
   const running = active(job);
+  const status: AdminStatus = error || job?.status === "failed" ? "failed" : running ? "running" : "ok";
+  useEffect(() => onStatus?.(status), [status, onStatus]);
+  const progress =
+    running && job
+      ? job.status === "queued"
+        ? "Prüfung wartet …"
+        : `Prüfe ${fmt(job.checked)}/${fmt(job.total)}`
+      : null;
   const summary =
     job &&
     `Letzte Prüfung: ${fmt(job.checked)} Dateien in ${job.seconds} s · ${fmt(job.missing)} Bilder fehlen` +
@@ -65,26 +76,24 @@ export function MaintenanceButton({ refreshKey, onChanged }: Props) {
       (job.dated ? ` · ${fmt(job.dated)} mit Dateidatum datiert` : "");
 
   return (
-    <div className="relative flex flex-col items-end text-xs">
+    <div className="relative">
       <button
         type="button"
+        role="menuitem"
         onClick={start}
         disabled={running}
-        title={error ?? summary ?? "Alle Katalogdateien prüfen und Vorschaubilder vorab erzeugen"}
-        className="rounded-md border border-neutral-700 px-3 py-1.5 text-neutral-200 hover:bg-neutral-800 disabled:opacity-70"
+        className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-neutral-800 disabled:hover:bg-transparent"
       >
-        {running && job
-          ? job.status === "queued"
-            ? "Prüfung wartet …"
-            : `Prüfe ${fmt(job.checked)}/${fmt(job.total)}`
-          : "🖼 Prüfen & Vorschaubilder"}
+        <span className="text-sm text-neutral-100">🖼 Prüfen &amp; Vorschaubilder</span>
+        <span className={`text-xs ${status === "failed" ? "text-red-300" : "text-neutral-400"}`}>
+          {error ?? progress ?? summary ?? "Alle Katalogdateien prüfen und Vorschaubilder vorab erzeugen"}
+        </span>
       </button>
       {running && job && job.total > 0 && (
-        <div className="absolute inset-x-0 -bottom-1 h-0.5 overflow-hidden rounded bg-neutral-800">
+        <div className="mx-3 h-0.5 overflow-hidden rounded bg-neutral-800">
           <div className="h-full bg-sky-500 transition-all" style={{ width: `${(job.checked / job.total) * 100}%` }} />
         </div>
       )}
-      {error && <span className="max-w-60 truncate text-red-300">{error}</span>}
     </div>
   );
 }

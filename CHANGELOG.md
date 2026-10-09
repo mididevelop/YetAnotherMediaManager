@@ -18,6 +18,11 @@ All notable changes to YAMM. The format follows
   and name, compare/similar/fields/delete stay in front, upscaling, export, copy/paste
   and removing from the catalog fold out under "⋯ Mehr".
 - Tiles: reject toggle (⊘) next to the stars.
+- Lightbox: side panel next to the image (below it on narrow screens) with clickable reject,
+  rating and color labels, editable tags, image data and the prompt; opaque background,
+  ‹ › buttons and a close button.
+- Header: backup and the file check moved into a ⚙ menu with a status dot; duplicate check
+  and export sit in the filter bar; the size slider shows only where there are tiles.
 
 ## [0.1.0] – 2026-10-08
 

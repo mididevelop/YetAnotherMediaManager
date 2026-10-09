@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Cameras, Filters, MissingMode, PromptPresence, RatingOp, SortOrder } from "../types";
 import { cameraName } from "../camera";
 import { loadValue, save } from "../storage";
@@ -11,6 +11,8 @@ interface Props {
   cameras?: Cameras | null;
   onChange: (patch: Partial<Filters>) => void;
   onReset: () => void;
+  /** Actions for everything the filter matches (duplicate check, export), next to the sort order. */
+  actions?: ReactNode;
 }
 
 const ORDERS: { value: SortOrder; label: string }[] = [
@@ -133,7 +135,7 @@ function moreChips(filters: Filters): Chip[] {
 const selectClass = (changed: boolean, extra = "") =>
   `rounded-md border bg-neutral-950 px-2 py-1 text-xs ${changed ? "border-sky-600" : "border-neutral-700"} ${extra}`;
 
-export function FilterBar({ filters, onChange, onReset, cameras = null }: Props) {
+export function FilterBar({ filters, onChange, onReset, cameras = null, actions }: Props) {
   const [more, setMore] = useState(() => loadValue(MORE_KEY, false));
   const chips = moreChips(filters);
   const active =
@@ -240,7 +242,8 @@ export function FilterBar({ filters, onChange, onReset, cameras = null }: Props)
           <span aria-hidden="true">{more ? "▴" : "▾"}</span>
         </button>
 
-        <span className="ml-auto flex items-center gap-3">
+        <span className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
+          {actions}
           {active && (
             <button type="button" onClick={onReset} className="text-xs text-sky-400 hover:text-sky-300">
               zurücksetzen

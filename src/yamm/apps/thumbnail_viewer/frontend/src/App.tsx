@@ -2,7 +2,7 @@ import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { catalogApi, catalogsApi, MISSING_LIST_URL, upscaleApi, versionApi } from "./api";
 import { ActiveCatalog } from "./catalog";
-import { BackupButton } from "./components/BackupButton";
+import { AdminMenu } from "./components/AdminMenu";
 import { CatalogSidebar } from "./components/CatalogSidebar";
 import { CatalogSwitcher } from "./components/CatalogSwitcher";
 import { CatalogView } from "./components/CatalogView";
@@ -10,7 +10,6 @@ import { DuplicateSidebar } from "./components/DuplicateSidebar";
 import { DuplicateView } from "./components/DuplicateView";
 import { FilterBar } from "./components/FilterBar";
 import { FolderView } from "./components/FolderView";
-import { MaintenanceButton } from "./components/MaintenanceButton";
 import { PromptSidebar } from "./components/PromptSidebar";
 import { PromptView } from "./components/PromptView";
 import { ExportMenu } from "./components/ExportMenu";
@@ -382,40 +381,27 @@ export default function App() {
                 )}
               </span>
             )}
-            <div className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
-              <label className="hidden items-center gap-2 text-sm text-neutral-400 sm:flex" title="Kachelgröße">
-                <span className="hidden 2xl:inline">Größe</span>
-                <input
-                  type="range"
-                  min={120}
-                  max={400}
-                  step={20}
-                  value={tileSize}
-                  onChange={(e) => {
-                    setTileSize(Number(e.target.value));
-                    save("yamm.thumbnails.size", Number(e.target.value));
-                  }}
-                  className="w-20 accent-sky-500 2xl:w-28"
-                />
-              </label>
+            <div className="ml-auto flex items-center gap-2 sm:gap-3">
+              {(mode === "catalog" || mode === "folders") && (
+                <label className="hidden items-center gap-2 text-sm text-neutral-400 sm:flex" title="Kachelgröße">
+                  <span className="hidden 2xl:inline">Größe</span>
+                  <input
+                    type="range"
+                    min={120}
+                    max={400}
+                    step={20}
+                    value={tileSize}
+                    onChange={(e) => {
+                      setTileSize(Number(e.target.value));
+                      save("yamm.thumbnails.size", Number(e.target.value));
+                    }}
+                    className="w-20 accent-sky-500 2xl:w-28"
+                    aria-label="Kachelgröße"
+                  />
+                </label>
+              )}
               <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
-              <BackupButton />
-              {mode === "catalog" && (
-                <MaintenanceButton refreshKey={maintenanceKey} onChanged={onMaintenanceChanged} />
-              )}
-              {mode === "catalog" && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    scanDuplicates(filters)
-                  }
-                  className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
-                  title="Duplikat-Scan mit dem aktuellen Filter vorbereiten"
-                >
-                  ⧉ Duplikate prüfen
-                </button>
-              )}
-              {mode === "catalog" && <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" />}
+              <AdminMenu maintenanceKey={maintenanceKey} onMaintenanceChanged={onMaintenanceChanged} />
             </div>
           </div>
           {mode === "catalog" && stats && stats.unreachable.length > 0 && (
@@ -454,6 +440,19 @@ export default function App() {
               cameras={cameras}
               onChange={updateFilters}
               onReset={() => updateFilters(DEFAULT_FILTERS)}
+              actions={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => scanDuplicates(filters)}
+                    className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+                    title="Duplikat-Scan mit dem aktuellen Filter vorbereiten"
+                  >
+                    ⧉ Duplikate prüfen
+                  </button>
+                  <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" compact />
+                </>
+              }
             />
           )}
           {mode === "duplicates" && (

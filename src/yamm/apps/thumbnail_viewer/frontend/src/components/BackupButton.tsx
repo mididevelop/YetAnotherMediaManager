@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { backupApi } from "../api";
 import type { BackupState } from "../types";
+import type { AdminStatus } from "./AdminMenu";
 import { BackupDialog } from "./BackupDialog";
 
 const POLL_MS = 1500;
-/** Refresh the age shown in the header now and then (scheduled backups). */
+/** Refresh the age shown in the menu now and then (scheduled backups). */
 const REFRESH_MS = 5 * 60 * 1000;
 
 /** "vor 5 min", "vor 3 h", "vor 2 Tagen". */
@@ -17,8 +18,15 @@ export function ago(iso: string, now = Date.now()): string {
   return `vor ${Math.round(hours / 24)} Tagen`;
 }
 
-/** Header button with the age of the newest backup; opens the backup dialog. */
-export function BackupButton() {
+interface Props {
+  /** Reports failed / running / overdue backups (the badge on the ⚙ button). */
+  onStatus?: (status: AdminStatus) => void;
+  /** The dialog was opened (the menu closes). */
+  onOpened?: () => void;
+}
+
+/** Entry of the ⚙ menu with the age of the newest backup; opens the backup dialog. */
+export function BackupButton({ onStatus, onOpened }: Props) {
   const [state, setState] = useState<BackupState | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,26 +65,32 @@ export function BackupButton() {
   const failed = state?.job?.status === "failed";
   const interval = state?.options.interval_hours || 24;
   const stale = !newest || Date.now() - Date.parse(newest.created) > 2 * interval * 3600 * 1000;
-  const tone = failed || error
-    ? "border-red-800 text-red-200 hover:bg-red-900/40"
-    : stale
-      ? "border-amber-700 text-amber-200 hover:bg-amber-900/40"
-      : "border-neutral-700 text-neutral-200 hover:bg-neutral-800";
-  const label = running
-    ? "💾 Sichert …"
-    : newest
-      ? `💾 Gesichert ${ago(newest.created)}`
-      : "💾 Keine Sicherung";
+  const label = running ? "Sichert …" : newest ? `Gesichert ${ago(newest.created)}` : "Keine Sicherung";
+  const title = error ?? (failed ? `Letzte Sicherung fehlgeschlagen: ${state?.job?.error}` : "Datenbank-Sicherung");
+  const status: AdminStatus = failed || error ? "failed" : running ? "running" : stale ? "stale" : "ok";
+
+  useEffect(() => onStatus?.(status), [status, onStatus]);
+
+  function openDialog() {
+    setOpen(true);
+    onOpened?.();
+  }
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
-        title={error ?? (failed ? `Letzte Sicherung fehlgeschlagen: ${state?.job?.error}` : "Datenbank-Sicherung")}
-        className={`rounded-md border px-3 py-1.5 text-xs ${tone}`}
+        role="menuitem"
+        onClick={openDialog}
+        title={title}
+        className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-neutral-800"
       >
-        {label}
+        <span className="text-sm text-neutral-100">💾 Datenbank-Sicherung …</span>
+        <span
+          className={`text-xs ${status === "failed" ? "text-red-300" : status === "stale" ? "text-amber-300" : "text-neutral-400"}`}
+        >
+          {failed ? "Letzte Sicherung fehlgeschlagen" : (error ?? label)}
+        </span>
       </button>
       {/* in <body>: the header's backdrop blur would confine a fixed overlay to the header */}
       {open &&
