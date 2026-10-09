@@ -17,8 +17,10 @@ export interface LightboxItem {
   title: string;
   details?: string;
   links?: LightboxLink[];
-  /** Extra content below the image (e.g. the generation prompt). */
+  /** Side panel next to the image (below it on narrow screens), e.g. metadata and prompt. */
   panel?: ReactNode;
+  /** Extra keys the page handles for this item, shown with the navigation hint. */
+  keys?: string;
 }
 
 /** Lightbox items for files served by the shared media API (`/api/image`). */
@@ -55,19 +57,19 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
   }, [items.length, index, onClose, onIndex]);
 
   if (!item) return null;
+  const step = (delta: number) => onIndex((index + delta + items.length) % items.length);
+  const arrow =
+    "absolute top-1/2 z-10 -translate-y-1/2 rounded-full bg-neutral-900/70 px-3 py-2 text-2xl leading-none text-neutral-300 hover:bg-neutral-800 hover:text-white";
   return (
-    <div
-      className="fixed inset-0 z-50 flex flex-col bg-black/95"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className="flex items-center gap-4 px-4 py-3 text-sm text-neutral-300">
-        <span className="font-mono">
+    <div className="fixed inset-0 z-50 flex flex-col bg-neutral-950" role="dialog" aria-modal="true">
+      <div className="flex items-center gap-3 border-b border-neutral-900 px-4 py-2.5 text-sm text-neutral-300">
+        <span className="shrink-0 font-mono text-neutral-500">
           {index + 1}/{items.length}
         </span>
-        <span className="truncate font-mono text-neutral-100">{item.title}</span>
-        {item.details && <span className="ml-auto whitespace-nowrap">{item.details}</span>}
+        <span className="min-w-0 truncate font-mono text-neutral-100" title={item.title}>
+          {item.title}
+        </span>
+        {item.details && <span className="hidden whitespace-nowrap text-neutral-400 sm:inline">{item.details}</span>}
         {item.links?.map((link) => (
           <a
             key={link.href}
@@ -75,30 +77,65 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
             target="_blank"
             rel="noreferrer"
             title={link.title}
-            onClick={(e) => e.stopPropagation()}
-            className={`${item.details ? "" : "ml-auto "}whitespace-nowrap rounded bg-violet-900/60 px-2 py-0.5 text-violet-100 hover:bg-violet-700`}
+            className="whitespace-nowrap rounded bg-violet-900/60 px-2 py-0.5 text-violet-100 hover:bg-violet-700"
           >
             {link.label}
           </a>
         ))}
-        <span className="whitespace-nowrap text-neutral-500">← → blättern · Esc schließen</span>
-      </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center p-4">
-        <img
-          src={item.src}
-          alt={item.title}
-          className="max-h-full max-w-full object-contain"
-          onClick={(e) => e.stopPropagation()}
-        />
-      </div>
-      {item.panel && (
-        <div
-          className="max-h-[32vh] shrink-0 overflow-y-auto border-t border-neutral-800 bg-neutral-950/90 px-4 py-3"
-          onClick={(e) => e.stopPropagation()}
+        <span className="ml-auto hidden whitespace-nowrap text-xs text-neutral-600 md:inline">
+          ← → blättern{item.keys ? ` · ${item.keys}` : ""} · Esc schließen
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="ml-auto shrink-0 rounded-md px-2 py-0.5 text-lg leading-none text-neutral-400 hover:bg-neutral-800 hover:text-white md:ml-0"
+          aria-label="Schließen"
         >
-          {item.panel}
+          ✕
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        {/* a click beside the image closes, like before */}
+        <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4" onClick={onClose}>
+          <img
+            src={item.src}
+            alt={item.title}
+            className="max-h-full max-w-full object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+          {items.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  step(-1);
+                }}
+                className={`${arrow} left-2`}
+                aria-label="Vorheriges Bild"
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  step(1);
+                }}
+                className={`${arrow} right-2`}
+                aria-label="Nächstes Bild"
+              >
+                ›
+              </button>
+            </>
+          )}
         </div>
-      )}
+        {item.panel && (
+          <aside className="max-h-[45vh] shrink-0 overflow-y-auto border-t border-neutral-800 bg-neutral-900 p-4 lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l">
+            {item.panel}
+          </aside>
+        )}
+      </div>
     </div>
   );
 }

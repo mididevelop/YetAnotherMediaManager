@@ -1,10 +1,19 @@
+import { formatDimensions } from "@yamm/ui";
+import { useState, type FormEvent } from "react";
 import { cameraLine } from "../camera";
-import type { CatalogImage } from "../types";
+import type { CatalogImage, ImageEdit, Tag } from "../types";
 import { describeOriginal } from "../upscaled";
+import { MetaControls } from "./MetaControls";
 import { PromptPanel } from "./PromptPanel";
 
 interface Props {
   image: CatalogImage;
+  /** All tags of the catalog (suggestions for the tag input). */
+  tags: Tag[];
+  busy: boolean;
+  onEdit: (change: ImageEdit) => void;
+  onAddTag: (path: string) => void;
+  onRemoveTag: (path: string) => void;
   onSimilar: (image: CatalogImage) => void;
   onEditFields: (image: CatalogImage) => void;
   onShowPromptImages: (hash: string, label: string) => void;
@@ -12,58 +21,164 @@ interface Props {
   onRestoreOriginal?: (image: CatalogImage) => void;
 }
 
-/** Below the full-size image: actions, camera data, descriptive fields and the prompt. */
-export function ImageInfoPanel({ image, onSimilar, onEditFields, onShowPromptImages, onRestoreOriginal }: Props) {
+const dateTimeFormat = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short" });
+
+const heading = "text-xs font-semibold tracking-wider text-neutral-500 uppercase";
+
+/**
+ * Side panel of the lightbox: reject, rating, color labels and tags (editable), then
+ * actions, image data, descriptive fields and the prompt.
+ */
+export function ImageInfoPanel({
+  image,
+  tags,
+  busy,
+  onEdit,
+  onAddTag,
+  onRemoveTag,
+  onSimilar,
+  onEditFields,
+  onShowPromptImages,
+  onRestoreOriginal,
+}: Props) {
+  const [input, setInput] = useState("");
   const camera = cameraLine(image);
+  const trimmed = input.trim();
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!trimmed || busy) return;
+    onAddTag(trimmed);
+    setInput("");
+  }
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-2 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-col gap-5 text-sm">
+      <section aria-label="Bewertung">
+        <MetaControls selected={[image]} busy={busy} onEdit={onEdit} />
+      </section>
+
+      <section aria-label="Tags" className="flex flex-col gap-2">
+        <h3 className={heading}>Tags</h3>
+        {image.tags.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {image.tags.map((tag) => {
+              const own = image.user_tags.includes(tag);
+              return (
+                <span
+                  key={tag}
+                  className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${own ? "bg-emerald-800/70 text-emerald-50" : "bg-neutral-800 text-neutral-200"}`}
+                  title={own ? tag : `${tag} (aus dem Darktable-Import)`}
+                >
+                  {tag.replaceAll("|", " › ")}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onRemoveTag(tag)}
+                    className="opacity-60 hover:opacity-100"
+                    aria-label={`${tag} entfernen`}
+                  >
+                    ✕
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-xs text-neutral-500">Noch keine Tags.</p>
+        )}
+        <form onSubmit={submit} className="flex gap-2">
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            list="yamm-lightbox-tags"
+            placeholder="Tag vergeben, z. B. Urlaub|2025"
+            className="min-w-0 flex-1 rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 outline-none focus:border-sky-500"
+            aria-label="Tag hinzufügen"
+          />
+          <datalist id="yamm-lightbox-tags">
+            {tags.map((t) => (
+              <option key={t.id} value={t.path} />
+            ))}
+          </datalist>
+          <button
+            type="submit"
+            disabled={!trimmed || busy}
+            className="rounded-md bg-sky-600 px-3 py-1 font-medium text-white hover:bg-sky-500 disabled:bg-neutral-700 disabled:text-neutral-400"
+          >
+            Vergeben
+          </button>
+        </form>
+      </section>
+
+      <section aria-label="Aktionen" className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => onSimilar(image)}
+          className="rounded-md border border-emerald-800 px-2 py-0.5 text-xs text-emerald-200 hover:bg-emerald-900/50"
+        >
+          ≈ Ähnliche Bilder
+        </button>
+        <button
+          type="button"
+          onClick={() => onEditFields(image)}
+          className="rounded-md border border-neutral-700 px-2 py-0.5 text-xs text-neutral-200 hover:bg-neutral-800"
+        >
+          ✎ Felder bearbeiten
+        </button>
+        {image.original && onRestoreOriginal && (
           <button
             type="button"
-            onClick={() => onSimilar(image)}
-            className="rounded-md border border-emerald-800 px-2 py-0.5 text-xs text-emerald-200 hover:bg-emerald-900/50"
+            onClick={() => onRestoreOriginal(image)}
+            className="rounded-md border border-violet-800 px-2 py-0.5 text-xs text-violet-200 hover:bg-violet-900/50"
           >
-            ≈ Ähnliche Bilder
+            ↶ Original wiederherstellen
           </button>
-          <button
-            type="button"
-            onClick={() => onEditFields(image)}
-            className="rounded-md border border-neutral-700 px-2 py-0.5 text-xs text-neutral-200 hover:bg-neutral-800"
-          >
-            ✎ Felder bearbeiten
-          </button>
-          {camera && (
-            <span className="text-xs text-neutral-400" aria-label="Aufnahmedaten">
-              📷 {camera}
-            </span>
-          )}
-        </div>
+        )}
+      </section>
+
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        <dt className="text-neutral-500">Größe</dt>
+        <dd className="text-neutral-200">{formatDimensions(image.width, image.height)}</dd>
+        {image.taken_at && (
+          <>
+            <dt className="text-neutral-500">Datum</dt>
+            <dd className="text-neutral-200">{dateTimeFormat.format(new Date(image.taken_at))}</dd>
+          </>
+        )}
+        {camera && (
+          <>
+            <dt className="text-neutral-500">Kamera</dt>
+            <dd className="text-neutral-200">{camera}</dd>
+          </>
+        )}
+        <dt className="text-neutral-500">Ordner</dt>
+        <dd className="break-all text-neutral-300">{image.folder}</dd>
         {image.original && (
-          <p className="flex flex-wrap items-center gap-2 text-xs text-violet-200" title={image.original.path}>
-            ⤢ {describeOriginal(image.original)}
-            {onRestoreOriginal && (
-              <button
-                type="button"
-                onClick={() => onRestoreOriginal(image)}
-                className="rounded-md border border-violet-800 px-2 py-0.5 hover:bg-violet-900/50"
-              >
-                ↶ Original wiederherstellen
-              </button>
-            )}
-          </p>
+          <>
+            <dt className="text-neutral-500">Original</dt>
+            <dd className="break-all text-violet-200" title={image.original.path}>
+              ⤢ {describeOriginal(image.original)}
+            </dd>
+          </>
         )}
-        {image.title && <p className="font-medium text-neutral-100">{image.title}</p>}
-        {image.description && <p className="whitespace-pre-wrap text-neutral-300">{image.description}</p>}
-        {(image.creator || image.publisher || image.rights || image.notes) && (
-          <p className="flex flex-wrap gap-x-4 text-xs text-neutral-400">
-            {image.creator && <span>Urheber: {image.creator}</span>}
-            {image.publisher && <span>Herausgeber: {image.publisher}</span>}
-            {image.rights && <span>Rechte: {image.rights}</span>}
-            {image.notes && <span>Notizen: {image.notes}</span>}
-          </p>
-        )}
-      </div>
+      </dl>
+
+      {(image.title || image.description || image.creator || image.publisher || image.rights || image.notes) && (
+        <section aria-label="Beschreibung" className="flex flex-col gap-1.5">
+          {image.title && <p className="font-medium text-neutral-100">{image.title}</p>}
+          {image.description && <p className="whitespace-pre-wrap text-neutral-300">{image.description}</p>}
+          {(image.creator || image.publisher || image.rights || image.notes) && (
+            <p className="flex flex-col gap-0.5 text-xs text-neutral-400">
+              {image.creator && <span>Urheber: {image.creator}</span>}
+              {image.publisher && <span>Herausgeber: {image.publisher}</span>}
+              {image.rights && <span>Rechte: {image.rights}</span>}
+              {image.notes && <span>Notizen: {image.notes}</span>}
+            </p>
+          )}
+        </section>
+      )}
+
       {image.prompt_id && <PromptPanel promptId={image.prompt_id} onShowImages={onShowPromptImages} />}
     </div>
   );

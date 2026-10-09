@@ -328,30 +328,52 @@ export function CatalogView({
   const tagIds = useMemo(() => new Map(tags.map((t) => [t.path, t.id])), [tags]);
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
 
-  const items: LightboxItem[] = useMemo(
+  const baseItems: LightboxItem[] = useMemo(
     () =>
       images.map((img) => ({
         key: String(img.id),
         src: catalogFileUrl(img.id, img.filename),
         title: img.path,
-        details: `${img.rejected ? "⊘ abgelehnt" : "★".repeat(img.rating) || "☆"} ${formatDimensions(img.width, img.height)}${img.tags.length ? " · " + img.tags.join(", ") : ""} · 0–5 / R / F1–F5`,
+        details: formatDimensions(img.width, img.height),
+        keys: "0–5 Sterne · R ablehnen · F1–F5 Farben",
         links: img.upscales.map((u) => ({
           label: `⤢ ${u.scale}× ${u.name}`,
           href: u.url,
           title: `Hochskaliert mit ${u.model} – in neuem Tab öffnen`,
         })),
-        panel: (
-          <ImageInfoPanel
-            image={img}
-            onSimilar={onSimilar}
-            onEditFields={(image) => setFieldIds([image.id])}
-            onShowPromptImages={onShowPromptImages}
-            onRestoreOriginal={(image) => void restoreOriginals([image.id])}
-          />
-        ),
       })),
-    [images, onShowPromptImages, onSimilar],
+    [images],
   );
+
+  // only the open image gets its (editable) side panel
+  const current = lightbox === null ? null : images[lightbox];
+  const items: LightboxItem[] =
+    current && lightbox !== null
+      ? baseItems.map((item, i) =>
+          i === lightbox
+            ? {
+                ...item,
+                panel: (
+                  <ImageInfoPanel
+                    image={current}
+                    tags={tags}
+                    busy={busy}
+                    onEdit={(change) => void editImages([current.id], change)}
+                    onAddTag={(path) => void tagging([current.id], [path], [])}
+                    onRemoveTag={(path) => {
+                      const tagId = tagIds.get(path);
+                      if (tagId !== undefined) void tagging([current.id], [], [tagId]);
+                    }}
+                    onSimilar={onSimilar}
+                    onEditFields={(image) => setFieldIds([image.id])}
+                    onShowPromptImages={onShowPromptImages}
+                    onRestoreOriginal={(image) => void restoreOriginals([image.id])}
+                  />
+                ),
+              }
+            : item,
+        )
+      : baseItems;
 
   return (
     <>
