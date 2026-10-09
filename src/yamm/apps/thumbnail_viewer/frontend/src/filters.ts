@@ -61,5 +61,6 @@ export function describe(filters: Partial<Filters>): string {
   if (f.rejectedOnly) parts.push("nur abgelehnte");
   else if (f.rejected) parts.push("inkl. abgelehnte");
   if (f.missing !== "hide") parts.push(f.missing === "only" ? "nur fehlende" : "inkl. fehlende");
+  if (f.damaged) parts.push("nur beschädigte");
   return parts.join(" · ") || "Alle Bilder";
 }

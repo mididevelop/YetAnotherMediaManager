@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
+from yamm.shared.thumbnails import tolerant_decoding
 
 if TYPE_CHECKING:
     from imagededup.methods import CNN
@@ -305,6 +306,8 @@ def _encode_files(
 ) -> dict[Path, list[float]]:
     """Encode single files; unreadable ones are logged and skipped (blocking).
 
+    Truncated files are encoded in Pillow's tolerant mode (the missing part is grey).
+
     Stops early (returning what is done) once ``cancel`` is requested.
     """
     from yamm.apps.duplicate_finder.features import to_vector
@@ -314,7 +317,15 @@ def _encode_files(
         if cancel is not None and cancel.requested:
             break
         try:
-            encoded[file] = to_vector(cnn.encode_image(image_file=file))
+            # imagededup logs unreadable files and returns None; a truncated file is read
+            # in tolerant mode (the missing part is grey)
+            vector = cnn.encode_image(image_file=file)
+            if vector is None:
+                with tolerant_decoding():
+                    vector = cnn.encode_image(image_file=file)
+            if vector is None:
+                raise ValueError("image cannot be read")
+            encoded[file] = to_vector(vector)
             progress.encoded += 1
         except (OSError, ValueError) as exc:
             progress.unreadable += 1

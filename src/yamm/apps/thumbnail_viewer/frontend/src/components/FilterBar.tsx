@@ -112,6 +112,7 @@ function moreChips(filters: Filters): Chip[] {
       clear: { missing: "hide" },
     });
   }
+  if (filters.damaged) chips.push({ key: "damaged", label: "⚠ nur beschädigte", clear: { damaged: false } });
   if (filters.takenFrom || filters.takenTo) {
     const from = filters.takenFrom ? germanDate(filters.takenFrom) : "…";
     const to = filters.takenTo ? germanDate(filters.takenTo) : "…";
@@ -233,7 +234,7 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions 
           onClick={toggleMore}
           aria-expanded={more}
           className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${more || chips.length ? "border-sky-600 text-sky-100" : "border-neutral-700 text-neutral-300"} hover:bg-neutral-800`}
-          title="Abgelehnte, fehlende, Datum, Kamera, Objektiv und Prompt"
+          title="Abgelehnte, fehlende, beschädigte, Datum, Kamera, Objektiv und Prompt"
         >
           Filter
           {chips.length > 0 && (
@@ -294,6 +295,17 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions 
                 {m.label}
               </option>
             ))}
+          </select>
+
+          <select
+            value={filters.damaged ? "only" : "all"}
+            onChange={(e) => onChange({ damaged: e.target.value === "only" })}
+            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.damaged ? "border-amber-600 text-amber-200" : "border-neutral-700"}`}
+            aria-label="Beschädigte Dateien"
+            title="Abgeschnittene oder nicht lesbare Dateien (von der Prüfung oder beim Laden der Vorschau erkannt)"
+          >
+            <option value="all">alle Dateien</option>
+            <option value="only">nur beschädigte</option>
           </select>
 
           <span className="flex items-center gap-1 text-xs text-neutral-400" role="group" aria-label="Datum">

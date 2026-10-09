@@ -1,6 +1,7 @@
 import { formatDimensions } from "@yamm/ui";
 import { useState, type FormEvent } from "react";
 import { cameraLine } from "../camera";
+import { DAMAGE_HINT, describeDamage } from "../damage";
 import type { CatalogImage, ImageEdit, Tag } from "../types";
 import { describeOriginal } from "../upscaled";
 import { MetaControls } from "./MetaControls";
@@ -43,6 +44,7 @@ export function ImageInfoPanel({
 }: Props) {
   const [input, setInput] = useState("");
   const camera = cameraLine(image);
+  const damage = describeDamage(image);
   const trimmed = input.trim();
 
   function submit(event: FormEvent) {
@@ -54,6 +56,12 @@ export function ImageInfoPanel({
 
   return (
     <div className="flex flex-col gap-5 text-sm">
+      {damage && (
+        <p role="alert" className="rounded-md border border-amber-800 bg-amber-950/40 px-3 py-2 text-xs text-amber-100">
+          <span className="font-medium">⚠ Datei {damage.label}.</span> {damage.text}
+          <span className="mt-1 block text-amber-200/70">{DAMAGE_HINT}</span>
+        </p>
+      )}
       <section aria-label="Bewertung">
         <MetaControls selected={[image]} busy={busy} onEdit={onEdit} />
       </section>
@@ -149,7 +157,9 @@ export function ImageInfoPanel({
         {camera && (
           <>
             <dt className="text-neutral-500">Kamera</dt>
-            <dd className="text-neutral-200">{camera}</dd>
+            <dd className="text-neutral-200" aria-label="Aufnahmedaten">
+              {camera}
+            </dd>
           </>
         )}
         <dt className="text-neutral-500">Ordner</dt>

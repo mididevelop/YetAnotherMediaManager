@@ -5,6 +5,13 @@ Pillow bound): a vanished file gets ``missing = true`` (and is hidden by default
 that is back loses the flag, present files get their thumbnails created in advance so
 browsing never waits for Pillow, and images without any date get the file's
 modification time (replaced later by a prompt's creation date, if one is linked).
+
+Decoding a file for its thumbnails also tells whether it is damaged: a truncated file
+still gets a thumbnail (decoded tolerantly) and ``file_damage = truncated``, a file that
+cannot be read at all gets ``unreadable`` and is decoded again by every run (no thumbnail
+is cached), so a repaired or replaced file loses the flag. Files whose thumbnails are
+cached are not decoded and keep their state; a replaced file has a new modification time
+and thus new thumbnails.
 """
 
 import argparse
@@ -23,8 +30,13 @@ from PIL import UnidentifiedImageError
 from sqlalchemy import DateTime, String, column, select, update, values
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from yamm.apps.thumbnail_viewer.catalog import mark_missing
-from yamm.apps.thumbnail_viewer.models import TAKEN_FILE, CatalogImage
+from yamm.apps.thumbnail_viewer.catalog import FileDamage, mark_damage, mark_missing
+from yamm.apps.thumbnail_viewer.models import (
+    DAMAGE_TRUNCATED,
+    DAMAGE_UNREADABLE,
+    TAKEN_FILE,
+    CatalogImage,
+)
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory
@@ -56,7 +68,12 @@ class MaintenanceProgress:
     newly_missing: int = 0
     found_again: int = 0
     thumbnails_created: int = 0
+    #: files that cannot be read at all (no thumbnail)
     thumbnail_errors: int = 0
+    #: files that end too early (thumbnail with a grey part)
+    truncated: int = 0
+    #: catalog rows whose damage mark was set, changed or removed by this run
+    damage_changed: int = 0
     #: images without a date that got the file's modification time
     dated: int = 0
     seconds: float = 0.0
@@ -69,6 +86,8 @@ class _Outcome:
     created: int = 0
     error: str | None = None
     modified: datetime | None = None
+    #: what decoding found; ``None`` when nothing was decoded (thumbnails cached)
+    damage: FileDamage | None = None
 
 
 def check_file(path: Path, cache_dir: Path, sizes: Sequence[int]) -> _Outcome:
@@ -80,14 +99,25 @@ def check_file(path: Path, cache_dir: Path, sizes: Sequence[int]) -> _Outcome:
     if not path.is_file():
         return _Outcome(exists=False)
     created = 0
+    truncated = False
     try:
         for size in sizes:
-            created += ensure_thumbnail(path, cache_dir, (size, size))[1]
+            thumb = ensure_thumbnail(path, cache_dir, (size, size))
+            created += thumb.created
+            truncated |= thumb.truncated
     except (UnidentifiedImageError, OSError, ValueError) as exc:
+        error = f"{type(exc).__name__}: {exc}"
         return _Outcome(
-            exists=True, created=created, error=f"{type(exc).__name__}: {exc}", modified=modified
+            exists=True,
+            created=created,
+            error=error,
+            modified=modified,
+            damage=FileDamage(DAMAGE_UNREADABLE, error),
         )
-    return _Outcome(exists=True, created=created, modified=modified)
+    damage = None
+    if created:
+        damage = FileDamage.decoded(truncated)
+    return _Outcome(exists=True, created=created, modified=modified, damage=damage)
 
 
 async def _date_from_files(session: AsyncSession, dates: dict[str, datetime]) -> int:
@@ -148,25 +178,32 @@ async def run_maintenance(
             )
             now_missing, back = [], []
             dates: dict[str, datetime] = {}
+            damages: dict[str, FileDamage] = {}
             for (path, was_missing), outcome in zip(chunk, outcomes, strict=True):
                 if path in undated and outcome.modified is not None:
                     dates[path] = outcome.modified
                 progress.checked += 1
                 progress.thumbnails_created += outcome.created
+                if outcome.damage is not None:
+                    damages[path] = outcome.damage
                 if outcome.error:
                     progress.thumbnail_errors += 1
                     log.warning("thumbnail failed for %s: %s", path, outcome.error)
+                elif outcome.damage is not None and outcome.damage.damage == DAMAGE_TRUNCATED:
+                    progress.truncated += 1
+                    log.warning("truncated file (thumbnail with a grey part): %s", path)
                 if not outcome.exists:
                     progress.missing += 1
                     if not was_missing:
                         now_missing.append(path)
                 elif was_missing:
                     back.append(path)
-            if now_missing or back or dates:
+            if now_missing or back or dates or damages:
                 async with session_factory() as session:
                     progress.newly_missing += await mark_missing(session, now_missing, True)
                     progress.found_again += await mark_missing(session, back, False)
                     progress.dated += await _date_from_files(session, dates)
+                    progress.damage_changed += await mark_damage(session, damages)
                     await session.commit()
             progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None
@@ -224,6 +261,7 @@ def main(argv: list[str] | None = None) -> None:
     print(
         f"{p.checked} Dateien geprüft in {p.seconds} s: {p.missing} fehlen "
         f"({p.newly_missing} neu, {p.found_again} wieder da), "
-        f"{p.thumbnails_created} Vorschaubilder erzeugt, {p.thumbnail_errors} Fehler, "
+        f"{p.thumbnails_created} Vorschaubilder erzeugt, {p.thumbnail_errors} nicht lesbar, "
+        f"{p.truncated} abgeschnitten, "
         f"{p.dated} Bilder mit Dateidatum datiert"
     )

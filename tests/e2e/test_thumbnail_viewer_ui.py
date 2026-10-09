@@ -49,6 +49,27 @@ CATALOG_TABLES = (
 LINKS = [ImageTag(1, 1), ImageTag(1, 2), ImageTag(2, 1), ImageTag(3, 3)]
 
 
+def _more_filters(app: Page) -> None:
+    """Fold out the rarer filters behind "Filter ▾" (they stay open for the page)."""
+    toggle = app.locator("button[aria-expanded]").filter(has_text=re.compile(r"^Filter"))
+    if toggle.get_attribute("aria-expanded") == "false":
+        toggle.click()
+
+
+def _more_actions(app: Page) -> None:
+    """Fold out the rarer actions of the selection bar ("⋯ Mehr")."""
+    bar = app.get_by_role("region", name="Auswahl")
+    toggle = bar.get_by_role("button", name=re.compile("Mehr"))
+    if toggle.get_attribute("aria-expanded") == "false":
+        toggle.click()
+
+
+def _admin(app: Page, entry: str) -> None:
+    """Click the entry of the ⚙ menu whose name starts with ``entry``."""
+    app.get_by_role("button", name="Verwaltung").click()
+    app.get_by_role("menuitem", name=re.compile("^" + re.escape(entry))).click()
+
+
 def _catalog_data(root: Path) -> DarktableData:
     images = []
     for rel, (dt_id, rating, _) in FILES.items():
@@ -213,6 +234,7 @@ def test_upscale_switches_the_image_and_restores_it(app: Page, media_root: Path)
     folder = media_root / "a"
     try:
         app.get_by_role("checkbox", name="beach1.png auswählen").click()
+        _more_actions(app)
         app.get_by_label("Faktor").select_option("2")
         app.get_by_role("button", name="⤢ Hochskalieren").click()
         expect(app.get_by_role("button", name=re.compile("1 fertig"))).to_be_visible()
@@ -221,7 +243,7 @@ def test_upscale_switches_the_image_and_restores_it(app: Page, media_root: Path)
         expect(app.get_by_role("img", name="beach1_x2.png")).to_be_visible()
         badge = app.get_by_label("beach1_x2.png ist hochskaliert")
         expect(badge).to_have_text("⤢ 2×")
-        expect(app.get_by_text("1 ausgewählt")).to_be_visible()
+        expect(app.get_by_role("region", name="Auswahl")).to_contain_text("beach1_x2.png")
         assert sorted(p.name for p in folder.iterdir()) == [
             "beach1.png",
             "beach1_x2.png",
@@ -282,7 +304,7 @@ def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
     hidden = beach2.with_name("beach2.moved")
     beach2.rename(hidden)
     try:
-        app.get_by_role("button", name="🖼 Prüfen & Vorschaubilder").click()
+        _admin(app, "🖼 Prüfen & Vorschaubilder")
         missing = app.get_by_role("button", name="1 Bild fehlt")
         expect(missing).to_be_visible()
         expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))  # hidden by default
@@ -291,11 +313,38 @@ def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
         )
 
         missing.click()  # switches the filter to "nur fehlende"
+        _more_filters(app)
         expect(app.get_by_label("Fehlende Dateien")).to_have_value("only")
         expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
         expect(app.get_by_text("Datei fehlt")).to_be_visible()
     finally:
         hidden.rename(beach2)
+
+
+def test_check_flags_damaged_files(app: Page, media_root: Path) -> None:
+    city = media_root / "b" / "city.png"
+    intact = city.read_bytes()
+    city.write_bytes(b"kaputt")
+    try:
+        _admin(app, "🖼 Prüfen & Vorschaubilder")
+        damaged = app.get_by_role("button", name="1 beschädigt")
+        expect(damaged).to_be_visible()
+        tile = app.locator("main figure", has_text="city.png")
+        expect(tile).to_contain_text("Datei nicht lesbar")
+
+        damaged.click()  # filters the damaged images
+        expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+        expect(app.get_by_role("button", name="⚠ nur beschädigte ✕")).to_be_visible()
+        tile.get_by_role("button").first.click()
+        expect(app.get_by_role("dialog").get_by_role("alert")).to_contain_text("Datei nicht lesbar")
+        app.keyboard.press("Escape")
+
+        # a replaced file loses the mark with the next check
+        city.write_bytes(intact)
+        _admin(app, "🖼 Prüfen & Vorschaubilder")
+        expect(damaged).to_have_count(0)
+    finally:
+        city.write_bytes(intact)
 
 
 def test_unreachable_folder_is_named(app: Page, media_root: Path) -> None:
@@ -304,7 +353,7 @@ def test_unreachable_folder_is_named(app: Page, media_root: Path) -> None:
     folder.rename(hidden)
     try:
         expect(app.get_by_role("alert")).to_have_count(0)
-        app.get_by_role("button", name="🖼 Prüfen & Vorschaubilder").click()
+        _admin(app, "🖼 Prüfen & Vorschaubilder")
         expect(app.get_by_role("button", name="2 Bilder fehlen")).to_be_visible()
         alert = app.get_by_role("alert")
         expect(alert).to_contain_text("Ein Ordner ist nicht erreichbar")
@@ -333,7 +382,7 @@ def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> 
         # rate in the lightbox with the keyboard (darktable keys)
         app.get_by_role("img", name="fresh.png").click()
         app.keyboard.press("4")
-        expect(app.get_by_role("dialog")).to_contain_text("★★★★ ")
+        expect(app.get_by_role("dialog").get_by_label("4 von 5 Sternen")).to_be_visible()
         app.keyboard.press("Escape")
 
         # label + export via the selection bar
@@ -341,9 +390,11 @@ def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> 
         app.get_by_role("button", name="Lila setzen").click()
         expect(app.get_by_role("button", name="Lila entfernen")).to_be_visible()
         app.once("dialog", lambda dialog: dialog.accept())
-        app.get_by_role("button", name="⇩ Export").last.click()
+        _more_actions(app)
+        bar = app.get_by_role("region", name="Auswahl")
+        bar.get_by_role("button", name="⇩ Export").click()
         app.get_by_role("button", name="XMP-Dateien schreiben").click()
-        expect(app.get_by_role("button", name="⇩ Export").last).to_be_visible()
+        expect(bar.get_by_role("button", name="⇩ Export")).to_be_visible()
         for _ in range(100):
             if (meta := read_sidecar(new / "fresh.png")) is not None:
                 break
@@ -366,20 +417,28 @@ def test_selection_bar_rows_and_export_menu_fit(app: Page) -> None:
         assert result is not None
         return result
 
-    # actions share the first row, the tag input starts the second one
+    # rating and the frequent actions share the first row, the tag input starts the
+    # second one; the rarer actions fold out below ("⋯ Mehr")
     count = box(bar.get_by_text("3 ausgewählt"))
-    upscale = box(bar.get_by_role("button", name="⤢ Hochskalieren"))
+    more = box(bar.get_by_role("button", name=re.compile("Mehr")))
+    reject = box(bar.get_by_role("button", name="⊘ ablehnen"))
     tag_input = box(bar.get_by_label("Tag hinzufügen"))
-    assert abs(upscale["y"] + upscale["height"] / 2 - (count["y"] + count["height"] / 2)) < 8
-    assert tag_input["y"] >= upscale["y"] + upscale["height"]
+    for item in (more, reject):
+        assert abs(item["y"] + item["height"] / 2 - (count["y"] + count["height"] / 2)) < 8
+    assert tag_input["y"] >= more["y"] + more["height"]
+    expect(bar.get_by_role("button", name="⤢ Hochskalieren")).to_have_count(0)
+    _more_actions(app)
+    upscale = box(bar.get_by_role("button", name="⤢ Hochskalieren"))
+    assert upscale["y"] >= tag_input["y"] + tag_input["height"]
 
     # the export menu of the bottom bar opens upwards, inside the viewport
-    bar.get_by_role("button", name="⇩ Export").click()
+    export = bar.get_by_role("button", name="⇩ Export")
+    export.click()
     item = box(app.get_by_role("button", name="Als JSON herunterladen"))
     viewport = app.viewport_size
     assert viewport is not None
     assert item["y"] + item["height"] <= viewport["height"]
-    assert item["y"] < box(bar)["y"]
+    assert item["y"] + item["height"] <= box(export)["y"]
 
 
 def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root: Path) -> None:
@@ -418,6 +477,7 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
 
         # full-text filter of the catalog; images without a prompt
         chip.click()
+        _more_filters(app)
         app.get_by_label("Prompt enthält").fill("palm")
         expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
         app.get_by_label("Prompt enthält").fill("")
@@ -525,7 +585,8 @@ def test_remove_and_delete_images_with_their_sidecars(
 
         app.once("dialog", lambda dialog: dialog.accept())
         app.get_by_role("checkbox", name="keep.png auswählen").click()
-        app.get_by_role("button", name="Entfernen", exact=True).click()
+        _more_actions(app)
+        app.get_by_role("button", name="Aus Katalog entfernen").click()
         expect(app.get_by_role("status")).to_contain_text("1 Bild(er) aus dem Katalog entfernt")
         expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
         app.reload()
@@ -540,13 +601,14 @@ def test_remove_and_delete_images_with_their_sidecars(
 def test_date_range_filter(app: Page) -> None:
     # catalog images were taken on 2025-06-01, -02 and -03
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    _more_filters(app)
     app.get_by_label("Datum von").fill("2025-06-02")
     expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
     app.get_by_label("Datum bis").fill("2025-06-02")  # both days included
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
     expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
     expect(app.get_by_title(re.compile(r"^Aufnahmedatum \(Darktable\)"))).to_have_count(1)
-    app.get_by_role("button", name="Filter zurücksetzen").click()
+    app.get_by_role("button", name="zurücksetzen", exact=True).click()
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
 
 
@@ -564,7 +626,7 @@ def test_save_apply_rename_and_delete_collections(app: Page) -> None:
     _tag_checkbox(app, "Places").check()
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
     app.wait_for_timeout(1800)
-    app.get_by_role("button", name="Filter zurücksetzen").click()
+    app.get_by_role("button", name="zurücksetzen", exact=True).click()
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
 
     saved.click()
@@ -603,17 +665,18 @@ def test_finer_filters_rating_rejected_colors_and_file_name(app: Page) -> None:
     rating.get_by_title("Sterne zurücksetzen").click()
     expect(rating.get_by_text("unbewertet")).to_be_visible()
     expect(_count(app)).to_have_text(re.compile(r"^0 Bilder"))
-    app.get_by_role("button", name="Filter zurücksetzen").click()
+    app.get_by_role("button", name="zurücksetzen", exact=True).click()
 
     # reject city in the full-size view, then show only rejected images
     app.get_by_role("img", name="city.png").click()
     app.keyboard.press("r")
     expect(app.get_by_role("dialog")).to_contain_text("⊘ abgelehnt")
     app.keyboard.press("Escape")
+    _more_filters(app)
     app.get_by_label("Abgelehnte Bilder").select_option("only")
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
     expect(app.get_by_role("img", name="city.png")).to_be_visible()
-    app.get_by_role("button", name="Filter zurücksetzen").click()
+    app.get_by_role("button", name="zurücksetzen", exact=True).click()
 
     # color labels: beach1 red + green, beach2 red
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
@@ -650,7 +713,7 @@ def test_lighttable_keys_and_compare_view(app: Page) -> None:
     # Space selects, Shift+arrow extends; keys then act on the selection
     app.keyboard.press("ArrowRight")
     app.keyboard.press("Space")
-    expect(app.get_by_text("1 ausgewählt")).to_be_visible()
+    expect(app.get_by_role("region", name="Auswahl")).to_contain_text("beach2.png")
     app.keyboard.press("Shift+ArrowRight")
     expect(app.get_by_text("2 ausgewählt")).to_be_visible()
     expect(current).to_contain_text("beach1.png")
@@ -700,6 +763,7 @@ def test_copy_and_paste_metadata(app: Page) -> None:
 
     # beach1: 3 stars, tags Beach + Caribbean; city: 5 stars, tag City
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    _more_actions(app)
     app.get_by_role("button", name="Kopieren", exact=True).click()
     expect(app.get_by_role("status")).to_contain_text(
         "Metadaten von beach1.png kopiert: ★3 · keine Farbe · 2 Tags"
@@ -737,6 +801,7 @@ def test_copy_and_paste_metadata(app: Page) -> None:
 
 
 def test_camera_data_and_descriptive_fields(app: Page) -> None:
+    _more_filters(app)
     app.get_by_label("Kamera").select_option("ILCE-5000")
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
     app.get_by_label("Kamera").select_option("")
@@ -744,7 +809,7 @@ def test_camera_data_and_descriptive_fields(app: Page) -> None:
     app.get_by_role("img", name="city.png").click()
     lightbox = app.get_by_role("dialog").first
     expect(lightbox.get_by_label("Aufnahmedaten")).to_have_text(
-        "📷 SONY ILCE-5000 · E 55-210mm · 1/250 s · f/6.3 · ISO 100 · 145 mm"
+        "SONY ILCE-5000 · E 55-210mm · 1/250 s · f/6.3 · ISO 100 · 145 mm"
     )
     lightbox.get_by_role("button", name="✎ Felder bearbeiten").click()
     fields = app.get_by_role("dialog", name="Felder bearbeiten")
@@ -781,9 +846,12 @@ def test_backup_dialog_chooses_folder_and_backs_up(app: Page, tmp_path: Path) ->
         pytest.skip(f"no pg_dump: {exc}")
     target = tmp_path / "Sicherung"
     target.mkdir()
-    header = app.locator("header")
-    expect(header.get_by_role("button", name="💾 Keine Sicherung")).to_be_visible()
-    header.get_by_role("button", name="💾 Keine Sicherung").click()
+    menu = app.get_by_role("button", name="Verwaltung")
+    expect(menu.locator("span")).to_have_class(re.compile("bg-amber"))  # no backup yet
+    menu.click()
+    entry = app.get_by_role("menuitem", name=re.compile("^💾 Datenbank-Sicherung"))
+    expect(entry).to_contain_text("Keine Sicherung")
+    entry.click()
     dialog = app.get_by_role("dialog", name="Datenbank-Sicherung")
 
     # choose the folder in the server's file system
@@ -800,13 +868,15 @@ def test_backup_dialog_chooses_folder_and_backs_up(app: Page, tmp_path: Path) ->
 
     dialog.get_by_role("button", name="Jetzt sichern").click()
     expect(dialog.get_by_text("Vorhandene Sicherungen (1)")).to_be_visible(timeout=20_000)
-    expect(header.get_by_role("button", name=re.compile(r"💾 Gesichert vor 0 min"))).to_be_visible()
+    expect(menu.locator("span")).to_have_count(0)  # the badge is gone
     (archive,) = target.glob("yamm_e2e-*.dump")
     assert archive.stat().st_size > 0
 
     # the choice is kept by the server
     app.reload()
-    app.locator("header").get_by_role("button", name=re.compile("💾 Gesichert")).click()
+    app.get_by_role("button", name="Verwaltung").click()
+    expect(entry).to_contain_text("Gesichert vor 0 min")
+    entry.click()
     dialog = app.get_by_role("dialog", name="Datenbank-Sicherung")
     expect(dialog.get_by_label("Zielordner")).to_have_value(str(target))
     expect(dialog.get_by_label("Automatisch")).to_have_value("24")

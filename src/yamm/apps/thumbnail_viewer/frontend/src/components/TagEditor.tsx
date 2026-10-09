@@ -90,7 +90,7 @@ export function TagEditor({
                   <button type="button" onClick={onSelectPage} className="text-sky-400 hover:text-sky-300">
                     alle geladenen
                   </button>
-                  <button type="button" onClick={onClear} className="text-neutral-400 hover:text-neutral-200">
+                  <button type="button" onClick={onClear} aria-label="Auswahl aufheben" className="text-neutral-400 hover:text-neutral-200">
                     aufheben
                   </button>
                 </span>
@@ -102,7 +102,7 @@ export function TagEditor({
               <button type="button" onClick={onSelectPage} className="text-xs text-sky-400 hover:text-sky-300">
                 alle geladenen
               </button>
-              <button type="button" onClick={onClear} className="text-xs text-neutral-400 hover:text-neutral-200">
+              <button type="button" onClick={onClear} aria-label="Auswahl aufheben" className="text-xs text-neutral-400 hover:text-neutral-200">
                 aufheben
               </button>
             </>

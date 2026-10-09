@@ -63,6 +63,11 @@ TAKEN_FILE = "file"
 #: sources a prompt's creation date may replace
 TAKEN_REPLACEABLE = (TAKEN_FILE,)
 
+#: ``file_damage``: the file ends too early; a thumbnail exists (missing part grey)
+DAMAGE_TRUNCATED = "truncated"
+#: ``file_damage``: the file cannot be read at all, there is no thumbnail
+DAMAGE_UNREADABLE = "unreadable"
+
 
 class CatalogImage(Base):
     """An image known to Darktable."""
@@ -100,6 +105,10 @@ class CatalogImage(Base):
     color_labels: Mapped[list[int]] = mapped_column(ARRAY(SmallInteger), default=list)
     #: the file was not found by the last check (moved/deleted outside Darktable)
     missing: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    #: the file could not be read properly (``DAMAGE_*``); ``NULL``: fine or not decoded yet
+    file_damage: Mapped[str | None] = mapped_column(String(16))
+    #: Pillow's message for ``file_damage``
+    file_error: Mapped[str | None] = mapped_column(Text)
     # camera and exposure (from Darktable or EXIF; ``NULL`` when unknown)
     camera_maker: Mapped[str | None] = mapped_column(String(255))
     camera_model: Mapped[str | None] = mapped_column(String(255), index=True)

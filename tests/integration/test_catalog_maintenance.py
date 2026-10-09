@@ -14,9 +14,11 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from PIL import Image
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import FakeCNN
+from tests.shared.test_thumbnails import truncated_jpeg
 from yamm.apps.darktable_manager.models import DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer import api as tv_api
@@ -31,6 +33,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
 )
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
+from yamm.apps.thumbnail_viewer.models import DAMAGE_TRUNCATED, DAMAGE_UNREADABLE, CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
@@ -450,3 +453,69 @@ async def test_duplicate_scan_with_the_catalog_filter(
         assert job["scope"] == "Katalog: alle Ordner · Tags: red"
         await _wait(client, f"/api/duplicates/jobs/{job['id']}")
         await app.state.yamm.duplicates.jobs.wait_idle()
+
+
+async def _damage(session: AsyncSession) -> dict[str, str | None]:
+    rows = await session.execute(select(CatalogImage.filename, CatalogImage.file_damage))
+    return dict(rows.all())
+
+
+async def test_maintenance_flags_damaged_files(
+    session: AsyncSession, pics: Path, tmp_path: Path
+) -> None:
+    truncated_jpeg(pics / "b1.jpg")
+    (pics / "sub" / "a2.jpg").write_bytes(b"no image")
+    cache = tmp_path / "cache"
+
+    progress = await run_maintenance(_factory(session), cache, sizes=(64,), workers=2)
+    assert (progress.truncated, progress.thumbnail_errors, progress.damage_changed) == (1, 1, 2)
+    damage = await _damage(session)
+    assert (damage["a1.jpg"], damage["a2.jpg"], damage["b1.jpg"]) == (
+        None,
+        DAMAGE_UNREADABLE,
+        DAMAGE_TRUNCATED,
+    )
+    assert await _names(session, ImageFilter(damaged_only=True)) == ["a2.jpg", "b1.jpg"]
+    assert (await catalog_stats(session)).damaged == 2
+    # jobs that decode the files leave the unreadable one out
+    readable = await image_paths(session, ImageFilter(skip_unreadable=True))
+    assert readable == [pics / "a1.jpg", pics / "b1.jpg"]  # c1.jpg is missing
+
+    # a replaced file is decoded again and loses the flag; the truncated one keeps it
+    Image.new("RGB", (32, 24), "red").save(pics / "sub" / "a2.jpg")
+    again = await run_maintenance(_factory(session), cache, sizes=(64,), workers=2)
+    assert (again.truncated, again.thumbnail_errors, again.damage_changed) == (0, 0, 1)
+    damage = await _damage(session)
+    assert (damage["a2.jpg"], damage["b1.jpg"]) == (None, DAMAGE_TRUNCATED)
+    assert (await catalog_stats(session)).damaged == 1
+
+
+async def test_thumbnail_request_flags_damaged_files(
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    truncated_jpeg(pics / "b1.jpg")
+    (pics / "sub" / "a2.jpg").write_bytes(b"no image")
+    app = _app_on_session(session, tmp_path, test_database, auto_analyse=False)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        page = (await client.get("/api/catalog/images")).json()
+        ids = {i["filename"]: i["id"] for i in page["images"]}
+        assert all(i["file_damage"] is None for i in page["images"])
+
+        thumb = await client.get(f"/api/catalog/images/{ids['b1.jpg']}/thumbnail")
+        assert thumb.status_code == 200  # truncated: a thumbnail all the same
+        broken = await client.get(f"/api/catalog/images/{ids['a2.jpg']}/thumbnail")
+        assert broken.status_code == 415
+
+        page = (await client.get("/api/catalog/images", params={"damaged": True})).json()
+        found = {i["filename"]: (i["file_damage"], i["file_error"]) for i in page["images"]}
+        assert found["b1.jpg"] == (DAMAGE_TRUNCATED, "image file is truncated")
+        assert found["a2.jpg"][0] == DAMAGE_UNREADABLE
+        assert found["a2.jpg"][1].startswith("UnidentifiedImageError")
+        assert (await client.get("/api/catalog/stats")).json()["damaged"] == 2
+        stats = (await client.get("/api/duplicates/stats")).json()
+        assert stats["unanalysed"] == 3  # all but the unreadable one
+
+        # upscaling refuses unreadable files by name
+        refused = await client.post("/api/upscale", json={"image_ids": [ids["a2.jpg"]]})
+        assert refused.status_code == 422 and "a2.jpg" in refused.text

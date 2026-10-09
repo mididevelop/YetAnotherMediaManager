@@ -78,6 +78,10 @@ class CatalogImageOut(TextFields, CameraFields):
     original: OriginalOut | None = None
     #: the file was not found by the last check
     missing: bool = False
+    #: ``truncated`` (thumbnail with a grey part) or ``unreadable`` (no thumbnail); ``None``: fine
+    file_damage: str | None = None
+    #: Pillow's message for ``file_damage``
+    file_error: str | None = None
     #: path as stored in Darktable (e.g. ``C:\\...``), to remove the image there
     source_path: str = ""
     #: prompt the image was generated with (details via ``/api/prompts/{id}``)
@@ -154,6 +158,8 @@ class CatalogStatsOut(BaseModel):
     last_synced: datetime | None
     darktable_library: str
     missing: int = 0
+    #: present images whose file is truncated or unreadable
+    damaged: int = 0
     #: folders that cannot be reached at all (drive not connected, not mounted)
     unreachable: list[UnreachableFolderOut] = Field(default_factory=list)
     #: the server runs in a container (unreachable folders must be mounted there)
@@ -319,6 +325,8 @@ class MaintenanceJobOut(BaseModel):
     found_again: int
     thumbnails_created: int
     thumbnail_errors: int
+    truncated: int = 0
+    damage_changed: int = 0
     dated: int = 0
     seconds: float
 
@@ -433,6 +441,8 @@ class FilterIn(BaseModel):
     taken_from: datetime | None = None
     taken_to: datetime | None = None
     missing: Literal["hide", "show", "only"] = "hide"
+    #: only images whose file is truncated or unreadable
+    damaged: bool = False
     prompt: str | None = None
     prompt_hash: str | None = None
     has_prompt: bool | None = None

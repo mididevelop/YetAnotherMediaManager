@@ -332,7 +332,7 @@ filled. Afterwards YAMM owns all data:
 
 | table | content | indexes |
 |---|---|---|
-| `catalog_images` | path, folder, size, dates, rating, reject, color labels, missing, camera/exposure, title/description/creator/publisher/rights/notes | `darktable_id` (unique, `NULL` for folder imports), `folder` (+ prefix), `taken_at`, `rating`, `camera_model`, `lens` |
+| `catalog_images` | path, folder, size, dates, rating, reject, color labels, missing, file damage, camera/exposure, title/description/creator/publisher/rights/notes | `darktable_id` (unique, `NULL` for folder imports), `folder` (+ prefix), `taken_at`, `rating`, `camera_model`, `lens` |
 | `catalog_tags` | full `path` (`a\|b`), `name`, `parent_id`, `depth`, synonyms | `path` (unique), `lower(name)`, `parent_id` |
 | `catalog_tag_closure` | every (ancestor, descendant) pair incl. self | PK + (descendant, ancestor) |
 | `catalog_image_tags` | M:N image ↔ tag | PK (image, tag) + (tag, image) |
@@ -477,7 +477,7 @@ file in a thread pool, sets `catalog_images.missing` (cleared again when a file 
 and creates the tile thumbnails in advance, so browsing never waits for Pillow:
 
 * runs automatically after every import, or via "🖼 Prüfen &
-  Vorschaubilder" in the header (progress on the button, result in its tooltip);
+  Vorschaubilder" in the ⚙ menu of the header (progress and last result in the entry);
 * `uv run yamm-catalog-check [--no-thumbnails] [-w THREADS]` does the same headless;
 * `<ThumbnailViewer> PregenSizes 256` (several sizes allowed) and `MaintenanceWorkers`
   (default: half the CPUs) configure it.
@@ -486,13 +486,35 @@ Missing images are hidden by default; the filter bar offers "fehlende zeigen" / 
 fehlende" (tiles show the Darktable path), the header shows "N Bilder fehlen" and links
 `/api/catalog/missing.txt`: the Darktable paths, one per line, to remove them there.
 
+### Damaged files
+
+Decoding a file for its thumbnail (maintenance job or the first tile request) also tells
+whether it is damaged; `catalog_images.file_damage` keeps the result, `file_error`
+Pillow's message:
+
+| `file_damage` | meaning | shown as |
+| --- | --- | --- |
+| `truncated` | the file ends too early (aborted copy); Pillow reads it only in its tolerant mode | thumbnail with a grey part and "⚠ beschädigt" |
+| `unreadable` | Pillow cannot read the file at all | tile "Datei nicht lesbar" with the error |
+
+The header shows "N beschädigt" (click: only those images), the filter bar offers "nur
+beschädigte" under "Filter ▾" and the lightbox explains the damage. What to do is decided
+per image: keep it, delete it (trash folder with sidecars), remove it from the catalog,
+or replace the file outside YAMM with an intact one: the next check decodes the new
+file (new modification time, new thumbnails) and removes the mark. Unreadable files are
+decoded again by every check; a truncated file keeps its mark until it changes.
+
+The similar-image analysis and duplicate scans leave unreadable files out (they no longer
+count as "not analysed") and encode truncated ones in tolerant mode; upscaling refuses
+unreadable files by name.
+
 ### Duplicates
 
 The **Duplikate** tab (module `duplicate_finder`, router `/api/duplicates`, hosted by the
 thumbnail viewer) compares the catalog images a filter selects: folder (or all, optionally
 without sub-folders) and tags (AND/OR, incl. sub-tags) in the left column, everything else
 (rating, colour labels, rejected, date, camera, lens, text, prompt) in the same filter bar
-as the catalog; "Filter zurücksetzen" clears it. Rejected images are left out unless the
+as the catalog; "zurücksetzen" clears it. Rejected images are left out unless the
 filter includes them. Folders outside the catalog are added in the *Ordner* tab first.
 
 * A scan encodes each image once with ResNet-50 (`layer3` + GeM pooling, 1024-d), stores

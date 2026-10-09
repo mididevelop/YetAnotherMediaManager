@@ -32,6 +32,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         taken_from=f.taken_from,
         taken_to=f.taken_to,
         missing=MissingMode(f.missing),
+        damaged_only=f.damaged,
         prompt_text=f.prompt,
         prompt_hash=f.prompt_hash,
         has_prompt=f.has_prompt,
@@ -82,4 +83,6 @@ def describe_filter(f: FilterIn) -> str:
         parts.append(f"{len(f.paths)} bestimmte Dateien")
     if f.missing == "only":
         parts.append("nur fehlende")
+    if f.damaged:
+        parts.append("nur beschädigte")
     return " · ".join(parts)

@@ -34,7 +34,12 @@ export function MaintenanceButton({ refreshKey, onChanged, onStatus }: Props) {
         setJob(next);
         const doneId = next?.status === "done" ? next.id : null;
         const fresh = doneId !== null && seenDone.current !== undefined && seenDone.current !== doneId;
-        if (fresh && next && (next.newly_missing || next.found_again)) onChanged();
+        // missing flags or damage marks changed, or damaged files were found (maybe marked
+        // already by a thumbnail request): counts, filters and tiles need a reload
+        const changed =
+          next &&
+          (next.newly_missing || next.found_again || next.damage_changed || next.thumbnail_errors || next.truncated);
+        if (fresh && changed) onChanged();
         if (doneId !== null || seenDone.current === undefined) seenDone.current = doneId;
       })
       .catch((e: Error) => !cancelled && setError(e.message));
@@ -73,6 +78,7 @@ export function MaintenanceButton({ refreshKey, onChanged, onStatus }: Props) {
       (job.found_again ? ` · ${fmt(job.found_again)} wieder da` : "") +
       ` · ${fmt(job.thumbnails_created)} Vorschaubilder erzeugt` +
       (job.thumbnail_errors ? ` · ${fmt(job.thumbnail_errors)} nicht lesbar` : "") +
+      (job.truncated ? ` · ${fmt(job.truncated)} abgeschnitten` : "") +
       (job.dated ? ` · ${fmt(job.dated)} mit Dateidatum datiert` : "");
 
   return (

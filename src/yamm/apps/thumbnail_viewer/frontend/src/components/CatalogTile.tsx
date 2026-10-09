@@ -1,6 +1,7 @@
 import { formatDimensions } from "@yamm/ui";
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { catalogThumbnailUrl } from "../api";
+import { DAMAGE_HINT, describeDamage } from "../damage";
 import type { CatalogImage } from "../types";
 import { describeOriginal } from "../upscaled";
 import { COLOR_LABELS } from "./labels";
@@ -47,6 +48,8 @@ export function CatalogTile({
   onRate,
   onReject,
 }: Props) {
+  // the thumbnail request failed (e.g. a damaged file not checked yet)
+  const [broken, setBroken] = useState(false);
   return (
     <figure
       onMouseEnter={onHover}
@@ -72,13 +75,31 @@ export function CatalogTile({
             Datei fehlt
             <span className="break-all text-neutral-500">{image.source_path}</span>
           </span>
+        ) : image.file_damage === "unreadable" || broken ? (
+          <span
+            className="flex flex-col items-center gap-1 px-3 text-center text-xs text-amber-200"
+            title={`${describeDamage(image)?.text}\n${DAMAGE_HINT}`}
+          >
+            <span className="text-2xl">⚠</span>
+            {broken && !image.file_damage ? "Keine Vorschau möglich" : "Datei nicht lesbar"}
+            <span className="line-clamp-3 break-all text-neutral-500">{image.file_error}</span>
+          </span>
         ) : (
           <img
             src={catalogThumbnailUrl(image.id, size <= 256 ? 256 : 512, image.filename)}
             alt={image.filename}
             loading="lazy"
+            onError={() => setBroken(true)}
             className="max-h-full max-w-full object-contain"
           />
+        )}
+        {image.file_damage === "truncated" && (
+          <span
+            className="absolute bottom-2 left-2 rounded-md bg-amber-700/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            title={`${describeDamage(image)?.text}\n${DAMAGE_HINT}`}
+          >
+            ⚠ beschädigt
+          </span>
         )}
         {image.distance != null && (
           <span

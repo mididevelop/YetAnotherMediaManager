@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.duplicate_finder.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
 from yamm.apps.prompt_manager.queries import prompt_ids_of_images
 from yamm.apps.thumbnail_viewer.catalog import (
+    FileDamage,
     ImageFilter,
     ImageTags,
     MissingMode,
@@ -31,6 +32,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
     catalog_stats,
     folder_counts,
     get_image,
+    mark_damage,
     search_images,
     tag_tree,
     tags_of_images,
@@ -41,7 +43,12 @@ from yamm.apps.thumbnail_viewer.deps import (
     StateDep,
 )
 from yamm.apps.thumbnail_viewer.editing import MetadataPaste, paste_metadata
-from yamm.apps.thumbnail_viewer.models import CAMERA_FIELDS, TEXT_FIELDS, CatalogImage
+from yamm.apps.thumbnail_viewer.models import (
+    CAMERA_FIELDS,
+    DAMAGE_UNREADABLE,
+    TEXT_FIELDS,
+    CatalogImage,
+)
 from yamm.apps.thumbnail_viewer.schemas import (
     CameraCountOut,
     CamerasOut,
@@ -74,7 +81,7 @@ from yamm.apps.thumbnail_viewer.tagging import (
 )
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
 from yamm.shared.media import in_container
-from yamm.shared.thumbnails import get_thumbnail
+from yamm.shared.thumbnails import ensure_thumbnail
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
@@ -103,6 +110,8 @@ def _image_out(
         upscales=upscales or [],
         original=original,
         missing=image.missing,
+        file_damage=image.file_damage,
+        file_error=image.file_error,
         source_path=image.source_path,
         prompt_id=prompt_id,
         **{f: getattr(image, f) for f in (*CAMERA_FIELDS, *TEXT_FIELDS)},
@@ -127,6 +136,7 @@ async def images(
     taken_from: datetime | None = None,
     taken_to: datetime | None = None,
     missing: MissingMode = MissingMode.HIDE,
+    damaged: bool = False,
     prompt: str | None = None,
     prompt_hash: str | None = None,
     has_prompt: bool | None = None,
@@ -157,6 +167,7 @@ async def images(
         taken_from=taken_from,
         taken_to=taken_to,
         missing=missing,
+        damaged_only=damaged,
         prompt_text=prompt,
         prompt_hash=prompt_hash,
         has_prompt=has_prompt,
@@ -333,6 +344,7 @@ async def stats(state: StateDep, session: SessionDep) -> CatalogStatsOut:
         last_synced=s.last_synced,
         darktable_library=str(state.settings.darktable.library),
         missing=s.missing,
+        damaged=s.damaged,
         unreachable=[UnreachableFolderOut(path=u.path, images=u.images) for u in unreachable],
         in_container=in_container(),
     )
@@ -398,13 +410,26 @@ async def catalog_thumbnail(
     session: SessionDep,
     size: Annotated[int, Query(ge=32, le=1024)] = 256,
 ) -> FileResponse:
-    """Return a cached WEBP thumbnail of a catalog image."""
+    """Return a cached WEBP thumbnail of a catalog image.
+
+    Decoding a file for a new thumbnail stores whether it is damaged (see maintenance).
+    """
     path = await _catalog_file(session, image_id)
     try:
-        thumb = await asyncio.to_thread(get_thumbnail, path, state.settings.cache_dir, (size, size))
-    except (UnidentifiedImageError, OSError) as exc:
+        thumb = await asyncio.to_thread(
+            ensure_thumbnail, path, state.settings.cache_dir, (size, size)
+        )
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        await mark_damage(session, {str(path): FileDamage(DAMAGE_UNREADABLE, error)})
+        await session.commit()
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
-    return FileResponse(thumb, media_type="image/webp", headers={"Cache-Control": "max-age=86400"})
+    if thumb.created:
+        if await mark_damage(session, {str(path): FileDamage.decoded(thumb.truncated)}):
+            await session.commit()
+    return FileResponse(
+        thumb.path, media_type="image/webp", headers={"Cache-Control": "max-age=86400"}
+    )
 
 
 @router.get("/images/{image_id}/file")

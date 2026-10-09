@@ -11,6 +11,7 @@ similar-image search knows new images). Duplicates are deleted through the catal
 import asyncio
 import importlib.util
 from collections.abc import AsyncIterator, Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -35,7 +36,7 @@ from yamm.apps.duplicate_finder.service import (
     scan_files,
 )
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter, image_paths
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, JobStatus, Resumer, Work
 from yamm.shared.media import file_info
 
@@ -172,7 +173,7 @@ class DuplicateFinder:
     ) -> ScanResultOut:
         """Background work of a scan job: encode, store, find and group duplicates."""
         async with self.session_factory() as session:
-            files = await image_paths(session, request.to_filter())
+            files = await image_paths(session, replace(request.to_filter(), skip_unreadable=True))
             files = await asyncio.to_thread(lambda: [f for f in files if f.is_file()])
             count, encoded, matches = await scan_files(
                 session,
@@ -209,8 +210,8 @@ class DuplicateFinder:
 
 
 async def catalog_files(session: AsyncSession) -> list[Path]:
-    """Return the existing files of all catalog images (rejected ones included)."""
-    files = await image_paths(session, ImageFilter(include_rejected=True))
+    """Return the existing, readable files of all catalog images (rejected ones included)."""
+    files = await image_paths(session, ImageFilter(include_rejected=True, skip_unreadable=True))
     return await asyncio.to_thread(lambda: [f for f in files if f.is_file()])
 
 
@@ -276,6 +277,7 @@ def create_router(
         unanalysed = await session.scalar(
             select(func.count(func.distinct(CatalogImage.path))).where(
                 CatalogImage.missing.is_(False),
+                CatalogImage.file_damage.is_distinct_from(DAMAGE_UNREADABLE),
                 ~select(ImageEmbedding.file_path)
                 .where(ImageEmbedding.file_path == CatalogImage.path)
                 .exists(),

@@ -379,6 +379,19 @@ export default function App() {
                     </a>
                   </>
                 )}
+                {stats.damaged > 0 && (
+                  <>
+                    {" · "}
+                    <button
+                      type="button"
+                      onClick={() => updateFilters({ damaged: true })}
+                      className="text-amber-300 hover:text-amber-200"
+                      title="Bilder mit abgeschnittener oder nicht lesbarer Datei anzeigen"
+                    >
+                      {stats.damaged.toLocaleString("de-DE")} beschädigt
+                    </button>
+                  </>
+                )}
               </span>
             )}
             <div className="ml-auto flex items-center gap-2 sm:gap-3">

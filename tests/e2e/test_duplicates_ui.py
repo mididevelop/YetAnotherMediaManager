@@ -115,7 +115,7 @@ def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_
     expect(app.get_by_text("Datei: a", exact=False)).to_be_visible()  # the server's scope
 
     # reset: the whole catalog; a1/a2 are analysed already, only b1 is new
-    app.get_by_role("button", name="Filter zurücksetzen").click()
+    app.get_by_role("button", name="zurücksetzen", exact=True).click()
     expect(chosen).to_have_text("Alle Bilder")
     expect(app.get_by_label("Name oder Text enthält")).to_have_value("")
     app.get_by_role("button", name="Scannen").click()

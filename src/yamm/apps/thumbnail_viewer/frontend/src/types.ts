@@ -54,6 +54,10 @@ export interface CatalogImage extends TextFields, CameraFields {
   original: UpscaledOriginal | null;
   /** The file was not found by the last check (moved/deleted). */
   missing: boolean;
+  /** The file is damaged: truncated (thumbnail with a grey part) or unreadable (none). */
+  file_damage: FileDamage | null;
+  /** Pillow's message for `file_damage`. */
+  file_error: string | null;
   /** Path as stored in Darktable. */
   source_path: string;
   /** Prompt the image was generated with (details via `promptApi.get`). */
@@ -178,12 +182,17 @@ export interface CatalogFolder {
   images: number;
 }
 
+/** Damage of a catalog image's file (see `CatalogImage.file_damage`). */
+export type FileDamage = "truncated" | "unreadable";
+
 export interface CatalogStats {
   images: number;
   tags: number;
   last_synced: string | null;
   darktable_library: string;
   missing: number;
+  /** present images whose file is truncated or unreadable */
+  damaged: number;
   /** folders that cannot be reached at all (drive not connected, not mounted) */
   unreachable: { path: string; images: number }[];
   /** the server runs in a container: unreachable folders must be mounted there */
@@ -204,7 +213,12 @@ export interface MaintenanceJob {
   newly_missing: number;
   found_again: number;
   thumbnails_created: number;
+  /** Files that cannot be read at all. */
   thumbnail_errors: number;
+  /** Files that end too early (thumbnail with a grey part). */
+  truncated: number;
+  /** Catalog images whose damage mark was set, changed or removed. */
+  damage_changed: number;
   /** Images without a date that got the file's modification time. */
   dated: number;
   seconds: number;
@@ -321,6 +335,8 @@ export interface Filters {
   folder: string | null;
   order: SortOrder;
   missing: MissingMode;
+  /** Only images whose file is truncated or unreadable. */
+  damaged: boolean;
   /** Full-text search in the prompts. */
   prompt: string;
   /** Images whose prompt has exactly this text (see `promptLabel`). */
@@ -419,6 +435,7 @@ export const DEFAULT_FILTERS: Filters = {
   folder: null,
   order: "taken_desc",
   missing: "hide",
+  damaged: false,
   prompt: "",
   promptHash: null,
   promptLabel: null,

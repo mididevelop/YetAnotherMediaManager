@@ -7,7 +7,7 @@ tag closure: with ``match_all`` an image must hit *every* requested tag (``Beach
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -19,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.prompt_manager.queries import matches_text
 from yamm.apps.thumbnail_viewer.models import (
+    DAMAGE_TRUNCATED,
+    DAMAGE_UNREADABLE,
     SOURCE_USER,
     TEXT_FIELDS,
     CatalogImage,
@@ -26,6 +28,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
     CatalogTagClosure,
 )
+from yamm.shared.thumbnails import TRUNCATED_MESSAGE
 
 
 class SortOrder(StrEnum):
@@ -79,6 +82,10 @@ class ImageFilter:
     taken_from: datetime | None = None
     taken_to: datetime | None = None
     missing: MissingMode = MissingMode.HIDE
+    #: only images whose file is damaged (truncated or unreadable)
+    damaged_only: bool = False
+    #: leave out images whose file cannot be read at all (for jobs that decode the files)
+    skip_unreadable: bool = False
     #: full-text search in the image's prompt (web search syntax)
     prompt_text: str | None = None
     #: images whose prompt has exactly this effective text
@@ -156,6 +163,10 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.missing.is_(False))
     elif f.missing is MissingMode.ONLY:
         stmt = stmt.where(CatalogImage.missing.is_(True))
+    if f.damaged_only:
+        stmt = stmt.where(CatalogImage.file_damage.is_not(None))
+    if f.skip_unreadable:
+        stmt = stmt.where(CatalogImage.file_damage.is_distinct_from(DAMAGE_UNREADABLE))
     if f.only_rejected:
         stmt = stmt.where(CatalogImage.rejected.is_(True))
     elif not f.include_rejected:
@@ -297,6 +308,48 @@ async def mark_missing(
     return result.rowcount or 0
 
 
+@dataclass(frozen=True, slots=True)
+class FileDamage:
+    """What decoding a file found: ``damage`` is a ``DAMAGE_*`` value, ``None`` if fine."""
+
+    damage: str | None
+    error: str | None = None
+
+    @classmethod
+    def decoded(cls, truncated: bool) -> FileDamage:
+        """Return the state of a decoded file (``truncated``: needed the tolerant mode)."""
+        return cls(DAMAGE_TRUNCATED, TRUNCATED_MESSAGE) if truncated else cls(None)
+
+
+async def mark_damage(session: AsyncSession, states: Mapping[str, FileDamage]) -> int:
+    """Store the damage found for the files at these paths; return the changed rows."""
+    changed = 0
+    fine = sorted(path for path, state in states.items() if state.damage is None)
+    if fine:
+        result = await session.execute(
+            update(CatalogImage)
+            .where(CatalogImage.path.in_(fine), CatalogImage.file_damage.is_not(None))
+            .values(file_damage=None, file_error=None)
+        )
+        changed += result.rowcount or 0
+    for path, state in sorted(states.items()):
+        if state.damage is None:
+            continue
+        result = await session.execute(
+            update(CatalogImage)
+            .where(
+                CatalogImage.path == path,
+                or_(
+                    CatalogImage.file_damage.is_distinct_from(state.damage),
+                    CatalogImage.file_error.is_distinct_from(state.error),
+                ),
+            )
+            .values(file_damage=state.damage, file_error=state.error)
+        )
+        changed += result.rowcount or 0
+    return changed
+
+
 async def tags_of_images(session: AsyncSession, image_ids: Sequence[int]) -> dict[int, ImageTags]:
     """Return the directly assigned tag paths of each image, marking YAMM assignments."""
     if not image_ids:
@@ -361,6 +414,8 @@ class CatalogStats:
     tags: int
     last_synced: datetime | None
     missing: int = 0
+    #: present images whose file is truncated or unreadable
+    damaged: int = 0
 
 
 async def folder_counts(session: AsyncSession) -> list[FolderCount]:
@@ -421,17 +476,22 @@ async def unreachable_folders(session: AsyncSession) -> list[UnreachableFolder]:
 
 async def catalog_stats(session: AsyncSession) -> CatalogStats:
     """Return counts and the time of the last sync."""
-    images, last, missing = (
+    images, last, missing, damaged = (
         await session.execute(
             select(
                 func.count(),
                 func.max(CatalogImage.synced_at),
                 func.count().filter(CatalogImage.missing),
+                func.count().filter(
+                    CatalogImage.file_damage.is_not(None), CatalogImage.missing.is_(False)
+                ),
             )
         )
     ).one()
     tags = await session.scalar(select(func.count()).select_from(CatalogTag)) or 0
-    return CatalogStats(images=images, tags=tags, last_synced=last, missing=missing)
+    return CatalogStats(
+        images=images, tags=tags, last_synced=last, missing=missing, damaged=damaged
+    )
 
 
 async def get_image(session: AsyncSession, image_id: int) -> CatalogImage | None:

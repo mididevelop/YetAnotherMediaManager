@@ -79,6 +79,7 @@ function filterBody(filters: Filters) {
     folder: filters.folder,
     recursive: false,
     missing: filters.missing,
+    damaged: filters.damaged,
     prompt: filters.prompt.trim() || null,
     prompt_hash: filters.promptHash,
     has_prompt: filters.hasPrompt === "any" ? null : filters.hasPrompt === "yes",
@@ -107,6 +108,7 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   if (filters.filename.trim()) params.set("filename", filters.filename.trim());
   params.set("order", filters.order);
   params.set("missing", filters.missing);
+  if (filters.damaged) params.set("damaged", "true");
   if (filters.folder) params.set("folder", filters.folder);
   if (filters.prompt.trim()) params.set("prompt", filters.prompt.trim());
   if (filters.promptHash) params.set("prompt_hash", filters.promptHash);

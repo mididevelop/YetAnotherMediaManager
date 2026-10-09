@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Damaged image files: the check and the first thumbnail request mark truncated files
+  (thumbnail with a grey part, "⚠ beschädigt") and unreadable ones ("Datei nicht lesbar");
+  header count "N beschädigt", filter "nur beschädigte", explanation in the lightbox. A
+  replaced file loses the mark with the next check. Migration: `file_damage`,
+  `file_error` on `catalog_images`.
+- Similar-image analysis and duplicate scans skip unreadable files and read truncated
+  ones tolerantly; upscaling refuses unreadable files by name.
+
 ### Changed
 
 - Narrow screens (phone, tablet): the sidebar opens as a drawer (☰), header and filters

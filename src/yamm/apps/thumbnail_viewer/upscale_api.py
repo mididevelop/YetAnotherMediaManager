@@ -21,7 +21,7 @@ from yamm.apps.thumbnail_viewer.deps import (
     SessionDep,
     StateDep,
 )
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
 from yamm.apps.thumbnail_viewer.schemas import (
     OriginalOut,
     UpscaleItemOut,
@@ -264,14 +264,24 @@ async def _upscale_inputs(
     inputs: list[Path] = []
     beside: set[Path] = set()
     if body.image_ids:
-        rows = await session.execute(
-            select(
-                CatalogImage.id, func.coalesce(CatalogImage.original_path, CatalogImage.path)
-            ).where(CatalogImage.id.in_(body.image_ids))
-        )
-        by_id = {image_id: Path(path) for image_id, path in rows}
+        rows = (
+            await session.execute(
+                select(
+                    CatalogImage.id,
+                    func.coalesce(CatalogImage.original_path, CatalogImage.path),
+                    CatalogImage.filename,
+                    CatalogImage.file_damage,
+                ).where(CatalogImage.id.in_(body.image_ids))
+            )
+        ).all()
+        by_id = {image_id: Path(path) for image_id, path, _, _ in rows}
         if missing := sorted(set(body.image_ids) - set(by_id)):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown images: {missing}")
+        if unreadable := sorted(name for _, _, name, d in rows if d == DAMAGE_UNREADABLE):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Datei nicht lesbar, bitte abwählen: {', '.join(unreadable)}",
+            )
         inputs += [by_id[i] for i in body.image_ids]
         if not state.catalog.protect_files:
             beside = set(by_id.values())

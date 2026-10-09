@@ -71,6 +71,8 @@ MAINTENANCE_COUNTERS = (
     "found_again",
     "thumbnails_created",
     "thumbnail_errors",
+    "truncated",
+    "damage_changed",
     "dated",
     "seconds",
 )
