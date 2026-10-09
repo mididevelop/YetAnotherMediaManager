@@ -20,8 +20,11 @@ jobs:
       - uses: astral-sh/setup-uv@v10.2.0  # publishes no major-version tag
         with:
           enable-cache: true
-      - run: uv run --frozen ruff check .
-      - run: uv run --frozen ruff format --check .
+      # the pre-commit hooks (ruff, whitespace, YAML/TOML, large files); tsc runs in the
+      # test job, which builds the frontends
+      - run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: frontend-typecheck
 
   docker:
     # the YAMM image must keep building (not pushed anywhere)

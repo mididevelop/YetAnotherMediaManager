@@ -1,4 +1,4 @@
-You are an expert Senior Python & Full-Stack Architect tasked with building "YetAnotherMediaManager" (YAMM). 
+You are an expert Senior Python & Full-Stack Architect tasked with building "YetAnotherMediaManager" (YAMM).
 Follow all architectural guidelines, technical stacks, and implementation instructions specified below without deviation.
 
 ### 1. SYSTEM ENVIRONMENT & TECH STACK

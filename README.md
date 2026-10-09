@@ -81,8 +81,27 @@ frontend `package.json` files are private and keep `0.0.0`.
   Only browser tests: `uv run pytest -m e2e`; without them: `-m "not e2e"`.
   Failing browser tests leave a screenshot in `var/e2e/`.
 - `YAMM_NO_SKIP=1` turns every skip into a failure (used by CI).
-- CI (`.github/workflows/ci.yml`) runs ruff, the frontend builds and all tests with a
-  `pgvector/pgvector:pg18` service on every push and pull request.
+- CI (`.github/workflows/ci.yml`) runs the pre-commit hooks, the frontend builds and all
+  tests with a `pgvector/pgvector:pg18` service on every push and pull request.
+
+### Pre-commit hooks and dependency updates
+
+`.pre-commit-config.yaml` checks every commit: ruff (fix + format, the version from
+`uv.lock`), the frontends' TypeScript (`npm run typecheck`, only when `.ts`/`.tsx` files
+change), merge conflicts, files over 1 MB, YAML/TOML syntax, trailing whitespace and
+final newlines (`json_prompt_examples/` stays untouched). Once per clone:
+
+```bash
+uv run pre-commit install
+uv run pre-commit run --all-files   # everything at once
+```
+
+A fixing hook (ruff, whitespace) changes the files and stops the commit: check the
+changes, `git add` them and commit again. `git commit --no-verify` skips the hooks.
+
+Dependabot (`.github/dependabot.yml`) opens update pull requests every Monday for the
+Python packages (uv), the frontends (npm), the base images of the YAMM image and the
+GitHub Actions; minor and patch updates come grouped, one pull request per ecosystem.
 
 ## Database
 

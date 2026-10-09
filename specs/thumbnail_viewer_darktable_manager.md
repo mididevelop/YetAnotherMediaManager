@@ -30,6 +30,6 @@ Erstelle:
 2. **Schema-Entwurf**: Ein performantes Datenmodell für den `thumbnail_viewer`, das schnelle Tag-Abfragen und Multi-Tag-Filtering unterstützt.
 3. **Anwendungsarchitektur**: Einen sauberen Read-Only-Data-Access-Layer (in Python, Node.js oder Rust – wähle die am besten passende Sprache für CLI/Viewer-Tools), der die Daten einliest und für das UI aufbereitet.
 
-**Wichtig:** 
+**Wichtig:**
 - Schreibe **niemals** in die originale Darktable-Datenbank.
 - Achte auf performante Indizierung für Tag-Suchen.

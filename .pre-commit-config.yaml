@@ -1,0 +1,37 @@
+# Checks before every commit. Once per clone: `uv run pre-commit install`;
+# all files at once: `uv run pre-commit run --all-files`.
+# Ruff and tsc run through the project's own tools (versions from uv.lock and
+# package-lock.json), so the hooks, CI and the editor always agree.
+# Sample prompt files are kept byte for byte as the generators wrote them.
+exclude: ^json_prompt_examples/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-added-large-files  # images, dumps, models do not belong in git
+        args: [--maxkb=1024]
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check (fix)
+        entry: uv run --frozen ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: frontend-typecheck
+        name: tsc (frontends)
+        entry: npm run --silent typecheck
+        language: system
+        files: ^src/yamm/(shared|apps/[^/]+)/frontend/.*\.(ts|tsx)$
+        pass_filenames: false

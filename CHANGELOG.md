@@ -11,6 +11,8 @@ All notable changes to YAMM. The format follows
 - Backups record the YAMM version and the schema revision in a `….dump.json` next to the
   archive; the backup dialog lists the version of each backup. `yamm-restore` migrates
   backups of an older YAMM and refuses those of a newer one (`--ignore-version`).
+- Development: pre-commit hooks (ruff, TypeScript, whitespace, YAML/TOML, large files),
+  also run by CI; Dependabot for uv, npm, Docker base images and GitHub Actions.
 
 ## [0.2.0] – 2026-10-09
 

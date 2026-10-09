@@ -1,0 +1,41 @@
+# Weekly update pull requests for all dependency ecosystems of YAMM. Minor and patch
+# updates arrive grouped (one PR per ecosystem), major ones one by one, since they may
+# need code changes; CI checks every PR.
+version: 2
+updates:
+  - package-ecosystem: uv  # pyproject.toml / uv.lock (torch comes from the CPU index)
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      python:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm  # both frontends (npm workspaces, one package-lock.json)
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      frontend:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  # base images of the YAMM image; pgvector/pgvector:pg18 in docker-compose.yml is a
+  # moving tag (a new PostgreSQL major version needs a dump and restore anyway)
+  - package-ecosystem: docker
+    directory: /docker/yamm
+    schedule:
+      interval: weekly
+      day: monday
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        update-types: [minor, patch]
