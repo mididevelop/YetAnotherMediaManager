@@ -22,6 +22,8 @@ All notable changes to YAMM. The format follows
   in place; removing/deleting images, deleting/resetting/restoring a catalog and the
   maintenance job delete thumbnails that are no longer needed. The old flat cache is
   removed at server start.
+- Selection bar: assigning a tag clears the selection afterwards (a message confirms it);
+  on an error the selection stays.
 - Catalog: "zurücksetzen", "⧉ Duplikate prüfen" and the sort order follow the filters
   instead of sitting at the right edge; the export of the current filter moved into the
   ⚙ menu.

@@ -193,6 +193,9 @@ def test_assign_and_remove_own_tag(app: Page) -> None:
 
     app.get_by_label("Tag hinzufügen").fill("Urlaub|2025")
     app.get_by_role("button", name="Neu anlegen & vergeben").click()
+    # the selection is cleared afterwards, a message confirms the tag
+    expect(app.get_by_role("status")).to_contain_text("Tag „Urlaub › 2025“ an 2 Bild(er) vergeben.")
+    expect(app.get_by_role("region", name="Auswahl")).to_have_count(0)
 
     remove = app.get_by_role("button", name="Urlaub|2025 entfernen")
     expect(remove).to_have_count(2)

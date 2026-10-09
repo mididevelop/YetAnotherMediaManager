@@ -261,16 +261,27 @@ export function CatalogView({
     onTagsChanged(result.tags);
   }
 
-  async function tagging(ids: number[], add: string[], remove: number[]) {
+  /** Add and remove tags of `ids`; false on an error. */
+  async function tagging(ids: number[], add: string[], remove: number[]): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       applyResult(await catalogApi.tagging(ids, add, remove));
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Give the selection a tag, then clear it: the next images get selected anew. */
+  async function tagSelection(path: string) {
+    const ids = [...selected];
+    if (!(await tagging(ids, [path], []))) return; // keep the selection to try again
+    setSelected(new Set());
+    setNotice(`Tag „${path.replaceAll("|", " › ")}“ an ${ids.length} Bild(er) vergeben.`);
   }
 
   /** Drop `gone` from the loaded images and the selection. */
@@ -454,7 +465,7 @@ export function CatalogView({
           upscaleOptions={upscaleOptions}
           copied={copied}
           pasteOptions={pasteOptions}
-          onAddTag={(path) => void tagging([...selected], [path], [])}
+          onAddTag={(path) => void tagSelection(path)}
           onRemoveTag={(tagId) => void tagging([...selected], [], [tagId])}
           onClear={() => setSelected(new Set())}
           onSelectPage={() => setSelected(new Set(images.map((img) => img.id)))}
