@@ -1,0 +1,14 @@
+{
+  "Upscaler": {
+    "Binary": "/opt/Upscayl/resources/bin/upscayl-bin",
+    "ModelsDir": "/opt/Upscayl/resources/models",
+    "AgentHost": "172.17.0.1"
+  },
+  "Darktable": {
+    "Library": "${HOME}/.config/darktable/library.db",
+    "Data": "${HOME}/.config/darktable/data.db"
+  },
+  "Media": {
+    "Root": ["${HOME}/Bilder"]
+  }
+}

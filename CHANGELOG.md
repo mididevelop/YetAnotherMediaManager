@@ -11,11 +11,21 @@ All notable changes to YAMM. The format follows
 - Backups record the YAMM version and the schema revision in a `….dump.json` next to the
   archive; the backup dialog lists the version of each backup. `yamm-restore` migrates
   backups of an older YAMM and refuses those of a newer one (`--ignore-version`).
+- Installation guide for Debian 13 (`docs/installation-debian.md`, in German).
+- `setup/`: neutral templates of the local config files (`common/`, `linux/`,
+  `windows-wsl/`) and `uv run yamm-setup linux|windows-wsl`, which writes
+  `config/yamm.json`, `.env` and `docker-compose.override.yml` from them, creates `var/`
+  and `darktable/` and names unresolved variables and missing mounted folders.
+- Config values may name environment variables: `${HOME}`, `${USERPROFILE}` (Windows
+  profile folder in WSL via `WSLENV=USERPROFILE/p`, handed to the container too),
+  `${NAME:-default}`; an unset one without default is an error naming the key.
 - Development: pre-commit hooks (ruff, TypeScript, whitespace, YAML/TOML, large files),
   also run by CI; Dependabot for uv, npm, Docker base images and GitHub Actions.
 
 ### Changed
 
+- The example configs (`config/yamm.example.*`, `.env.example`,
+  `docker-compose.override.example.yml`) were replaced by the templates in `setup/`.
 - Thumbnail cache: one folder per catalog with files named by image id
   (`yamm/12/12345_256.webp`), the folder view mirrors file paths (`_folders/…`). A
   thumbnail is valid while its modification time equals the file's and is rendered again

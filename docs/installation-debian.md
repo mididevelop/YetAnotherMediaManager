@@ -1,0 +1,376 @@
+# YAMM auf Debian 13 (trixie) installieren
+
+Diese Anleitung richtet YAMM auf einem zweiten Rechner mit Debian 13 ein: PostgreSQL
+und YAMM laufen als Docker-Container, auf dem Rechner selbst liegen nur das
+Projekt (Quellcode, Konfiguration, `var/`) und `uv` für die Kommandozeilen-Werkzeuge
+(Sicherung, Wiederherstellung, Version). Node.js wird nicht gebraucht: das Frontend
+baut das Docker-Image selbst.
+
+```
+Debian 13
+├── Docker: yamm-postgres  (PostgreSQL 18 + pgvector, Daten im Docker-Volume)
+├── Docker: yamm           (Web-Oberfläche auf Port 8001)
+└── ~/projects/YetAnotherMediaManager
+    ├── config/yamm.json   (Konfiguration)
+    ├── var/               (Vorschaubilder, Sicherungen, Papierkorb, Logs)
+    └── .env, docker-compose.override.yml   (rechnerspezifisch, nicht in git)
+```
+
+Optional, am Ende beschrieben: Zugriff aus dem Heimnetz, einen bestehenden Katalog
+übernehmen, Hochskalieren mit Upscayl.
+
+Zeitbedarf: etwa 30 Minuten, davon 10–15 Minuten für den ersten Image-Build (das
+Image ist rund 2 GB groß, es enthält PyTorch für die Duplikatsuche).
+
+---
+
+## 1. Voraussetzungen
+
+* Debian 13, ein Benutzer mit `sudo`-Rechten (im Folgenden der eigene Benutzer, nicht
+  `root`).
+* Etwa 5 GB freier Platz für Images und Datenbank, dazu Platz für Vorschaubilder
+  (rund 10–20 KB pro Bild) und Sicherungen.
+* Zugang zum privaten GitHub-Repository `mididevelop/YetAnotherMediaManager`
+  (SSH-Schlüssel, siehe Schritt 3).
+* Die Bilder auf diesem Rechner (lokale Platte, USB-Platte oder Netzlaufwerk).
+
+## 2. Docker installieren
+
+Docker aus dem offiziellen Docker-Repository (das Debian-Paket `docker.io` hat kein
+`docker compose` in der benötigten Version):
+
+```bash
+sudo apt update
+sudo apt install -y ca-certificates curl git
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/debian
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
+Components: stable
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+Den eigenen Benutzer in die Gruppe `docker` aufnehmen, damit `docker` ohne `sudo`
+läuft, dann **ab- und wieder anmelden** (oder neu starten):
+
+```bash
+sudo usermod -aG docker "$USER"
+```
+
+Prüfen (nach dem erneuten Anmelden):
+
+```bash
+docker run --rm hello-world
+docker compose version
+```
+
+Docker startet beim Hochfahren automatisch (`systemctl is-enabled docker` zeigt
+`enabled`); die YAMM-Container starten dann von selbst mit.
+
+## 3. uv installieren und das Projekt holen
+
+`uv` verwaltet Python (3.14 lädt es selbst herunter) und die Kommandozeilen-Werkzeuge
+von YAMM:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source ~/.bashrc          # oder neues Terminal: ~/.local/bin muss im PATH sein
+uv --version
+```
+
+Das Repository ist privat. Einen SSH-Schlüssel anlegen und bei GitHub eintragen
+(*Settings → SSH and GPG keys → New SSH key*):
+
+```bash
+ssh-keygen -t ed25519 -C "$USER@$(hostname)"   # Enter für die Vorgaben
+cat ~/.ssh/id_ed25519.pub                       # diesen Text bei GitHub einfügen
+ssh -T git@github.com                           # "Hi …! You've successfully authenticated"
+```
+
+Klonen (der Ort ist frei wählbar; die Anleitung nimmt `~/projects`):
+
+```bash
+mkdir -p ~/projects && cd ~/projects
+git clone git@github.com:mididevelop/YetAnotherMediaManager.git
+cd YetAnotherMediaManager
+uv sync                   # Python 3.14 + Abhängigkeiten für die Werkzeuge
+uv run yamm-version       # z. B. 0.2.1.dev5+g0be4c94d6
+```
+
+> Alle weiteren Befehle laufen **im Projektordner**.
+
+## 4. Konfigurieren
+
+Die Vorlagen in `setup/` enthalten keine Pfade eines bestimmten Rechners, nur
+`${HOME}`. `yamm-setup` erzeugt daraus die drei Dateien dieses Rechners und legt
+`var/` und `darktable/` an (fehlende Ordner würde Docker sonst als `root` anlegen):
+
+```bash
+uv run yamm-setup linux
+```
+
+```
+written: config/yamm.json
+written: .env
+written: docker-compose.override.yml
+```
+
+Am Ende nennt es fehlende Ordner, z. B. `mounted folder /home/<user>/Bilder does not
+exist` – dann den Ordner anlegen oder die Pfade anpassen (unten). Vorhandene Dateien
+lässt es stehen; `--force` ersetzt sie und hebt die alten als `*.bak` auf.
+
+### 4.1 `.env` (Docker-Einstellungen dieses Rechners)
+
+`YAMM_UID`/`YAMM_GID` hat `yamm-setup` schon auf den eigenen Benutzer gesetzt. Ein
+eigenes Datenbank-Passwort: `POSTGRES_PASSWORD` ändern und dasselbe Passwort in
+`config/yamm.json` unter `Database` → `Url` eintragen.
+
+### 4.2 `config/yamm.json`
+
+Die Werte enthalten weiter `${HOME}`; YAMM setzt beim Start den Heimordner ein (auf
+dem Rechner wie im Container). Anzupassen:
+
+* **`Media` → `Root`**: die Ordner mit den Bildern (Vorgabe `${HOME}/Bilder`); nur
+  darunter zeigt der Tab „Ordner“ etwas an und nur von dort lassen sich Ordner in den
+  Katalog aufnehmen.
+* **`Database` → `Url`**: Benutzer und Passwort wie in `.env`. `localhost` stimmt –
+  im Container ersetzt `docker-compose.yml` den Host durch `postgres`.
+* **`Upscaler`**: vorbereitet für Upscayl als `.deb` in `/opt/Upscayl`; ohne
+  Hochskalieren kann es so bleiben (Abschnitt 8).
+* **`Darktable`**: nur für den einmaligen Import aus Darktable
+  (`${HOME}/.config/darktable/`).
+
+Variablen lassen sich auch mit Vorgabe schreiben, z. B.
+`"${BILDER:-${HOME}/Bilder}"`; eine nicht gesetzte Variable ohne Vorgabe meldet YAMM
+beim Start mit dem betroffenen Eintrag.
+
+### 4.3 `docker-compose.override.yml` (Bilderordner)
+
+Der Katalog speichert **absolute Pfade**. Der Container muss die Bilder deshalb unter
+**denselben Pfaden** sehen wie der Rechner. Die Vorlage bindet `${HOME}/Bilder` ein:
+
+```yaml
+services:
+  yamm:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${HOME}/Bilder:${HOME}/Bilder
+```
+
+Jeder Ordner aus `Media` → `Root` gehört hierher (z. B. `- /srv/bilder:/srv/bilder`),
+außerdem ein Sicherungsordner außerhalb von `var/`, falls einer gewählt wird.
+`extra_hosts` braucht nur das Hochskalieren (Abschnitt 8), stört aber sonst nicht.
+
+## 5. Bauen und starten
+
+```bash
+YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   # 10–15 min beim ersten Mal
+docker compose --profile app up -d
+docker compose logs -f yamm        # Strg+C beendet nur die Anzeige
+```
+
+Beim Start legt YAMM die Datenbank-Tabellen an (`yamm-initdb`). Fertig ist es, wenn
+im Log `Uvicorn running on http://0.0.0.0:8001` steht. Prüfen:
+
+```bash
+docker ps --format '{{.Names}} {{.Status}}'      # yamm und yamm-postgres: (healthy)
+curl -s http://127.0.0.1:8001/api/health
+```
+
+Dann im Browser auf diesem Rechner **http://127.0.0.1:8001** öffnen. Neben „YAMM“
+steht die Version.
+
+### Erste Schritte in der Oberfläche
+
+1. Tab **Ordner**: einen Bilderordner wählen, **„In Katalog aufnehmen“**.
+2. Tab **Katalog**: die Bilder erscheinen; Vorschaubilder entstehen beim Blättern
+   oder gesammelt über **⚙ → „Prüfen & Vorschaubilder“**.
+3. **⚙ → „Datenbank-Sicherung …“**: Zielordner und Zeitplan kontrollieren
+   (Vorgabe: täglich nach `var/backups`).
+
+## 6. Zugriff aus dem Heimnetz (optional)
+
+Ohne weitere Einstellung antwortet YAMM nur auf diesem Rechner. Für Handy, Tablet
+oder andere Rechner:
+
+1. **Passwort setzen** – YAMM hat keine Benutzerkonten; ohne Passwort könnte jedes
+   Gerät im Netz Bilder bearbeiten und löschen. In `config/yamm.json`:
+
+   ```json
+   "ThumbnailViewer": { "Port": 8001, "TrashDir": "var/trash", "User": "yamm", "Password": "…" }
+   ```
+
+2. **Port öffnen** – in `.env`:
+
+   ```
+   YAMM_BIND=0.0.0.0
+   ```
+
+3. Übernehmen: `docker compose --profile app up -d`
+
+Aufruf dann mit der Adresse des Rechners, z. B. `http://192.168.178.40:8001`
+(`hostname -I` zeigt sie). Der Browser fragt einmal nach Benutzer und Passwort. Ohne
+HTTPS geht das Passwort unverschlüsselt durchs Netz – es hält Gäste im Heimnetz
+fern, aber keinen, der den Netzverkehr mitschneidet. Debian hat ohne eigene
+Einrichtung keine Firewall; ist `ufw` oder `nftables` aktiv, Port 8001 im Heimnetz
+freigeben.
+
+## 7. Einen bestehenden Katalog übernehmen (optional)
+
+Statt neu anzufangen, lassen sich die Kataloge des bisherigen Rechners mitnehmen:
+Tags, Bewertungen, Prompts, Sammlungen und die Ähnlichkeitsanalyse.
+
+**Wichtig:** Der Katalog speichert absolute Pfade (z. B. `/mnt/d/media/…` unter WSL).
+Die Bilder müssen auf dem neuen Rechner **unter denselben Pfaden** liegen, sonst
+gelten sie als fehlend. Liegen sie woanders, den alten Pfad nachbilden, z. B. eine
+Platte dort einhängen oder einen symbolischen Link anlegen:
+
+```bash
+sudo mkdir -p /mnt/d
+sudo ln -s /srv/bilder /mnt/d/media        # alter Pfad → neuer Ort
+```
+
+Dann gehört auch der alte Pfad in `Media` → `Root` und in die
+`docker-compose.override.yml` (beim Link: beide Pfade, Link und Ziel, einbinden).
+
+**Auf dem alten Rechner** alle Kataloge sichern:
+
+```bash
+uv run yamm-backup --all
+ls var/backups/            # je Katalog eine .dump und eine .dump.json
+```
+
+Die `.dump`- **und** `.dump.json`-Dateien in `var/backups/` des neuen Rechners
+kopieren (USB-Stick, `scp`, …).
+
+**Auf dem neuen Rechner** (YAMM einmal gestartet, siehe Schritt 5):
+
+```bash
+docker compose stop yamm                                  # Wiederherstellen nur bei gestopptem Server
+uv run yamm-restore var/backups/yamm-2026-10-09_120000.dump
+uv run yamm-restore var/backups/yamm_privat-2026-10-09_120000.dump   # weitere Kataloge
+docker compose --profile app up -d
+```
+
+`yamm-restore` nennt die YAMM-Version der Sicherung, fragt nach („ja“) und legt
+Kataloge, die es noch nicht gibt, neu an. Eine Sicherung von einer **neueren**
+YAMM-Version lehnt es ab – dann zuerst den Code auf diesem Rechner aktualisieren
+(Abschnitt 9).
+
+Danach im Katalog **⚙ → „Prüfen & Vorschaubilder“**: das prüft, ob alle Bilder unter
+ihren Pfaden gefunden werden („N Bilder fehlen“ in der Kopfzeile nennt die anderen),
+und erzeugt die Vorschaubilder neu.
+
+## 8. Hochskalieren mit Upscayl (optional)
+
+Upscayl rechnet mit der Grafikkarte (Vulkan). Der YAMM-Container kann das nicht
+selbst; er schickt die Bilder an den kleinen **Upscale-Agenten**, der direkt auf dem
+Rechner läuft.
+
+1. **Vulkan-Treiber** (AMD/Intel; für NVIDIA den proprietären Treiber installieren):
+
+   ```bash
+   sudo apt install -y mesa-vulkan-drivers vulkan-tools
+   vulkaninfo --summary          # muss die Grafikkarte zeigen
+   ```
+
+2. **Upscayl** für Linux von https://upscayl.org installieren (`.deb`):
+
+   ```bash
+   sudo apt install ./upscayl-*-linux.deb
+   ls /opt/Upscayl/resources/bin/upscayl-bin /opt/Upscayl/resources/models
+   ```
+
+   (Liegt Upscayl anderswo, die Pfade unten entsprechend anpassen.)
+
+3. **Konfiguration** – `yamm-setup linux` hat das schon so eingetragen; nur bei
+   anderen Pfaden in `config/yamm.json` anpassen:
+
+   ```json
+   "Upscaler": {
+     "Binary": "/opt/Upscayl/resources/bin/upscayl-bin",
+     "ModelsDir": "/opt/Upscayl/resources/models",
+     "Model": "upscayl-standard-4x",
+     "Scale": 4,
+     "GpuId": 0,
+     "OutputDir": "var/upscaled",
+     "AgentHost": "172.17.0.1"
+   }
+   ```
+
+   `AgentHost` ist die Adresse von Docker auf diesem Rechner (`ip -4 addr show docker0`
+   zeigt sie, meist `172.17.0.1`): so erreicht der Container den Agenten, das übrige
+   Netz aber nicht.
+
+4. **Container mit dem Agenten verbinden** – unter Linux kennt Docker den Namen
+   `host.docker.internal` nicht von selbst. Die Vorlage hat dafür schon diesen Eintrag
+   in `docker-compose.override.yml`:
+
+   ```yaml
+   services:
+     yamm:
+       extra_hosts:
+         - "host.docker.internal:host-gateway"
+   ```
+
+5. **Agent als Dienst starten** (läuft dann auch ohne Anmeldung):
+
+   ```bash
+   mkdir -p ~/.config/systemd/user
+   cp docker/upscale-agent/yamm-upscale-agent.service ~/.config/systemd/user/
+   # liegt das Projekt nicht in ~/projects/YetAnotherMediaManager: WorkingDirectory anpassen
+   systemctl --user daemon-reload && systemctl --user enable --now yamm-upscale-agent
+   sudo loginctl enable-linger "$USER"
+   journalctl --user -u yamm-upscale-agent -f
+   ```
+
+6. `docker compose --profile app up -d`, dann im Katalog Bilder auswählen und unter
+   **„⋯ Mehr“ → „Hochskalieren“** testen.
+
+## 9. Betrieb
+
+**Aktualisieren** (neuer Code aus GitHub):
+
+```bash
+git pull
+YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build
+docker compose --profile app up -d
+```
+
+Datenbank-Änderungen spielt YAMM beim Start selbst ein. Vorher eine Sicherung
+schadet nicht (⚙ → „Datenbank-Sicherung …“ → „Jetzt sichern“).
+
+**Stoppen und starten:**
+
+```bash
+docker compose --profile app stop      # anhalten
+docker compose --profile app up -d     # wieder starten
+```
+
+`docker compose down -v` löscht zusätzlich die **Datenbank** – nur verwenden, wenn
+das gewollt ist.
+
+**Sicherungen** liegen in `var/backups/` (bzw. dem im Dialog gewählten Ordner). Sie
+sollten zusätzlich auf eine andere Platte oder in eine Cloud kopiert werden – eine
+Sicherung auf derselben Platte hilft nicht, wenn die Platte ausfällt.
+
+## 10. Fehlersuche
+
+| Problem | Ursache / Lösung |
+| --- | --- |
+| `permission denied … docker.sock` | nach `usermod -aG docker` nicht neu angemeldet |
+| `yamm` startet immer wieder neu | `docker compose logs yamm`; oft falsches Passwort in `Database` → `Url` oder ein Tippfehler in `config/yamm.json` |
+| Version zeigt `0+unknown` | Build ohne `YAMM_VERSION=$(uv run yamm-version)` |
+| Bilder „fehlen“ / Ordner „nicht erreichbar“ | Ordner nicht in `docker-compose.override.yml` eingebunden oder unter einem anderen Pfad als auf dem alten Rechner |
+| Ordner unter `var/` gehören `root` | `var/` bzw. `darktable/` vor dem ersten Start nicht angelegt: `sudo chown -R "$USER": var darktable` |
+| „Hochskalieren“ gesperrt, Hinweis „… uv run yamm-upscale-agent“ | Agent läuft nicht (`systemctl --user status yamm-upscale-agent`), `extra_hosts` fehlt oder `AgentHost` passt nicht zu `docker0` |
+| Im Netz nicht erreichbar | `YAMM_BIND=0.0.0.0` in `.env`, danach `up -d`; Firewall prüfen |
+
+Mehr Einzelheiten zu allen Funktionen stehen in der [README](../README.md).

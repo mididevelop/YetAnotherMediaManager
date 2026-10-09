@@ -16,12 +16,19 @@ Sections may be nested and are returned as nested dictionaries.
 
 Environment variables ``YAMM__<Section>__<Key>=value`` override single values (e.g.
 ``YAMM__Database__Url`` in a container); sections and keys match case-insensitively.
+
+Values may name environment variables, so one config fits every computer:
+``${HOME}/Bilder``, ``${USERPROFILE}/AppData/Local/darktable`` (Windows profile folder,
+handed to WSL with ``WSLENV=USERPROFILE/p``), with a default for unset or empty ones:
+``${BILDER:-${HOME}/Bilder}``. An unset variable without default is an error; ``$${``
+writes a literal ``${``.
 """
 
 import json
 import logging
 import os
 import shlex
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -113,7 +120,74 @@ def load_config(path: Path) -> ConfigDict:
         raise ConfigError(f"unsupported config format: {path.suffix!r}")
     config[BASE_DIR_KEY] = str(base_dir_for(path))
     log.info("config loaded from %s", path.resolve())
-    return apply_env_overrides(config)
+    return expand_config(apply_env_overrides(config))
+
+
+def _closing_brace(text: str, start: int) -> int:
+    """Return the index of the ``}`` closing a ``${`` whose name starts at ``start``."""
+    depth, i = 1, start
+    while i < len(text):
+        if text.startswith("${", i):
+            depth, i = depth + 1, i + 2
+            continue
+        if text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    raise ConfigError(f"unclosed ${{ in {text!r}")
+
+
+def expand_vars(text: str, environ: Mapping[str, str], where: str = "value") -> str:
+    """Replace ``${NAME}`` and ``${NAME:-default}`` in ``text`` by environment variables.
+
+    An empty variable counts as unset (its default is used). Raises :class:`ConfigError`
+    for an unset variable without default, naming ``where`` (the config key).
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(text):
+        if text.startswith("$${", i):
+            out.append("${")
+            i += 3
+            continue
+        if not text.startswith("${", i):
+            out.append(text[i])
+            i += 1
+            continue
+        end = _closing_brace(text, i + 2)
+        name, has_default, default = text[i + 2 : end].partition(":-")
+        if not name.isidentifier():
+            raise ConfigError(f"{where}: invalid variable ${{{text[i + 2 : end]}}}")
+        value = environ.get(name, "")
+        if not value:
+            if not has_default:
+                raise ConfigError(
+                    f"{where}: environment variable {name} is not set "
+                    f"(set it or give a default: ${{{name}:-…}})"
+                )
+            value = expand_vars(default, environ, where)
+        out.append(value)
+        i = end + 1
+    return "".join(out)
+
+
+def expand_config(config: ConfigDict, environ: Mapping[str, str] | None = None) -> ConfigDict:
+    """Expand ``${…}`` in every string value of ``config`` (in place, see :func:`expand_vars`)."""
+    env = os.environ if environ is None else environ
+
+    def walk(value: Any, where: str) -> Any:
+        if isinstance(value, str):
+            return expand_vars(value, env, where) if "${" in value else value
+        if isinstance(value, list):
+            return [walk(item, f"{where}[{n}]") for n, item in enumerate(value)]
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key != BASE_DIR_KEY:
+                    value[key] = walk(item, f"{where}.{key}" if where else key)
+        return value
+
+    return walk(config, "")
 
 
 #: prefix of environment variables overriding config values (see the module docstring)
@@ -204,7 +278,7 @@ def load_default_config() -> ConfigDict:
     if path.is_file():
         return load_config(path)
     log.warning("no config file found (looked for %s); using defaults", path)
-    return apply_env_overrides({BASE_DIR_KEY: str(PROJECT_ROOT)})
+    return expand_config(apply_env_overrides({BASE_DIR_KEY: str(PROJECT_ROOT)}))
 
 
 def as_list(value: Any) -> list[Any]:

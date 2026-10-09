@@ -12,8 +12,8 @@
 # container. YAMM reads config/yamm.json (or config/yamm.conf); only the values that differ in the container are
 # overridden below (YAMM__<Section>__<Key>). Media folders are mounted at the same paths as
 # on the host too (the catalog stores absolute paths): list them in
-# docker-compose.override.yml, see docker-compose.override.example.yml. Upscaling runs on
-# the upscale agent started natively in WSL (uv run yamm-upscale-agent).
+# docker-compose.override.yml, written by `uv run yamm-setup linux|windows-wsl` from setup/.
+# Upscaling runs on the upscale agent started natively (uv run yamm-upscale-agent).
 name: yamm
 
 services:
@@ -56,6 +56,9 @@ services:
     working_dir: ${YAMM_PROJECT_DIR:-${PWD}}
     environment:
       HOME: ${HOME}
+      # Windows profile folder as seen from WSL (WSLENV=USERPROFILE/p): ${USERPROFILE} in
+      # the config means the same folder in the container; empty on Linux
+      USERPROFILE: ${USERPROFILE:-}
       # the folder: YAMM reads config/yamm.json, else config/yamm.conf
       YAMM_CONFIG: ${YAMM_PROJECT_DIR:-${PWD}}/config
       TORCH_HOME: ${YAMM_PROJECT_DIR:-${PWD}}/var/cache/torch

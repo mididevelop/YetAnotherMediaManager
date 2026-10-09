@@ -1,0 +1,13 @@
+{
+  "Upscaler": {
+    "Binary": "/mnt/c/Program Files/Upscayl/resources/bin/upscayl-bin.exe",
+    "ModelsDir": "/mnt/c/Program Files/Upscayl/resources/models"
+  },
+  "Darktable": {
+    "Library": "${USERPROFILE}/AppData/Local/darktable/library.db",
+    "Data": "${USERPROFILE}/AppData/Local/darktable/data.db"
+  },
+  "Media": {
+    "Root": ["${USERPROFILE}/Pictures"]
+  }
+}

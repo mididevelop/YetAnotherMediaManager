@@ -13,7 +13,9 @@ src/yamm/
     ├── thumbnail_viewer/   # FastAPI + React catalog (hosts prompts and duplicates)
     ├── upscaler/           # Upscayl / Vulkan CLI wrapper (subprocess, no PyTorch)
     └── duplicate_finder/   # imagededup CNN features in pgvector (router, no own app)
-config/                     # example configs (Apache key-value / JSON)
+setup/                      # neutral config templates (linux, windows-wsl) for yamm-setup
+config/                     # this computer's config (yamm.json, written by yamm-setup)
+docs/                       # installation guide (Debian 13)
 tests/
 ```
 
@@ -22,7 +24,7 @@ tests/
 ```bash
 uv sync
 uv sync --extra ml        # imagededup + CPU-only torch (duplicate scans)
-cp config/yamm.example.json config/yamm.json   # or yamm.example.conf → yamm.conf
+uv run yamm-setup linux   # or windows-wsl: config/yamm.json, .env, docker-compose.override.yml
 uv run pytest
 uv run ruff format . && uv run ruff check .
 ```
@@ -33,6 +35,14 @@ key-value, allows comments); both have the same sections and keys, repeated keys
 files present `yamm.json` wins (with a warning). `$YAMM_CONFIG` points to another file or
 to a folder holding one of them. The examples below use the Apache notation
 (`<Media> Root` = `"Media": {"Root": [...]}`).
+
+`setup/` holds neutral templates of the local config files (no user names or paths of
+one computer); `uv run yamm-setup linux|windows-wsl` writes `config/yamm.json`, `.env`
+and `docker-compose.override.yml` from them, see [setup/README.md](setup/README.md).
+Config values may name environment variables: `${HOME}/Bilder`,
+`${USERPROFILE}/AppData/Local/darktable` (Windows profile folder in WSL, via
+`WSLENV=USERPROFILE/p`), `${NAME:-default}`; an unset one without default is an error
+naming the key.
 
 ## Versioning
 
@@ -105,11 +115,11 @@ GitHub Actions; minor and patch updates come grouped, one pull request per ecosy
 
 ## Database
 
-PostgreSQL 18 with `pgvector` runs in Docker; the defaults match `<Database> Url` in
-`config/yamm.example.conf` (`yamm:yamm@localhost:5432/yamm`).
+PostgreSQL 18 with `pgvector` runs in Docker; the defaults match `<Database> Url` of
+the setup templates (`yamm:yamm@localhost:5432/yamm`). User, password and port come
+from `.env` (written by `yamm-setup`).
 
 ```bash
-cp .env.example .env      # optional: change user/password/port
 docker compose up -d      # starts yamm-postgres, creates the vector extension on first start
 docker compose ps         # wait for "healthy"
 uv run yamm-initdb        # alembic upgrade head for every catalog (idempotent)
@@ -179,6 +189,9 @@ exists at start, the server falls back to "Standard".
 
 ### YAMM in a container
 
+Step-by-step installation on another computer (Debian 13, in German):
+[docs/installation-debian.md](docs/installation-debian.md).
+
 `docker compose --profile app up -d` starts YAMM (thumbnail viewer with prompts,
 duplicates and backups) next to PostgreSQL on http://127.0.0.1:8001; plain
 `docker compose up -d` still starts only the database for the native setup. Only one
@@ -188,7 +201,7 @@ turned away keeps retrying (`restart: unless-stopped`) and takes over once the n
 server stops.
 
 ```bash
-cp docker-compose.override.example.yml docker-compose.override.yml   # media folders, see below
+uv run yamm-setup windows-wsl        # once (or linux): .env, config, media mounts, see setup/
 YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   # once and after code changes (~2 GB, CPU torch)
 docker compose --profile app up -d
 docker compose logs -f yamm

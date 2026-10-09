@@ -4,8 +4,6 @@ import pytest
 
 from yamm.shared.config import ConfigError, load_config, parse_apache
 
-CONFIG_DIR = Path(__file__).parents[2] / "config"
-
 
 def test_parse_apache_sections_and_repeats() -> None:
     cfg = parse_apache(
@@ -32,10 +30,30 @@ def test_parse_apache_unclosed_section() -> None:
         parse_apache("<Open>\nKey v\n")
 
 
-@pytest.mark.parametrize("name", ["yamm.example.conf", "yamm.example.json"])
-def test_example_configs_load(name: str) -> None:
-    cfg = load_config(CONFIG_DIR / name)
-    assert "Database" in cfg and "Upscaler" in cfg
+def test_variables_in_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", "/home/me")
+    monkeypatch.setenv("EMPTY", "")
+    monkeypatch.delenv("BILDER", raising=False)
+    (tmp_path / "yamm.json").write_text(
+        '{"Media": {"Root": ["${HOME}/Bilder", "${BILDER:-${HOME}/Fotos}"]},'
+        ' "A": {"B": "${EMPTY:-leer}", "C": "pa$$w$${ort}", "D": 3}}'
+    )
+    cfg = load_config(tmp_path / "yamm.json")
+    assert cfg["Media"]["Root"] == ["/home/me/Bilder", "/home/me/Fotos"]
+    assert cfg["A"] == {"B": "leer", "C": "pa$$w${ort}", "D": 3}
+
+    (tmp_path / "yamm.conf").write_text("<Media>\n    Root ${HOME}/Bilder\n</Media>\n")
+    assert load_config(tmp_path / "yamm.conf")["Media"]["Root"] == "/home/me/Bilder"
+
+
+def test_unset_variable_names_the_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NOPE", raising=False)
+    (tmp_path / "yamm.json").write_text('{"Media": {"Root": ["${NOPE}/x"]}}')
+    with pytest.raises(ConfigError, match=r"Media.Root\[0\]: environment variable NOPE"):
+        load_config(tmp_path / "yamm.json")
+    (tmp_path / "yamm.json").write_text('{"A": "${NOPE"}')
+    with pytest.raises(ConfigError, match="unclosed"):
+        load_config(tmp_path / "yamm.json")
 
 
 def test_config_found_from_subdirectory_and_paths_resolved(

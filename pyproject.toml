@@ -17,6 +17,7 @@ dependencies = [
 
 [project.scripts]
 yamm-version = "yamm:main"
+yamm-setup = "yamm.setup_cli:main"
 yamm-thumbnails = "yamm.apps.thumbnail_viewer.api:run"
 yamm-initdb = "yamm.initdb:main"
 yamm-backup = "yamm.backup:main"

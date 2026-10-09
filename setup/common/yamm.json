@@ -7,8 +7,6 @@
     "Echo": false
   },
   "Upscaler": {
-    "Binary": "/mnt/c/Program Files/Upscayl/resources/bin/upscayl-bin.exe",
-    "ModelsDir": "/mnt/c/Program Files/Upscayl/resources/models",
     "Model": "upscayl-standard-4x",
     "Scale": 4,
     "GpuId": 0,
@@ -17,15 +15,10 @@
     "Timeout": 600
   },
   "Darktable": {
-    "Library": "darktable/library.db",
-    "Data": "darktable/data.db",
     "SnapshotDir": "var/cache/darktable"
   },
   "Media": {
-    "Root": [
-      "~/Pictures",
-      "/mnt/d/Bilder"
-    ]
+    "Root": []
   },
   "ThumbnailViewer": {
     "Port": 8001,
