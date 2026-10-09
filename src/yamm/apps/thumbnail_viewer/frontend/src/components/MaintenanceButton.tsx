@@ -79,7 +79,8 @@ export function MaintenanceButton({ refreshKey, onChanged, onStatus }: Props) {
       ` · ${fmt(job.thumbnails_created)} Vorschaubilder erzeugt` +
       (job.thumbnail_errors ? ` · ${fmt(job.thumbnail_errors)} nicht lesbar` : "") +
       (job.truncated ? ` · ${fmt(job.truncated)} abgeschnitten` : "") +
-      (job.dated ? ` · ${fmt(job.dated)} mit Dateidatum datiert` : "");
+      (job.dated ? ` · ${fmt(job.dated)} mit Dateidatum datiert` : "") +
+      (job.thumbnails_removed ? ` · ${fmt(job.thumbnails_removed)} alte Vorschaubilder gelöscht` : "");
 
   return (
     <div className="relative">

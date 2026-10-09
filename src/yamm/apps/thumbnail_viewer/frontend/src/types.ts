@@ -219,6 +219,8 @@ export interface MaintenanceJob {
   truncated: number;
   /** Catalog images whose damage mark was set, changed or removed. */
   damage_changed: number;
+  /** Thumbnails deleted afterwards (images that left the catalog, vanished files). */
+  thumbnails_removed: number;
   /** Images without a date that got the file's modification time. */
   dated: number;
   seconds: number;

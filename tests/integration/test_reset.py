@@ -42,9 +42,10 @@ def db(test_database: DatabaseSettings) -> DatabaseSettings:
 @pytest.fixture
 def conf(db: DatabaseSettings, tmp_path: Path) -> Path:
     """A config file pointing at ``db``, with cache and backups below ``tmp_path``."""
-    thumbs = tmp_path / "cache" / "thumbnails" / "256"
-    thumbs.mkdir(parents=True)
-    (thumbs / "x.webp").touch()
+    for database in (RESET_DB, "yamm_other"):  # the reset catalog's and another one's
+        thumbs = tmp_path / "cache" / "thumbnails" / database / "0"
+        thumbs.mkdir(parents=True)
+        (thumbs / "1_256.webp").touch()
     path = tmp_path / "yamm.conf"
     path.write_text(
         f"CacheDir {tmp_path / 'cache'}\n"
@@ -79,7 +80,10 @@ def test_reset_keeps_embeddings_by_default(
     revision = _counts(db)[2]
     main(["-c", str(conf), "-y", "--no-backup"])
     assert _counts(db) == (0, 1, revision)
-    assert (tmp_path / "cache" / "thumbnails" / "256" / "x.webp").exists()  # no --cache
+    # its image ids start again: its thumbnails go, other catalogs keep theirs (no --cache)
+    cache = tmp_path / "cache" / "thumbnails"
+    assert not (cache / RESET_DB).exists()
+    assert (cache / "yamm_other" / "0" / "1_256.webp").exists()
 
     # identities restart: the next collection gets id 1 again
     async def add() -> int | None:

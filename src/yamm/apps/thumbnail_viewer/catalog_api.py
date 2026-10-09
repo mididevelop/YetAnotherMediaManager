@@ -79,9 +79,9 @@ from yamm.apps.thumbnail_viewer.tagging import (
     rename_tag,
     unassign_tags,
 )
+from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
 from yamm.shared.media import in_container
-from yamm.shared.thumbnails import ensure_thumbnail
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
@@ -415,10 +415,9 @@ async def catalog_thumbnail(
     Decoding a file for a new thumbnail stores whether it is damaged (see maintenance).
     """
     path = await _catalog_file(session, image_id)
+    cache, database = state.settings.cache_dir, state.catalog.database
     try:
-        thumb = await asyncio.to_thread(
-            ensure_thumbnail, path, state.settings.cache_dir, (size, size)
-        )
+        thumb = await asyncio.to_thread(image_thumbnail, path, cache, database, image_id, size)
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         error = f"{type(exc).__name__}: {exc}"
         await mark_damage(session, {str(path): FileDamage(DAMAGE_UNREADABLE, error)})

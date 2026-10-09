@@ -21,6 +21,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     TagTransferOut,
 )
 from yamm.apps.thumbnail_viewer.tag_transfer import preview_between, transfer_between
+from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_catalog
 from yamm.backup import BackupError, create_backup, find_tools
 from yamm.shared.catalogs import Catalog, CatalogError, CatalogManager
 from yamm.shared.instance import InstanceLockedError
@@ -124,6 +125,7 @@ async def delete_catalog(database: str, state: StateDep, backup: bool = Query(Tr
                     state.settings.backup.options().directory,
                 )
             await manager.delete(catalog.database)
+            await asyncio.to_thread(drop_catalog, state.settings.cache_dir, catalog.database)
         except CatalogError as exc:
             raise _error(exc, status.HTTP_409_CONFLICT) from exc
         except BackupError as exc:

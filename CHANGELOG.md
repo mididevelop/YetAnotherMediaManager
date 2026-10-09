@@ -16,6 +16,12 @@ All notable changes to YAMM. The format follows
 
 ### Changed
 
+- Thumbnail cache: one folder per catalog with files named by image id
+  (`yamm/12/12345_256.webp`), the folder view mirrors file paths (`_folders/…`). A
+  thumbnail is valid while its modification time equals the file's and is rendered again
+  in place; removing/deleting images, deleting/resetting/restoring a catalog and the
+  maintenance job delete thumbnails that are no longer needed. The old flat cache is
+  removed at server start.
 - Catalog: "zurücksetzen", "⧉ Duplikate prüfen" and the sort order follow the filters
   instead of sitting at the right edge; the export of the current filter moved into the
   ⚙ menu.

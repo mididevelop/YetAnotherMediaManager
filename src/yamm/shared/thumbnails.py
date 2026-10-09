@@ -1,12 +1,21 @@
 """Thumbnail generation and caching.
 
+A thumbnail lives at a fixed place per image (the caller decides where) and is valid
+while its modification time equals the image file's: rendering copies the image's
+``mtime`` onto the thumbnail, so a changed or replaced file (even an older copy) is
+rendered again in place and no stale files pile up.
+
+Thumbnails of arbitrary files (the folder view) mirror the file's path below
+``<cache>/_folders/`` (``/pics/a.jpg`` at 256 px: ``_folders/pics/a.jpg_256.webp``), so
+those of vanished files can be found and pruned.
+
 A truncated file (e.g. a JPEG whose end is missing) fails Pillow's normal decoding; it
 is decoded again in Pillow's tolerant mode, which fills the missing part with grey, and
 the result says so (``truncated``). Files Pillow cannot read at all raise.
 """
 
-import hashlib
 import os
+import re
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -16,6 +25,9 @@ from pathlib import Path
 from PIL import Image, ImageFile
 
 DEFAULT_SIZE = (256, 256)
+#: folder of the thumbnails of arbitrary files (folder view) inside the cache
+FILES_DIR = "_folders"
+_SIZED = re.compile(r"(?P<name>.+)_\d+\.webp")
 
 #: Pillow's message for a file that ends too early (``OSError``)
 TRUNCATED_MESSAGE = "image file is truncated"
@@ -74,13 +86,6 @@ class _DecodeMode:
 _mode = _DecodeMode()
 
 
-def cache_key(image: Path, size: tuple[int, int]) -> str:
-    """Return a stable cache key for ``image`` at ``size``."""
-    stat = image.stat()
-    raw = f"{image.resolve()}|{stat.st_mtime_ns}|{size[0]}x{size[1]}"
-    return hashlib.sha1(raw.encode(), usedforsecurity=False).hexdigest()
-
-
 def is_truncated_error(exc: BaseException) -> bool:
     """Whether ``exc`` is Pillow's error for a file that ends too early."""
     return isinstance(exc, OSError) and TRUNCATED_MESSAGE in str(exc)
@@ -92,34 +97,89 @@ def _write(image: Path, tmp: Path, size: tuple[int, int]) -> None:
         img.save(tmp, "WEBP")
 
 
-def ensure_thumbnail(
-    image: Path, cache_dir: Path, size: tuple[int, int] = DEFAULT_SIZE
-) -> Thumbnail:
-    """Return the cached thumbnail for ``image``, creating it if needed.
+def _render(image: Path, tmp: Path, size: tuple[int, int]) -> bool:
+    """Write the thumbnail to ``tmp``; return whether the file had to be read tolerantly."""
+    try:
+        with _mode.strict():
+            _write(image, tmp, size)
+        return False
+    except OSError as exc:
+        if not is_truncated_error(exc):
+            raise
+    with _mode.tolerant():
+        _write(image, tmp, size)
+    return True
+
+
+def ensure_thumbnail(image: Path, target: Path, size: tuple[int, int] = DEFAULT_SIZE) -> Thumbnail:
+    """Return the thumbnail of ``image`` at ``target``, rendering it unless it is current.
 
     Raises Pillow's errors (``UnidentifiedImageError``, ``OSError``, ...) for files that
-    cannot be read even in tolerant mode.
+    cannot be read even in tolerant mode, and ``OSError`` if ``image`` is gone.
     """
-    target = cache_dir / f"{cache_key(image, size)}.webp"
-    if target.exists():
-        return Thumbnail(target, created=False)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
-    truncated = False
+    source = image.stat().st_mtime_ns
+    try:
+        if target.stat().st_mtime_ns == source:
+            return Thumbnail(target, created=False)
+    except FileNotFoundError:
+        pass
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         try:
-            with _mode.strict():
-                _write(image, tmp, size)
-        except OSError as exc:
-            if not is_truncated_error(exc):
-                raise
-            truncated = True
-            with _mode.tolerant():
-                _write(image, tmp, size)
+            truncated = _render(image, tmp, size)
+        except Exception:
+            target.unlink(missing_ok=True)  # it showed an older, readable version
+            raise
+        os.utime(tmp, ns=(source, source))  # marks the version of the image it shows
         tmp.replace(target)  # atomic: parallel workers and requests never see half a file
     finally:
         tmp.unlink(missing_ok=True)
     return Thumbnail(target, created=True, truncated=truncated)
+
+
+def file_thumbnail_path(cache_dir: Path, image: Path, size: int) -> Path:
+    """Return where the thumbnail of an arbitrary file lives (path mirrored)."""
+    resolved = image.resolve()
+    return cache_dir / FILES_DIR / Path(*resolved.parts[1:]).parent / f"{resolved.name}_{size}.webp"
+
+
+def get_thumbnail(image: Path, cache_dir: Path, size: tuple[int, int] = DEFAULT_SIZE) -> Path:
+    """Return the cached thumbnail of an arbitrary file (folder view), creating it if needed."""
+    return ensure_thumbnail(image, file_thumbnail_path(cache_dir, image, size[0]), size).path
+
+
+def prune_file_thumbnails(cache_dir: Path) -> int:
+    """Delete the folder-view thumbnails of files that are gone; return how many (blocking)."""
+    root = cache_dir / FILES_DIR
+    removed = 0
+    if not root.is_dir():
+        return 0
+    for folder, _dirs, files in os.walk(root, topdown=False):
+        here = Path(folder)
+        for name in files:
+            if name.endswith(".tmp"):
+                continue  # being rendered right now
+            match = _SIZED.fullmatch(name)
+            source = Path("/", here.relative_to(root), match["name"]) if match else None
+            if source is None or not source.exists():
+                (here / name).unlink(missing_ok=True)
+                removed += 1
+        if here != root and not any(here.iterdir()):
+            here.rmdir()
+    return removed
+
+
+def remove_legacy_thumbnails(cache_dir: Path) -> int:
+    """Delete thumbnails of the old flat layout (``<sha1>.webp`` in the cache root)."""
+    if not cache_dir.is_dir():
+        return 0
+    removed = 0
+    for entry in cache_dir.iterdir():
+        if entry.is_file() and entry.suffix in {".webp", ".tmp"}:
+            entry.unlink(missing_ok=True)
+            removed += 1
+    return removed
 
 
 @contextmanager
@@ -127,8 +187,3 @@ def tolerant_decoding() -> Iterator[None]:
     """Decode truncated files in Pillow's tolerant mode within the block (one at a time)."""
     with _mode.tolerant():
         yield
-
-
-def get_thumbnail(image: Path, cache_dir: Path, size: tuple[int, int] = DEFAULT_SIZE) -> Path:
-    """Return the cached thumbnail for ``image``, creating it if needed."""
-    return ensure_thumbnail(image, cache_dir, size).path

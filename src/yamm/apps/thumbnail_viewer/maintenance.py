@@ -18,7 +18,7 @@ import argparse
 import asyncio
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -37,11 +37,13 @@ from yamm.apps.thumbnail_viewer.models import (
     TAKEN_FILE,
     CatalogImage,
 )
+from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail, prune_thumbnails
+from yamm.backup import database_of
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory
 from yamm.shared.logging import configure_logging, get_logger
-from yamm.shared.thumbnails import ensure_thumbnail
+from yamm.shared.thumbnails import Thumbnail, prune_file_thumbnails
 
 if TYPE_CHECKING:
     from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -51,6 +53,9 @@ log = get_logger(__name__)
 #: tile thumbnails are requested at 256 px (512 px only for very large tiles)
 DEFAULT_SIZES = (256,)
 CHUNK = 256
+
+#: renders (or finds) the thumbnail of catalog image ``id`` showing ``path`` at ``size``
+type ThumbnailTarget = Callable[[Path, int, int], Thumbnail]
 
 
 def default_workers() -> int:
@@ -74,6 +79,8 @@ class MaintenanceProgress:
     truncated: int = 0
     #: catalog rows whose damage mark was set, changed or removed by this run
     damage_changed: int = 0
+    #: thumbnails deleted afterwards (images that left the catalog, vanished files)
+    thumbnails_removed: int = 0
     #: images without a date that got the file's modification time
     dated: int = 0
     seconds: float = 0.0
@@ -90,8 +97,13 @@ class _Outcome:
     damage: FileDamage | None = None
 
 
-def check_file(path: Path, cache_dir: Path, sizes: Sequence[int]) -> _Outcome:
-    """Check one file and create its missing thumbnails (blocking)."""
+def check_file(
+    path: Path, image_ids: Sequence[int], thumbs: ThumbnailTarget, sizes: Sequence[int]
+) -> _Outcome:
+    """Check one file and create the missing thumbnails of its images (blocking).
+
+    ``image_ids`` are the catalog images showing the file (Darktable versions share it).
+    """
     try:
         modified = datetime.fromtimestamp(path.stat().st_mtime).replace(microsecond=0)
     except OSError:
@@ -101,10 +113,11 @@ def check_file(path: Path, cache_dir: Path, sizes: Sequence[int]) -> _Outcome:
     created = 0
     truncated = False
     try:
-        for size in sizes:
-            thumb = ensure_thumbnail(path, cache_dir, (size, size))
-            created += thumb.created
-            truncated |= thumb.truncated
+        for image_id in image_ids:
+            for size in sizes:
+                thumb = thumbs(path, image_id, size)
+                created += thumb.created
+                truncated |= thumb.truncated
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         error = f"{type(exc).__name__}: {exc}"
         return _Outcome(
@@ -139,6 +152,7 @@ async def _date_from_files(session: AsyncSession, dates: dict[str, datetime]) ->
 async def run_maintenance(
     session_factory: async_sessionmaker[AsyncSession],
     cache_dir: Path,
+    database: str,
     *,
     sizes: Sequence[int] = DEFAULT_SIZES,
     workers: int | None = None,
@@ -146,24 +160,38 @@ async def run_maintenance(
 ) -> MaintenanceProgress:
     """Check all catalog files, update ``missing`` flags and fill the thumbnail cache.
 
+    ``cache_dir`` is the thumbnail cache, ``database`` names the catalog's folder in it.
     Pass ``sizes=()`` to only check files. Flags are committed after every chunk, so an
-    interrupted run keeps what it found.
+    interrupted run keeps what it found. Afterwards the thumbnails of images no longer in
+    the catalog and of vanished files of the folder view are deleted.
     """
     progress = progress or MaintenanceProgress()
     start = time.perf_counter()
+
+    def thumbs(path: Path, image_id: int, size: int) -> Thumbnail:
+        return image_thumbnail(path, cache_dir, database, image_id, size)
+
+    def check(path: str) -> _Outcome:
+        return check_file(Path(path), ids[path], thumbs, sizes)
+
     async with session_factory() as session:
         rows = (
             await session.execute(
                 select(
-                    CatalogImage.path, CatalogImage.missing, CatalogImage.taken_at.is_(None)
-                ).order_by(CatalogImage.path)
+                    CatalogImage.id,
+                    CatalogImage.path,
+                    CatalogImage.missing,
+                    CatalogImage.taken_at.is_(None),
+                ).order_by(CatalogImage.path, CatalogImage.id)
             )
         ).all()
     # Darktable versions of one file share the path: check each file once.
     flags: dict[str, bool] = {}
+    ids: dict[str, list[int]] = {}
     undated: set[str] = set()
-    for path, missing, no_date in rows:
+    for image_id, path, missing, no_date in rows:
         flags[path] = flags.get(path, True) and missing
+        ids.setdefault(path, []).append(image_id)
         if no_date:
             undated.add(path)
     progress.total = len(flags)
@@ -172,9 +200,7 @@ async def run_maintenance(
         for chunk in batched(flags.items(), CHUNK, strict=False):
             progress.current = chunk[0][0]
             outcomes = await asyncio.to_thread(
-                lambda chunk=chunk: list(
-                    pool.map(lambda item: check_file(Path(item[0]), cache_dir, sizes), chunk)
-                )
+                lambda chunk=chunk: list(pool.map(lambda item: check(item[0]), chunk))
             )
             now_missing, back = [], []
             dates: dict[str, datetime] = {}
@@ -207,6 +233,13 @@ async def run_maintenance(
                     await session.commit()
             progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None
+    # the ids as they are now: images imported meanwhile keep their thumbnails
+    async with session_factory() as session:
+        known = set((await session.scalars(select(CatalogImage.id))).all())
+    progress.thumbnails_removed = await asyncio.to_thread(
+        lambda: prune_thumbnails(cache_dir, database, known) + prune_file_thumbnails(cache_dir)
+    )
+    progress.seconds = round(time.perf_counter() - start, 1)
     log.info("catalog maintenance done: %s", progress)
     return progress
 
@@ -232,6 +265,7 @@ async def _main(
             run_maintenance(
                 create_session_factory(engine),
                 settings.cache_dir,
+                database_of(settings.database),
                 sizes=settings.pregen_sizes if thumbnails else (),
                 workers=workers or settings.maintenance_workers,
                 progress=progress,
@@ -263,5 +297,6 @@ def main(argv: list[str] | None = None) -> None:
         f"({p.newly_missing} neu, {p.found_again} wieder da), "
         f"{p.thumbnails_created} Vorschaubilder erzeugt, {p.thumbnail_errors} nicht lesbar, "
         f"{p.truncated} abgeschnitten, "
-        f"{p.dated} Bilder mit Dateidatum datiert"
+        f"{p.dated} Bilder mit Dateidatum datiert, "
+        f"{p.thumbnails_removed} alte Vorschaubilder gelöscht"
     )

@@ -512,4 +512,9 @@ def restore_main(argv: list[str] | None = None) -> None:
 
     # an older backup gets the migrations added since
     asyncio.run(create_schema(db))
+    from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+    from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_catalog
+
+    # the image ids now belong to the backup: thumbnails of the replaced state would mislead
+    drop_catalog(ThumbnailViewerSettings.from_config(config).cache_dir, name)
     print(f"restored {args.archive.name} into {name!r}")

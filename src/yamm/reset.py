@@ -6,7 +6,8 @@ catalog keeps its name, colour and options). The
 CNN embeddings of the duplicate finder are kept by default (they belong to the files, not
 to the catalog, and take hours to recompute); ``--embeddings`` deletes them too and
 recreates the whole schema. Files are never touched (images, sidecars, prompt JSONs,
-trash, backups, upscale results); ``--cache`` also empties the thumbnail cache.
+trash, backups, upscale results). The catalog's thumbnails are deleted with it;
+``--cache`` empties the whole thumbnail cache (all catalogs and the folder view).
 
 The server must be stopped: the reset takes the instance lock itself, so no server can
 start while it runs. A safety backup of the current state comes first, so a reset can be
@@ -22,7 +23,14 @@ from pathlib import Path
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from yamm.backup import EMBEDDINGS_TABLE, BackupError, BackupSettings, create_backup, find_tools
+from yamm.backup import (
+    EMBEDDINGS_TABLE,
+    BackupError,
+    BackupSettings,
+    create_backup,
+    database_of,
+    find_tools,
+)
 from yamm.initdb import create_schema
 from yamm.shared.catalogs import CatalogError, add_catalog_argument, catalog_database
 from yamm.shared.config import config_path, load_config
@@ -145,13 +153,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--embeddings", action="store_true", help="also delete the CNN embeddings (default: kept)"
     )
-    parser.add_argument("--cache", action="store_true", help="also empty the thumbnail cache")
+    parser.add_argument(
+        "--cache", action="store_true", help="empty the whole thumbnail cache (all catalogs)"
+    )
     parser.add_argument("--no-backup", action="store_true", help="skip the safety backup")
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     args = parser.parse_args(argv)
     configure_logging("INFO")
 
     from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+    from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_catalog
 
     config = load_config(args.config)
     try:
@@ -170,4 +181,8 @@ def main(argv: list[str] | None = None) -> None:
     print(f"database {name!r} reset" + ("" if args.embeddings else " (embeddings kept)"))
     if args.cache:
         print(f"thumbnail cache emptied ({clear_cache(settings.cache_dir)} entries)")
+    else:
+        # image ids start again: thumbnails of the old ones would mislead
+        drop_catalog(settings.cache_dir, database_of(database))
+        print(f"thumbnails of {name!r} deleted")
     print("note: a new Darktable import brings back images removed from the catalog before")

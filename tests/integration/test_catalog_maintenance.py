@@ -35,13 +35,18 @@ from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
 from yamm.apps.thumbnail_viewer.models import DAMAGE_TRUNCATED, DAMAGE_UNREADABLE, CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.thumbnail_cache import thumbnail_path
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
+from yamm.shared.thumbnails import file_thumbnail_path
 
 from .catalog_data import load_catalog
 from .test_catalog import _img
 
 pytest.importorskip("numpy")
+
+#: the test catalog's database: names its folder in the thumbnail cache
+DB = "yamm_test"
 
 
 def _factory(session: AsyncSession):  # noqa: ANN202
@@ -97,16 +102,37 @@ async def test_maintenance_flags_files_and_creates_thumbnails(
     session: AsyncSession, pics: Path, tmp_path: Path
 ) -> None:
     cache = tmp_path / "cache"
-    progress = await run_maintenance(_factory(session), cache, sizes=(64, 128), workers=2)
+    progress = await run_maintenance(_factory(session), cache, DB, sizes=(64, 128), workers=2)
     assert (progress.total, progress.checked, progress.missing) == (4, 4, 1)
     assert (progress.newly_missing, progress.thumbnails_created) == (1, 6)
-    assert len(list(cache.glob("*.webp"))) == 6
+    # one folder per catalog, the files named by image id and size
+    ids = {i.filename: i.id for i in (await search_images(session, ImageFilter())).images}
+    assert thumbnail_path(cache, DB, ids["a1.jpg"], 128).is_file()
+    assert len(list((cache / DB).rglob("*.webp"))) == 6
 
     # second run: nothing new; a restored file loses its flag
     Image.new("RGB", (8, 8)).save(pics / "c1.jpg")
-    again = await run_maintenance(_factory(session), cache, sizes=(64,), workers=2)
+    again = await run_maintenance(_factory(session), cache, DB, sizes=(64,), workers=2)
     assert (again.missing, again.found_again, again.thumbnails_created) == (0, 1, 1)
     assert (await catalog_stats(session)).missing == 0
+
+
+async def test_maintenance_prunes_thumbnails_of_images_gone_from_the_catalog(
+    session: AsyncSession, pics: Path, tmp_path: Path
+) -> None:
+    cache = tmp_path / "cache"
+    await run_maintenance(_factory(session), cache, DB, sizes=(64,), workers=2)
+    stale = thumbnail_path(cache, DB, 999_999, 64)  # e.g. left behind by a crash
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"x")
+    files = file_thumbnail_path(cache, tmp_path / "gone.jpg", 256)  # folder view, file gone
+    files.parent.mkdir(parents=True)
+    files.write_bytes(b"x")
+
+    progress = await run_maintenance(_factory(session), cache, DB, sizes=(64,), workers=2)
+    assert progress.thumbnails_removed == 2
+    assert not stale.exists() and not stale.parent.exists() and not files.exists()
+    assert len(list((cache / DB).rglob("*.webp"))) == 3  # a1, a2, b1 stay
 
 
 async def _wait(client: httpx2.AsyncClient, url: str, final: set[str] | None = None) -> dict:
@@ -467,7 +493,7 @@ async def test_maintenance_flags_damaged_files(
     (pics / "sub" / "a2.jpg").write_bytes(b"no image")
     cache = tmp_path / "cache"
 
-    progress = await run_maintenance(_factory(session), cache, sizes=(64,), workers=2)
+    progress = await run_maintenance(_factory(session), cache, DB, sizes=(64,), workers=2)
     assert (progress.truncated, progress.thumbnail_errors, progress.damage_changed) == (1, 1, 2)
     damage = await _damage(session)
     assert (damage["a1.jpg"], damage["a2.jpg"], damage["b1.jpg"]) == (
@@ -483,7 +509,7 @@ async def test_maintenance_flags_damaged_files(
 
     # a replaced file is decoded again and loses the flag; the truncated one keeps it
     Image.new("RGB", (32, 24), "red").save(pics / "sub" / "a2.jpg")
-    again = await run_maintenance(_factory(session), cache, sizes=(64,), workers=2)
+    again = await run_maintenance(_factory(session), cache, DB, sizes=(64,), workers=2)
     assert (again.truncated, again.thumbnail_errors, again.damage_changed) == (0, 0, 1)
     damage = await _damage(session)
     assert (damage["a2.jpg"], damage["b1.jpg"]) == (None, DAMAGE_TRUNCATED)
@@ -519,3 +545,24 @@ async def test_thumbnail_request_flags_damaged_files(
         # upscaling refuses unreadable files by name
         refused = await client.post("/api/upscale", json={"image_ids": [ids["a2.jpg"]]})
         assert refused.status_code == 422 and "a2.jpg" in refused.text
+
+
+async def test_removed_images_lose_their_thumbnails(
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    app = _app_on_session(session, tmp_path, test_database, auto_analyse=False)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        page = (await client.get("/api/catalog/images")).json()
+        ids = {i["filename"]: i["id"] for i in page["images"]}
+        for size in (256, 512):
+            thumb = await client.get(f"/api/catalog/images/{ids['a1.jpg']}/thumbnail?size={size}")
+            assert thumb.status_code == 200
+        cache = tmp_path / "cache"
+        made = [thumbnail_path(cache, DB, ids["a1.jpg"], size) for size in (256, 512)]
+        assert all(p.is_file() for p in made)
+
+        body = {"image_ids": [ids["a1.jpg"]]}
+        removed = await client.post("/api/catalog/images/remove", json=body)
+        assert removed.json()["removed"] == 1
+        assert not any(p.exists() for p in made)

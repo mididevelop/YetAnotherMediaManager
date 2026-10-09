@@ -4,8 +4,9 @@ All long-running work runs as persisted background jobs on ``state.jobs`` (one a
 another); :func:`resumers` tells the runner how to continue each kind after a restart.
 """
 
+import asyncio
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,6 +52,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     RestoreResultOut,
 )
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
+from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
 from yamm.apps.thumbnail_viewer.upscaled import restore_originals
 from yamm.shared.jobs import Job, Resumer, Work
 from yamm.shared.media_api import allowed_path
@@ -73,6 +75,7 @@ MAINTENANCE_COUNTERS = (
     "thumbnail_errors",
     "truncated",
     "damage_changed",
+    "thumbnails_removed",
     "dated",
     "seconds",
 )
@@ -118,11 +121,13 @@ def _maintenance_out(job: Job) -> MaintenanceJobOut:
 
 def _maintenance_work(state: AppState, thumbnails: bool, progress: MaintenanceProgress) -> Work:
     settings = state.settings
+    database = state.catalog.database  # the job belongs to the catalog it was queued in
 
     async def work() -> MaintenanceProgress:
         done = await run_maintenance(
             state.session_factory,
             settings.cache_dir,
+            database,
             sizes=settings.pregen_sizes if thumbnails else (),
             workers=settings.maintenance_workers,
             progress=progress,
@@ -347,9 +352,18 @@ async def edit(body: ImageEditRequest, session: SessionDep) -> dict[int, ImageMe
 
 
 @router.post("/images/remove")
-async def remove(body: ImageIdsRequest, session: SessionDep) -> RemoveResultOut:
+async def remove(body: ImageIdsRequest, state: StateDep, session: SessionDep) -> RemoveResultOut:
     """Remove images from the catalog; the files (and sidecars) stay where they are."""
-    return RemoveResultOut(removed=await remove_images(session, body.image_ids))
+    removed = await remove_images(session, body.image_ids)
+    await _drop_thumbnails(state, body.image_ids)
+    return RemoveResultOut(removed=removed)
+
+
+async def _drop_thumbnails(state: AppState, image_ids: Sequence[int]) -> None:
+    """Delete the thumbnails of images that left the catalog."""
+    await asyncio.to_thread(
+        drop_thumbnails, state.settings.cache_dir, state.catalog.database, image_ids
+    )
 
 
 def check_files_writable(state: AppState) -> None:
@@ -392,6 +406,7 @@ async def delete(body: DeleteRequest, state: StateDep, session: SessionDep) -> D
     report = await delete_images(
         session, body.image_ids, trash_dir, with_originals=body.with_originals
     )
+    await _drop_thumbnails(state, report.image_ids)
     return DeleteResultOut(
         images=report.images,
         moved=report.moved,

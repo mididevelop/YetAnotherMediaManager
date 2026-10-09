@@ -126,8 +126,8 @@ in `_test`/`_e2e` belong to the test suite, so a catalog "Test" gets `yamm_test_
 Each catalog keeps its name, colour and file protection in its table `catalog_info`
 (part of its backups); the catalog in use is stored in `var/catalog.json`
 (`<Database> CatalogStateFile`). Tags, metadata, collections, prompts, jobs and CNN
-embeddings belong to one catalog; the thumbnail cache, trash and upscale folder are
-shared.
+embeddings belong to one catalog, and so does its folder in the thumbnail cache; trash
+and upscale folder are shared.
 
 ```bash
 uv run yamm-catalog list                         # * = in use
@@ -501,6 +501,26 @@ and creates the tile thumbnails in advance, so browsing never waits for Pillow:
 * `<ThumbnailViewer> PregenSizes 256` (several sizes allowed) and `MaintenanceWorkers`
   (default: half the CPUs) configure it.
 
+### Thumbnail cache
+
+`<CacheDir>/thumbnails/` holds one folder per catalog, the files named by image id and
+size, plus the folder view's thumbnails with the file's path mirrored:
+
+```
+var/cache/thumbnails/yamm_privat/12/12345_256.webp     image 12345 (folders of 1000 ids)
+var/cache/thumbnails/_folders/pics/2025/a.jpg_256.webp  folder view: /pics/2025/a.jpg
+```
+
+A thumbnail carries the modification time of the file it shows and is valid while both
+match, so a changed or replaced file (also an older copy, or an image switched to its
+upscaled file) is rendered again in place. Thumbnails go with what they belong to:
+removing or deleting images drops theirs, deleting a catalog, `yamm-reset` and
+`yamm-restore` drop the catalog's folder (`yamm-reset --cache` empties the whole cache),
+the maintenance job deletes thumbnails of images that left the catalog otherwise and of
+vanished files of the folder view, and the server removes folders of deleted catalogs
+and the flat files of the old layout at start. Deleting the cache by hand is always
+safe: the next check renders it again.
+
 Missing images are hidden by default; the filter bar offers "fehlende zeigen" / "nur
 fehlende" (tiles show the Darktable path), the header shows "N Bilder fehlen" and links
 `/api/catalog/missing.txt`: the Darktable paths, one per line, to remove them there.
@@ -612,8 +632,8 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
   tags, collections, metadata, removed-image list, prompts, upscale entries, jobs) after
   asking for the database name and writing a safety backup (`--no-backup` skips it, `-y`
   the question). The CNN embeddings are kept, since they belong to the files and take long
-  to recompute; `--embeddings` deletes them too and recreates the whole schema. `--cache`
-  also empties the thumbnail cache. Files (images, sidecars, trash, backups, upscale
+  to recompute; `--embeddings` deletes them too and recreates the whole schema. The
+  catalog's thumbnails are deleted with it, `--cache` empties the whole thumbnail cache. Files (images, sidecars, trash, backups, upscale
   results) are never touched. A new Darktable import afterwards brings back images that
   had been removed from the catalog. The catalog keeps its name, colour and options. In
   the container:

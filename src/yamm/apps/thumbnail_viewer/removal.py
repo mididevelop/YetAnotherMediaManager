@@ -46,6 +46,8 @@ class DeleteReport:
 
     #: catalog rows removed
     images: int = 0
+    #: their ids (Darktable versions of a deleted file included)
+    image_ids: list[int] = field(default_factory=list)
     #: source → target of every moved file (images and sidecars)
     moved: dict[str, str] = field(default_factory=dict)
     #: image path → error; these images stay in the catalog
@@ -226,6 +228,7 @@ async def delete_images(
     )
     report.prompts = len(removed_prompts.all())
     report.images = len(gone)
+    report.image_ids = [r.id for r in gone]
     await session.commit()
     log.info(
         "deleted %d images (%d files moved to %s, %d failed)",

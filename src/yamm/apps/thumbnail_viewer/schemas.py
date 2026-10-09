@@ -327,6 +327,7 @@ class MaintenanceJobOut(BaseModel):
     thumbnail_errors: int
     truncated: int = 0
     damage_changed: int = 0
+    thumbnails_removed: int = 0
     dated: int = 0
     seconds: float
 

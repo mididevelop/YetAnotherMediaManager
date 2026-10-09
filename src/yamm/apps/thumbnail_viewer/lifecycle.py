@@ -14,6 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from yamm.apps.thumbnail_viewer import backup_api, manage_api, upscale_api
 from yamm.apps.thumbnail_viewer.catalog import unreachable_folders
 from yamm.apps.thumbnail_viewer.deps import AppState, CatalogContext
+from yamm.apps.thumbnail_viewer.thumbnail_cache import prune_catalogs
 from yamm.backup import database_of
 from yamm.initdb import create_schema
 from yamm.shared.catalogs import CatalogError
@@ -21,6 +22,7 @@ from yamm.shared.database import DatabaseSettings, create_engine
 from yamm.shared.instance import lock_holder
 from yamm.shared.logging import get_logger
 from yamm.shared.media import in_container
+from yamm.shared.thumbnails import remove_legacy_thumbnails
 
 log = get_logger(__name__)
 
@@ -78,6 +80,20 @@ async def open_initial(state: AppState) -> None:
             )
             catalogs.set_active(catalogs.default_database)
     await state.open(context, start_context)
+    await tidy_thumbnails(state)
+
+
+async def tidy_thumbnails(state: AppState) -> None:
+    """Drop thumbnails of the old flat cache layout and of catalogs deleted meanwhile."""
+    cache = state.settings.cache_dir
+    try:
+        if legacy := await asyncio.to_thread(remove_legacy_thumbnails, cache):
+            log.info("removed %d thumbnails of the old cache layout", legacy)
+        if state.catalogs is not None:
+            databases = [c.database for c in await state.catalogs.list_catalogs()]
+            await asyncio.to_thread(prune_catalogs, cache, databases)
+    except Exception:
+        log.exception("could not tidy the thumbnail cache")
 
 
 async def preflight(database: DatabaseSettings, *, check_lock: bool = True) -> str | None:
