@@ -14,6 +14,12 @@ All notable changes to YAMM. The format follows
 - Development: pre-commit hooks (ruff, TypeScript, whitespace, YAML/TOML, large files),
   also run by CI; Dependabot for uv, npm, Docker base images and GitHub Actions.
 
+### Changed
+
+- Catalog: "zurücksetzen", "⧉ Duplikate prüfen" and the sort order follow the filters
+  instead of sitting at the right edge; the export of the current filter moved into the
+  ⚙ menu.
+
 ## [0.2.0] – 2026-10-09
 
 Damaged image files are detected, and the GUI works on phones and tablets.

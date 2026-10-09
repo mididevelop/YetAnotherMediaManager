@@ -11,7 +11,7 @@ interface Props {
   cameras?: Cameras | null;
   onChange: (patch: Partial<Filters>) => void;
   onReset: () => void;
-  /** Actions for everything the filter matches (duplicate check, export), next to the sort order. */
+  /** Actions for everything the filter matches (duplicate check), before the sort order. */
   actions?: ReactNode;
 }
 
@@ -243,13 +243,13 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions 
           <span aria-hidden="true">{more ? "▴" : "▾"}</span>
         </button>
 
-        <span className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
-          {actions}
+        <span className="flex flex-wrap items-center gap-2 sm:gap-3">
           {active && (
             <button type="button" onClick={onReset} className="text-xs text-sky-400 hover:text-sky-300">
               zurücksetzen
             </button>
           )}
+          {actions}
           <select
             value={filters.order}
             onChange={(e) => onChange({ order: e.target.value as SortOrder })}

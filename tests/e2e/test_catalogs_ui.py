@@ -124,9 +124,9 @@ def test_create_switch_protect_and_delete(
     assert run_async(_tag_paths(catalogs.settings_for(TEST_DB))) == ["Orte", "Orte|Berlin"]
     assert catalogs.active() == TEST_DB
 
-    # file protection: no XMP export
-    page.get_by_role("button", name="⇩ Export").click()
-    expect(page.get_by_role("button", name="XMP-Dateien schreiben")).to_be_disabled()
+    # file protection: no XMP export (the catalog's export sits in the ⚙ menu)
+    page.get_by_role("button", name="Verwaltung").click()
+    expect(page.get_by_role("menuitem", name="XMP-Dateien schreiben")).to_be_disabled()
     page.keyboard.press("Escape")
 
     # a second tab notices a switch made in the first one and reloads

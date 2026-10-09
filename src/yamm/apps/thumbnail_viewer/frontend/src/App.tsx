@@ -414,7 +414,22 @@ export default function App() {
                 </label>
               )}
               <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
-              <AdminMenu maintenanceKey={maintenanceKey} onMaintenanceChanged={onMaintenanceChanged} />
+              <AdminMenu
+                maintenanceKey={maintenanceKey}
+                onMaintenanceChanged={onMaintenanceChanged}
+                view={
+                  mode === "catalog"
+                    ? (close) => (
+                        <ExportMenu
+                          menu
+                          target={{ filter: filters }}
+                          scope="alle Bilder des aktuellen Filters"
+                          onChosen={close}
+                        />
+                      )
+                    : undefined
+                }
+              />
             </div>
           </div>
           {mode === "catalog" && stats && stats.unreachable.length > 0 && (
@@ -454,17 +469,14 @@ export default function App() {
               onChange={updateFilters}
               onReset={() => updateFilters(DEFAULT_FILTERS)}
               actions={
-                <>
-                  <button
-                    type="button"
-                    onClick={() => scanDuplicates(filters)}
-                    className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
-                    title="Duplikat-Scan mit dem aktuellen Filter vorbereiten"
-                  >
-                    ⧉ Duplikate prüfen
-                  </button>
-                  <ExportMenu target={{ filter: filters }} scope="alle Bilder des aktuellen Filters" compact />
-                </>
+                <button
+                  type="button"
+                  onClick={() => scanDuplicates(filters)}
+                  className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+                  title="Duplikat-Scan mit dem aktuellen Filter vorbereiten"
+                >
+                  ⧉ Duplikate prüfen
+                </button>
               }
             />
           )}

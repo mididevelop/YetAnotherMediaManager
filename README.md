@@ -442,8 +442,8 @@ editor):
   deleted too (their sidecars are moved). `<ThumbnailViewer> TrashDir` sets the folder
   (default: an old `<DuplicateViewer> TrashDir`, else `var/trash`).
 
-**Export** ("⇩ Export" in the header for the current filter, in the bottom bar for the
-selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--tag T]`):
+**Export** (in the ⚙ menu of the catalog for the current filter, under "⋯ Mehr" in the
+bottom bar for the selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--tag T]`):
 
 * **JSON** download: path, size, dates, rating, reject, color labels, tags, missing flag,
   the original Darktable path, camera data, the descriptive fields and the prompt (all
@@ -562,7 +562,7 @@ filter includes them. Folders outside the catalog are added in the *Ordner* tab 
 * **"Im Katalog zeigen →"** shows exactly the files of a group in the catalog (chip
   "Duplikatgruppe") to rate, tag or reject them; "≈ Ähnliche im Katalog" on a tile starts
   the similarity search.
-* **"⧉ Duplikate prüfen"** in the catalog header opens the tab with the catalog's current
+* **"⧉ Duplikate prüfen"** in the catalog's filter bar opens the tab with the catalog's current
   filter preset.
 
 ### Similar images

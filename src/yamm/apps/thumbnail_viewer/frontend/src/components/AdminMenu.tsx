@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BackupButton } from "./BackupButton";
 import { MaintenanceButton } from "./MaintenanceButton";
 
@@ -10,6 +10,8 @@ interface Props {
   maintenanceKey: number;
   /** A finished maintenance run changed missing flags. */
   onMaintenanceChanged: () => void;
+  /** Entries of the current view above the catalog-wide ones (e.g. the export); gets a close function. */
+  view?: (close: () => void) => ReactNode;
 }
 
 const BADGE: Record<Exclude<AdminStatus, "ok">, { className: string; title: string }> = {
@@ -25,11 +27,12 @@ function worst(...states: AdminStatus[]): AdminStatus {
 }
 
 /**
- * ⚙ menu for catalog-wide jobs: database backup and the file check with thumbnails.
+ * ⚙ menu for catalog-wide jobs: database backup and the file check with thumbnails,
+ * below entries of the current view (the catalog's export).
  * The entries stay mounted while the menu is closed, so their dialogs and polling go on;
  * a dot on the button shows a failed, running or overdue job.
  */
-export function AdminMenu({ maintenanceKey, onMaintenanceChanged }: Props) {
+export function AdminMenu({ maintenanceKey, onMaintenanceChanged, view }: Props) {
   const [open, setOpen] = useState(false);
   const [backup, setBackup] = useState<AdminStatus>("ok");
   const [check, setCheck] = useState<AdminStatus>("ok");
@@ -72,6 +75,12 @@ export function AdminMenu({ maintenanceKey, onMaintenanceChanged }: Props) {
         role="menu"
         className={`absolute right-0 z-40 mt-1 w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1 rounded-lg border border-neutral-700 bg-neutral-900 p-1.5 shadow-xl ${open ? "flex" : "hidden"}`}
       >
+        {view && (
+          <>
+            {view(() => setOpen(false))}
+            <hr className="my-1 border-neutral-800" />
+          </>
+        )}
         <BackupButton onStatus={setBackup} onOpened={() => setOpen(false)} />
         <MaintenanceButton
           refreshKey={maintenanceKey}
