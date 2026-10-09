@@ -44,7 +44,10 @@ services:
       args:
         # the version shown in the UI: YAMM_VERSION=$(uv run yamm-version) docker compose ...
         YAMM_VERSION: ${YAMM_VERSION:-}
-    image: yamm:latest
+    # built here (docker compose --profile app build), or pulled from the GitHub Container
+    # Registry: YAMM_IMAGE=ghcr.io/mididevelop/yamm:latest in .env, then
+    # `docker compose --profile app pull yamm` (see docs/installation-debian.md)
+    image: ${YAMM_IMAGE:-yamm:latest}
     container_name: yamm
     restart: unless-stopped
     depends_on:

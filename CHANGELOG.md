@@ -11,6 +11,9 @@ All notable changes to YAMM. The format follows
 - Backups record the YAMM version and the schema revision in a `….dump.json` next to the
   archive; the backup dialog lists the version of each backup. `yamm-restore` migrates
   backups of an older YAMM and refuses those of a newer one (`--ignore-version`).
+- Published image: the workflow `Image` builds YAMM for every release tag (or by hand)
+  and pushes it to `ghcr.io/mididevelop/yamm` (version, minor, `latest`); the 3 newest
+  versions are kept. `YAMM_IMAGE` in `.env` makes docker compose use it.
 - Installation guide for Debian 13 (`docs/installation-debian.md`, in German).
 - `setup/`: neutral templates of the local config files (`common/`, `linux/`,
   `windows-wsl/`) and `uv run yamm-setup linux|windows-wsl`, which writes

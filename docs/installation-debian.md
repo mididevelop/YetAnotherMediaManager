@@ -168,13 +168,54 @@ Jeder Ordner aus `Media` → `Root` gehört hierher (z. B. `- /srv/bilder:/srv/b
 außerdem ein Sicherungsordner außerhalb von `var/`, falls einer gewählt wird.
 `extra_hosts` braucht nur das Hochskalieren (Abschnitt 8), stört aber sonst nicht.
 
-## 5. Bauen und starten
+## 5. Image holen oder bauen und starten
+
+Das YAMM-Image gibt es auf zwei Wegen. **Holen** ist der schnellere, gerade auf
+schwächeren Rechnern (ein Notebook braucht für den Bau 20–30 Minuten).
+
+### 5a. Fertiges Image aus der GitHub Container Registry (empfohlen)
+
+GitHub baut das Image bei jedem Release (`v0.2.1` …) und legt es als privates Paket
+`ghcr.io/mididevelop/yamm` ab. Zum Herunterladen braucht Docker einmalig eine
+Anmeldung mit einem **Personal Access Token**:
+
+1. GitHub → *Settings → Developer settings → Personal access tokens → Tokens
+   (classic) → Generate new token (classic)*, Name z. B. „yamm-notebook“, Ablauf nach
+   Wunsch, nur das Recht **`read:packages`** ankreuzen, erzeugen und kopieren.
+2. Anmelden (der Token wird in `~/.docker/config.json` gespeichert):
+
+   ```bash
+   echo "TOKEN-HIER-EINFÜGEN" | docker login ghcr.io -u mididevelop --password-stdin
+   ```
+
+3. In `.env` das Image eintragen:
+
+   ```
+   YAMM_IMAGE=ghcr.io/mididevelop/yamm:latest
+   ```
+
+4. Holen und starten:
+
+   ```bash
+   docker compose --profile app pull yamm
+   docker compose --profile app up -d
+   docker compose logs -f yamm        # Strg+C beendet nur die Anzeige
+   ```
+
+`:latest` ist immer das neueste Release; eine feste Version geht auch, z. B.
+`ghcr.io/mididevelop/yamm:0.2`.
+
+### 5b. Selbst bauen
 
 ```bash
-YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   # 10–15 min beim ersten Mal
+YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   # 10–15 min, Notebook länger
 docker compose --profile app up -d
 docker compose logs -f yamm        # Strg+C beendet nur die Anzeige
 ```
+
+(Ohne `YAMM_IMAGE` in `.env` heißt das Image `yamm:latest`.)
+
+### Prüfen
 
 Beim Start legt YAMM die Datenbank-Tabellen an (`yamm-initdb`). Fertig ist es, wenn
 im Log `Uvicorn running on http://0.0.0.0:8001` steht. Prüfen:
@@ -336,11 +377,12 @@ Rechner läuft.
 
 ## 9. Betrieb
 
-**Aktualisieren** (neuer Code aus GitHub):
+**Aktualisieren** (neues Release):
 
 ```bash
-git pull
-YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build
+git pull                                       # Vorlagen, Werkzeuge, docker-compose.yml
+docker compose --profile app pull yamm         # mit YAMM_IMAGE (5a)
+# oder: YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   (5b)
 docker compose --profile app up -d
 ```
 
@@ -368,6 +410,7 @@ Sicherung auf derselben Platte hilft nicht, wenn die Platte ausfällt.
 | `permission denied … docker.sock` | nach `usermod -aG docker` nicht neu angemeldet |
 | `yamm` startet immer wieder neu | `docker compose logs yamm`; oft falsches Passwort in `Database` → `Url` oder ein Tippfehler in `config/yamm.json` |
 | Version zeigt `0+unknown` | Build ohne `YAMM_VERSION=$(uv run yamm-version)` |
+| `pull` meldet `unauthorized` / `denied` | nicht bei `ghcr.io` angemeldet oder Token ohne `read:packages` bzw. abgelaufen: Schritt 5a wiederholen |
 | Bilder „fehlen“ / Ordner „nicht erreichbar“ | Ordner nicht in `docker-compose.override.yml` eingebunden oder unter einem anderen Pfad als auf dem alten Rechner |
 | Ordner unter `var/` gehören `root` | `var/` bzw. `darktable/` vor dem ersten Start nicht angelegt: `sudo chown -R "$USER": var darktable` |
 | „Hochskalieren“ gesperrt, Hinweis „… uv run yamm-upscale-agent“ | Agent läuft nicht (`systemctl --user status yamm-upscale-agent`), `extra_hosts` fehlt oder `AgentHost` passt nicht zu `docker0` |

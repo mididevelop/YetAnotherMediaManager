@@ -209,6 +209,14 @@ docker compose logs -f yamm
 
 * The build context holds no `.git`, so the version comes from `YAMM_VERSION` (see
   [Versioning](#versioning)); without it the UI shows `0+unknown`.
+* **Published image:** `.github/workflows/image.yml` builds the image for every release
+  tag (`v*`, or by hand: Actions → Image → Run) and pushes it to the GitHub Container
+  Registry as `ghcr.io/mididevelop/yamm` (`:0.2.1`, `:0.2`, `:latest`; by hand `:main`,
+  `:sha-…`), private like the repository; only the 3 newest versions are kept (free
+  accounts have 500 MB package storage, the image is ~460 MB compressed). Another
+  computer sets `YAMM_IMAGE=ghcr.io/mididevelop/yamm:latest` in `.env`, logs in once
+  (`docker login ghcr.io`, token with `read:packages`) and runs
+  `docker compose --profile app pull yamm` instead of building.
 * The image (`docker/yamm/Dockerfile`) builds the frontend, installs the `ml` extra (CPU
   torch for duplicate scans) and `pg_dump` 18; at start it runs `yamm-initdb`, then
   `yamm-thumbnails`.
