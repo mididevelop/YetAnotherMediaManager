@@ -1,0 +1,15 @@
+# Written by `uv run yamm-setup linux` as docker-compose.override.yml (not committed);
+# docker compose merges it into docker-compose.yml. Every folder of <Media> Root (and
+# every folder imported into the catalog) must be mounted at the SAME path as on this
+# computer: the catalog stores absolute paths. Docker creates a missing source folder
+# as root, so create the folders first.
+services:
+  yamm:
+    # Docker Engine on Linux knows host.docker.internal only with this entry: the
+    # container reaches the upscale agent (<Upscaler> AgentHost) through it
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${HOME}/Bilder:${HOME}/Bilder
+      # for the one-time Darktable import (only if Darktable is installed):
+      # - ${HOME}/.config/darktable:${HOME}/.config/darktable:ro

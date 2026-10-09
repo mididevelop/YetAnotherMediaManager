@@ -20,8 +20,8 @@ node_modules/
 *.tsbuildinfo
 
 # Docker
-.env
-docker-compose.override.yml
+/.env
+/docker-compose.override.yml
 
 # Local Darktable database copies (private, large)
 darktable/

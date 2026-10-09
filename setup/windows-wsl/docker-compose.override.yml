@@ -1,0 +1,14 @@
+# Written by `uv run yamm-setup windows-wsl` as docker-compose.override.yml (not
+# committed); docker compose merges it into docker-compose.yml. Every folder of
+# <Media> Root (and every folder imported into the catalog) must be mounted at the SAME
+# path as in WSL: the catalog stores absolute paths.
+#
+# USERPROFILE is the Windows profile folder as seen from WSL (/mnt/c/Users/<name>).
+# Windows hands it to WSL once you ran (in Windows, then `wsl --shutdown`):
+#   setx WSLENV USERPROFILE/p
+services:
+  yamm:
+    volumes:
+      - ${USERPROFILE:?run "setx WSLENV USERPROFILE/p" in Windows, then wsl --shutdown}/Pictures:${USERPROFILE}/Pictures
+      # for the one-time Darktable import:
+      - ${USERPROFILE}/AppData/Local/darktable:${USERPROFILE}/AppData/Local/darktable:ro
