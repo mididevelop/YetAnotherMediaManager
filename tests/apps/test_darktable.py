@@ -15,7 +15,7 @@ from yamm.apps.darktable_manager.library import (
     snapshot,
 )
 from yamm.apps.darktable_manager.models import CameraData, ColorLabel, DtTag, TextMetadata
-from yamm.apps.darktable_manager.paths import windows_to_local
+from yamm.apps.darktable_manager.paths import to_local, windows_to_local
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import ancestors, complete_hierarchy
 
@@ -168,6 +168,51 @@ def test_decode_timestamp() -> None:
 )
 def test_windows_to_local(raw: str, local: str) -> None:
     assert windows_to_local(raw) == Path(local)
+
+
+@pytest.mark.parametrize(
+    ("raw", "local"),
+    [
+        ("D:\\bilder\\to_upscale\\a.jpg", "/daten/a.jpg"),
+        ("d:/bilder/to_upscale/x/b.png", "/daten/x/b.png"),
+        ("D:\\bilder\\to_upscale", "/daten"),
+        ("D:\\bilder\\to_upscale_old\\a.jpg", "/mnt/d/bilder/to_upscale_old/a.jpg"),
+        ("D:\\bilder\\to_upscale\\keep\\c.jpg", "/archiv/c.jpg"),
+        ("/home/u/pics/c.png", "/bilder/c.png"),
+        ("/home/U/pics/c.png", "/home/U/pics/c.png"),
+    ],
+)
+def test_to_local_path_map(raw: str, local: str) -> None:
+    path_map = (
+        ("D:\\bilder\\to_upscale\\", Path("/daten")),
+        ("D:\\bilder\\to_upscale\\keep", Path("/archiv")),
+        ("/home/u/pics", Path("/bilder")),
+    )
+    assert to_local(raw, path_map) == Path(local)
+
+
+def test_library_applies_path_map(darktable: DarktableFiles) -> None:
+    path_map = (("d:\\PICS", Path("/daten")),)
+    with DarktableLibrary(darktable, path_map=path_map) as lib:
+        assert [r.local_folder for r in lib.film_rolls()] == [
+            Path("/daten/2025"),
+            Path("/home/u/pics"),
+        ]
+        assert [i.local_path for i in lib.iter_images()][0] == Path("/daten/2025/a.jpg")
+
+
+def test_settings_path_map_json_and_apache() -> None:
+    from yamm.shared.config import parse_apache
+
+    json_style = {"Darktable": {"PathMap": {"D:\\bilder\\to_upscale": "/daten"}}}
+    apache = parse_apache(
+        '<Darktable>\n  <PathMap>\n    "D:\\bilder\\to_upscale"  /daten\n'
+        "  </PathMap>\n</Darktable>\n"
+    )
+    for config in (json_style, apache):
+        settings = DarktableSettings.from_config(config)
+        assert settings.path_map == (("D:\\bilder\\to_upscale", Path("/daten")),)
+    assert DarktableSettings.from_config({}).path_map == ()
 
 
 def test_complete_hierarchy_adds_missing_parents() -> None:

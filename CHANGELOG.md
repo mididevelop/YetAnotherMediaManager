@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `<Darktable> PathMap` maps Darktable folders to other local folders, so a library from
+  another computer imports with the paths of this one (`yamm-darktable-info` shows the
+  result per film roll).
+
 ## [0.3.0] – 2026-10-09
 
 Neutral setup for other computers (Debian 13 guide, published image), backups that know

@@ -144,7 +144,11 @@ dem Rechner wie im Container). Anzupassen:
 * **`Upscaler`**: vorbereitet für Upscayl als `.deb` in `/opt/Upscayl`; ohne
   Hochskalieren kann es so bleiben (Abschnitt 8).
 * **`Darktable`**: nur für den einmaligen Import aus Darktable
-  (`${HOME}/.config/darktable/`).
+  (`${HOME}/.config/darktable/`). Stammt die Datenbank von einem anderen Rechner, auf
+  dem die Bilder woanders lagen, ordnet `PathMap` die alten Ordner den neuen zu, z. B.
+  `"PathMap": {"D:\\bilder\\to_upscale": "/daten"}` (im JSON jeder `\`
+  doppelt). `uv run yamm-darktable-info` zeigt vor dem Import, ob alle Ordner gefunden
+  werden.
 
 Variablen lassen sich auch mit Vorgabe schreiben, z. B.
 `"${BILDER:-${HOME}/Bilder}"`; eine nicht gesetzte Variable ohne Vorgabe meldet YAMM

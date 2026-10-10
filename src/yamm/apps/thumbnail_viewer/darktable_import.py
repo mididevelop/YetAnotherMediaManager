@@ -258,7 +258,7 @@ async def run_import(
     copies = await asyncio.to_thread(snapshot, darktable.files, darktable.snapshot_dir)
 
     def read() -> DarktableData:
-        with DarktableLibrary(copies) as lib:
+        with DarktableLibrary(copies, path_map=darktable.path_map) as lib:
             return read_darktable(lib)
 
     data = await asyncio.to_thread(read)

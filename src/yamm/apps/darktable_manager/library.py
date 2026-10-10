@@ -25,7 +25,7 @@ from yamm.apps.darktable_manager.models import (
     ImageTag,
     TextMetadata,
 )
-from yamm.apps.darktable_manager.paths import windows_to_local
+from yamm.apps.darktable_manager.paths import PathMap, to_local
 from yamm.apps.darktable_manager.tags import is_internal
 from yamm.shared.files import ensure_dir
 from yamm.shared.logging import get_logger
@@ -133,13 +133,17 @@ class DarktableLibrary:
     """Read-only view on a pair of Darktable databases (use as a context manager).
 
     Open it on a :func:`snapshot`; opening live databases directly works too, but then
-    ``immutable=False`` must be passed so SQLite honours concurrent changes.
+    ``immutable=False`` must be passed so SQLite honours concurrent changes. Image and
+    folder paths are translated with ``path_map`` (see :func:`~.paths.to_local`).
     """
 
-    def __init__(self, files: DarktableFiles, *, immutable: bool = True) -> None:
+    def __init__(
+        self, files: DarktableFiles, *, immutable: bool = True, path_map: PathMap = ()
+    ) -> None:
         """Open ``library.db`` read-only and attach ``data.db`` as schema ``data``."""
         files.check()
         self.files = files
+        self.path_map = path_map
         self._conn = sqlite3.connect(_uri(files.library, immutable=immutable), uri=True)
         self._conn.execute("ATTACH DATABASE ? AS data", (_uri(files.data, immutable=immutable),))
         # Belt and braces on top of the read-only URIs: reject any write statement.
@@ -170,7 +174,7 @@ class DarktableLibrary:
     def film_rolls(self) -> list[FilmRoll]:
         """Return all imported folders."""
         return [
-            FilmRoll(id=fid, folder=folder, local_folder=windows_to_local(folder))
+            FilmRoll(id=fid, folder=folder, local_folder=to_local(folder, self.path_map))
             for fid, folder in self._conn.execute(queries.FILM_ROLLS)
         ]
 
@@ -190,7 +194,7 @@ class DarktableLibrary:
                 filename=filename,
                 version=version or 0,
                 source_path=source,
-                local_path=windows_to_local(source),
+                local_path=to_local(source, self.path_map),
                 width=width or None,
                 height=height or None,
                 taken_at=decode_timestamp(taken),

@@ -356,7 +356,10 @@ uv run yamm-darktable-info --check-files  # also verify every image file exists 
 ```
 
 Decoding notes: rating = `images.flags & 7` (6 = legacy reject), reject flag `0x8`;
-timestamps are microseconds since 0001-01-01; Windows paths (`D:\…`) map to `/mnt/d/…`;
+timestamps are microseconds since 0001-01-01; Windows paths (`D:\…`) map to `/mnt/d/…`
+unless `<Darktable> PathMap` maps their folder elsewhere (a library from another computer:
+`"PathMap": {"D:\\fotos": "/daten"}`; longest folder wins, Windows folders
+case-insensitively);
 tag hierarchy is encoded in the name (`parent|child`), internal `darktable|…` tags are
 skipped; `tagged_images` lives in `library.db`, tag names in `data.db`.
 

@@ -47,10 +47,11 @@ def main(argv: list[str] | None = None) -> None:
             library=library,
             data=args.data or library.with_name("data.db"),
             snapshot_dir=settings.snapshot_dir,
+            path_map=settings.path_map,
         )
 
     copies = snapshot(settings.files, settings.snapshot_dir)
-    with DarktableLibrary(copies) as lib:
+    with DarktableLibrary(copies, path_map=settings.path_map) as lib:
         print(f"Quelle:          {settings.library}  (Schema {lib.schema_version()})")
         rolls = lib.film_rolls()
         images = list(lib.iter_images())
