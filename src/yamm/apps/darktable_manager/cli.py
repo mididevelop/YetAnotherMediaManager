@@ -62,6 +62,12 @@ def main(argv: list[str] | None = None) -> None:
             print(f"  {per_roll.get(roll.id, 0):>6}  {state:5}  {roll.local_folder}")
         _print_images(images, check_files=args.check_files)
 
+        total, unknown = lib.tag_link_pairing()
+        if unknown:
+            print(
+                f"WARNUNG: {unknown} von {total} Tag-Zuordnungen verweisen auf Tags, die in "
+                f"{settings.data} fehlen – passen Library und Data zusammen?"
+            )
         usage = lib.tag_usage()
         tags = complete_hierarchy(lib.tags())
         print(f"Tags:            {sum(t.id is not None for t in tags)} (+ fehlende Elternebenen)")

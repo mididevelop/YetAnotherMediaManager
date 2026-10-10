@@ -55,4 +55,11 @@ FROM tagged_images
 GROUP BY tagid
 """
 
+#: tag assignments in total and those whose tag is missing in data.db
+TAG_LINK_PAIRING = """
+SELECT count(*), count(*) FILTER (WHERE t.id IS NULL)
+FROM tagged_images ti
+LEFT JOIN data.tags t ON t.id = ti.tagid
+"""
+
 SCHEMA_VERSION = "SELECT value FROM db_info WHERE key = 'version'"

@@ -15,7 +15,11 @@ from yamm.apps.thumbnail_viewer.catalog import (
     search_images,
     tag_tree,
 )
-from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
+from yamm.apps.thumbnail_viewer.darktable_import import (
+    DarktableData,
+    DarktableImportProgress,
+    import_darktable,
+)
 from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogTag
 from yamm.apps.thumbnail_viewer.tagging import rename_tag
@@ -147,12 +151,21 @@ async def test_reimport_is_additive_and_keeps_yamm_edits(session: AsyncSession) 
         _img(5, "/pics/new"),
     ]  # fmt: skip
     tags = [*TAGS, DtTag(6, "Neu"), DtTag(7, "Unbenutzt")]
+    progress = DarktableImportProgress()
     report = await import_darktable(
         session,
         DarktableData(changed, complete_hierarchy(tags), [*LINKS, ImageTag(5, 1), ImageTag(5, 6)]),
+        progress,
     )
 
     assert (report.images, report.existing_images, report.tags, report.image_tags) == (1, 4, 1, 2)
+    assert (progress.step, progress.total, progress.checked, progress.imported) == (
+        "links",
+        5,
+        5,
+        1,
+    )
+    assert (progress.tags, progress.image_tags, progress.image_tags_total) == (1, 2, 2)
     await session.refresh(img1)
     assert (img1.rating, img1.color_labels) == (5, [0, 3])  # YAMM edits kept
     paths = set(await session.scalars(select(CatalogTag.path)))

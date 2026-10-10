@@ -17,6 +17,25 @@ function shortPath(path: string): string {
   return parts.length > 3 ? `…/${parts.slice(-3).join("/")}` : path;
 }
 
+/** What a running Darktable import is doing (`progress.step` of the job). */
+function darktableStep(progress: CatalogJob["progress"]): string {
+  const p = progress ?? {};
+  switch (p.step) {
+    case "read":
+      return "Lese Darktable-Datenbank …";
+    case "images":
+      return `Bilder ${fmt(p.checked)}/${fmt(p.total)} · ${fmt(p.imported)} neu`;
+    case "tags":
+      return `Tags anlegen · ${fmt(p.imported)} neue Bilder`;
+    case "links":
+      return `Tag-Zuordnungen ${fmt(p.image_tags)}/${fmt(p.image_tags_total)}`;
+    case "commit":
+      return "Speichere …";
+    default:
+      return "Kopiere Darktable-Datenbank …";
+  }
+}
+
 /** One-time import of the Darktable library (additive: never overwrites YAMM data). */
 export function DarktableImport({ library, onImported }: DarktableProps) {
   const { job, error, start, running } = useJob("darktable-import", onImported);
@@ -48,9 +67,20 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
           {shortPath(library)}
         </p>
       )}
+      {job?.status === "queued" && (
+        <p className="text-amber-300/80" role="status">
+          Wartet, bis die laufende Aufgabe fertig ist …
+        </p>
+      )}
+      {job?.status === "running" && (
+        <p className="text-sky-300" role="status">
+          {darktableStep(job.progress)}
+        </p>
+      )}
       {result && (
         <p className="text-neutral-500">
-          Letzter Import: {fmt(result.images)} neue Bilder, {fmt(result.tags)} neue Tags
+          Letzter Import: {fmt(result.images)} neue Bilder ({fmt(result.existing_images)} schon im
+          Katalog), {fmt(result.tags)} neue Tags
         </p>
       )}
       {error && <p className="truncate text-red-300" title={error}>{error}</p>}

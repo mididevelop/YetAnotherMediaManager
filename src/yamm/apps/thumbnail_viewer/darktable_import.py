@@ -51,6 +51,21 @@ class DarktableData:
     image_tags: list[ImageTag]
 
 
+@dataclass(slots=True)
+class DarktableImportProgress:
+    """Live state of a Darktable import (``step``: snapshot, read, images, tags, links)."""
+
+    step: str = "snapshot"
+    #: images in Darktable (without the ones removed in YAMM) and how many are processed
+    total: int = 0
+    checked: int = 0
+    imported: int = 0
+    tags: int = 0
+    image_tags_total: int = 0
+    image_tags: int = 0
+    seconds: float = 0.0
+
+
 @dataclass(frozen=True, slots=True)
 class ImportReport:
     """Outcome of an import."""
@@ -67,7 +82,12 @@ class ImportReport:
 
 
 def read_darktable(lib: DarktableLibrary) -> DarktableData:
-    """Read images, user tags (with completed hierarchy) and assignments (blocking)."""
+    """Read images, user tags (with completed hierarchy) and assignments (blocking).
+
+    Raises :class:`~yamm.apps.darktable_manager.library.DarktableError` if ``library.db``
+    and ``data.db`` do not belong together.
+    """
+    lib.check_pairing()
     return DarktableData(
         images=list(lib.iter_images()),
         tags=complete_hierarchy(lib.tags()),
@@ -145,7 +165,9 @@ async def _fill_empty_fields(session: AsyncSession, images: list[DtImage]) -> in
     return changed
 
 
-async def _import_images(session: AsyncSession, images: list[DtImage]) -> dict[int, int]:
+async def _import_images(
+    session: AsyncSession, images: list[DtImage], progress: DarktableImportProgress
+) -> dict[int, int]:
     """Insert unknown images; return Darktable id -> catalog id of the *new* ones."""
     new: dict[int, int] = {}
     for start in range(0, len(images), _CHUNK):
@@ -157,6 +179,8 @@ async def _import_images(session: AsyncSession, images: list[DtImage]) -> dict[i
             .returning(CatalogImage.darktable_id, CatalogImage.id)
         )
         new.update(dict(inserted.all()))
+        progress.checked = min(start + _CHUNK, len(images))
+        progress.imported = len(new)
     return new
 
 
@@ -206,8 +230,14 @@ async def _tag_ids(
     return by_dt, created
 
 
-async def import_darktable(session: AsyncSession, data: DarktableData) -> ImportReport:
-    """Add the new images of ``data`` with their tags to the catalog (caller commits)."""
+async def import_darktable(
+    session: AsyncSession, data: DarktableData, progress: DarktableImportProgress | None = None
+) -> ImportReport:
+    """Add the new images of ``data`` with their tags to the catalog (caller commits).
+
+    ``progress`` is updated while it runs.
+    """
+    progress = progress or DarktableImportProgress()
     start = time.perf_counter()
     first = not await session.scalar(
         select(func.count()).where(CatalogImage.darktable_id.is_not(None))
@@ -215,12 +245,15 @@ async def import_darktable(session: AsyncSession, data: DarktableData) -> Import
     # images removed or deleted in YAMM are not added again
     removed = set(await session.scalars(select(CatalogRemoved.darktable_id)))
     images = [img for img in data.images if img.id not in removed]
-    new_images = await _import_images(session, images)
+    progress.step, progress.total = "images", len(images)
+    new_images = await _import_images(session, images, progress)
     filled = await _fill_empty_fields(session, [i for i in images if i.id not in new_images])
     links = [link for link in data.image_tags if link.image_id in new_images]
+    progress.step = "tags"
     tag_map, new_tags = await _tag_ids(
         session, data.tags, {link.tag_id for link in links}, all_tags=first
     )
+    progress.tags = new_tags
     if new_tags:
         await rebuild_hierarchy(session)
     rows = sorted(
@@ -230,6 +263,7 @@ async def import_darktable(session: AsyncSession, data: DarktableData) -> Import
             if link.tag_id in tag_map  # skips Darktable's internal tags
         }
     )
+    progress.step, progress.image_tags_total = "links", len(rows)
     for chunk in range(0, len(rows), _CHUNK):
         await session.execute(
             insert(CatalogImageTag).on_conflict_do_nothing(),
@@ -238,6 +272,7 @@ async def import_darktable(session: AsyncSession, data: DarktableData) -> Import
                 for i, t in rows[chunk : chunk + _CHUNK]
             ],
         )
+        progress.image_tags = min(chunk + _CHUNK, len(rows))
     report = ImportReport(
         images=len(new_images),
         existing_images=len(images) - len(new_images),
@@ -247,15 +282,20 @@ async def import_darktable(session: AsyncSession, data: DarktableData) -> Import
         removed=len(data.images) - len(images),
         filled=filled,
     )
+    progress.seconds = report.seconds
     log.info("darktable import: %s", report)
     return report
 
 
 async def run_import(
-    darktable: DarktableSettings, session_factory: async_sessionmaker[AsyncSession]
+    darktable: DarktableSettings,
+    session_factory: async_sessionmaker[AsyncSession],
+    progress: DarktableImportProgress | None = None,
 ) -> ImportReport:
     """Snapshot Darktable, read it (in a thread) and import it in one transaction."""
+    progress = progress or DarktableImportProgress()
     copies = await asyncio.to_thread(snapshot, darktable.files, darktable.snapshot_dir)
+    progress.step = "read"
 
     def read() -> DarktableData:
         with DarktableLibrary(copies, path_map=darktable.path_map) as lib:
@@ -263,7 +303,8 @@ async def run_import(
 
     data = await asyncio.to_thread(read)
     async with session_factory() as session:
-        report = await import_darktable(session, data)
+        report = await import_darktable(session, data, progress)
+        progress.step = "commit"
         await session.commit()
     return report
 

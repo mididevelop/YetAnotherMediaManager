@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from yamm.apps.darktable_manager.library import (
+    DarktableError,
     DarktableFiles,
     DarktableLibrary,
     decode_rating,
@@ -130,6 +131,37 @@ def test_reads_images_tags_and_never_touches_originals(
         "library.db",
         "snap",
     ]
+
+
+def test_pairing_accepts_matching_databases(darktable: DarktableFiles) -> None:
+    with DarktableLibrary(darktable) as lib:
+        assert lib.tag_link_pairing() == (4, 0)
+        lib.check_pairing()
+
+
+def test_pairing_rejects_foreign_data_db(darktable: DarktableFiles, tmp_path: Path) -> None:
+    foreign = tmp_path / "other" / "data.db"
+    foreign.parent.mkdir()
+    with sqlite3.connect(foreign) as db:  # a fresh installation: only internal tags
+        db.executescript(
+            "CREATE TABLE tags (id INTEGER PRIMARY KEY, name VARCHAR, synonyms VARCHAR,"
+            " flags INTEGER); INSERT INTO tags VALUES (1, 'darktable|format|jpg', NULL, 0);"
+        )
+    with DarktableLibrary(DarktableFiles(darktable.library, foreign)) as lib:
+        assert lib.tag_link_pairing() == (4, 3)
+        with pytest.raises(DarktableError, match="do not belong together"):
+            lib.check_pairing()
+
+
+def test_pairing_tolerates_few_stale_links(darktable: DarktableFiles) -> None:
+    with sqlite3.connect(darktable.library) as db:
+        db.executemany(
+            "INSERT INTO tagged_images VALUES (?, 1, 0)", [(1000 + n,) for n in range(40)]
+        )
+        db.execute("INSERT INTO tagged_images VALUES (10, 12345, 0)")
+    with DarktableLibrary(darktable, immutable=False) as lib:
+        assert lib.tag_link_pairing() == (45, 1)
+        lib.check_pairing()
 
 
 def test_library_rejects_writes(darktable: DarktableFiles) -> None:

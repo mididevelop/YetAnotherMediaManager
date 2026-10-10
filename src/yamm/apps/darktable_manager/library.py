@@ -38,6 +38,8 @@ LEGACY_REJECTED = 6
 REJECTED_FLAG = 0x8
 _GTIMESPAN_EPOCH = datetime(1, 1, 1)
 _UNIX_SECONDS_LIMIT = 10**11  # anything larger is a GTimeSpan, not unix seconds
+#: share of tag assignments without a tag in data.db from which both do not belong together
+MISMATCH_SHARE = 0.1
 
 
 class DarktableError(RuntimeError):
@@ -232,6 +234,28 @@ class DarktableLibrary:
         """Yield all tag assignments (including internal tags; filter by tag id)."""
         for image_id, tag_id in self._conn.execute(queries.IMAGE_TAGS):
             yield ImageTag(image_id, tag_id)
+
+    def tag_link_pairing(self) -> tuple[int, int]:
+        """Return ``(tag assignments, those whose tag id is missing in data.db)``."""
+        total, unknown = self._conn.execute(queries.TAG_LINK_PAIRING).fetchone()
+        return int(total), int(unknown)
+
+    def check_pairing(self) -> None:
+        """Raise :class:`DarktableError` if ``library.db`` and ``data.db`` do not belong together.
+
+        Darktable stores the tag assignments in ``library.db`` but the tag names in
+        ``data.db``; a ``data.db`` of another installation would import the images
+        without their tags. A few stale assignments are tolerated.
+        """
+        total, unknown = self.tag_link_pairing()
+        if total and unknown / total >= MISMATCH_SHARE:
+            raise DarktableError(
+                f"{unknown} of {total} tag assignments in {self.files.library.name} name tags "
+                f"missing in {self.files.data.name}: the two databases do not belong together "
+                "(check <Darktable> Library and Data)"
+            )
+        if unknown:
+            log.warning("%d of %d tag assignments name unknown tags", unknown, total)
 
     def tag_usage(self) -> dict[int, int]:
         """Return the number of images per tag id."""

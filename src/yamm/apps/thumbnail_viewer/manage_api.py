@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import Response
 
 from yamm.apps.prompt_manager.importer import PromptImportProgress, import_prompts
-from yamm.apps.thumbnail_viewer.darktable_import import run_import
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableImportProgress, run_import
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
 from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.exporting import XmpExportProgress, export_json, export_xmp
@@ -148,8 +148,8 @@ def queue_analysis(state: AppState) -> Job | None:
     return state.duplicates.submit_analysis()
 
 
-def _darktable_work(state: AppState) -> Work:
-    return lambda: run_import(state.settings.darktable, state.session_factory)
+def _darktable_work(state: AppState, progress: DarktableImportProgress) -> Work:
+    return lambda: run_import(state.settings.darktable, state.session_factory, progress)
 
 
 def _folder_work(state: AppState, params: dict, progress: FolderImportProgress) -> Work:
@@ -254,10 +254,12 @@ async def start_darktable_import(state: StateDep) -> JobOut:
     """
     if (job := state.pending(DARKTABLE_IMPORT)) is not None:
         return job_out(job)
+    progress = DarktableImportProgress()
     job = state.jobs.submit(
         DARKTABLE_IMPORT,
         {"library": str(state.settings.darktable.library)},
-        _darktable_work(state),
+        _darktable_work(state, progress),
+        progress=progress,
     )
     queue_prompt_import(state)
     queue_maintenance(state)

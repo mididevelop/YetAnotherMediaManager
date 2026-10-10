@@ -361,7 +361,9 @@ unless `<Darktable> PathMap` maps their folder elsewhere (a library from another
 `"PathMap": {"D:\\fotos": "/daten"}`; longest folder wins, Windows folders
 case-insensitively);
 tag hierarchy is encoded in the name (`parent|child`), internal `darktable|…` tags are
-skipped; `tagged_images` lives in `library.db`, tag names in `data.db`.
+skipped; `tagged_images` lives in `library.db`, tag names in `data.db`. If at least a
+tenth of the assignments name tags missing in `data.db`, the two do not belong together
+(e.g. `Data` still points to another installation) and the import stops with that message.
 
 ### Catalog (PostgreSQL)
 
