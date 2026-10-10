@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] – 2026-10-10
+
+Darktable libraries from another computer.
+
 ### Added
 
 - `<Darktable> PathMap` maps Darktable folders to other local folders, so a library from
@@ -105,7 +109,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mididevelop/YetAnotherMediaManager/releases/tag/v0.1.0
