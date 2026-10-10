@@ -194,9 +194,11 @@ Anmeldung mit einem **Personal Access Token**:
    YAMM_IMAGE=ghcr.io/mididevelop/yamm:latest
    ```
 
-4. Holen und starten:
+4. Holen und starten – wie alle `docker compose`-Befehle **im Projektordner**, denn dort
+   liegen `docker-compose.yml`, `.env` und `docker-compose.override.yml`:
 
    ```bash
+   cd ~/projects/YetAnotherMediaManager
    docker compose --profile app pull yamm
    docker compose --profile app up -d
    docker compose logs -f yamm        # Strg+C beendet nur die Anzeige
@@ -410,6 +412,7 @@ Sicherung auf derselben Platte hilft nicht, wenn die Platte ausfällt.
 | `permission denied … docker.sock` | nach `usermod -aG docker` nicht neu angemeldet |
 | `yamm` startet immer wieder neu | `docker compose logs yamm`; oft falsches Passwort in `Database` → `Url` oder ein Tippfehler in `config/yamm.json` |
 | Version zeigt `0+unknown` | Build ohne `YAMM_VERSION=$(uv run yamm-version)` |
+| `no configuration file provided: not found` | Befehl nicht im Projektordner gestartet (`cd ~/projects/YetAnotherMediaManager`) oder Repository noch nicht geklont (Schritt 3) |
 | `pull` meldet `unauthorized` / `denied` | nicht bei `ghcr.io` angemeldet oder Token ohne `read:packages` bzw. abgelaufen: Schritt 5a wiederholen |
 | Bilder „fehlen“ / Ordner „nicht erreichbar“ | Ordner nicht in `docker-compose.override.yml` eingebunden oder unter einem anderen Pfad als auf dem alten Rechner |
 | Ordner unter `var/` gehören `root` | `var/` bzw. `darktable/` vor dem ersten Start nicht angelegt: `sudo chown -R "$USER": var darktable` |
