@@ -6,6 +6,22 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] – 2026-10-10
+
+Darktable import: visible progress and a check of the two databases.
+
+### Changed
+
+- The Darktable import in the Katalog tab shows its progress (copying, reading, images
+  checked/new, tags, tag assignments) and says when it waits for another task; the
+  result also counts the images already in the catalog.
+
+### Fixed
+
+- A `data.db` that does not belong to the `library.db` (e.g. `<Darktable> Data` still
+  pointing to another installation) imported the images without their tags; the import
+  now stops with a clear message and `yamm-darktable-info` warns.
+
 ## [0.4.0] – 2026-10-10
 
 Darktable libraries from another computer.
@@ -109,7 +125,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.1.0...v0.2.0
