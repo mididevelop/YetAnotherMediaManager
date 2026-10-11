@@ -1,6 +1,6 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { catalogApi, catalogFileUrl } from "../api";
+import { catalogApi, catalogFileUrl, seriesApi } from "../api";
 import { confirmDelete, describeFiles } from "../deletion";
 import { gridColumns } from "../grid";
 import { useGridKeys } from "../hooks/useGridKeys";
@@ -11,6 +11,7 @@ import type {
   Filters,
   ImageEdit,
   MetadataClipboard,
+  SeriesInfo,
   Tag,
   TaggingResult,
   UpscaleJob,
@@ -24,7 +25,8 @@ import { MetadataDialog } from "./MetadataDialog";
 import { SelectionBar } from "./SelectionBar";
 import { LoadMore } from "./LoadMore";
 import { SimilarBanner } from "./SimilarBanner";
-import { confirmDialog } from "./Dialogs";
+import { SeriesBanner } from "./SeriesBanner";
+import { confirmDialog, promptDialog } from "./Dialogs";
 
 const PAGE_SIZE = 120;
 
@@ -48,7 +50,13 @@ interface Props {
   onScanDuplicates: (folder: string) => void;
   /** Images were removed or deleted: folder/tag counts and stats changed. */
   onCatalogChanged: () => void;
+  /** Show all images of a series (from a stack, or again after renaming it). */
+  onOpenSeries: (series: { id: number; name: string }) => void;
+  /** Leave the opened series (back to the filter before). */
+  onCloseSeries: () => void;
 }
+
+const dateTime = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "medium" });
 
 export function CatalogView({
   filters,
@@ -64,6 +72,8 @@ export function CatalogView({
   onSimilar,
   onScanDuplicates,
   onCatalogChanged,
+  onOpenSeries,
+  onCloseSeries,
 }: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -86,6 +96,8 @@ export function CatalogView({
   const [similar, setSimilar] = useState<{ source: CatalogImage; indexed: boolean } | null>(null);
   const lastClicked = useRef<number | null>(null);
   const requestId = useRef(0);
+  // the opened series (`filters.series`) with its size and cover
+  const [series, setSeries] = useState<SeriesInfo | null>(null);
 
   async function load(offset: number) {
     const id = ++requestId.current;
@@ -100,8 +112,13 @@ export function CatalogView({
         setImages(page.images);
         return;
       }
-      const page = await catalogApi.images(filters, offset, PAGE_SIZE);
+      const [page, opened] = await Promise.all([
+        catalogApi.images(filters, offset, PAGE_SIZE),
+        filters.series && offset === 0 ? seriesApi.get(filters.series.id).catch(() => null) : Promise.resolve(undefined),
+      ]);
       if (id !== requestId.current) return; // a newer filter state won the race
+      if (opened !== undefined) setSeries(opened);
+      if (!filters.series) setSeries(null);
       setSimilar(null);
       setTotal(page.total);
       setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
@@ -365,6 +382,89 @@ export function CatalogView({
     }
   }
 
+  /** Run a series change, show `done(result)` and load the stacks anew. */
+  async function changeSeries<T>(action: () => Promise<T>, done: (result: T) => string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await action();
+      setNotice(done(result));
+      // the stacks change: load the pages anew (the notice stays)
+      setSelected(new Set());
+      setCursor(null);
+      void load(0);
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function makeSeries() {
+    const ids = [...selected];
+    const first = selectedImages
+      .map((img) => img.taken_at)
+      .filter((t) => t !== null)
+      .sort()[0];
+    const name = await promptDialog(`${ids.length} Bilder als Serie zusammenfassen. Name der Serie:`, {
+      title: "Als Serie",
+      defaultValue: `Serie · ${first ? dateTime.format(new Date(first)) : ids.length + " Bilder"}`,
+      confirmLabel: "Serie anlegen",
+    });
+    if (!name) return;
+    await changeSeries(
+      () => seriesApi.create(ids, name),
+      (created) => `Serie „${created.name}“ mit ${created.size} Bildern angelegt.`,
+    );
+  }
+
+  async function leaveSeries() {
+    const ids = [...selected];
+    await changeSeries(
+      () => seriesApi.leave(ids),
+      (result) => `${result.count} Bild(er) aus ihrer Serie gelöst.`,
+    );
+  }
+
+  async function setCover() {
+    const image = selectedImages[0];
+    if (!image?.series) return;
+    await changeSeries(
+      () => seriesApi.change(image.series!.id, { cover_id: image.id }),
+      () => `${image.filename} ist jetzt das Titelbild.`,
+    );
+  }
+
+  async function renameSeries() {
+    if (!series) return;
+    const name = await promptDialog("Neuer Name der Serie:", {
+      title: "Serie umbenennen",
+      defaultValue: series.name,
+      confirmLabel: "Umbenennen",
+    });
+    if (!name || name === series.name) return;
+    const ok = await changeSeries(
+      () => seriesApi.change(series.id, { name }),
+      (changed) => `Serie heißt jetzt „${changed.name}“.`,
+    );
+    if (ok) onOpenSeries({ id: series.id, name });
+  }
+
+  async function dissolveSeries() {
+    if (!series) return;
+    const ok = await confirmDialog(`Serie „${series.name}“ auflösen?\n\nDie ${series.size} Bilder bleiben im Katalog.`, {
+      title: "Serie auflösen",
+      confirmLabel: "Auflösen",
+      danger: true,
+    });
+    if (!ok) return;
+    if (await changeSeries(() => seriesApi.dissolve(series.id), () => `Serie „${series.name}“ aufgelöst.`)) {
+      onCloseSeries();
+    }
+  }
+
   const tagIds = useMemo(() => new Map(tags.map((t) => [t.path, t.id])), [tags]);
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
   const selectedIds = useMemo(() => [...selected], [selected]);
@@ -446,6 +546,23 @@ export function CatalogView({
       {error && (
         <p className="mb-3 rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>
       )}
+      {filters.series && series && (
+        <SeriesBanner
+          series={series}
+          busy={busy}
+          onBack={onCloseSeries}
+          onRename={() => void renameSeries()}
+          onDissolve={() => void dissolveSeries()}
+        />
+      )}
+      {filters.series && total !== null && !series && !loading && (
+        <p className="mb-3 text-sm text-neutral-400">
+          Diese Serie gibt es nicht mehr.{" "}
+          <button type="button" onClick={onCloseSeries} className="text-sky-400 hover:text-sky-300">
+            ← Zurück
+          </button>
+        </p>
+      )}
       {similar && (
         <SimilarBanner source={similar.source} indexed={similar.indexed} onScanDuplicates={onScanDuplicates} />
       )}
@@ -472,6 +589,9 @@ export function CatalogView({
                 const tagId = tagIds.get(path);
                 if (tagId !== undefined) void tagging([image.id], [], [tagId]);
               }}
+              seriesView={filters.series !== null}
+              stacked={filters.stackSeries && !filters.similarTo}
+              onOpenSeries={() => image.series && onOpenSeries({ id: image.series.id, name: image.series.name })}
             />
           </li>
         ))}
@@ -515,6 +635,9 @@ export function CatalogView({
           onRemove={() => void removeSelected()}
           onDelete={() => void deleteSelected()}
           onRestoreOriginal={() => void restoreOriginals([...selected])}
+          onMakeSeries={() => void makeSeries()}
+          onLeaveSeries={() => void leaveSeries()}
+          onSetCover={filters.series ? () => void setCover() : undefined}
         />
       )}
       {fieldIds !== null && (

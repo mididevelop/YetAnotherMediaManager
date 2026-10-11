@@ -6,6 +6,17 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Series of nearly equal images (burst shots, AI batches): shown as one stack with a
+  cover image and the number of images, opened with a click; made by hand ("▤ Als
+  Serie", "Aus Serie lösen", "★ Als Titelbild") or proposed by "▤ Serien erkennen"
+  (same camera within seconds; same prompt or same seed within minutes, ordered by
+  creation time and seed; optionally split by stored embeddings). Darktable groups of
+  newly imported images become series. Migration `e7a4c2d9b815`.
+- Duplicate scans compare one image per series while "▤ Serien gestapelt" is on, so
+  shots of one series are no duplicates; an opened series can be checked on its own.
+
 ## [0.6.0] – 2026-10-11
 
 Move catalog paths, select all filtered images, questions in YAMM's own dialog.

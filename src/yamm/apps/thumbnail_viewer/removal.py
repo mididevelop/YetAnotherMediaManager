@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved
+from yamm.apps.thumbnail_viewer.series import prune_series
 from yamm.apps.upscaler.models import UpscaleResult
 from yamm.shared.files import is_image
 from yamm.shared.logging import get_logger
@@ -72,6 +73,7 @@ async def remove_images(session: AsyncSession, image_ids: Sequence[int]) -> int:
     )
     await _remember(session, images, ACTION_REMOVE)
     await session.execute(delete(CatalogImage).where(CatalogImage.id.in_([i.id for i in images])))
+    await prune_series(session)
     await session.commit()
     log.info("removed %d images from the catalog", len(images))
     return len(images)
@@ -217,6 +219,7 @@ async def delete_images(
     gone = [r for r in rows if r.path in done]
     await _remember(session, gone, ACTION_DELETE)
     await session.execute(delete(CatalogImage).where(CatalogImage.id.in_([r.id for r in gone])))
+    await prune_series(session)
     originals = [str(o) for p, o in plan.originals.items() if p in done]
     moved_originals = [o for o in originals if o in report.moved]
     await session.execute(

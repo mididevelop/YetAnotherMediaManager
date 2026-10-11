@@ -39,6 +39,8 @@ def to_filter(f: FilterIn) -> ImageFilter:
         paths=tuple(f.paths),
         camera=f.camera,
         lens=f.lens,
+        stack_series=f.stack,
+        series_id=f.series_id,
     )
 
 
@@ -85,4 +87,8 @@ def describe_filter(f: FilterIn) -> str:
         parts.append("nur fehlende")
     if f.damaged:
         parts.append("nur beschädigte")
+    if f.series_id is not None:
+        parts.append("eine Serie")
+    elif f.stack:
+        parts.append("Serien: nur ein Bild")
     return " · ".join(parts)

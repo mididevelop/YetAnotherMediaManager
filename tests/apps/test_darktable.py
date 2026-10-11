@@ -39,7 +39,8 @@ def darktable(tmp_path: Path) -> DarktableFiles:
                                  datetime_taken INTEGER, import_timestamp INTEGER DEFAULT -1,
                                  change_timestamp INTEGER DEFAULT -1, flags INTEGER,
                                  maker_id INTEGER, model_id INTEGER, lens_id INTEGER,
-                                 exposure REAL, aperture REAL, iso REAL, focal_length REAL);
+                                 exposure REAL, aperture REAL, iso REAL, focal_length REAL,
+                                 group_id INTEGER);
             CREATE TABLE makers (id INTEGER PRIMARY KEY, name VARCHAR);
             CREATE TABLE models (id INTEGER PRIMARY KEY, name VARCHAR);
             CREATE TABLE lens (id INTEGER PRIMARY KEY, name VARCHAR);
@@ -54,10 +55,10 @@ def darktable(tmp_path: Path) -> DarktableFiles:
             INSERT INTO film_rolls VALUES (1, 0, 'D:\\pics\\2025'), (2, 0, '/home/u/pics');
             INSERT INTO images VALUES
                 (10, 1, 'a.jpg', 0, 800, 600, {TAKEN}, {TAKEN}, -1, 3,
-                 1, 1, 1, 0.004, 6.3, 100, 145),
-                (11, 1, 'b.jpg', 0, 0, 0, 0, -1, -1, 6, 2, 0, 0, 0, 0, 0, 0),
+                 1, 1, 1, 0.004, 6.3, 100, 145, 10),
+                (11, 1, 'b.jpg', 0, 0, 0, 0, -1, -1, 6, 2, 0, 0, 0, 0, 0, 0, 10),
                 (12, 2, 'c.png', 1, 10, 20, -1, -1, -1, 8 | 5,
-                 NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
             INSERT INTO tagged_images VALUES (10, 1, 0), (10, 2, 0), (11, 2, 0), (12, 99, 0);
             INSERT INTO color_labels VALUES (10, 3), (10, 0);
             """
@@ -114,6 +115,8 @@ def test_reads_images_tags_and_never_touches_originals(
     assert a.texts == TextMetadata(title="Sunset", creator="Midi")  # blank notes: none
     assert b.camera == CameraData() and c.camera == CameraData()
     assert (b.width, b.taken_at, b.rating, b.rejected) == (None, None, 0, True)
+    # b is grouped with its leader a; a leader or an ungrouped image has no group id
+    assert (a.group_id, b.group_id, c.group_id) == (None, 10, None)
     assert (c.local_path, c.version, c.rating, c.rejected) == (
         Path("/home/u/pics/c.png"),
         1,

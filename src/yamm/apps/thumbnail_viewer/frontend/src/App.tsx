@@ -12,6 +12,7 @@ import { FilterBar } from "./components/FilterBar";
 import { FolderView } from "./components/FolderView";
 import { PromptSidebar } from "./components/PromptSidebar";
 import { PromptView } from "./components/PromptView";
+import { SeriesDetectDialog } from "./components/SeriesDetectDialog";
 import { ExportMenu } from "./components/ExportMenu";
 import { UpscaleQueue } from "./components/UpscaleQueue";
 import { filterKey, isUnfiltered, restore, savable } from "./filters";
@@ -77,6 +78,9 @@ export default function App() {
     if (content) content.scrollTop = mode === "prompts" ? (scrollPositions.current.prompts ?? 0) : 0;
   }, [mode]);
   const [filters, setFilters] = useState<Filters>(() => load("yamm.thumbnails.filters", DEFAULT_FILTERS));
+  // the filter before a series was opened, restored by "Zurück"
+  const seriesReturn = useRef<Filters | null>(null);
+  const [detectOpen, setDetectOpen] = useState(false);
   const [promptQuery, setPromptQuery] = useState<PromptQuery>(() =>
     load("yamm.thumbnails.prompts", DEFAULT_PROMPT_QUERY),
   );
@@ -127,7 +131,7 @@ export default function App() {
 
   // remember a filter once it has stayed unchanged for a moment (not every keystroke)
   useEffect(() => {
-    if (isUnfiltered(filters) || filters.similarTo || filters.paths.length) return;
+    if (isUnfiltered(filters) || filters.similarTo || filters.series || filters.paths.length) return;
     const timer = setTimeout(() => {
       const entry = savable(filters);
       setRecentFilters((current) => {
@@ -259,8 +263,28 @@ export default function App() {
 
   /** Show exactly these files in the catalog (a duplicate group), other filters reset. */
   function showFiles(paths: string[]) {
-    updateFilters({ ...DEFAULT_FILTERS, order: filters.order, rejected: true, missing: "show", paths });
+    updateFilters({
+      ...DEFAULT_FILTERS,
+      order: filters.order,
+      rejected: true,
+      missing: "show",
+      stackSeries: false,
+      paths,
+    });
     changeMode("catalog");
+  }
+
+  /** Show all images of a series (rejected and missing ones included); "Zurück" restores the filter. */
+  function openSeries(series: { id: number; name: string }) {
+    if (!filters.series) seriesReturn.current = filters;
+    updateFilters({ ...DEFAULT_FILTERS, order: filters.order, rejected: true, missing: "show", series });
+    changeMode("catalog");
+  }
+
+  function closeSeries() {
+    const before = seriesReturn.current;
+    seriesReturn.current = null;
+    updateFilters(before ? { ...before, series: null } : { series: null });
   }
 
   /** Show the images visually similar to `image` (other filters reset, like for prompts). */
@@ -293,6 +317,7 @@ export default function App() {
       order: filters.order,
       rejected: true,
       missing: "show",
+      stackSeries: false,
       promptHash: hash,
       promptLabel: label,
     });
@@ -485,14 +510,30 @@ export default function App() {
               onChange={updateFilters}
               onReset={() => updateFilters(DEFAULT_FILTERS)}
               actions={
-                <button
-                  type="button"
-                  onClick={() => scanDuplicates(filters)}
-                  className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
-                  title="Duplikat-Scan mit dem aktuellen Filter vorbereiten"
-                >
-                  ⧉ Duplikate prüfen
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => scanDuplicates(filters)}
+                    className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+                    title={
+                      filters.series
+                        ? "Die Bilder dieser Serie untereinander auf Duplikate prüfen"
+                        : "Duplikat-Scan mit dem aktuellen Filter vorbereiten"
+                    }
+                  >
+                    ⧉ Duplikate prüfen
+                  </button>
+                  {!filters.series && (
+                    <button
+                      type="button"
+                      onClick={() => setDetectOpen(true)}
+                      className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+                      title="Serienbilder und KI-Batches unter den gefilterten Bildern finden und als Serie zusammenfassen"
+                    >
+                      ▤ Serien erkennen
+                    </button>
+                  )}
+                </>
               }
             />
           )}
@@ -504,6 +545,10 @@ export default function App() {
                 changeScope({ ...duplicateScope, filters: { ...duplicateScope.filters, ...patch } })
               }
               onReset={() => changeScope(DEFAULT_SCOPE)}
+              stackTitle={
+                "An: von jeder Serie nur ein Bild (das Titelbild) vergleichen – fast gleiche Serienbilder gelten nicht als " +
+                "Duplikate · Aus: alle Bilder einzeln vergleichen"
+              }
             />
           )}
           {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
@@ -537,6 +582,8 @@ export default function App() {
               onSimilar={showSimilar}
               onScanDuplicates={(folder) => scanDuplicates({ folder })}
               onCatalogChanged={loadCatalogMeta}
+              onOpenSeries={openSeries}
+              onCloseSeries={closeSeries}
             />
           ) : mode === "duplicates" ? (
             <DuplicateView
@@ -560,6 +607,13 @@ export default function App() {
           )}
         </main>
       </SidebarLayout>
+      {detectOpen && (
+        <SeriesDetectDialog
+          filters={filters}
+          onClose={() => setDetectOpen(false)}
+          onApplied={() => setReloadKey((k) => k + 1)}
+        />
+      )}
       <DialogHost />
     </ActiveCatalog.Provider>
   );

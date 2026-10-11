@@ -13,6 +13,8 @@ interface Props {
   onReset: () => void;
   /** Actions for everything the filter matches (duplicate check), before the sort order. */
   actions?: ReactNode;
+  /** Tooltip of the series toggle (what stacking means here). */
+  stackTitle?: string;
 }
 
 const ORDERS: { value: SortOrder; label: string }[] = [
@@ -136,7 +138,9 @@ function moreChips(filters: Filters): Chip[] {
 const selectClass = (changed: boolean, extra = "") =>
   `rounded-md border bg-neutral-950 px-2 py-1 text-xs ${changed ? "border-sky-600" : "border-neutral-700"} ${extra}`;
 
-export function FilterBar({ filters, onChange, onReset, cameras = null, actions }: Props) {
+const STACK_TITLE = "An: eine Serie (Serienbilder, KI-Batch) als Stapel mit ihrem Titelbild zeigen · Aus: alle Bilder einzeln";
+
+export function FilterBar({ filters, onChange, onReset, cameras = null, actions, stackTitle = STACK_TITLE }: Props) {
   const [more, setMore] = useState(() => loadValue(MORE_KEY, false));
   const chips = moreChips(filters);
   const active =
@@ -149,6 +153,7 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions 
     filters.promptHash !== null ||
     filters.paths.length > 0 ||
     filters.similarTo !== null ||
+    filters.series !== null ||
     chips.length > 0;
 
   function toggleMore() {
@@ -162,6 +167,7 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions 
     filters.promptHash ||
     filters.paths.length > 0 ||
     filters.similarTo ||
+    filters.series ||
     (!more && chips.length > 0);
 
   return (
@@ -250,6 +256,16 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions 
             </button>
           )}
           {actions}
+          <button
+            type="button"
+            aria-pressed={filters.stackSeries}
+            disabled={filters.series !== null}
+            onClick={() => onChange({ stackSeries: !filters.stackSeries })}
+            title={filters.series ? "Eine Serie zeigt immer alle ihre Bilder" : stackTitle}
+            className={`rounded-md border px-2 py-1 text-xs disabled:opacity-50 ${filters.stackSeries ? "border-neutral-700 text-neutral-200" : "border-sky-600 text-sky-100"} hover:bg-neutral-800`}
+          >
+            ▤ {filters.stackSeries ? "Serien gestapelt" : "Serien einzeln"}
+          </button>
           <select
             value={filters.order}
             onChange={(e) => onChange({ order: e.target.value as SortOrder })}
@@ -409,6 +425,16 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions 
                 <span className="w-9 font-mono text-neutral-300">{Math.round((1 - filters.maxDistance) * 100)} %</span>
               </label>
             </>
+          )}
+          {filters.series && (
+            <button
+              type="button"
+              onClick={() => onChange({ series: null })}
+              className="rounded-full bg-teal-800/70 px-2 py-0.5 text-teal-50 hover:bg-teal-700"
+              title="Nur die Bilder dieser Serie – Filter entfernen"
+            >
+              ▤ Serie: {filters.series.name} ✕
+            </button>
           )}
           {filters.paths.length > 0 && (
             <button

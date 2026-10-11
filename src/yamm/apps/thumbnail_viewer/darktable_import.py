@@ -5,13 +5,16 @@ therefore strictly additive and safe to repeat (e.g. for images added in Darktab
 meanwhile): it inserts images whose Darktable id is unknown, the tags they need and their
 assignments. Existing images, tags (even renamed or deleted ones) and every edit made in
 YAMM are never changed, and nothing is removed; only camera data and descriptive fields
-that are still empty (``NULL``) in the catalog are filled. Darktable itself is only read.
+that are still empty (``NULL``) in the catalog are filled. Darktable groups of new images
+become series (:mod:`~yamm.apps.thumbnail_viewer.series`). Darktable itself is only read.
 """
 
 import argparse
 import asyncio
 import time
+from collections import defaultdict
 from dataclasses import asdict, dataclass
+from datetime import datetime
 
 from sqlalchemy import BigInteger, and_, column, func, or_, select, update, values
 from sqlalchemy.dialects.postgresql import insert
@@ -24,6 +27,7 @@ from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.hierarchy import rebuild_hierarchy
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
+    SERIES_DARKTABLE,
     SOURCE_DARKTABLE,
     TAKEN_DARKTABLE,
     TEXT_FIELDS,
@@ -32,6 +36,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogRemoved,
     CatalogTag,
 )
+from yamm.apps.thumbnail_viewer.series import create_series, prune_series
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
@@ -79,6 +84,8 @@ class ImportReport:
     removed: int = 0
     #: existing images whose empty camera/text fields were filled
     filled: int = 0
+    #: series made from Darktable groups of new images
+    series: int = 0
 
 
 def read_darktable(lib: DarktableLibrary) -> DarktableData:
@@ -184,6 +191,39 @@ async def _import_images(
     return new
 
 
+async def _import_groups(
+    session: AsyncSession, images: list[DtImage], new_images: dict[int, int]
+) -> int:
+    """Make a series of every Darktable group with at least two new images.
+
+    The group's leader is the cover (if new); the images are ordered by capture time.
+    """
+    groups: dict[int, list[DtImage]] = defaultdict(list)
+    for img in images:
+        if img.id in new_images:
+            groups[img.group_id or img.id].append(img)
+    created = 0
+    for leader, members in groups.items():
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda i: (i.taken_at or datetime.max, i.filename, i.version))
+        ids = [new_images[i.id] for i in members]
+        lead = next((i for i in members if i.id == leader), members[0])
+        await create_series(
+            session,
+            ids,
+            kind=SERIES_DARKTABLE,
+            name=f"Darktable-Gruppe · {lead.filename}",
+            cover_id=new_images[lead.id],
+            ordered=True,
+            prune=False,
+        )
+        created += 1
+    if created:
+        await prune_series(session)
+    return created
+
+
 async def _tag_ids(
     session: AsyncSession, tags: list[DtTag], needed: set[int], *, all_tags: bool
 ) -> tuple[dict[int, int], int]:
@@ -248,6 +288,7 @@ async def import_darktable(
     progress.step, progress.total = "images", len(images)
     new_images = await _import_images(session, images, progress)
     filled = await _fill_empty_fields(session, [i for i in images if i.id not in new_images])
+    series = await _import_groups(session, images, new_images)
     links = [link for link in data.image_tags if link.image_id in new_images]
     progress.step = "tags"
     tag_map, new_tags = await _tag_ids(
@@ -281,6 +322,7 @@ async def import_darktable(
         seconds=round(time.perf_counter() - start, 2),
         removed=len(data.images) - len(images),
         filled=filled,
+        series=series,
     )
     progress.seconds = report.seconds
     log.info("darktable import: %s", report)
@@ -333,5 +375,6 @@ def main(argv: list[str] | None = None) -> None:
     print(
         f"{report.images} neue Bilder ({report.existing_images} schon im Katalog, "
         f"{report.removed} in YAMM entfernt, {report.filled} ergänzt), "
-        f"{report.tags} neue Tags, {report.image_tags} Zuordnungen in {report.seconds} s"
+        f"{report.tags} neue Tags, {report.image_tags} Zuordnungen, {report.series} Serien "
+        f"in {report.seconds} s"
     )

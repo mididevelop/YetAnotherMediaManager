@@ -2,19 +2,19 @@ import { COLOR_LABELS } from "./components/labels";
 import { DEFAULT_FILTERS, type Filters } from "./types";
 
 /** Filter fields that only make sense for the moment (not saved, not remembered). */
-type Transient = "paths" | "similarTo";
+type Transient = "paths" | "similarTo" | "series";
 
 export type SavedFilters = Omit<Filters, Transient>;
 
-/** The filter without its transient parts (similarity search, duplicate group). */
+/** The filter without its transient parts (similarity search, duplicate group, series). */
 export function savable(filters: Filters): SavedFilters {
-  const { paths: _paths, similarTo: _similar, ...rest } = filters;
+  const { paths: _paths, similarTo: _similar, series: _series, ...rest } = filters;
   return rest;
 }
 
 /** A stored filter applied on top of the defaults (older ones may lack newer fields). */
 export function restore(saved: Partial<Filters>): Filters {
-  return { ...DEFAULT_FILTERS, ...saved, paths: [], similarTo: null };
+  return { ...DEFAULT_FILTERS, ...saved, paths: [], similarTo: null, series: null };
 }
 
 /** Stable key of a filter: equal keys mean equal results. */
@@ -62,5 +62,6 @@ export function describe(filters: Partial<Filters>): string {
   else if (f.rejected) parts.push("inkl. abgelehnte");
   if (f.missing !== "hide") parts.push(f.missing === "only" ? "nur fehlende" : "inkl. fehlende");
   if (f.damaged) parts.push("nur beschädigte");
+  if (!f.stackSeries) parts.push("Serien einzeln");
   return parts.join(" · ") || "Alle Bilder";
 }

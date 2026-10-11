@@ -46,6 +46,12 @@ interface Props {
   onRemove: () => void;
   onDelete: () => void;
   onRestoreOriginal: () => void;
+  /** Make one series of the selection. */
+  onMakeSeries: () => void;
+  /** Take the selected images out of their series. */
+  onLeaveSeries: () => void;
+  /** Make the one selected image the cover of its series (only while a series is open). */
+  onSetCover?: () => void;
 }
 
 /** Bottom bar for the selected catalog images: reject, rating, labels, tags and the bulk actions. */
@@ -75,12 +81,18 @@ export function SelectionBar({
   onRemove,
   onDelete,
   onRestoreOriginal,
+  onMakeSeries,
+  onLeaveSeries,
+  onSetCover,
 }: Props) {
   const protectedFiles = useProtectedFiles();
   // deleting and upscaling go file by file: not for huge selections
   const tooMany = ids.length > ID_CHUNK;
   const tooManyHint = `Höchstens ${ID_CHUNK.toLocaleString("de-DE")} Bilder auf einmal`;
   const upscaled = selected.filter((img) => img.original).length;
+  const inSeries = selected.filter((img) => img.series).length;
+  const single = ids.length === 1 && selected.length === 1 ? selected[0] : null;
+  const canBeCover = onSetCover && single?.series && single.series.cover_id !== single.id;
   return (
     <TagEditor
       selected={selected}
@@ -145,6 +157,39 @@ export function SelectionBar({
         <>
           {!tooMany && <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />}
           <ExportMenu target={exportTarget} scope={`${ids.length} ausgewählte Bilder`} compact dropUp />
+          {ids.length > 1 && (
+            <button
+              type="button"
+              disabled={busy || ids.length > 10_000}
+              onClick={onMakeSeries}
+              title="Die ausgewählten Bilder zu einer Serie zusammenfassen (Stapel mit Titelbild); sie verlassen ihre bisherige Serie"
+              className="rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50"
+            >
+              ▤ Als Serie
+            </button>
+          )}
+          {inSeries > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onLeaveSeries}
+              title="Die Bilder aus ihrer Serie nehmen; eine Serie mit nur einem Bild wird aufgelöst"
+              className="rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50"
+            >
+              Aus Serie lösen{inSeries > 1 ? ` (${inSeries})` : ""}
+            </button>
+          )}
+          {canBeCover && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onSetCover}
+              title="Dieses Bild zeigt künftig den Stapel der Serie"
+              className="rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50"
+            >
+              ★ Als Titelbild
+            </button>
+          )}
           <CopyPasteControls
             canCopy={ids.length === 1 && selected.length === 1}
             copied={copied}

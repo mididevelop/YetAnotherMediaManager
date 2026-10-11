@@ -34,6 +34,7 @@ from yamm.apps.thumbnail_viewer import (
     catalog_api,
     catalogs_api,
     manage_api,
+    series_api,
     upscale_api,
 )
 from yamm.apps.thumbnail_viewer.auth import basic_auth
@@ -129,6 +130,7 @@ def create_app(
     app.include_router(catalogs_api.router)
     app.include_router(catalog_api.router)
     app.include_router(manage_api.router)
+    app.include_router(series_api.router)
     app.include_router(backup_api.router)
     app.include_router(create_prompt_router(get_session))
     app.include_router(create_duplicate_router(get_session, get_duplicates))

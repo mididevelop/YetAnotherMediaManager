@@ -3,6 +3,8 @@
 Multi-tag search runs as one grouped query over ``catalog_image_tags`` joined with the
 tag closure: with ``match_all`` an image must hit *every* requested tag (``Beach`` AND
 ``Caribbean``); with ``include_children`` a tag also matches all of its sub-tags.
+With ``stack_series`` a series shows as one image: its cover, or the first matching
+member when the cover does not match.
 """
 
 import asyncio
@@ -25,6 +27,7 @@ from yamm.apps.thumbnail_viewer.models import (
     TEXT_FIELDS,
     CatalogImage,
     CatalogImageTag,
+    CatalogSeries,
     CatalogTag,
     CatalogTagClosure,
 )
@@ -94,6 +97,10 @@ class ImageFilter:
     has_prompt: bool | None = None
     #: only these files (e.g. a duplicate group shown in the catalog)
     paths: tuple[str, ...] = ()
+    #: one image per series (a stack): the cover or the first matching member
+    stack_series: bool = False
+    #: only the images of this series, in series order (no stacking)
+    series_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,7 +216,33 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.taken_at < f.taken_to)
     if f.paths:
         stmt = stmt.where(CatalogImage.path.in_(list(f.paths)))
+    if f.series_id is not None:
+        stmt = stmt.where(CatalogImage.series_id == f.series_id)
     return _apply_prompt_filters(stmt, f)
+
+
+def _stacked(f: ImageFilter, tag_ids: list[int]) -> Select:
+    """Select the ids matching ``f`` with one image per series (cover first)."""
+    is_cover = func.coalesce(CatalogImage.id == CatalogSeries.cover_id, False)
+    rank = func.row_number().over(
+        partition_by=CatalogImage.series_id,
+        order_by=(is_cover.desc(), CatalogImage.series_pos, CatalogImage.id),
+    )
+    ranked = _apply_filters(
+        select(CatalogImage.id, CatalogImage.series_id, rank.label("rank")).outerjoin(
+            CatalogSeries, CatalogSeries.id == CatalogImage.series_id
+        ),
+        f,
+        tag_ids,
+    ).subquery()
+    return select(ranked.c.id).where(or_(ranked.c.series_id.is_(None), ranked.c.rank == 1))
+
+
+def _restrict(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
+    """Restrict ``stmt`` (over ``catalog_images``) to the images ``f`` shows."""
+    if f.stack_series and f.series_id is None:
+        return stmt.where(CatalogImage.id.in_(_stacked(f, tag_ids)))
+    return _apply_filters(stmt, f, tag_ids)
 
 
 def _apply_prompt_filters(stmt: Select, f: ImageFilter) -> Select:
@@ -233,6 +266,8 @@ _ORDER = {
     SortOrder.RATING: (CatalogImage.rating.desc(), CatalogImage.taken_at.desc(), CatalogImage.id),
     SortOrder.NAME: (CatalogImage.folder, CatalogImage.filename, CatalogImage.id),
 }
+#: the images of one series are always shown in series order
+_SERIES_ORDER = (CatalogImage.series_pos.asc().nulls_last(), CatalogImage.id)
 
 
 async def search_images(
@@ -252,11 +287,12 @@ async def search_images(
             return SearchResult(images=[], total=0)
         tag_ids = resolved
 
-    base = _apply_filters(select(CatalogImage.id), f, tag_ids)
+    base = _restrict(select(CatalogImage.id), f, tag_ids)
     total = await session.scalar(select(func.count()).select_from(base.subquery())) or 0
-    page = _apply_filters(select(CatalogImage), f, tag_ids)
+    page = _restrict(select(CatalogImage), f, tag_ids)
+    ordering = _SERIES_ORDER if f.series_id is not None else _ORDER[order]
     images = list(
-        (await session.scalars(page.order_by(*_ORDER[order]).limit(limit).offset(offset))).all()
+        (await session.scalars(page.order_by(*ordering).limit(limit).offset(offset))).all()
     )
     tags = await tags_of_images(session, [i.id for i in images]) if with_tags else {}
     return SearchResult(images=images, total=total, tags=tags)
@@ -276,7 +312,7 @@ async def matching_images(
             if resolved is None:
                 return []
             tag_ids = resolved
-        stmt = _apply_filters(stmt, f, tag_ids)
+        stmt = _restrict(stmt, f, tag_ids)
     order = (CatalogImage.folder, CatalogImage.filename, CatalogImage.version)
     return list((await session.scalars(stmt.order_by(*order))).all())
 
@@ -289,8 +325,19 @@ async def matching_image_ids(session: AsyncSession, f: ImageFilter, *, limit: in
         if resolved is None:
             return []
         tag_ids = resolved
-    stmt = _apply_filters(select(CatalogImage.id), f, tag_ids)
+    stmt = _restrict(select(CatalogImage.id), f, tag_ids)
     return list((await session.scalars(stmt.order_by(CatalogImage.id).limit(limit))).all())
+
+
+async def image_id_query(session: AsyncSession, f: ImageFilter) -> Select | None:
+    """Return a query of the ids of all images matching ``f`` (``None``: unknown tag)."""
+    tag_ids: list[int] = []
+    if f.tags:
+        resolved = await _tag_ids(session, f.tags)
+        if resolved is None:
+            return None
+        tag_ids = resolved
+    return _restrict(select(CatalogImage.id), f, tag_ids)
 
 
 async def image_paths(session: AsyncSession, f: ImageFilter) -> list[Path]:
@@ -301,7 +348,7 @@ async def image_paths(session: AsyncSession, f: ImageFilter) -> list[Path]:
         if resolved is None:
             return []
         tag_ids = resolved
-    stmt = _apply_filters(select(CatalogImage.path).distinct(), f, tag_ids)
+    stmt = _restrict(select(CatalogImage.path).distinct(), f, tag_ids)
     return [Path(p) for p in (await session.scalars(stmt.order_by(CatalogImage.path))).all()]
 
 

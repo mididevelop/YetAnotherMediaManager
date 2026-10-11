@@ -54,6 +54,19 @@ class CameraFields(BaseModel):
     focal_length: float | None = None
 
 
+class SeriesOut(BaseModel):
+    """A series of nearly equal images (shown as one stack with its cover)."""
+
+    id: int
+    name: str
+    #: camera, ai_batch, ai_variation, similar, manual or darktable
+    kind: str
+    size: int
+    cover_id: int | None
+    #: place of the image in the series (0 = first; only on an image's series)
+    position: int | None = None
+
+
 class CatalogImageOut(TextFields, CameraFields):
     """An image from the Darktable catalog."""
 
@@ -88,6 +101,8 @@ class CatalogImageOut(TextFields, CameraFields):
     prompt_id: int | None = None
     #: cosine distance to the source image (only in similarity results)
     distance: float | None = None
+    #: the series the image belongs to
+    series: SeriesOut | None = None
 
 
 class ImagePageOut(BaseModel):
@@ -456,6 +471,10 @@ class FilterIn(BaseModel):
     paths: list[str] = Field(default_factory=list)
     camera: str | None = None
     lens: str | None = None
+    #: one image per series (its cover)
+    stack: bool = False
+    #: only the images of this series
+    series_id: int | None = None
 
 
 class ExportRequest(BaseModel):
@@ -609,3 +628,67 @@ class TagTransferOut(BaseModel):
     created: list[str]
     existing: int
     excluded: int
+
+
+class SeriesCreate(BaseModel):
+    """Images that form a new series (they leave their old series)."""
+
+    image_ids: list[int] = Field(min_length=2, max_length=10_000)
+    name: str | None = Field(None, max_length=200)
+
+
+class SeriesChange(BaseModel):
+    """New name and/or cover of a series; omitted fields stay."""
+
+    name: str | None = Field(None, min_length=1, max_length=200)
+    cover_id: int | None = None
+
+
+class SeriesLeave(BaseModel):
+    """Images to take out of their series."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=10_000)
+
+
+class SeriesDetectRequest(BaseModel):
+    """Where and how to look for series (the images of ``filter`` not in a series)."""
+
+    filter: FilterIn = Field(default_factory=FilterIn)
+    #: most seconds between two shots of a burst
+    camera_gap: float = Field(2.0, gt=0, le=3600)
+    #: most seconds between two generated images of a batch or variation
+    ai_gap: float = Field(300.0, gt=0, le=86_400)
+    #: split bursts where the picture changes (stored embeddings, cosine distance)
+    check_look: bool = True
+    max_distance: float = Field(0.1, gt=0, le=1)
+
+
+class SeriesProposalIn(BaseModel):
+    """A proposed series, in series order."""
+
+    kind: Literal["camera", "ai_batch", "ai_variation", "similar"]
+    name: str = Field(min_length=1, max_length=200)
+    image_ids: list[int] = Field(min_length=2, max_length=10_000)
+    cover_id: int
+
+
+class SeriesDetectionOut(BaseModel):
+    """Series proposed by a detection; nothing is changed yet."""
+
+    #: images looked at (those of the filter that are in no series)
+    images: int
+    #: all proposals found; ``proposals`` lists at most the first 2000
+    total: int
+    proposals: list[SeriesProposalIn]
+
+
+class SeriesApply(BaseModel):
+    """Proposals to turn into series."""
+
+    proposals: list[SeriesProposalIn] = Field(min_length=1, max_length=5000)
+
+
+class SeriesCountOut(BaseModel):
+    """How many series or images a change affected."""
+
+    count: int

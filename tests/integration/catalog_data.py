@@ -12,6 +12,7 @@ from yamm.apps.thumbnail_viewer.darktable_import import (
 from yamm.apps.thumbnail_viewer.models import (
     CatalogImage,
     CatalogImageTag,
+    CatalogSeries,
     CatalogTag,
     CatalogTagClosure,
 )
@@ -19,8 +20,9 @@ from yamm.apps.thumbnail_viewer.models import (
 
 async def clear_catalog(session: AsyncSession) -> None:
     tables = (PromptImage, Prompt, PromptFavorite)
-    for table in (*tables, CatalogImageTag, CatalogTagClosure, CatalogTag, CatalogImage):
+    for table in (*tables, CatalogSeries, CatalogImageTag, CatalogTagClosure, CatalogTag):
         await session.execute(delete(table))
+    await session.execute(delete(CatalogImage))
 
 
 async def load_catalog(session: AsyncSession, data: DarktableData) -> ImportReport:

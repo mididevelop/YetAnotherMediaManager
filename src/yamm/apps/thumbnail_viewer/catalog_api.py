@@ -63,6 +63,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     OriginalOut,
     PastedImageOut,
     PasteResultOut,
+    SeriesOut,
     SimilarPageOut,
     TagCreate,
     TaggingRequest,
@@ -72,6 +73,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     UnreachableFolderOut,
     UpscaleOut,
 )
+from yamm.apps.thumbnail_viewer.series import SeriesInfo, series_of_images
 from yamm.apps.thumbnail_viewer.tagging import (
     TaggingError,
     TagNotFoundError,
@@ -94,6 +96,7 @@ def _image_out(
     upscales: list[UpscaleOut] | None = None,
     prompt_id: int | None = None,
     original: OriginalOut | None = None,
+    series: SeriesInfo | None = None,
 ) -> CatalogImageOut:
     return CatalogImageOut(
         id=image.id,
@@ -116,6 +119,7 @@ def _image_out(
         file_error=image.file_error,
         source_path=image.source_path,
         prompt_id=prompt_id,
+        series=SeriesOut(**asdict(series)) if series else None,
         **{f: getattr(image, f) for f in (*CAMERA_FIELDS, *TEXT_FIELDS)},
     )
 
@@ -143,6 +147,8 @@ def image_filter_query(
     paths: Annotated[list[str], Query()] = [],  # noqa: B006
     camera: str | None = None,
     lens: str | None = None,
+    stack: bool = False,
+    series: int | None = None,
 ) -> ImageFilter:
     """Build the catalog filter from the query parameters (shared by the image lists)."""
     return ImageFilter(
@@ -168,6 +174,8 @@ def image_filter_query(
         paths=tuple(paths),
         camera=camera,
         lens=lens,
+        stack_series=stack,
+        series_id=series,
     )
 
 
@@ -218,6 +226,7 @@ async def _images_out(
     upscales = await upscales_by_image(session, images)
     originals = await originals_by_image(session, images)
     prompts = await prompt_ids_of_images(session, ids)
+    series = await series_of_images(session, ids)
     return {
         i.id: _image_out(
             i,
@@ -225,6 +234,7 @@ async def _images_out(
             upscales[i.id],
             prompts.get(i.id),
             originals.get(i.id),
+            series.get(i.id),
         )
         for i in images
     }

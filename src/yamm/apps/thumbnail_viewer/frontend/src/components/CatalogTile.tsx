@@ -3,6 +3,7 @@ import { useState, type MouseEvent } from "react";
 import { catalogThumbnailUrl } from "../api";
 import { DAMAGE_HINT, describeDamage } from "../damage";
 import type { CatalogImage } from "../types";
+import { SERIES_KINDS } from "../series";
 import { describeOriginal } from "../upscaled";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
@@ -21,6 +22,12 @@ interface Props {
   onRate: (rating: number) => void;
   /** Toggle the reject flag. */
   onReject: () => void;
+  /** The grid shows one series: mark the cover and the place instead of a stack. */
+  seriesView?: boolean;
+  /** Open the series of this stack. */
+  onOpenSeries?: () => void;
+  /** Series are stacked: the image stands for its series (drawn as a stack). */
+  stacked?: boolean;
 }
 
 const rateTitle = (n: number, active: boolean) => (active ? "Bewertung entfernen" : `${n} Sterne vergeben`);
@@ -47,14 +54,19 @@ export function CatalogTile({
   onRemoveTag,
   onRate,
   onReject,
+  seriesView = false,
+  onOpenSeries,
+  stacked = false,
 }: Props) {
   // the thumbnail request failed (e.g. a damaged file not checked yet)
   const [broken, setBroken] = useState(false);
+  const series = image.series ?? null;
+  const stack = series !== null && !seriesView;
   return (
     <figure
       onMouseEnter={onHover}
       aria-current={current || undefined}
-      className={`group relative flex flex-col overflow-hidden rounded-lg border bg-neutral-900 ${current ? "outline-2 outline-offset-2 outline-amber-400/80 " : ""}${
+      className={`group relative flex flex-col overflow-hidden rounded-lg border bg-neutral-900 ${stack && stacked ? "shadow-[3px_3px_0_-1px_#3f3f46,6px_6px_0_-2px_#27272a] " : ""}${current ? "outline-2 outline-offset-2 outline-amber-400/80 " : ""}${
         selected
           ? "border-sky-500 ring-2 ring-sky-500/40"
           : image.rejected
@@ -110,26 +122,48 @@ export function CatalogTile({
           </span>
         )}
       </button>
-      {image.original ? (
-        <span
-          className="absolute top-2 right-2 rounded-md bg-violet-700/90 px-1.5 py-0.5 text-xs font-medium text-white"
-          title={`${describeOriginal(image.original)}\nOriginal: ${image.original.path}`}
-          aria-label={`${image.filename} ist hochskaliert`}
-        >
-          ⤢ {image.original.scale ?? ""}×
-        </span>
-      ) : image.upscales.length > 0 && (
-        <a
-          href={image.upscales[0].url}
-          target="_blank"
-          rel="noreferrer"
-          className="absolute top-2 right-2 rounded-md bg-violet-700/90 px-1.5 py-0.5 text-xs font-medium text-white hover:bg-violet-600"
-          title={`Hochskaliert:\n${image.upscales.map((u) => `${u.name} (${u.model}, ${u.scale}×)`).join("\n")}`}
-          aria-label={`${image.filename} hochskaliert öffnen`}
-        >
-          ⤢ {image.upscales[0].scale}×{image.upscales.length > 1 ? ` +${image.upscales.length - 1}` : ""}
-        </a>
-      )}
+      <span className="absolute top-2 right-2 flex items-center gap-1">
+        {stack && (
+          <button
+            type="button"
+            onClick={onOpenSeries}
+            className="rounded-md bg-teal-700/90 px-1.5 py-0.5 text-xs font-medium text-white hover:bg-teal-600"
+            title={`${SERIES_KINDS[series.kind]} „${series.name}“: ${series.size} Bilder – aufklappen`}
+            aria-label={`Serie ${series.name} mit ${series.size} Bildern öffnen`}
+          >
+            ▤ {series.size}
+          </button>
+        )}
+        {seriesView && series && (
+          <span
+            className={`rounded-md px-1.5 py-0.5 text-xs font-medium text-white ${series.cover_id === image.id ? "bg-teal-600/90" : "bg-neutral-800/90"}`}
+            title={series.cover_id === image.id ? "Titelbild der Serie (zeigt den Stapel)" : "Platz in der Serie"}
+          >
+            {series.cover_id === image.id ? "★ " : ""}
+            {(series.position ?? 0) + 1}/{series.size}
+          </span>
+        )}
+        {image.original ? (
+          <span
+            className="rounded-md bg-violet-700/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            title={`${describeOriginal(image.original)}\nOriginal: ${image.original.path}`}
+            aria-label={`${image.filename} ist hochskaliert`}
+          >
+            ⤢ {image.original.scale ?? ""}×
+          </span>
+        ) : image.upscales.length > 0 && (
+          <a
+            href={image.upscales[0].url}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-md bg-violet-700/90 px-1.5 py-0.5 text-xs font-medium text-white hover:bg-violet-600"
+            title={`Hochskaliert:\n${image.upscales.map((u) => `${u.name} (${u.model}, ${u.scale}×)`).join("\n")}`}
+            aria-label={`${image.filename} hochskaliert öffnen`}
+          >
+            ⤢ {image.upscales[0].scale}×{image.upscales.length > 1 ? ` +${image.upscales.length - 1}` : ""}
+          </a>
+        )}
+      </span>
       <label
         className={`absolute top-2 left-2 flex cursor-pointer items-center rounded-md bg-black/70 p-1.5 ${selected ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}
         onClick={(e) => {

@@ -1,0 +1,118 @@
+"""Series endpoints (``/api/catalog/series``): create, change, dissolve and detect series."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import asdict
+
+from fastapi import APIRouter, HTTPException, status
+
+from yamm.apps.thumbnail_viewer.deps import SessionDep
+from yamm.apps.thumbnail_viewer.filters import to_filter
+from yamm.apps.thumbnail_viewer.schemas import (
+    SeriesApply,
+    SeriesChange,
+    SeriesCountOut,
+    SeriesCreate,
+    SeriesDetectionOut,
+    SeriesDetectRequest,
+    SeriesLeave,
+    SeriesOut,
+    SeriesProposalIn,
+)
+from yamm.apps.thumbnail_viewer.series import (
+    DetectOptions,
+    Proposal,
+    SeriesError,
+    apply_proposals,
+    change_series,
+    create_series,
+    detect_series,
+    dissolve_series,
+    get_series,
+    leave_series,
+)
+
+router = APIRouter(prefix="/api/catalog/series", tags=["series"])
+
+#: most proposals one detection returns
+MAX_PROPOSALS = 2000
+
+
+@contextmanager
+def _series_errors() -> Iterator[None]:
+    """Translate series exceptions into HTTP errors."""
+    try:
+        yield
+    except SeriesError as exc:
+        code = status.HTTP_404_NOT_FOUND if "unknown" in str(exc) else 422
+        raise HTTPException(code, str(exc)) from exc
+
+
+async def _out(session: SessionDep, series_id: int) -> SeriesOut:
+    info = await get_series(session, series_id)
+    if info is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown series {series_id}")
+    return SeriesOut(**asdict(info))
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create(body: SeriesCreate, session: SessionDep) -> SeriesOut:
+    """Make a series of the images (ordered by capture time; they leave old series)."""
+    with _series_errors():
+        series = await create_series(session, body.image_ids, name=body.name)
+    return await _out(session, series.id)
+
+
+@router.post("/detect")
+async def detect(body: SeriesDetectRequest, session: SessionDep) -> SeriesDetectionOut:
+    """Propose series among the filtered images that are in no series (changes nothing)."""
+    options = DetectOptions(
+        camera_gap=body.camera_gap,
+        ai_gap=body.ai_gap,
+        max_distance=body.max_distance if body.check_look else None,
+    )
+    found = await detect_series(session, to_filter(body.filter), options)
+    return SeriesDetectionOut(
+        images=found.images,
+        total=len(found.proposals),
+        proposals=[
+            SeriesProposalIn.model_validate(asdict(p)) for p in found.proposals[:MAX_PROPOSALS]
+        ],
+    )
+
+
+@router.post("/apply")
+async def apply(body: SeriesApply, session: SessionDep) -> SeriesCountOut:
+    """Create the chosen proposals of a detection."""
+    proposals = [
+        Proposal(p.kind, p.name, list(dict.fromkeys(p.image_ids)), p.cover_id)
+        for p in body.proposals
+    ]
+    return SeriesCountOut(count=await apply_proposals(session, proposals))
+
+
+@router.post("/leave")
+async def leave(body: SeriesLeave, session: SessionDep) -> SeriesCountOut:
+    """Take images out of their series (a series left with one image is dissolved)."""
+    return SeriesCountOut(count=await leave_series(session, body.image_ids))
+
+
+@router.get("/{series_id}")
+async def series(series_id: int, session: SessionDep) -> SeriesOut:
+    """Return one series with its size."""
+    return await _out(session, series_id)
+
+
+@router.patch("/{series_id}")
+async def change(series_id: int, body: SeriesChange, session: SessionDep) -> SeriesOut:
+    """Rename a series and/or choose its cover image."""
+    with _series_errors():
+        await change_series(session, series_id, name=body.name, cover_id=body.cover_id)
+    return await _out(session, series_id)
+
+
+@router.delete("/{series_id}")
+async def dissolve(series_id: int, session: SessionDep) -> SeriesCountOut:
+    """Dissolve a series; its images stay in the catalog."""
+    with _series_errors():
+        return SeriesCountOut(count=await dissolve_series(session, series_id))

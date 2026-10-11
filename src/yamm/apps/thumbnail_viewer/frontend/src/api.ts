@@ -38,6 +38,10 @@ import type {
   Cameras,
   TextFields,
   TaggingResult,
+  SeriesDetection,
+  SeriesDetectOptions,
+  SeriesInfo,
+  SeriesProposal,
   Upscale,
   UpscaleJob,
   UpscaleOptions,
@@ -87,6 +91,8 @@ function filterBody(filters: Filters) {
     paths: filters.paths,
     camera: filters.camera,
     lens: filters.lens,
+    stack: filters.stackSeries,
+    series_id: filters.series?.id ?? null,
     ...dateRange(filters),
   };
 }
@@ -117,6 +123,8 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   filters.paths.forEach((p) => params.append("paths", p));
   if (filters.camera) params.set("camera", filters.camera);
   if (filters.lens) params.set("lens", filters.lens);
+  if (filters.stackSeries) params.set("stack", "true");
+  if (filters.series) params.set("series", String(filters.series.id));
   const range = dateRange(filters);
   if (range.taken_from) params.set("taken_from", range.taken_from);
   if (range.taken_to) params.set("taken_to", range.taken_to);
@@ -265,6 +273,37 @@ export const catalogApi = {
         }),
       mergeImages,
     ),
+};
+
+export const seriesApi = {
+  get: (id: number) => request<SeriesInfo>(`/api/catalog/series/${id}`),
+  /** Make a series of the images (by capture time); they leave their old series. */
+  create: (imageIds: number[], name: string | null = null) =>
+    request<SeriesInfo>("/api/catalog/series", { method: "POST", body: JSON.stringify({ image_ids: imageIds, name }) }),
+  change: (id: number, change: { name?: string; cover_id?: number }) =>
+    request<SeriesInfo>(`/api/catalog/series/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
+  /** Dissolve a series; the images stay. */
+  dissolve: (id: number) => request<{ count: number }>(`/api/catalog/series/${id}`, { method: "DELETE" }),
+  /** Take images out of their series. */
+  leave: (imageIds: number[]) =>
+    request<{ count: number }>("/api/catalog/series/leave", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
+  /** Propose series among the filtered images that are in none (changes nothing). */
+  detect: (filters: Filters, options: SeriesDetectOptions) =>
+    request<SeriesDetection>("/api/catalog/series/detect", {
+      method: "POST",
+      body: JSON.stringify({
+        filter: { ...filterBody(filters), stack: false, series_id: null },
+        camera_gap: options.cameraGap,
+        ai_gap: options.aiGap,
+        check_look: options.checkLook,
+        max_distance: options.maxDistance,
+      }),
+    }),
+  apply: (proposals: SeriesProposal[]) =>
+    request<{ count: number }>("/api/catalog/series/apply", { method: "POST", body: JSON.stringify({ proposals }) }),
 };
 
 export const maintenanceApi = {

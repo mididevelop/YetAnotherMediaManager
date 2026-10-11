@@ -44,6 +44,7 @@ CATALOG_TABLES = (
     "catalog_image_tags",
     "catalog_tag_closure",
     "catalog_tags",
+    "catalog_series",
     "catalog_images",
     "upscale_results",
 )
@@ -226,6 +227,41 @@ def test_select_all_filtered_images_and_tag_them(app: Page) -> None:
     app.get_by_role("button", name="Neu anlegen & vergeben").click()
     expect(app.get_by_role("status")).to_contain_text("Tag „Alle“ an 3 Bild(er) vergeben.")
     expect(app.get_by_role("button", name="Alle entfernen")).to_have_count(3)
+
+
+def test_series_stack_cover_and_dissolve(app: Page) -> None:
+    for name in ("beach1.png", "beach2.png"):
+        app.get_by_role("checkbox", name=f"{name} auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="▤ Als Serie").click()
+    answer(app, "Strand")
+    expect(app.get_by_role("status")).to_contain_text("Serie „Strand“ mit 2 Bildern angelegt.")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))  # one stack and the city
+
+    # open the stack: both images in series order, the first (oldest) is the cover
+    app.get_by_role("button", name="Serie Strand mit 2 Bildern öffnen").click()
+    expect(app.get_by_role("status", name="Serie")).to_contain_text("Strand")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    expect(app.get_by_title("Titelbild der Serie (zeigt den Stapel)")).to_have_text("★ 1/2")
+    app.get_by_role("checkbox", name="beach2.png auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="★ Als Titelbild").click()
+    expect(app.get_by_text("beach2.png ist jetzt das Titelbild.")).to_be_visible()
+
+    # back: the stack shows the new cover; unstacked every image shows
+    app.get_by_role("button", name="← Zurück").click()
+    expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
+    expect(app.get_by_role("img", name="beach1.png")).to_have_count(0)
+    app.get_by_role("button", name="▤ Serien gestapelt").click()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    app.get_by_role("button", name="▤ Serien einzeln").click()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+
+    app.get_by_role("button", name="Serie Strand mit 2 Bildern öffnen").click()
+    app.get_by_role("button", name="Serie auflösen").click()
+    assert "Die 2 Bilder bleiben im Katalog." in answer(app)
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    expect(app.get_by_role("button", name=re.compile("^Serie .* öffnen$"))).to_have_count(0)
 
 
 def test_imported_tags_can_be_removed(app: Page) -> None:

@@ -185,8 +185,8 @@ class DarktableLibrary:
         for row in self._conn.execute(queries.IMAGES):
             (iid, film_id, filename, version, folder, width, height,
              taken, imported, changed, flags, colors,
-             maker, model, lens, exposure, aperture, iso, focal) = row[:19]  # fmt: skip
-            texts = dict(zip(queries.META_KEYS, row[19:], strict=True))
+             maker, model, lens, exposure, aperture, iso, focal, group) = row[:20]  # fmt: skip
+            texts = dict(zip(queries.META_KEYS, row[20:], strict=True))
             stars, rejected = decode_rating(flags)
             separator = "\\" if "\\" in folder else "/"
             source = f"{folder.rstrip(separator)}{separator}{filename}"
@@ -216,6 +216,7 @@ class DarktableLibrary:
                     focal_length=round(focal, 1) if focal else None,
                 ),
                 texts=TextMetadata(**{k: _text(v) for k, v in texts.items()}),
+                group_id=group if group and group != iid else None,
             )
 
     def tags(self, *, include_internal: bool = False) -> list[DtTag]:

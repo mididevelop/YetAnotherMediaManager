@@ -45,6 +45,8 @@ class DtImage:
     color_labels: tuple[ColorLabel, ...]
     camera: CameraData = field(default_factory=lambda: CameraData())
     texts: TextMetadata = field(default_factory=lambda: TextMetadata())
+    #: id of the leader of the Darktable group the image is in (``None``: leader or alone)
+    group_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

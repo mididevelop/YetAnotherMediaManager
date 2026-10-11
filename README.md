@@ -611,6 +611,38 @@ filter includes them. Folders outside the catalog are added in the *Ordner* tab 
 * **"⧉ Duplikate prüfen"** in the catalog's filter bar opens the tab with the catalog's current
   filter preset.
 
+### Series
+
+Burst shots of a camera and batches of AI images differ only slightly. A **series**
+(`catalog_series`, module `thumbnail_viewer.series`, router `/api/catalog/series`)
+groups them: the grid shows a series as one stack with its cover image and the number
+of images ("▤ 12"); a click on the number opens the series (all its images in series
+order, the cover marked "★", banner with "Umbenennen", "Serie auflösen" and "← Zurück").
+"▤ Serien gestapelt" in the filter bar switches the stacks off; while it is on, a series
+whose cover does not match the filter shows its first matching image. Every image
+belongs to at most one series; a series left with one image is dissolved.
+
+* **By hand:** select images, "⋯ Mehr" → "▤ Als Serie" (they leave their old series),
+  "Aus Serie lösen", and in an opened series "★ Als Titelbild". To tag or rate a whole
+  series, open it and select all its images.
+* **"▤ Serien erkennen"** in the filter bar looks at the filtered images that are in no
+  series and proposes series (nothing changes before "N Serien anlegen"):
+  * *Serienbilder:* same camera and folder, at most 2 s between two shots (capture
+    time, seconds only);
+  * *KI-Batch:* same prompt text, model and size, at most 5 min between two images
+    (prompt creation time); ordered by time, then seed;
+  * *KI-Variation:* same seed and model with a changed prompt, same time limit;
+  * *Ähnliche Bilder:* no camera and no prompt: same folder, close in time and in look.
+  "Bildinhalt vergleichen" (default ≥ 90 % similarity) uses the stored embeddings of
+  the automatic analysis to split a burst where the picture changes. The best rated
+  image that is not rejected becomes the cover.
+* **Darktable groups** of newly imported images become series (the group leader is the
+  cover); Darktable itself is only read.
+* **Duplicates:** with "▤ Serien gestapelt" (the default) a duplicate scan compares only
+  one image per series, so nearly equal shots of a series are no duplicates, while a copy
+  of the series elsewhere is still found. "⧉ Duplikate prüfen" in an opened series
+  compares its images with each other.
+
 ### Similar images
 
 **"≈ Ähnliche Bilder"** (full-size view, or "≈ Ähnliche" in the bottom bar with one image

@@ -64,6 +64,49 @@ export interface CatalogImage extends TextFields, CameraFields {
   prompt_id: number | null;
   /** Cosine distance to the source image (similarity results only). */
   distance?: number | null;
+  /** The series (stack) the image belongs to. */
+  series?: SeriesInfo | null;
+}
+
+export type SeriesKind = "camera" | "ai_batch" | "ai_variation" | "similar" | "manual" | "darktable";
+
+/** A series of nearly equal images, shown as one stack with its cover. */
+export interface SeriesInfo {
+  id: number;
+  name: string;
+  kind: SeriesKind;
+  size: number;
+  cover_id: number | null;
+  /** Place of the image in the series (0 = first). */
+  position?: number | null;
+}
+
+/** A series proposed by the detection, images in series order. */
+export interface SeriesProposal {
+  kind: SeriesKind;
+  name: string;
+  image_ids: number[];
+  cover_id: number;
+}
+
+export interface SeriesDetection {
+  /** images looked at (those of the filter in no series) */
+  images: number;
+  /** all proposals found (`proposals` lists at most 2000) */
+  total: number;
+  proposals: SeriesProposal[];
+}
+
+/** Limits of the series detection. */
+export interface SeriesDetectOptions {
+  /** most seconds between two shots of a burst */
+  cameraGap: number;
+  /** most seconds between two generated images */
+  aiGap: number;
+  /** split where the picture changes (stored analyses) */
+  checkLook: boolean;
+  /** most cosine distance between neighbours */
+  maxDistance: number;
 }
 
 /** Catalog images similar to `source`, nearest first. */
@@ -358,6 +401,10 @@ export interface Filters {
   similarTo: { id: number; name: string; folder: string } | null;
   /** Maximum cosine distance for `similarTo`. */
   maxDistance: number;
+  /** Show a series as one stack (its cover). */
+  stackSeries: boolean;
+  /** Show all images of this series instead (in series order). */
+  series: { id: number; name: string } | null;
 }
 
 export const DEFAULT_MAX_DISTANCE = 0.15;
@@ -467,6 +514,8 @@ export const DEFAULT_FILTERS: Filters = {
   lens: null,
   similarTo: null,
   maxDistance: DEFAULT_MAX_DISTANCE,
+  stackSeries: true,
+  series: null,
 };
 
 /** Images deleted: files moved into `trash_dir` with their XMP and prompt JSON files. */

@@ -83,6 +83,7 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
         <p className="text-neutral-500">
           Letzter Import: {fmt(result.images)} neue Bilder ({fmt(result.existing_images)} schon im
           Katalog), {fmt(result.tags)} neue Tags
+          {typeof result.series === "number" && result.series > 0 && `, ${fmt(result.series)} Serien aus Darktable-Gruppen`}
         </p>
       )}
       {error && <p className="truncate text-red-300" title={error}>{error}</p>}
