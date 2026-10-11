@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from tests.db import recreate_database, run_async, with_database
 from tests.e2e.conftest import LiveServer, require_frontend
+from tests.e2e.dialogs import answer
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.thumbnail_viewer.models import CatalogTag
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -149,8 +150,8 @@ def test_create_switch_protect_and_delete(
     page.get_by_role("menuitem", name="Kataloge verwalten …").click()
     dialog = page.get_by_role("dialog", name="Kataloge")
     row = dialog.get_by_role("listitem", name="Katalog Test")
-    page.once("dialog", lambda d: d.accept("Test"))
     row.get_by_role("button", name="Löschen …").click()
+    answer(page, "Test")
     expect(dialog.get_by_text("Katalog „Test“ gelöscht.")).to_be_visible()
     expect(dialog.get_by_role("listitem", name="Katalog Test")).to_have_count(0)
     assert len(list((tmp_path / "backups").glob(f"{TEST_DB}-*.dump"))) == 1

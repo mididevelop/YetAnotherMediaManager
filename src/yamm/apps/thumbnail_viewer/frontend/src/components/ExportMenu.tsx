@@ -3,6 +3,7 @@ import { catalogApi } from "../api";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { useJob } from "../hooks/useJob";
 import type { ExportTarget } from "../types";
+import { confirmDialog } from "./Dialogs";
 
 interface Props {
   target: ExportTarget;
@@ -38,12 +39,13 @@ export function ExportMenu({ target, scope, compact = false, dropUp = false, men
     }
   }
 
-  function writeXmp() {
+  async function writeXmp() {
     setOpen(false);
     onChosen?.();
-    const ok = window.confirm(
+    const ok = await confirmDialog(
       `XMP-Dateien für ${scope} schreiben?\n\nNeben jedem Bild entsteht „bild.jpg.xmp“ mit Tags, Bewertung, ` +
         "Farblabels und Prompt (als Beschreibung). Vorhandene XMP-Dateien (z. B. von darktable) werden nur in diesen Feldern ergänzt.",
+      { title: "XMP schreiben", confirmLabel: "Schreiben" },
     );
     if (ok) xmp.start(() => catalogApi.exportXmp(target));
   }
@@ -68,7 +70,7 @@ export function ExportMenu({ target, scope, compact = false, dropUp = false, men
         <button
           type="button"
           role="menuitem"
-          onClick={writeXmp}
+          onClick={() => void writeXmp()}
           disabled={xmp.running || protectedFiles}
           title={protectedFiles ? PROTECTED_HINT : undefined}
           className={`${entry} disabled:opacity-50 disabled:hover:bg-transparent`}
@@ -104,7 +106,7 @@ export function ExportMenu({ target, scope, compact = false, dropUp = false, men
           </button>
           <button
             type="button"
-            onClick={writeXmp}
+            onClick={() => void writeXmp()}
             disabled={xmp.running || protectedFiles}
             title={protectedFiles ? PROTECTED_HINT : undefined}
             className="block w-full rounded px-2 py-1.5 text-left hover:bg-neutral-800 disabled:opacity-50"

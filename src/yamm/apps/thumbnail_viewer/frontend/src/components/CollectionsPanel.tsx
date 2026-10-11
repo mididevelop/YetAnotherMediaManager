@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { collectionsApi } from "../api";
 import { describe, filterKey, isUnfiltered, savable } from "../filters";
 import type { Collection, Filters } from "../types";
+import { confirmDialog, promptDialog } from "./Dialogs";
 
 interface Props {
   filters: Filters;
@@ -38,28 +39,36 @@ export function CollectionsPanel({ filters, recent, onApply }: Props) {
     }
   }
 
-  function saveCurrent() {
-    const name = window.prompt(`Aktuellen Filter speichern als:\n${describe(filters)}`)?.trim();
+  async function saveCurrent() {
+    const name = await promptDialog(`Aktuellen Filter speichern als:\n${describe(filters)}`, {
+      title: "Sammlung speichern",
+      confirmLabel: "Speichern",
+    });
     if (!name) return;
     void run(async () => {
       try {
         await collectionsApi.save(name, savable(filters));
       } catch (e) {
         if (!(e instanceof HttpError && e.status === 409)) throw e;
-        if (window.confirm(`Die Sammlung „${name}“ gibt es schon. Ersetzen?`)) {
+        if (await confirmDialog(`Die Sammlung „${name}“ gibt es schon. Ersetzen?`, { confirmLabel: "Ersetzen" })) {
           await collectionsApi.save(name, savable(filters), true);
         }
       }
     });
   }
 
-  function rename(collection: Collection) {
-    const name = window.prompt("Neuer Name:", collection.name)?.trim();
+  async function rename(collection: Collection) {
+    const name = await promptDialog("Neuer Name:", {
+      title: "Sammlung umbenennen",
+      defaultValue: collection.name,
+      confirmLabel: "Umbenennen",
+    });
     if (name && name !== collection.name) void run(() => collectionsApi.update(collection.id, { name }));
   }
 
-  function remove(collection: Collection) {
-    if (window.confirm(`Sammlung „${collection.name}“ löschen? Die Bilder bleiben unverändert.`)) {
+  async function remove(collection: Collection) {
+    const question = `Sammlung „${collection.name}“ löschen? Die Bilder bleiben unverändert.`;
+    if (await confirmDialog(question, { title: "Sammlung löschen", confirmLabel: "Löschen", danger: true })) {
       void run(() => collectionsApi.remove(collection.id));
     }
   }
@@ -73,7 +82,7 @@ export function CollectionsPanel({ filters, recent, onApply }: Props) {
         <h3 className="text-xs font-semibold tracking-wider text-neutral-500 uppercase">Sammlungen</h3>
         <button
           type="button"
-          onClick={saveCurrent}
+          onClick={() => void saveCurrent()}
           disabled={isUnfiltered(filters) && filters.order === "taken_desc"}
           className="ml-auto rounded px-1.5 text-xs text-sky-400 hover:text-sky-300 disabled:text-neutral-600"
           title="Den aktuellen Filter unter einem Namen speichern"
@@ -99,7 +108,7 @@ export function CollectionsPanel({ filters, recent, onApply }: Props) {
             <span className="flex shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
               <button
                 type="button"
-                onClick={() => rename(c)}
+                onClick={() => void rename(c)}
                 className="px-1 text-xs text-neutral-500 hover:text-neutral-200"
                 aria-label={`${c.name} umbenennen`}
               >
@@ -107,7 +116,7 @@ export function CollectionsPanel({ filters, recent, onApply }: Props) {
               </button>
               <button
                 type="button"
-                onClick={() => remove(c)}
+                onClick={() => void remove(c)}
                 className="px-1 text-xs text-neutral-500 hover:text-red-300"
                 aria-label={`${c.name} löschen`}
               >

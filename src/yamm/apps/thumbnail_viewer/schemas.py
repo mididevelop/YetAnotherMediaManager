@@ -363,6 +363,12 @@ class CollectionUpdate(BaseModel):
     filter: dict[str, Any] | None = None
 
 
+class ImageIdsOut(BaseModel):
+    """Ids of all images matching a filter."""
+
+    ids: list[int]
+
+
 class ImageIdsRequest(BaseModel):
     """Catalog images to act on."""
 

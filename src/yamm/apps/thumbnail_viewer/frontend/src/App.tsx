@@ -30,6 +30,7 @@ import {
   type Tag,
   type UpscaleOptions,
 } from "./types";
+import { confirmDialog, DialogHost } from "./components/Dialogs";
 
 type Mode = "catalog" | "folders" | "prompts" | "duplicates";
 
@@ -227,10 +228,10 @@ export default function App() {
     });
   };
 
-  function deleteTag(tag: Tag) {
+  async function deleteTag(tag: Tag) {
     const sub = tags.filter((t) => t.path.startsWith(`${tag.path}|`)).length;
     const msg = `Tag „${tag.path}“${sub ? ` mit ${sub} Unter-Tag(s)` : ""} löschen? Er wird von ${tag.total} Bild(ern) entfernt.`;
-    if (!window.confirm(msg)) return;
+    if (!(await confirmDialog(msg, { title: "Tag löschen", confirmLabel: "Löschen", danger: true }))) return;
     void mutateTags(
       () => catalogApi.deleteTag(tag.id),
       (paths) => paths.filter((p) => p !== tag.path && !p.startsWith(`${tag.path}|`)),
@@ -334,7 +335,7 @@ export default function App() {
           onFolder={(f) => updateFilters({ folder: f })}
           onCreateTag={createTag}
           onRenameTag={renameTag}
-          onDeleteTag={deleteTag}
+          onDeleteTag={(tag) => void deleteTag(tag)}
           onImported={onImported}
           darktableLibrary={stats?.darktable_library ?? null}
           filters={filters}
@@ -559,6 +560,7 @@ export default function App() {
           )}
         </main>
       </SidebarLayout>
+      <DialogHost />
     </ActiveCatalog.Provider>
   );
 }

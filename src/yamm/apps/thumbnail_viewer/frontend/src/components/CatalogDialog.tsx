@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { catalogsApi } from "../api";
 import type { CatalogInfo, CatalogsState } from "../types";
 import { TagTransferDialog } from "./TagTransferDialog";
+import { promptDialog } from "./Dialogs";
 
 interface Props {
   state: CatalogsState;
@@ -224,12 +225,13 @@ export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: P
   }, [onClose, tagTarget]);
 
   async function remove(catalog: CatalogInfo) {
-    const answer = window.prompt(
+    const answer = await promptDialog(
       `Katalog „${catalog.name}“ mit allen Tags, Bewertungen und Feldern löschen?\n\n` +
         "Die Bilddateien bleiben. Vorher wird eine Sicherung geschrieben (yamm-restore holt den Katalog " +
         "zurück).\n\nZum Bestätigen den Namen eintippen:",
+      { title: "Katalog löschen", confirmLabel: "Löschen", danger: true },
     );
-    if (answer?.trim() !== catalog.name) return;
+    if (answer !== catalog.name) return;
     setError(null);
     try {
       onState(await catalogsApi.remove(catalog.database));

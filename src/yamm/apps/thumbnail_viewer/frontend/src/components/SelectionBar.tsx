@@ -1,4 +1,14 @@
-import type { CatalogImage, ImageEdit, MetadataClipboard, PasteOptions, Tag, UpscaleJob, UpscaleOptions } from "../types";
+import { ID_CHUNK } from "../api";
+import type {
+  CatalogImage,
+  ExportTarget,
+  ImageEdit,
+  MetadataClipboard,
+  PasteOptions,
+  Tag,
+  UpscaleJob,
+  UpscaleOptions,
+} from "../types";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { CopyPasteControls } from "./CopyPasteControls";
 import { ExportMenu } from "./ExportMenu";
@@ -7,7 +17,14 @@ import { TagEditor } from "./TagEditor";
 import { UpscaleControls } from "./UpscaleControls";
 
 interface Props {
+  /** the selected images that are loaded */
   selected: CatalogImage[];
+  /** all selected ids (more than the loaded ones once all filtered images are selected) */
+  ids: number[];
+  /** number of images matching the filter */
+  total: number;
+  /** export target: the filter itself while exactly all filtered images are selected */
+  exportTarget: ExportTarget;
   tags: Tag[];
   busy: boolean;
   upscaleOptions: UpscaleOptions | null;
@@ -17,6 +34,7 @@ interface Props {
   onRemoveTag: (tagId: number) => void;
   onClear: () => void;
   onSelectPage: () => void;
+  onSelectAll: () => void;
   onEdit: (change: ImageEdit) => void;
   onCompare: () => void;
   onSimilar: (image: CatalogImage) => void;
@@ -33,6 +51,9 @@ interface Props {
 /** Bottom bar for the selected catalog images: reject, rating, labels, tags and the bulk actions. */
 export function SelectionBar({
   selected,
+  ids,
+  total,
+  exportTarget,
   tags,
   busy,
   upscaleOptions,
@@ -42,6 +63,7 @@ export function SelectionBar({
   onRemoveTag,
   onClear,
   onSelectPage,
+  onSelectAll,
   onEdit,
   onCompare,
   onSimilar,
@@ -55,24 +77,29 @@ export function SelectionBar({
   onRestoreOriginal,
 }: Props) {
   const protectedFiles = useProtectedFiles();
-  const ids = selected.map((img) => img.id);
+  // deleting and upscaling go file by file: not for huge selections
+  const tooMany = ids.length > ID_CHUNK;
+  const tooManyHint = `Höchstens ${ID_CHUNK.toLocaleString("de-DE")} Bilder auf einmal`;
   const upscaled = selected.filter((img) => img.original).length;
   return (
     <TagEditor
       selected={selected}
+      count={ids.length}
+      total={total}
       tags={tags}
       busy={busy}
       onAdd={onAddTag}
       onRemove={onRemoveTag}
       onClear={onClear}
       onSelectPage={onSelectPage}
+      onSelectAll={onSelectAll}
       edit={<MetaControls selected={selected} busy={busy} onEdit={onEdit} />}
       actions={
         <>
-          {selected.length > 1 && (
+          {ids.length > 1 && (
             <button
               type="button"
-              disabled={selected.length < 2 || selected.length > 4}
+              disabled={ids.length < 2 || ids.length > 4}
               onClick={onCompare}
               title="2 bis 4 ausgewählte Bilder nebeneinander vergleichen"
               className="rounded-md border border-amber-800 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-900/40 disabled:border-neutral-800 disabled:text-neutral-600"
@@ -80,7 +107,7 @@ export function SelectionBar({
               ⧉ Vergleichen
             </button>
           )}
-          {selected.length === 1 && (
+          {ids.length === 1 && selected.length === 1 && (
             <button
               type="button"
               onClick={() => onSimilar(selected[0])}
@@ -99,9 +126,15 @@ export function SelectionBar({
           </button>
           <button
             type="button"
-            disabled={busy || protectedFiles}
+            disabled={busy || protectedFiles || tooMany}
             onClick={onDelete}
-            title={protectedFiles ? PROTECTED_HINT : "Dateien samt JSON/XMP in den Papierkorb-Ordner verschieben"}
+            title={
+              protectedFiles
+                ? PROTECTED_HINT
+                : tooMany
+                  ? tooManyHint
+                  : "Dateien samt JSON/XMP in den Papierkorb-Ordner verschieben"
+            }
             className="rounded-md border border-red-800 px-2.5 py-1 text-xs text-red-200 hover:bg-red-900/50 disabled:opacity-50"
           >
             🗑 Löschen
@@ -110,10 +143,10 @@ export function SelectionBar({
       }
       more={
         <>
-          <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />
-          <ExportMenu target={{ image_ids: ids }} scope={`${ids.length} ausgewählte Bilder`} compact dropUp />
+          {!tooMany && <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />}
+          <ExportMenu target={exportTarget} scope={`${ids.length} ausgewählte Bilder`} compact dropUp />
           <CopyPasteControls
-            canCopy={selected.length === 1}
+            canCopy={ids.length === 1 && selected.length === 1}
             copied={copied}
             options={pasteOptions}
             busy={busy}

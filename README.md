@@ -665,6 +665,19 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
   the container:
   `docker compose --profile app stop yamm` and
   `docker compose --profile app run --rm yamm yamm-reset`.
+* **Relocate:** when images move (another folder or drive, or the catalog on a computer
+  that mounts them elsewhere), `uv run yamm-relocate OLD NEW [--catalog C]` rewrites the
+  stored paths below `OLD` and keeps every rating, tag and edit: catalog images (incl.
+  upscaled originals), removed Darktable images, prompts, CNN embeddings, upscale results
+  and the folder of saved collections. Thumbnails stay valid, files are not touched.
+  It first shows what would move and how many files are found at the new place
+  (`--dry-run` stops there and also works next to a running server), asks, writes a
+  safety backup and needs the server stopped. Refused: overlapping folders, images that
+  would take the path of another catalog image (the new folder was imported as well), and
+  a move where no file is found below `NEW` (`--force`). Afterwards the `missing` flag of
+  the moved images says whether their file was found. In the container:
+  `docker compose --profile app stop yamm` and
+  `docker compose --profile app run --rm yamm yamm-relocate /mnt/d/Bilder /daten/Bilder`.
 * `<Backup>` in the config sets the defaults, `Container` (empty: local
   `pg_dump`) and `Docker`.
 

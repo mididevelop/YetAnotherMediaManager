@@ -69,6 +69,16 @@ async def test_search_tags_folders_stats(client: httpx2.AsyncClient) -> None:
     assert (await client.get("/api/catalog/stats")).json()["images"] == 3
 
 
+async def test_ids_of_all_filtered_images(client: httpx2.AsyncClient) -> None:
+    page = (await client.get("/api/catalog/images", params={"limit": 500})).json()
+    everything = (await client.get("/api/catalog/images/ids")).json()["ids"]
+    assert everything == sorted(i["id"] for i in page["images"])
+    beach = (await client.get("/api/catalog/images/ids", params={"tags": ["Beach"]})).json()
+    filtered = (await client.get("/api/catalog/images", params={"tags": ["Beach"]})).json()
+    assert beach["ids"] == sorted(i["id"] for i in filtered["images"])
+    assert (await client.get("/api/catalog/images/ids", params={"match": "x"})).status_code == 422
+
+
 async def test_thumbnail_and_file_by_id(client: httpx2.AsyncClient) -> None:
     page = (await client.get("/api/catalog/images", params={"order": "name"})).json()
     by_name = {i["filename"]: i["id"] for i in page["images"]}

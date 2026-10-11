@@ -1,16 +1,23 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { BOTTOM_BAR_VAR } from "@yamm/ui";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { catalogThumbnailUrl } from "../api";
 import { loadValue, save } from "../storage";
 import type { CatalogImage, Tag } from "../types";
 
 interface Props {
+  /** the selected images that are loaded (all of them, unless all filtered ones are selected) */
   selected: CatalogImage[];
+  /** number of selected images (may exceed the loaded ones) */
+  count: number;
+  /** number of images matching the filter */
+  total: number;
   tags: Tag[];
   busy: boolean;
   onAdd: (path: string) => void;
   onRemove: (tagId: number) => void;
   onClear: () => void;
   onSelectPage: () => void;
+  onSelectAll: () => void;
   /** Metadata controls shown next to the selection count (rating, labels, …). */
   edit?: ReactNode;
   /** Frequent actions, right-aligned in the first row (compare, fields, delete, …). */
@@ -28,19 +35,44 @@ const MORE_KEY = "yamm.thumbnails.selectionMore";
  */
 export function TagEditor({
   selected,
+  count,
+  total,
   tags,
   busy,
   onAdd,
   onRemove,
   onClear,
   onSelectPage,
+  onSelectAll,
   edit,
   actions,
   more,
 }: Props) {
   const [input, setInput] = useState("");
   const [showMore, setShowMore] = useState(() => loadValue(MORE_KEY, false));
-  const single = selected.length === 1 ? selected[0] : null;
+  const bar = useRef<HTMLDivElement>(null);
+
+  // tell the layout how high this bar is, so its floating buttons stay above it
+  useEffect(() => {
+    const element = bar.current;
+    if (!element) return;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => root.setProperty(BOTTOM_BAR_VAR, `${element.offsetHeight}px`));
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.removeProperty(BOTTOM_BAR_VAR);
+    };
+  }, []);
+  const single = count === 1 && selected.length === 1 ? selected[0] : null;
+  // with all filtered images selected, the tags shown are those of the loaded ones
+  const partial = count > selected.length;
+  const selectAll =
+    total > count ? (
+      <button type="button" onClick={onSelectAll} className="text-xs text-sky-400 hover:text-sky-300">
+        alle {total.toLocaleString("de-DE")} gefilterten
+      </button>
+    ) : null;
 
   function toggleMore() {
     setShowMore(!showMore);
@@ -69,6 +101,7 @@ export function TagEditor({
 
   return (
     <div
+      ref={bar}
       className="sticky bottom-0 z-20 -mx-3 mt-4 space-y-2 border-t border-sky-900 bg-neutral-900/95 px-3 py-3 sm:-mx-6 sm:px-6 text-sm backdrop-blur"
       role="region"
       aria-label="Auswahl"
@@ -90,6 +123,7 @@ export function TagEditor({
                   <button type="button" onClick={onSelectPage} className="text-sky-400 hover:text-sky-300">
                     alle geladenen
                   </button>
+                  {selectAll}
                   <button type="button" onClick={onClear} aria-label="Auswahl aufheben" className="text-neutral-400 hover:text-neutral-200">
                     aufheben
                   </button>
@@ -98,10 +132,11 @@ export function TagEditor({
             </>
           ) : (
             <>
-              <span className="font-medium text-sky-200">{selected.length} ausgewählt</span>
+              <span className="font-medium text-sky-200">{count.toLocaleString("de-DE")} ausgewählt</span>
               <button type="button" onClick={onSelectPage} className="text-xs text-sky-400 hover:text-sky-300">
                 alle geladenen
               </button>
+              {selectAll}
               <button type="button" onClick={onClear} aria-label="Auswahl aufheben" className="text-xs text-neutral-400 hover:text-neutral-200">
                 aufheben
               </button>
@@ -148,17 +183,26 @@ export function TagEditor({
             {trimmed && !exists ? "Neu anlegen & vergeben" : "Vergeben"}
           </button>
         </form>
-        {usage.map(([path, count]) => {
+        {partial && usage.length > 0 && (
+          <span className="text-xs text-neutral-500" title="Vergeben und Entfernen gelten für alle ausgewählten Bilder">
+            Tags der {selected.length.toLocaleString("de-DE")} geladenen:
+          </span>
+        )}
+        {usage.map(([path, used]) => {
           const tag = byPath.get(path);
           return (
             <span
               key={path}
               className="flex items-center gap-1 rounded-full bg-neutral-800 px-2 py-0.5 text-xs text-neutral-200"
-              title={`${count} von ${selected.length} ausgewählten Bildern`}
+              title={
+                partial
+                  ? `${used} von ${selected.length} geladenen Bildern; ✕ entfernt den Tag von allen ${count} ausgewählten`
+                  : `${used} von ${selected.length} ausgewählten Bildern`
+              }
             >
               {path.replaceAll("|", " › ")}
               <span className="opacity-70">
-                {count}/{selected.length}
+                {used}/{selected.length}
               </span>
               {tag && (
                 <button

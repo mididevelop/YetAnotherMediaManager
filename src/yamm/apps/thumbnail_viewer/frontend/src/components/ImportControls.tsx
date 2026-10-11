@@ -2,6 +2,7 @@ import { useState } from "react";
 import { catalogApi } from "../api";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob } from "../types";
+import { confirmDialog } from "./Dialogs";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 
@@ -41,12 +42,13 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
   const { job, error, start, running } = useJob("darktable-import", onImported);
   const result = job?.status === "done" ? job.result : null;
 
-  function run() {
-    const ok = window.confirm(
+  async function run() {
+    const ok = await confirmDialog(
       "Bilder aus Darktable importieren?\n\n" +
         `Quelle: ${library ?? "(unbekannt)"}\n\n` +
         "Nur Bilder, die noch nicht im Katalog sind, werden hinzugefügt. " +
         "Bewertungen, Tags und andere Änderungen in YAMM bleiben unverändert; Darktable wird nur gelesen.",
+      { title: "Darktable-Import", confirmLabel: "Importieren" },
     );
     if (ok) start(catalogApi.importDarktable);
   }
@@ -55,7 +57,7 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
     <footer className="border-t border-neutral-800 px-3 py-2 text-xs">
       <button
         type="button"
-        onClick={run}
+        onClick={() => void run()}
         disabled={running}
         className="text-neutral-400 hover:text-neutral-200 disabled:opacity-60"
         title={library ? `Quelle: ${library}` : undefined}

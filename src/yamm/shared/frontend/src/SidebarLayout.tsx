@@ -3,6 +3,12 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 /** Scrolled this far, the content shows a button back to the top. */
 const TOP_BUTTON_FROM = 800;
 
+/**
+ * CSS variable with the height of a bar stuck to the bottom of the content (e.g. a
+ * selection bar): the button back to the top stays above it.
+ */
+export const BOTTOM_BAR_VAR = "--yamm-bottom-bar";
+
 interface Props {
   sidebar: ReactNode;
   children: ReactNode;
@@ -17,7 +23,8 @@ interface Props {
 /**
  * Full-height two-column layout: fixed-width sidebar on the left, scrolling content.
  * Below the `lg` breakpoint the sidebar is a drawer, opened with a `SidebarToggle`.
- * Scrolled down far, a button leads back to the top of the content.
+ * Scrolled down far, a button in the bottom right corner leads back to the top of the
+ * content (above a bottom bar that sets {@link BOTTOM_BAR_VAR}).
  */
 export function SidebarLayout({ sidebar, children, open = false, onClose, contentRef }: Props) {
   const ownRef = useRef<HTMLDivElement>(null);
@@ -53,10 +60,12 @@ export function SidebarLayout({ sidebar, children, open = false, onClose, conten
         <button
           type="button"
           onClick={() => content.current?.scrollTo({ top: 0, behavior: "smooth" })}
-          className="fixed right-4 top-3 z-30 rounded-full border border-neutral-600 bg-neutral-900/90 px-3 py-1.5 text-sm text-neutral-200 shadow-lg backdrop-blur hover:bg-neutral-800"
+          style={{ bottom: `calc(var(${BOTTOM_BAR_VAR}, 0px) + 1rem)` }}
+          className="fixed right-4 z-30 flex size-10 items-center justify-center rounded-full border border-neutral-600 bg-neutral-900/90 text-lg text-neutral-200 shadow-lg backdrop-blur hover:bg-neutral-800"
           title="Zum Anfang der Liste"
+          aria-label="Nach oben"
         >
-          ↑ Nach oben
+          ↑
         </button>
       )}
     </div>

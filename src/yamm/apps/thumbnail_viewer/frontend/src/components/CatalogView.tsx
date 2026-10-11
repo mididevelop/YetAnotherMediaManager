@@ -24,6 +24,7 @@ import { MetadataDialog } from "./MetadataDialog";
 import { SelectionBar } from "./SelectionBar";
 import { LoadMore } from "./LoadMore";
 import { SimilarBanner } from "./SimilarBanner";
+import { confirmDialog } from "./Dialogs";
 
 const PAGE_SIZE = 120;
 
@@ -70,6 +71,8 @@ export function CatalogView({
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  // size of the selection made with "alle gefilterten" (export then uses the filter)
+  const [filterSelection, setFilterSelection] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // keyboard cursor of the grid (also follows the mouse, like Darktable's hover)
@@ -149,7 +152,11 @@ export function CatalogView({
       upscaled.length === 1
         ? `Original von „${upscaled[0].filename}“ wiederherstellen?`
         : `Originale von ${upscaled.length} Bildern wiederherstellen?`;
-    if (!window.confirm(`${question}\n\nDie hochskalierten Dateien werden in den Papierkorb-Ordner verschoben.`)) return;
+    const ok = await confirmDialog(`${question}\n\nDie hochskalierten Dateien werden in den Papierkorb-Ordner verschoben.`, {
+      title: "Original wiederherstellen",
+      confirmLabel: "Wiederherstellen",
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {
@@ -238,8 +245,28 @@ export function CatalogView({
     onEdit: (ids, change) => void editImages(ids, change),
   });
 
+  /** Select every image matching the filter, loaded or not (ids from the server). */
+  async function selectAllFiltered() {
+    if (filters.similarTo) {
+      setSelected(new Set(images.map((img) => img.id))); // the similar images are all loaded
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const ids = await catalogApi.imageIds(filters);
+      setSelected(new Set(ids));
+      setFilterSelection(ids.length);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function select(index: number, event: MouseEvent) {
     const id = images[index].id;
+    setFilterSelection(null);
     setSelected((current) => {
       const next = new Set(current);
       if (event.shiftKey && lastClicked.current !== null) {
@@ -295,9 +322,10 @@ export function CatalogView({
 
   async function removeSelected() {
     const ids = [...selected];
-    const ok = window.confirm(
+    const ok = await confirmDialog(
       `${ids.length} Bild(er) aus dem Katalog entfernen?\n\nDie Dateien und ihre JSON-/XMP-Dateien bleiben ` +
         "erhalten. Ein späterer Ordnerimport nimmt sie wieder auf, der Darktable-Import nicht.",
+      { title: "Aus dem Katalog entfernen", confirmLabel: "Entfernen", danger: true },
     );
     if (!ok) return;
     setBusy(true);
@@ -339,6 +367,8 @@ export function CatalogView({
 
   const tagIds = useMemo(() => new Map(tags.map((t) => [t.path, t.id])), [tags]);
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
+  const selectedIds = useMemo(() => [...selected], [selected]);
+  const allFiltered = filterSelection !== null && selected.size === filterSelection;
 
   const baseItems: LightboxItem[] = useMemo(
     () =>
@@ -458,6 +488,9 @@ export function CatalogView({
       {selected.size > 0 && (
         <SelectionBar
           selected={selectedImages}
+          ids={selectedIds}
+          total={total ?? selected.size}
+          exportTarget={allFiltered ? { filter: filters } : { image_ids: selectedIds }}
           tags={tags}
           busy={busy}
           upscaleOptions={upscaleOptions}
@@ -466,7 +499,11 @@ export function CatalogView({
           onAddTag={(path) => void tagSelection(path)}
           onRemoveTag={(tagId) => void tagging([...selected], [], [tagId])}
           onClear={() => setSelected(new Set())}
-          onSelectPage={() => setSelected(new Set(images.map((img) => img.id)))}
+          onSelectPage={() => {
+            setFilterSelection(null);
+            setSelected(new Set(images.map((img) => img.id)));
+          }}
+          onSelectAll={() => void selectAllFiltered()}
           onEdit={(change) => void editImages([...selected], change)}
           onCompare={() => setCompareIds(selectedImages.map((img) => img.id))}
           onSimilar={onSimilar}

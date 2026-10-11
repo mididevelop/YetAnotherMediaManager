@@ -281,6 +281,18 @@ async def matching_images(
     return list((await session.scalars(stmt.order_by(*order))).all())
 
 
+async def matching_image_ids(session: AsyncSession, f: ImageFilter, *, limit: int) -> list[int]:
+    """Return the ids of *all* images matching ``f`` (at most ``limit``), by id."""
+    tag_ids: list[int] = []
+    if f.tags:
+        resolved = await _tag_ids(session, f.tags)
+        if resolved is None:
+            return []
+        tag_ids = resolved
+    stmt = _apply_filters(select(CatalogImage.id), f, tag_ids)
+    return list((await session.scalars(stmt.order_by(CatalogImage.id).limit(limit))).all())
+
+
 async def image_paths(session: AsyncSession, f: ImageFilter) -> list[Path]:
     """Return the files of *all* images matching ``f`` (no paging), sorted by path."""
     tag_ids: list[int] = []

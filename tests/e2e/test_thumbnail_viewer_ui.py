@@ -8,11 +8,12 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from PIL import Image
-from playwright.sync_api import Dialog, Locator, Page, expect
+from playwright.sync_api import Locator, Page, expect
 from sqlalchemy import delete, insert, text
 
 from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
+from tests.e2e.dialogs import answer
 from tests.fakes import write_fake_upscayl
 from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.settings import DarktableSettings
@@ -214,6 +215,19 @@ def test_assign_and_remove_own_tag(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
 
 
+def test_select_all_filtered_images_and_tag_them(app: Page) -> None:
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    bar = app.get_by_role("region", name="Auswahl")
+    bar.get_by_role("button", name="alle 3 gefilterten").click()
+    expect(bar.get_by_text("3 ausgewählt")).to_be_visible()
+    expect(bar.get_by_role("button", name=re.compile("gefilterten"))).to_have_count(0)
+
+    app.get_by_label("Tag hinzufügen").fill("Alle")
+    app.get_by_role("button", name="Neu anlegen & vergeben").click()
+    expect(app.get_by_role("status")).to_contain_text("Tag „Alle“ an 3 Bild(er) vergeben.")
+    expect(app.get_by_role("button", name="Alle entfernen")).to_have_count(3)
+
+
 def test_imported_tags_can_be_removed(app: Page) -> None:
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
     app.get_by_role("button", name="Caribbean von der Auswahl entfernen").click()
@@ -257,8 +271,8 @@ def test_upscale_switches_the_image_and_restores_it(app: Page, media_root: Path)
         app.get_by_role("img", name="beach1_x2.png").click()
         lightbox = app.get_by_role("dialog")
         expect(lightbox).to_contain_text("Hochskaliert (2×, upscayl-standard-4x) von beach1.png")
-        app.once("dialog", lambda dialog: dialog.accept())
         lightbox.get_by_role("button", name="↶ Original wiederherstellen").click()
+        answer(app)
         expect(app.get_by_role("status")).to_contain_text("1 Original wiederhergestellt.")
         app.keyboard.press("Escape")
         expect(app.get_by_role("img", name="beach1.png")).to_be_visible()
@@ -290,16 +304,9 @@ def test_darktable_import_names_its_database(app: Page) -> None:
     library = source.get_attribute("title")
     assert library is not None and library.endswith("/darktable/library-privat.db")
 
-    messages: list[str] = []
-
-    def cancel(dialog: Dialog) -> None:
-        messages.append(dialog.message)
-        dialog.dismiss()
-
-    app.once("dialog", cancel)
     app.get_by_role("button", name="⇧ Aus Darktable importieren …").click()
+    assert f"Quelle: {library}" in answer(app, accept=False)
     expect(app.get_by_role("button", name="⇧ Aus Darktable importieren …")).to_be_enabled()
-    assert f"Quelle: {library}" in messages[0]
 
 
 def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
@@ -392,11 +399,11 @@ def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> 
         app.get_by_role("checkbox", name="fresh.png auswählen").click()
         app.get_by_role("button", name="Lila setzen").click()
         expect(app.get_by_role("button", name="Lila entfernen")).to_be_visible()
-        app.once("dialog", lambda dialog: dialog.accept())
         _more_actions(app)
         bar = app.get_by_role("region", name="Auswahl")
         bar.get_by_role("button", name="⇩ Export").click()
         app.get_by_role("button", name="XMP-Dateien schreiben").click()
+        answer(app)
         expect(bar.get_by_role("button", name="⇩ Export")).to_be_visible()
         for _ in range(100):
             if (meta := read_sidecar(new / "fresh.png")) is not None:
@@ -611,10 +618,10 @@ def test_remove_and_delete_images_with_their_sidecars(
         expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
         assert sorted(p.name for p in folder.iterdir()) == ["keep.png"]
 
-        app.once("dialog", lambda dialog: dialog.accept())
         app.get_by_role("checkbox", name="keep.png auswählen").click()
         _more_actions(app)
         app.get_by_role("button", name="Aus Katalog entfernen").click()
+        answer(app)
         expect(app.get_by_role("status")).to_contain_text("1 Bild(er) aus dem Katalog entfernt")
         expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
         app.reload()
@@ -644,8 +651,8 @@ def test_save_apply_rename_and_delete_collections(app: Page) -> None:
     panel = app.get_by_role("region", name="Sammlungen")
     _tag_checkbox(app, "Beach").check()
     expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
-    app.once("dialog", lambda dialog: dialog.accept("Strände"))
     panel.get_by_role("button", name="+ Filter speichern").click()
+    answer(app, "Strände")
     saved = panel.get_by_role("button", name="Strände", exact=True)
     expect(saved).to_have_class(re.compile("bg-sky-600"))  # matches the current filter
 
@@ -666,11 +673,11 @@ def test_save_apply_rename_and_delete_collections(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
 
     app.reload()  # saved in the database, recent ones in the browser
-    app.once("dialog", lambda dialog: dialog.accept("Meer"))
     panel.get_by_role("button", name="Strände umbenennen").click()
+    answer(app, "Meer")
     expect(panel.get_by_role("button", name="Meer", exact=True)).to_be_visible()
-    app.once("dialog", lambda dialog: dialog.accept())
     panel.get_by_role("button", name="Meer löschen").click()
+    answer(app)
     expect(panel.get_by_text("Noch keine")).to_be_visible()
     # never kept long enough, the Beach filter is not among the recent ones
     expect(panel.get_by_text("Zuletzt verwendet (1)")).to_be_visible()

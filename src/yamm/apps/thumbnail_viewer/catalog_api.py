@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from PIL import UnidentifiedImageError
 from sqlalchemy import select
@@ -33,6 +33,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
     folder_counts,
     get_image,
     mark_damage,
+    matching_image_ids,
     search_images,
     tag_tree,
     tags_of_images,
@@ -55,6 +56,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     CatalogImageOut,
     CatalogStatsOut,
     FolderOut,
+    ImageIdsOut,
     ImagePageOut,
     ImageTagsOut,
     MetadataPasteRequest,
@@ -118,9 +120,7 @@ def _image_out(
     )
 
 
-@router.get("/images")
-async def images(
-    session: SessionDep,
+def image_filter_query(
     tags: Annotated[list[str], Query()] = [],  # noqa: B006 - FastAPI copies defaults
     match: Annotated[str, Query(pattern="^(all|any)$")] = "all",
     children: bool = True,
@@ -143,15 +143,9 @@ async def images(
     paths: Annotated[list[str], Query()] = [],  # noqa: B006
     camera: str | None = None,
     lens: str | None = None,
-    order: SortOrder = SortOrder.TAKEN_DESC,
-    limit: Annotated[int, Query(ge=1, le=500)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> ImagePageOut:
-    """Search the catalog: several tags (AND/OR, incl. sub-tags) plus metadata filters.
-
-    ``prompt`` searches the images' prompts (words, "phrases", ``or``, ``-word``).
-    """
-    image_filter = ImageFilter(
+) -> ImageFilter:
+    """Build the catalog filter from the query parameters (shared by the image lists)."""
+    return ImageFilter(
         tags=tuple(tags),
         match_all=match == "all",
         include_children=children,
@@ -175,9 +169,40 @@ async def images(
         camera=camera,
         lens=lens,
     )
+
+
+FilterDep = Annotated[ImageFilter, Depends(image_filter_query)]
+
+#: most ids ``/images/ids`` returns (a selection of all filtered images)
+MAX_IDS = 100_000
+
+
+@router.get("/images")
+async def images(
+    session: SessionDep,
+    image_filter: FilterDep,
+    order: SortOrder = SortOrder.TAKEN_DESC,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ImagePageOut:
+    """Search the catalog: several tags (AND/OR, incl. sub-tags) plus metadata filters.
+
+    ``prompt`` searches the images' prompts (words, "phrases", ``or``, ``-word``).
+    """
     result = await search_images(session, image_filter, order=order, limit=limit, offset=offset)
     outs = await _images_out(session, result.images, result.tags)
     return ImagePageOut(total=result.total, offset=offset, images=list(outs.values()))
+
+
+@router.get("/images/ids")
+async def image_ids(session: SessionDep, image_filter: FilterDep) -> ImageIdsOut:
+    """Return the ids of *all* images matching the filter (e.g. to select them all)."""
+    ids = await matching_image_ids(session, image_filter, limit=MAX_IDS + 1)
+    if len(ids) > MAX_IDS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"more than {MAX_IDS} images: narrow the filter"
+        )
+    return ImageIdsOut(ids=ids)
 
 
 async def _images_out(

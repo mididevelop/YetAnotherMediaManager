@@ -130,9 +130,45 @@ export const versionApi = {
   get: () => request<{ version: string }>("/api/version"),
 };
 
+/** Ids per request of the bulk actions (the server takes at most 10 000). */
+export const ID_CHUNK = 5000;
+
+/** Call `call` for `ids` in chunks, one after another, and merge the results. */
+async function inChunks<T>(ids: number[], call: (chunk: number[]) => Promise<T>, merge: (a: T, b: T) => T): Promise<T> {
+  let result: T = await call(ids.slice(0, ID_CHUNK));
+  for (let start = ID_CHUNK; start < ids.length; start += ID_CHUNK) {
+    result = merge(result, await call(ids.slice(start, start + ID_CHUNK)));
+  }
+  return result;
+}
+
+/** Merge per-image results; the tag tree of the last call is the current one. */
+const mergeImages = <T extends { images: Record<string, unknown>; tags: Tag[] }>(a: T, b: T): T => ({
+  ...b,
+  images: { ...a.images, ...b.images },
+});
+
+function pasteChunk(imageIds: number[], copied: MetadataClipboard, options: PasteOptions) {
+  return request<PasteResult>("/api/catalog/images/paste", {
+    method: "POST",
+    body: JSON.stringify({
+      image_ids: imageIds,
+      rating: options.rating ? copied.rating : null,
+      rejected: options.rejected ? copied.rejected : null,
+      color_labels: options.labels ? copied.color_labels : null,
+      tags: options.tags ? copied.tags : null,
+      texts: options.texts ? exactTexts(copied.texts ?? {}) : null,
+      replace: options.replace,
+    }),
+  });
+}
+
 export const catalogApi = {
   images: (filters: Filters, offset: number, limit: number) =>
     request<ImagePage>(`/api/catalog/images?${searchParams(filters, offset, limit)}`),
+  /** The ids of all images matching the filter (to select them all). */
+  imageIds: (filters: Filters) =>
+    request<{ ids: number[] }>(`/api/catalog/images/ids?${searchParams(filters, 0, 1)}`).then((r) => r.ids),
   similar: (id: number, maxDistance: number) =>
     request<SimilarPage>(`/api/catalog/images/${id}/similar?max_distance=${maxDistance}`),
   tags: () => request<Tag[]>("/api/catalog/tags"),
@@ -154,30 +190,29 @@ export const catalogApi = {
   job: (id: string) => request<CatalogJob>(`/api/catalog/jobs/${id}`),
   jobs: (kind: string) => request<CatalogJob[]>(`/api/catalog/jobs?kind=${encodeURIComponent(kind)}`),
   editImages: (imageIds: number[], edit: ImageEdit) =>
-    request<Record<string, ImageMeta>>("/api/catalog/images", {
-      method: "PATCH",
-      body: JSON.stringify({ image_ids: imageIds, ...edit }),
-    }),
+    inChunks(
+      imageIds,
+      (chunk) =>
+        request<Record<string, ImageMeta>>("/api/catalog/images", {
+          method: "PATCH",
+          body: JSON.stringify({ image_ids: chunk, ...edit }),
+        }),
+      (a, b) => ({ ...a, ...b }),
+    ),
   /** Paste the chosen parts of copied metadata onto images. */
   paste: (imageIds: number[], copied: MetadataClipboard, options: PasteOptions) =>
-    request<PasteResult>("/api/catalog/images/paste", {
-      method: "POST",
-      body: JSON.stringify({
-        image_ids: imageIds,
-        rating: options.rating ? copied.rating : null,
-        rejected: options.rejected ? copied.rejected : null,
-        color_labels: options.labels ? copied.color_labels : null,
-        tags: options.tags ? copied.tags : null,
-        texts: options.texts ? exactTexts(copied.texts ?? {}) : null,
-        replace: options.replace,
-      }),
-    }),
+    inChunks(imageIds, (chunk) => pasteChunk(chunk, copied, options), mergeImages),
   /** Remove images from the catalog; files stay. */
   removeImages: (imageIds: number[]) =>
-    request<{ removed: number }>("/api/catalog/images/remove", {
-      method: "POST",
-      body: JSON.stringify({ image_ids: imageIds }),
-    }),
+    inChunks(
+      imageIds,
+      (chunk) =>
+        request<{ removed: number }>("/api/catalog/images/remove", {
+          method: "POST",
+          body: JSON.stringify({ image_ids: chunk }),
+        }),
+      (a, b) => ({ removed: a.removed + b.removed }),
+    ),
   /** The files deleting these images would move (nothing changes). */
   deletePreview: (imageIds: number[], withOriginals = false) =>
     request<DeletePreview>("/api/catalog/images/delete/preview", {
@@ -221,10 +256,15 @@ export const catalogApi = {
     request<Tag[]>(`/api/catalog/tags/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
   deleteTag: (id: number) => request<Tag[]>(`/api/catalog/tags/${id}`, { method: "DELETE" }),
   tagging: (imageIds: number[], add: string[], remove: number[] = []) =>
-    request<TaggingResult>("/api/catalog/tagging", {
-      method: "POST",
-      body: JSON.stringify({ image_ids: imageIds, add, remove }),
-    }),
+    inChunks(
+      imageIds,
+      (chunk) =>
+        request<TaggingResult>("/api/catalog/tagging", {
+          method: "POST",
+          body: JSON.stringify({ image_ids: chunk, add, remove }),
+        }),
+      mergeImages,
+    ),
 };
 
 export const maintenanceApi = {
