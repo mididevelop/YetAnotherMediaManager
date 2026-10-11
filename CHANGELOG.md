@@ -6,6 +6,29 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-10-11
+
+Move catalog paths, select all filtered images, questions in YAMM's own dialog.
+
+### Added
+
+- `yamm-relocate OLD NEW`: moves the stored paths of a folder in the catalog (images,
+  upscaled originals, removed Darktable images, prompts, embeddings, upscale results,
+  collections) and keeps all YAMM data; dry run, safety backup, refuses clashes and
+  moves where no file is found at the new place.
+- Selection bar: "alle N gefilterten" selects every image matching the filter, loaded
+  or not (`/api/catalog/images/ids`), e.g. to tag them all; tags, ratings, labels,
+  fields, paste and remove are sent in chunks of 5,000, export uses the filter.
+  Deleting and upscaling stay limited to 5,000 images at a time.
+
+### Changed
+
+- Questions are asked in YAMM's own dialog instead of the browser's
+  (`confirm`/`prompt`), which browsers can suppress so that nothing happens, e.g. on
+  "Aus Darktable importieren". Enter confirms, Escape cancels.
+- "↑" back to the top sits in the bottom right corner, above the selection bar, instead
+  of covering the sticky header.
+
 ## [0.5.0] – 2026-10-11
 
 Prompts without image and unreadable sidecars explained, easier navigation in long lists.
@@ -145,7 +168,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.3.0...v0.4.0
