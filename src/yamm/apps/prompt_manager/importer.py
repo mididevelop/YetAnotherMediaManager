@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,9 @@ from yamm.apps.prompt_manager.parser import (
     load_prompt_file,
     sidecar_key,
 )
+from yamm.apps.prompt_manager.queries import UnlinkedPrompt
 from yamm.apps.thumbnail_viewer.models import TAKEN_PROMPT, TAKEN_REPLACEABLE, CatalogImage
+from yamm.shared.files import is_image
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -66,7 +69,8 @@ class PromptImportProgress:
     errors: list[str] = field(default_factory=list)
 
     def error(self, message: str) -> None:
-        """Count a failed file and keep the first messages."""
+        """Count a failed file, log it and keep the first messages."""
+        log.warning("prompt import: %s", message)
         self.failed += 1
         if len(self.errors) < MAX_ERRORS:
             self.errors.append(message)
@@ -176,6 +180,45 @@ async def store_sidecars(
 
 def _stem(filename: str) -> str:
     return Path(filename).stem.casefold()
+
+
+class UnlinkedReason(StrEnum):
+    """Why a prompt has no catalog image."""
+
+    #: an image of that name lies next to the sidecar but is not in the catalog
+    NOT_IN_CATALOG = "not_in_catalog"
+    #: no image of that name in the folder (deleted, moved or renamed)
+    NO_IMAGE = "no_image"
+    #: the folder cannot be read (not mounted, drive missing)
+    FOLDER_MISSING = "folder_missing"
+
+
+def explain_unlinked(
+    prompts: Sequence[UnlinkedPrompt],
+) -> list[tuple[UnlinkedReason, str | None]]:
+    """Return why each prompt has no image and the file name found, if any (blocking)."""
+    listings: dict[str, dict[str, str] | None] = {}
+    result: list[tuple[UnlinkedReason, str | None]] = []
+    for prompt in prompts:
+        if prompt.folder not in listings:
+            try:
+                with os.scandir(prompt.folder) as entries:
+                    listings[prompt.folder] = {
+                        _stem(e.name): e.name for e in entries if is_image(Path(e.name))
+                    }
+            except OSError:
+                listings[prompt.folder] = None
+        images = listings[prompt.folder]
+        if images is None:
+            result.append((UnlinkedReason.FOLDER_MISSING, None))
+            continue
+        name = images.get(prompt.key.casefold()) or images.get(
+            sidecar_key(Path(prompt.source_path)).casefold()
+        )
+        result.append(
+            (UnlinkedReason.NOT_IN_CATALOG, name) if name else (UnlinkedReason.NO_IMAGE, None)
+        )
+    return result
 
 
 async def link_folder(session: AsyncSession, folder: Path) -> tuple[int, int, int]:

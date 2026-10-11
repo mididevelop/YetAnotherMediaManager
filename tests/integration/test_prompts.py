@@ -133,7 +133,31 @@ async def test_folder_import_reads_and_links_prompts(client: httpx2.AsyncClient)
     assert (await client.get("/api/prompts/999999")).status_code == 404
 
     stats = (await client.get("/api/prompts/stats")).json()
-    assert stats == {"files": 3, "texts": 2, "images": 3}
+    assert stats == {"files": 3, "texts": 2, "images": 3, "unlinked": 0}
+
+
+async def test_unlinked_prompts_and_unreadable_files(client: httpx2.AsyncClient) -> None:
+    await _import(client)
+    gen: Path = client.root / "gen"  # type: ignore[attr-defined]
+    # an image next to its sidecar but not in the catalog, and a sidecar without image
+    Image.new("RGB", (20, 10), "red").save(gen / "e.jpg")
+    (gen / "e.json").write_text(json.dumps({"filename": "e.jpg", "prompt": "an owl"}))
+    (gen / "gone.json").write_text(json.dumps({"filename": "gone.png", "prompt": "a cat"}))
+    job = (await client.post("/api/catalog/import/prompts", json={})).json()
+    result = (await _wait(client, job))["result"]
+
+    assert (result["unmatched"], result["failed"]) == (2, 1)
+    assert result["errors"][0].endswith(
+        "broken.json: invalid JSON: Expecting property name "
+        "enclosed in double quotes: line 1 column 2 (char 1)"
+    )
+    assert (await client.get("/api/prompts/stats")).json()["unlinked"] == 2
+    page = (await client.get("/api/prompts/unlinked")).json()
+    assert page["total"] == 2
+    assert [(Path(i["source_path"]).name, i["reason"], i["image"]) for i in page["items"]] == [
+        ("e.json", "not_in_catalog", "e.jpg"),
+        ("gone.json", "no_image", None),
+    ]
 
 
 async def test_search_and_catalog_filters(client: httpx2.AsyncClient) -> None:

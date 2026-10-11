@@ -1,5 +1,5 @@
 import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { catalogApi, catalogsApi, MISSING_LIST_URL, upscaleApi, versionApi } from "./api";
 import { ActiveCatalog } from "./catalog";
 import { AdminMenu } from "./components/AdminMenu";
@@ -63,6 +63,18 @@ const tabClass = (active: boolean) =>
 
 export default function App() {
   const [mode, setMode] = useState<Mode>(() => loadValue<Mode>("yamm.thumbnails.mode", "catalog"));
+  // the prompt list stays mounted once opened, so coming back keeps its pages and position
+  const [promptsOpened, setPromptsOpened] = useState(mode === "prompts");
+  // the catalog shows the images of a prompt opened from the prompt list: offer the way back
+  const [backToPrompts, setBackToPrompts] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const scrollPositions = useRef<Partial<Record<Mode, number>>>({});
+
+  // every view starts at the top, only the prompt list returns to where it was left
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (content) content.scrollTop = mode === "prompts" ? (scrollPositions.current.prompts ?? 0) : 0;
+  }, [mode]);
   const [filters, setFilters] = useState<Filters>(() => load("yamm.thumbnails.filters", DEFAULT_FILTERS));
   const [promptQuery, setPromptQuery] = useState<PromptQuery>(() =>
     load("yamm.thumbnails.prompts", DEFAULT_PROMPT_QUERY),
@@ -226,6 +238,8 @@ export default function App() {
   }
 
   function changeMode(next: Mode) {
+    if (next !== mode) scrollPositions.current[mode] = contentRef.current?.scrollTop ?? 0;
+    if (next === "prompts") setPromptsOpened(true);
     setMode(next);
     setMenuOpen(false);
     save("yamm.thumbnails.mode", next);
@@ -271,7 +285,8 @@ export default function App() {
    * (only the sort order stays), rejected and missing images included, so exactly the
    * counted images appear.
    */
-  function showPromptImages(hash: string, label: string) {
+  function showPromptImages(hash: string, label: string, fromPrompts = false) {
+    setBackToPrompts(fromPrompts);
     updateFilters({
       ...DEFAULT_FILTERS,
       order: filters.order,
@@ -341,7 +356,7 @@ export default function App() {
 
   return (
     <ActiveCatalog.Provider value={catalogs?.active ?? null}>
-      <SidebarLayout sidebar={sidebar} open={menuOpen} onClose={closeMenu}>
+      <SidebarLayout sidebar={sidebar} open={menuOpen} onClose={closeMenu} contentRef={contentRef}>
         <header className="z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-3 py-3 backdrop-blur sm:px-6 sm:py-4 md:sticky md:top-0">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <SidebarToggle open={menuOpen} onToggle={() => setMenuOpen(!menuOpen)} />
@@ -494,6 +509,18 @@ export default function App() {
         </header>
 
         <main className="px-3 py-4 sm:px-6 sm:py-5">
+          {mode === "catalog" && backToPrompts && filters.promptHash && (
+            <button
+              type="button"
+              onClick={() => {
+                setBackToPrompts(false);
+                changeMode("prompts");
+              }}
+              className="mb-3 rounded-md border border-sky-800 px-3 py-1.5 text-sm text-sky-200 hover:bg-sky-900/50"
+            >
+              ← Zurück zu den Prompts
+            </button>
+          )}
           {mode === "catalog" ? (
             <CatalogView
               filters={filters}
@@ -517,15 +544,18 @@ export default function App() {
               onSimilar={showSimilarFile}
               onCatalogChanged={onMaintenanceChanged}
             />
-          ) : mode === "prompts" ? (
-            <PromptView
-              query={promptQuery}
-              onQuery={updatePromptQuery}
-              reloadKey={promptKey}
-              onShowImages={showPromptImages}
-            />
-          ) : (
+          ) : mode === "prompts" ? null : (
             <FolderView folder={folder} tileSize={tileSize} onImported={onImported} />
+          )}
+          {promptsOpened && (
+            <div hidden={mode !== "prompts"}>
+              <PromptView
+                query={promptQuery}
+                onQuery={updatePromptQuery}
+                reloadKey={promptKey}
+                onShowImages={(hash, label) => showPromptImages(hash, label, true)}
+              />
+            </div>
           )}
         </main>
       </SidebarLayout>

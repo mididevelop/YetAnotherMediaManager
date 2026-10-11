@@ -226,12 +226,42 @@ async def prompts_of_images(session: AsyncSession, image_ids: Sequence[int]) -> 
     return result
 
 
-async def prompt_stats(session: AsyncSession) -> tuple[int, int, int]:
-    """Return (sidecar files, distinct texts, images with a prompt)."""
+def _unlinked() -> ColumnElement[bool]:
+    return ~select(PromptImage.image_id).where(PromptImage.prompt_id == Prompt.id).exists()
+
+
+async def prompt_stats(session: AsyncSession) -> tuple[int, int, int, int]:
+    """Return (sidecar files, distinct texts, images with a prompt, prompts without image)."""
     files, texts = (
         await session.execute(
             select(func.count(Prompt.id), func.count(func.distinct(Prompt.effective_hash)))
         )
     ).one()
     images = await session.scalar(select(func.count()).select_from(PromptImage)) or 0
-    return files, texts, images
+    unlinked = await session.scalar(select(func.count(Prompt.id)).where(_unlinked())) or 0
+    return files, texts, images, unlinked
+
+
+@dataclass(frozen=True, slots=True)
+class UnlinkedPrompt:
+    """A sidecar no catalog image is linked to."""
+
+    id: int
+    source_path: str
+    folder: str
+    key: str
+
+
+async def unlinked_prompts(
+    session: AsyncSession, *, limit: int, offset: int
+) -> tuple[int, list[UnlinkedPrompt]]:
+    """Return the number of prompts without image and one page of them (by path)."""
+    total = await session.scalar(select(func.count(Prompt.id)).where(_unlinked())) or 0
+    rows = await session.execute(
+        select(Prompt.id, Prompt.source_path, Prompt.folder, Prompt.key)
+        .where(_unlinked())
+        .order_by(Prompt.source_path)
+        .limit(limit)
+        .offset(offset)
+    )
+    return total, [UnlinkedPrompt(*row) for row in rows]

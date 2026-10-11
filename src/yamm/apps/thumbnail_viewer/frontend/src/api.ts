@@ -17,6 +17,7 @@ import type {
   PromptPage,
   PromptQuery,
   PromptStats,
+  UnlinkedPage,
   SimilarPage,
   BackupDirs,
   BackupOptions,
@@ -245,6 +246,8 @@ export const promptApi = {
   },
   get: (id: number) => request<PromptDetail>(`/api/prompts/${id}`),
   stats: () => request<PromptStats>("/api/prompts/stats"),
+  unlinked: (offset: number, limit: number) =>
+    request<UnlinkedPage>(`/api/prompts/unlinked?offset=${offset}&limit=${limit}`),
   favorite: (hash: string, favorite: boolean) =>
     request<{ effective_hash: string; favorite: boolean }>(`/api/prompts/favorites/${hash}`, {
       method: favorite ? "PUT" : "DELETE",

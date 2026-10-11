@@ -22,6 +22,7 @@ import { describeCopied } from "./CopyPasteControls";
 import { ImageInfoPanel } from "./ImageInfoPanel";
 import { MetadataDialog } from "./MetadataDialog";
 import { SelectionBar } from "./SelectionBar";
+import { LoadMore } from "./LoadMore";
 import { SimilarBanner } from "./SimilarBanner";
 
 const PAGE_SIZE = 120;
@@ -445,17 +446,14 @@ export function CatalogView({
           </li>
         ))}
       </ul>
-      {total !== null && images.length < total && (
-        <div className="flex justify-center py-6">
-          <button
-            type="button"
-            onClick={() => void load(images.length)}
-            disabled={loading}
-            className="rounded-lg border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-800 disabled:opacity-50"
-          >
-            {loading ? "lädt …" : `Weitere ${Math.min(PAGE_SIZE, total - images.length)} laden`}
-          </button>
-        </div>
+      {total !== null && (
+        <LoadMore
+          remaining={total - images.length}
+          pageSize={PAGE_SIZE}
+          loading={loading}
+          paused={error !== null}
+          onLoad={() => void load(images.length)}
+        />
       )}
       {selected.size > 0 && (
         <SelectionBar

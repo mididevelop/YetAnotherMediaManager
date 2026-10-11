@@ -71,3 +71,25 @@ class PromptStatsOut(BaseModel):
     files: int
     texts: int
     images: int
+    #: sidecars no catalog image is linked to
+    unlinked: int = 0
+
+
+class UnlinkedPromptOut(BaseModel):
+    """A sidecar without catalog image and why."""
+
+    id: int
+    source_path: str
+    key: str
+    #: ``not_in_catalog``, ``no_image`` or ``folder_missing``
+    reason: str
+    #: the image file found next to it (``not_in_catalog``)
+    image: str | None = None
+
+
+class UnlinkedPageOut(BaseModel):
+    """One page of prompts without image."""
+
+    total: int
+    offset: int
+    items: list[UnlinkedPromptOut]

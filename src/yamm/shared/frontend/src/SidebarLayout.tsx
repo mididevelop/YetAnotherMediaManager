@@ -1,4 +1,7 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+
+/** Scrolled this far, the content shows a button back to the top. */
+const TOP_BUTTON_FROM = 800;
 
 interface Props {
   sidebar: ReactNode;
@@ -7,13 +10,20 @@ interface Props {
   open?: boolean;
   /** Close the drawer (backdrop click, Escape). */
   onClose?: () => void;
+  /** The scrolling content element (e.g. to keep a view's scroll position). */
+  contentRef?: RefObject<HTMLDivElement | null>;
 }
 
 /**
  * Full-height two-column layout: fixed-width sidebar on the left, scrolling content.
  * Below the `lg` breakpoint the sidebar is a drawer, opened with a `SidebarToggle`.
+ * Scrolled down far, a button leads back to the top of the content.
  */
-export function SidebarLayout({ sidebar, children, open = false, onClose }: Props) {
+export function SidebarLayout({ sidebar, children, open = false, onClose, contentRef }: Props) {
+  const ownRef = useRef<HTMLDivElement>(null);
+  const content = contentRef ?? ownRef;
+  const [scrolled, setScrolled] = useState(false);
+
   useEffect(() => {
     if (!open || !onClose) return;
     const close = onClose;
@@ -32,7 +42,23 @@ export function SidebarLayout({ sidebar, children, open = false, onClose }: Prop
       >
         {sidebar}
       </aside>
-      <div className="min-w-0 flex-1 overflow-y-auto">{children}</div>
+      <div
+        ref={content}
+        className="min-w-0 flex-1 overflow-y-auto"
+        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > TOP_BUTTON_FROM)}
+      >
+        {children}
+      </div>
+      {scrolled && (
+        <button
+          type="button"
+          onClick={() => content.current?.scrollTo({ top: 0, behavior: "smooth" })}
+          className="fixed right-4 top-3 z-30 rounded-full border border-neutral-600 bg-neutral-900/90 px-3 py-1.5 text-sm text-neutral-200 shadow-lg backdrop-blur hover:bg-neutral-800"
+          title="Zum Anfang der Liste"
+        >
+          ↑ Nach oben
+        </button>
+      )}
     </div>
   );
 }

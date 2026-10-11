@@ -412,6 +412,24 @@ export interface PromptStats {
   files: number;
   texts: number;
   images: number;
+  /** sidecars no catalog image is linked to */
+  unlinked: number;
+}
+
+/** A sidecar without catalog image and why. */
+export interface UnlinkedPrompt {
+  id: number;
+  source_path: string;
+  key: string;
+  reason: "not_in_catalog" | "no_image" | "folder_missing";
+  /** the image file found next to it (`not_in_catalog`) */
+  image: string | null;
+}
+
+export interface UnlinkedPage {
+  total: number;
+  offset: number;
+  items: UnlinkedPrompt[];
 }
 
 export type PromptOrder = "newest" | "images";

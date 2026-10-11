@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { catalogThumbnailUrl, promptApi } from "../api";
 import type { PromptGroup, PromptOrder, PromptQuery } from "../types";
+import { LoadMore } from "./LoadMore";
 import { CopyButton, FavoriteButton, ParamChips } from "./PromptParts";
 
 const PAGE_SIZE = 50;
@@ -157,17 +158,14 @@ export function PromptView({ query, onQuery, reloadKey, onShowImages }: Props) {
         ))}
       </ul>
 
-      {total !== null && items.length < total && (
-        <div className="flex justify-center">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void load(items.length)}
-            className="rounded-lg border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-800 disabled:opacity-50"
-          >
-            {loading ? "lädt …" : `Weitere ${Math.min(PAGE_SIZE, total - items.length)} laden`}
-          </button>
-        </div>
+      {total !== null && (
+        <LoadMore
+          remaining={total - items.length}
+          pageSize={PAGE_SIZE}
+          loading={loading}
+          paused={error !== null}
+          onLoad={() => void load(items.length)}
+        />
       )}
     </div>
   );

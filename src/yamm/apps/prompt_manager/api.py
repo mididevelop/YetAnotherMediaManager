@@ -4,12 +4,14 @@ Importing sidecars is long-running and therefore a job of the hosting app; this 
 only reads prompts and marks favorites.
 """
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.prompt_manager.importer import explain_unlinked
 from yamm.apps.prompt_manager.models import Prompt
 from yamm.apps.prompt_manager.queries import (
     PromptGroup,
@@ -18,6 +20,7 @@ from yamm.apps.prompt_manager.queries import (
     prompt_stats,
     search_prompts,
     set_favorite,
+    unlinked_prompts,
 )
 from yamm.apps.prompt_manager.schemas import (
     FavoriteOut,
@@ -25,6 +28,8 @@ from yamm.apps.prompt_manager.schemas import (
     PromptOut,
     PromptPageOut,
     PromptStatsOut,
+    UnlinkedPageOut,
+    UnlinkedPromptOut,
 )
 
 SessionFactory = Callable[[], AsyncIterator[AsyncSession]]
@@ -92,8 +97,28 @@ def create_router(get_session: SessionFactory) -> APIRouter:
     @router.get("/stats")
     async def stats(session: session_dep) -> PromptStatsOut:
         """Return the number of sidecars, distinct texts and images with a prompt."""
-        files, texts, images = await prompt_stats(session)
-        return PromptStatsOut(files=files, texts=texts, images=images)
+        files, texts, images, unlinked = await prompt_stats(session)
+        return PromptStatsOut(files=files, texts=texts, images=images, unlinked=unlinked)
+
+    @router.get("/unlinked")
+    async def unlinked(
+        session: session_dep,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> UnlinkedPageOut:
+        """List the sidecars without catalog image and why (image missing or not imported)."""
+        total, prompts = await unlinked_prompts(session, limit=limit, offset=offset)
+        reasons = await asyncio.to_thread(explain_unlinked, prompts)
+        return UnlinkedPageOut(
+            total=total,
+            offset=offset,
+            items=[
+                UnlinkedPromptOut(
+                    id=p.id, source_path=p.source_path, key=p.key, reason=reason, image=image
+                )
+                for p, (reason, image) in zip(prompts, reasons, strict=True)
+            ],
+        )
 
     @router.get("/{prompt_id}")
     async def get_prompt(prompt_id: int, session: session_dep) -> PromptOut:

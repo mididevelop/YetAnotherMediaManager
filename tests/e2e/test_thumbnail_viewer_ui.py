@@ -446,9 +446,16 @@ def test_selection_bar_rows_and_export_menu_fit(app: Page) -> None:
 
 def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root: Path) -> None:
     text = "a sunny beach with palm trees"
-    sidecars = [media_root / "a" / "beach1.json", media_root / "a" / "beach2.info.json"]
+    sidecars = [
+        media_root / "a" / "beach1.json",
+        media_root / "a" / "beach2.info.json",
+        media_root / "a" / "lost.json",
+        media_root / "a" / "broken.json",
+    ]
     sidecars[0].write_text(f'{{"filename": "beach1.png", "prompt": "{text}", "seed": "42"}}')
     sidecars[1].write_text(f'{{"meta": {{"id": "beach2"}}, "info": {{"prompt": "{text}"}}}}')
+    sidecars[2].write_text('{"filename": "lost.png", "prompt": "a lost owl"}')
+    sidecars[3].write_text("{not json")
     try:
         # a filter that excludes the beach images must not hide them below
         _tag_checkbox(app, "Places").check()
@@ -457,6 +464,17 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
         app.get_by_role("tab", name="Prompts").click()
         app.get_by_role("button", name="⟳ Prompts einlesen").click()
         expect(app.get_by_text("2 Bilder verknüpft")).to_be_visible()
+
+        # which sidecars have no image and which cannot be read, and why
+        app.get_by_role("button", name="1 nicht lesbar").click()
+        expect(app.get_by_text("broken.json", exact=False)).to_be_visible()
+        expect(app.get_by_text(re.compile(r"^invalid JSON"))).to_be_visible()
+        app.get_by_role("button", name="1 ohne Bild").click()
+        dialog = app.get_by_role("dialog", name="Prompts ohne Bild")
+        expect(dialog).to_contain_text("lost.json")
+        expect(dialog).to_contain_text("Kein Bild „lost.*“ im Ordner")
+        app.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
 
         app.get_by_label("Prompts durchsuchen").fill("palms")
         expect(app.get_by_text("1 Prompts")).to_be_visible()
@@ -469,6 +487,13 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
         expect(chip).to_be_visible()
         expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
         expect(_tag_checkbox(app, "Places")).not_to_be_checked()
+
+        # back to the prompt list as it was left, then again to the images
+        app.get_by_role("button", name="← Zurück zu den Prompts").click()
+        expect(app.get_by_label("Prompts durchsuchen")).to_have_value("palms")
+        expect(app.get_by_text("1 Prompts")).to_be_visible()
+        app.get_by_role("button", name="2 Bilder zeigen").click()
+        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
 
         app.get_by_role("img", name="beach1.png").click()
         panel = app.get_by_role("region", name="Prompt")
