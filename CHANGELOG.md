@@ -6,6 +6,26 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] – 2026-10-11
+
+Prompts without image and unreadable sidecars explained, easier navigation in long lists.
+
+### Added
+
+- Prompts: "JSON-Dateien ohne Bild" (and "… ohne Bild" after an import) lists those
+  sidecars with the reason: no image of that name in the folder, image there but not in
+  the catalog, or folder not reachable (`/api/prompts/unlinked`).
+- Prompts: "… nicht lesbar" unfolds the files with the reason (e.g. invalid JSON); every
+  unreadable sidecar is also logged.
+- "← Zurück zu den Prompts" after showing the images of a prompt; the prompt list keeps
+  its loaded pages and scroll position.
+- "↑ Nach oben" once a view is scrolled down.
+
+### Changed
+
+- Catalog, prompt list and the new list load the next page automatically when scrolled
+  to the end (the button stays).
+
 ## [0.4.1] – 2026-10-10
 
 Darktable import: visible progress and a check of the two databases.
@@ -125,7 +145,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.2.0...v0.3.0
