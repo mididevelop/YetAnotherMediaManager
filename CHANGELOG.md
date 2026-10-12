@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] – 2026-10-12
+
+Series detection: optional AI time window, minimum number of images.
+
 ### Changed
 
 - "▤ Serien erkennen": the AI time window can be switched off (series of one prompt or
@@ -189,7 +193,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.4.1...v0.5.0
