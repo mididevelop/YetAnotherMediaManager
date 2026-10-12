@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.7.4] – 2026-10-12
+
+Duplicate analysis from cached thumbnails.
+
 ### Changed
 
 - The analysis for duplicates and similar images reads the catalog images' cached
@@ -229,7 +233,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.0...v0.7.1
