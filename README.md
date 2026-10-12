@@ -219,7 +219,9 @@ docker compose logs -f yamm
   `docker compose --profile app pull yamm` instead of building.
 * The image (`docker/yamm/Dockerfile`) builds the frontend, installs the `ml` extra (CPU
   torch for duplicate scans) and `pg_dump` 18; at start it runs `yamm-initdb`, then
-  `yamm-thumbnails`.
+  `yamm-thumbnails`. imagededup's C++ extension is compiled for any x86-64 CPU with
+  SSE4.2 (`docker/yamm/portable-cc` replaces its `-march=native`), so an image built on
+  one computer (or by GitHub) runs on every other.
 * It reads the same `config/yamm.json` or `config/yamm.conf` (mounted read-only); only the values that differ
   are set in `docker-compose.yml` as environment variables `YAMM__<Section>__<Key>`
   (database host `postgres`, listen on `0.0.0.0`, backups with the local `pg_dump`,

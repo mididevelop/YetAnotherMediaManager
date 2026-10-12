@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Container image: imagededup's C++ extension was compiled with `-march=native` for the
+  build machine's CPU (a GitHub runner), so the published image stopped with "Illegal
+  instruction" on other computers as soon as the analysis or a duplicate scan started.
+  It is now built for any x86-64 CPU with SSE4.2 (`docker/yamm/portable-cc`).
+
 ## [0.7.4] – 2026-10-12
 
 Duplicate analysis from cached thumbnails.

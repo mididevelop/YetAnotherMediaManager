@@ -17,14 +17,23 @@ FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS python
 RUN apt-get update \
     && apt-get install -y --no-install-recommends g++ \
     && rm -rf /var/lib/apt/lists/*
+# imagededup builds with -march=native; the wrapper makes the extension run on any x86-64
+# CPU, not only on the build machine's (see docker/yamm/portable-cc)
+COPY docker/yamm/portable-cc /usr/local/bin/portable-gcc
+RUN ln -s portable-gcc /usr/local/bin/portable-g++
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    UV_PROJECT_ENVIRONMENT=/opt/venv
-# dependencies first (cached while only the code changes); ml: CPU torch for duplicate scans
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    CC=/usr/local/bin/portable-gcc \
+    CXX=/usr/local/bin/portable-g++
+# dependencies first (cached while only the code changes); ml: CPU torch for duplicate scans;
+# imagededup is always built anew: a cached wheel may come from a build with other flags
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-default-groups --extra ml --no-install-project
+    uv cache clean imagededup \
+    && uv sync --frozen --no-default-groups --extra ml --no-install-project \
+        --reinstall-package imagededup
 COPY src ./src
 # the build context has no .git, so hatch-vcs gets the version from the build argument;
 # --reinstall-package: the uv cache would otherwise keep the version of an earlier build

@@ -1,0 +1,19 @@
+#!/bin/bash
+# Compiler wrapper for the image build (installed as portable-gcc and portable-g++).
+#
+# imagededup compiles its C++ extension with -march=native: built on a GitHub runner, the
+# image then holds code for that CPU (e.g. AVX-512) and other computers stop with
+# "Illegal instruction". Here the extension is built for any x86-64 CPU with SSE4.2.
+case "$(basename "$0")" in
+    *++) real=g++ ;;
+    *) real=gcc ;;
+esac
+args=()
+for arg in "$@"; do
+    case "$arg" in
+        -march=native) args+=(-march=x86-64-v2) ;;
+        -mtune=native) args+=(-mtune=generic) ;;
+        *) args+=("$arg") ;;
+    esac
+done
+exec "$real" "${args[@]}"
