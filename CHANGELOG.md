@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.7.3] – 2026-10-12
+
+Check image files before an import.
+
 ### Added
 
 - `yamm-image-check FOLDER...`: reads image files completely (header, EXIF, picture)
@@ -217,7 +221,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.6.0...v0.7.0
