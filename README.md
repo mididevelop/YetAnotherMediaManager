@@ -544,6 +544,21 @@ and creates the tile thumbnails in advance, so browsing never waits for Pillow:
 * `<ThumbnailViewer> PregenSizes 256` (several sizes allowed) and `MaintenanceWorkers`
   (default: half the CPUs) configure it.
 
+**Checking image files** before an import (no database needed, files are only read):
+
+```bash
+uv run yamm-image-check FOLDER... [-n] [-w 2] [--max-megapixels 100] [-l] [-v]
+docker compose run --rm --no-deps yamm yamm-image-check /daten/neu      # in the container
+```
+
+Every file is read like the import and the thumbnails read it (header, EXIF, the whole
+picture) and reported as `FEHLER` (empty, unreadable, truncated, too big for Pillow) or
+`WARNUNG` (EXIF damaged, very large, extension does not match the format). Each file is
+decoded in a worker process: a file that crashes the decoder or exhausts the memory is
+reported as `Absturz` instead of ending the check. `-n` skips sub-folders, `-l` prints
+only the paths of broken files (e.g. to move them away), `-v` lists good files too; the
+exit code is 1 when a file is broken.
+
 ### Thumbnail cache
 
 `<CacheDir>/thumbnails/` holds one folder per catalog, the files named by image id and

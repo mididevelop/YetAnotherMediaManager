@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `yamm-image-check FOLDER...`: reads image files completely (header, EXIF, picture)
+  and reports empty, unreadable, truncated, oversized or mislabelled files before an
+  import; a file that crashes the decoder is found as well (worker processes).
+
 ## [0.7.2] – 2026-10-12
 
 Tornado/AIMG+ export sets: prompts linked, PNG/WebP variants kept out of the catalog.
