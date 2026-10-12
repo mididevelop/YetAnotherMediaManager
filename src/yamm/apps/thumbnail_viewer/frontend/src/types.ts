@@ -103,10 +103,14 @@ export interface SeriesDetectOptions {
   cameraGap: number;
   /** most seconds between two generated images */
   aiGap: number;
+  /** limit AI series by `aiGap` (off: any time apart) */
+  checkAiGap: boolean;
   /** split where the picture changes (stored analyses) */
   checkLook: boolean;
   /** most cosine distance between neighbours */
   maxDistance: number;
+  /** fewest images of a proposed series (at least 2) */
+  minImages: number;
 }
 
 /** Catalog images similar to `source`, nearest first. */

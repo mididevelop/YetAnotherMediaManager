@@ -57,11 +57,14 @@ class DetectOptions:
 
     #: most seconds between two shots of a burst
     camera_gap: float = 2.0
-    #: most seconds between two generated images of a batch or variation
-    ai_gap: float = 300.0
+    #: most seconds between two generated images of a batch or variation (also between
+    #: images without camera and prompt); ``None``: no time limit
+    ai_gap: float | None = 300.0
     #: most cosine distance between neighbours (stored embeddings); ``None``: not checked,
     #: which also leaves out images that have neither a camera nor a prompt
     max_distance: float | None = 0.1
+    #: fewest images of a proposed series
+    min_images: int = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,11 +128,14 @@ class Detection:
 # --- detection (pure) --------------------------------------------------------------------
 
 
-def _runs[T](items: Sequence[T], time: Callable[[T], datetime], gap: float) -> list[list[T]]:
-    """Split time-ordered ``items`` where two neighbours are more than ``gap`` s apart."""
+def _runs[T](items: Sequence[T], time: Callable[[T], datetime], gap: float | None) -> list[list[T]]:
+    """Split time-ordered ``items`` where two neighbours are more than ``gap`` s apart.
+
+    Without ``gap`` all ``items`` are one run.
+    """
     runs: list[list[T]] = []
     for item in items:
-        if runs and (time(item) - time(runs[-1][-1])).total_seconds() <= gap:
+        if runs and (gap is None or (time(item) - time(runs[-1][-1])).total_seconds() <= gap):
             runs[-1].append(item)
         else:
             runs.append([item])
@@ -223,13 +229,13 @@ def propose_ai(images: Sequence[Candidate], options: DetectOptions) -> list[Prop
     batches = _grouped(dated, lambda i: (i.folder, i.model, i.prompt_hash, i.width, i.height))
     for group in batches.values():
         for run in _runs(sorted(group, key=_ai_order), lambda i: i.time, options.ai_gap):
-            if len(run) > 1:
+            if len(run) >= options.min_images:
                 proposals.append(_proposal(SERIES_AI_BATCH, run))
                 taken.update(i.id for i in run)
     rest = [i for i in dated if i.id not in taken and i.seed is not None]
     for group in _grouped(rest, lambda i: (i.folder, i.model, i.seed)).values():
         for run in _runs(sorted(group, key=_ai_order), lambda i: i.time, options.ai_gap):
-            if len(run) > 1:
+            if len(run) >= options.min_images:
                 proposals.append(_proposal(SERIES_AI_VARIATION, run))
     return proposals
 
@@ -237,8 +243,8 @@ def propose_ai(images: Sequence[Candidate], options: DetectOptions) -> list[Prop
 def time_runs(images: Sequence[Candidate], options: DetectOptions) -> list[list[Candidate]]:
     """Group the images without prompt by folder (and camera) and split them by time.
 
-    Returns the runs of at least two images; those without camera only when the look
-    is checked (``max_distance``).
+    Returns the runs of at least ``min_images`` images; those without camera only when
+    the look is checked (``max_distance``).
     """
     plain = [i for i in images if not i.has_prompt and i.taken_at is not None]
     runs: list[list[Candidate]] = []
@@ -247,7 +253,11 @@ def time_runs(images: Sequence[Candidate], options: DetectOptions) -> list[list[
             continue
         gap = options.camera_gap if camera else options.ai_gap
         ordered = sorted(group, key=lambda i: (i.taken_at, i.filename))
-        runs += [run for run in _runs(ordered, lambda i: i.taken_at, gap) if len(run) > 1]
+        runs += [
+            run
+            for run in _runs(ordered, lambda i: i.taken_at, gap)
+            if len(run) >= options.min_images
+        ]
     return runs
 
 
@@ -264,7 +274,7 @@ def propose_by_time(
         if options.max_distance is not None:
             parts = _split_by_look(run, embeddings, options.max_distance, required=not camera)
         kind = SERIES_CAMERA if camera else SERIES_SIMILAR
-        proposals += [_proposal(kind, part) for part in parts if len(part) > 1]
+        proposals += [_proposal(kind, part) for part in parts if len(part) >= options.min_images]
     return proposals
 
 

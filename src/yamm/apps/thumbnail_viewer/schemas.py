@@ -658,9 +658,13 @@ class SeriesDetectRequest(BaseModel):
     camera_gap: float = Field(2.0, gt=0, le=3600)
     #: most seconds between two generated images of a batch or variation
     ai_gap: float = Field(300.0, gt=0, le=86_400)
+    #: limit AI series by ``ai_gap``; off: any time apart
+    check_ai_gap: bool = True
     #: split bursts where the picture changes (stored embeddings, cosine distance)
     check_look: bool = True
     max_distance: float = Field(0.1, gt=0, le=1)
+    #: fewest images of a proposed series
+    min_images: int = Field(3, ge=2, le=10_000)
 
 
 class SeriesProposalIn(BaseModel):

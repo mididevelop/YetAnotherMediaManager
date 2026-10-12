@@ -57,10 +57,14 @@ def test_bursts_split_by_time_camera_and_folder() -> None:
         _shot(7, 31),
         _shot(8, 31, folder="/other"),
     ]
-    options = DetectOptions(max_distance=None)
+    options = DetectOptions(max_distance=None, min_images=2)
     proposals = propose_by_time(time_runs(images, options), {}, options)
     assert [(p.kind, p.image_ids) for p in proposals] == [("camera", [1, 2, 3]), ("camera", [6, 7])]
     assert proposals[0].name == "D7500 · 11.10.2026 14:00:00"
+    # by default a series needs three images
+    options = DetectOptions(max_distance=None)
+    proposals = propose_by_time(time_runs(images, options), {}, options)
+    assert [p.image_ids for p in proposals] == [[1, 2, 3]]
 
 
 def test_cover_is_the_best_rated_image_not_rejected() -> None:
@@ -74,7 +78,7 @@ def test_look_splits_a_burst_and_is_required_without_camera() -> None:
     near, far = [1.0, 0.0], [0.0, 1.0]
     images = [_shot(1, 0), _shot(2, 1), _shot(3, 2), _shot(4, 3)]
     embeddings = {"/pics/img1.jpg": near, "/pics/img2.jpg": near, "/pics/img3.jpg": far}
-    options = DetectOptions(max_distance=0.1)
+    options = DetectOptions(max_distance=0.1, min_images=2)
     proposals = propose_by_time(time_runs(images, options), embeddings, options)
     # img4 has no embedding: it stays with its neighbour in a burst
     assert [p.image_ids for p in proposals] == [[1, 2], [3, 4]]
@@ -95,13 +99,26 @@ def test_ai_batches_first_then_variations() -> None:
         _ai(6, 32, seed=99, prompt="r"),
         _ai(7, 33, seed=99, prompt="s", model="flux"),  # other model
     ]
-    proposals = propose_ai(images, DetectOptions())
+    proposals = propose_ai(images, DetectOptions(min_images=2))
     assert [(p.kind, p.image_ids) for p in proposals] == [
         ("ai_batch", [1, 2, 3]),
         ("ai_variation", [5, 6]),
     ]
     assert proposals[0].name == "Batch · 11.10.2026 14:00 · Seed 10–12"
     assert proposals[1].name == "Variation · Seed 99 · 11.10.2026 14:31"
+    assert [p.image_ids for p in propose_ai(images, DetectOptions())] == [[1, 2, 3]]
+
+
+def test_ai_time_window_can_be_switched_off() -> None:
+    images = [
+        _ai(1, 0, seed=10),
+        _ai(2, 60, seed=11),
+        _ai(3, 24 * 60, seed=12),  # a day later
+        _ai(4, 0, seed=13, prompt="q"),
+    ]
+    assert propose_ai(images, DetectOptions()) == []
+    (proposal,) = propose_ai(images, DetectOptions(ai_gap=None))
+    assert (proposal.kind, proposal.image_ids) == ("ai_batch", [1, 2, 3])
 
 
 def test_ai_images_are_not_taken_as_bursts() -> None:

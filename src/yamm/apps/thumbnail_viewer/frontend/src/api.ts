@@ -298,8 +298,10 @@ export const seriesApi = {
         filter: { ...filterBody(filters), stack: false, series_id: null },
         camera_gap: options.cameraGap,
         ai_gap: options.aiGap,
+        check_ai_gap: options.checkAiGap,
         check_look: options.checkLook,
         max_distance: options.maxDistance,
+        min_images: options.minImages,
       }),
     }),
   apply: (proposals: SeriesProposal[]) =>

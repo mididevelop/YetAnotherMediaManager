@@ -216,6 +216,12 @@ async def test_detect_and_apply_api(client: httpx2.AsyncClient, ids: dict[int, i
     ).json()
     assert (found["images"], found["total"]) == (3, 1)
     assert found["proposals"][0]["image_ids"] == [ids[1], ids[2], ids[3]]
+    body = {"check_look": False, "check_ai_gap": False, "min_images": 4, "filter": {}}
+    none = (await client.post("/api/catalog/series/detect", json=body)).json()
+    assert none["total"] == 0
+    body["min_images"] = 1
+    too_small = await client.post("/api/catalog/series/detect", json=body)
+    assert too_small.status_code == 422
     applied = await client.post("/api/catalog/series/apply", json=found)
     assert applied.json() == {"count": 1}
     left = await client.post("/api/catalog/series/leave", json={"image_ids": [ids[1], ids[3]]})

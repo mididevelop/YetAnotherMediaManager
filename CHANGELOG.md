@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- "▤ Serien erkennen": the AI time window can be switched off (series of one prompt or
+  seed however far apart), and proposed series need a settable number of images
+  ("ab N Bildern", default 3, at least 2; before: always 2).
+
 ## [0.7.0] – 2026-10-11
 
 Series of nearly equal images: burst shots and AI batches as stacks.

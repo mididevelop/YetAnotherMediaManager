@@ -68,8 +68,9 @@ async def detect(body: SeriesDetectRequest, session: SessionDep) -> SeriesDetect
     """Propose series among the filtered images that are in no series (changes nothing)."""
     options = DetectOptions(
         camera_gap=body.camera_gap,
-        ai_gap=body.ai_gap,
+        ai_gap=body.ai_gap if body.check_ai_gap else None,
         max_distance=body.max_distance if body.check_look else None,
+        min_images=body.min_images,
     )
     found = await detect_series(session, to_filter(body.filter), options)
     return SeriesDetectionOut(

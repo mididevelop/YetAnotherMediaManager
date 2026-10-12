@@ -633,6 +633,10 @@ belongs to at most one series; a series left with one image is dissolved.
     (prompt creation time); ordered by time, then seed;
   * *KI-Variation:* same seed and model with a changed prompt, same time limit;
   * *Ähnliche Bilder:* no camera and no prompt: same folder, close in time and in look.
+  The checkbox before "KI: höchstens … min Abstand" switches the time limit of AI
+  series (and similar images) off: then all images of a prompt or seed form one series,
+  however far apart they were generated. "ab N Bildern" (default 3, at least 2) leaves out
+  shorter series.
   "Bildinhalt vergleichen" (default ≥ 90 % similarity) uses the stored embeddings of
   the automatic analysis to split a burst where the picture changes. The best rated
   image that is not rejected becomes the cover.

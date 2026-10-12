@@ -6,7 +6,16 @@ import { loadValue, save } from "../storage";
 import type { Filters, SeriesDetection, SeriesDetectOptions } from "../types";
 
 const OPTIONS_KEY = "yamm.thumbnails.seriesDetect";
-const DEFAULT_OPTIONS: SeriesDetectOptions = { cameraGap: 2, aiGap: 300, checkLook: true, maxDistance: 0.1 };
+const DEFAULT_OPTIONS: SeriesDetectOptions = {
+  cameraGap: 2,
+  aiGap: 300,
+  checkAiGap: true,
+  checkLook: true,
+  maxDistance: 0.1,
+  minImages: 3,
+};
+/** fewest images a detected series may have */
+const MIN_IMAGES = 2;
 /** thumbnails shown per proposal */
 const PREVIEW = 8;
 
@@ -126,19 +135,41 @@ export function SeriesDetectDialog({ filters, onClose, onApplied }: Props) {
             />
             s Abstand
           </label>
-          <label className="flex items-center gap-1.5">
+          <label className="flex items-center gap-1.5" title="Aus: KI-Bilder bilden eine Serie, egal wie weit sie zeitlich auseinanderliegen">
+            <input
+              type="checkbox"
+              checked={options.checkAiGap}
+              onChange={(e) => change({ checkAiGap: e.target.checked })}
+              className="accent-sky-500"
+              aria-label="KI-Zeitfenster"
+            />
             KI: höchstens
             <input
               type="number"
               min={0.1}
               max={1440}
               step={1}
+              disabled={!options.checkAiGap}
               value={options.aiGap / 60}
               onChange={(e) => change({ aiGap: (Number(e.target.value) || DEFAULT_OPTIONS.aiGap / 60) * 60 })}
-              className={inputClass}
+              className={`${inputClass} disabled:opacity-50`}
               aria-label="Minuten zwischen zwei generierten Bildern"
             />
             min Abstand
+          </label>
+          <label className="flex items-center gap-1.5">
+            ab
+            <input
+              type="number"
+              min={MIN_IMAGES}
+              max={10000}
+              step={1}
+              value={options.minImages}
+              onChange={(e) => change({ minImages: Math.max(MIN_IMAGES, Math.round(Number(e.target.value)) || MIN_IMAGES) })}
+              className={inputClass}
+              aria-label="Mindestanzahl Bilder einer Serie"
+            />
+            Bildern
           </label>
           <label className="flex items-center gap-1.5" title="Gespeicherte Bildanalysen (Duplikate) trennen eine Serie, wo sich das Motiv ändert; Bilder ohne Kamera und Prompt brauchen sie">
             <input
