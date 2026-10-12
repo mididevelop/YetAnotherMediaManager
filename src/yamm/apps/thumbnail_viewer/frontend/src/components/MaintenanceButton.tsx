@@ -38,7 +38,12 @@ export function MaintenanceButton({ refreshKey, onChanged, onStatus }: Props) {
         // already by a thumbnail request): counts, filters and tiles need a reload
         const changed =
           next &&
-          (next.newly_missing || next.found_again || next.damage_changed || next.thumbnail_errors || next.truncated);
+          (next.newly_missing ||
+            next.found_again ||
+            next.damage_changed ||
+            next.thumbnail_errors ||
+            next.truncated ||
+            next.variants_removed);
         if (fresh && changed) onChanged();
         if (doneId !== null || seenDone.current === undefined) seenDone.current = doneId;
       })
@@ -80,6 +85,7 @@ export function MaintenanceButton({ refreshKey, onChanged, onStatus }: Props) {
       (job.thumbnail_errors ? ` · ${fmt(job.thumbnail_errors)} nicht lesbar` : "") +
       (job.truncated ? ` · ${fmt(job.truncated)} abgeschnitten` : "") +
       (job.dated ? ` · ${fmt(job.dated)} mit Dateidatum datiert` : "") +
+      (job.variants_removed ? ` · ${fmt(job.variants_removed)} PNG/WebP-Varianten aus dem Katalog entfernt` : "") +
       (job.thumbnails_removed ? ` · ${fmt(job.thumbnails_removed)} alte Vorschaubilder gelöscht` : "");
 
   return (

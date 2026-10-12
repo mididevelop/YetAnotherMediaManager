@@ -66,6 +66,8 @@ export interface CatalogImage extends TextFields, CameraFields {
   distance?: number | null;
   /** The series (stack) the image belongs to. */
   series?: SeriesInfo | null;
+  /** The same image in other formats of its export set (not in the catalog). */
+  variants?: string[];
 }
 
 export type SeriesKind = "camera" | "ai_batch" | "ai_variation" | "similar" | "manual" | "darktable";
@@ -270,6 +272,8 @@ export interface MaintenanceJob {
   thumbnails_removed: number;
   /** Images without a date that got the file's modification time. */
   dated: number;
+  /** PNG/WebP variants of export sets removed from the catalog. */
+  variants_removed?: number;
   seconds: number;
 }
 

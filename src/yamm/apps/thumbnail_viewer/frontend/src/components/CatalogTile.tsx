@@ -8,6 +8,11 @@ import { describeOriginal } from "../upscaled";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
 
+/** Format of a variant file from its extension (`…/img/.webp/a.webp` → `WEBP`). */
+function variantFormat(path: string): string {
+  return path.slice(path.lastIndexOf(".") + 1).toUpperCase();
+}
+
 interface Props {
   image: CatalogImage;
   size: number;
@@ -61,6 +66,7 @@ export function CatalogTile({
   // the thumbnail request failed (e.g. a damaged file not checked yet)
   const [broken, setBroken] = useState(false);
   const series = image.series ?? null;
+  const variants = image.variants ?? [];
   const stack = series !== null && !seriesView;
   return (
     <figure
@@ -141,6 +147,15 @@ export function CatalogTile({
           >
             {series.cover_id === image.id ? "★ " : ""}
             {(series.position ?? 0) + 1}/{series.size}
+          </span>
+        )}
+        {variants.length > 0 && (
+          <span
+            className="rounded-md bg-neutral-800/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            title={`Weitere Varianten (nicht im Katalog):\n${variants.join("\n")}`}
+            aria-label={`${image.filename}: weitere Varianten ${variants.map(variantFormat).join(", ")}`}
+          >
+            ⧉ {variants.map(variantFormat).join(" ")}
           </span>
         )}
         {image.original ? (

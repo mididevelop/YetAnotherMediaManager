@@ -77,6 +77,7 @@ MAINTENANCE_COUNTERS = (
     "damage_changed",
     "thumbnails_removed",
     "dated",
+    "variants_removed",
     "seconds",
 )
 

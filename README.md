@@ -410,7 +410,7 @@ reject state, color labels, folder (optionally recursive) and date range.
   sub-folders) to the catalog first: size and capture date (EXIF) from the file, rating,
   color labels, reject and tags from an XMP sidecar if present (so a YAMM export or
   another DAM tool's data comes back), plus the prompt sidecars next to the images (see
-  *Prompts*). Known files are skipped.
+  *Prompts*). Known files and the PNG/WebP variants of an export set are skipped.
 * **Prompts** – search the prompts, see below.
 * **Duplikate** – duplicate scans of catalog images, see *Duplicates*.
 
@@ -493,6 +493,23 @@ layouts are understood: the legacy `*.info.json` (`meta` + flat `info`, also wit
 and the flat Tornado export (`filename`, `prompt`, `cfgScale`, `resolution`). A prompt
 belongs to the catalog image whose name without extension equals `meta.id` / `filename`
 (or the sidecar's own name, `a.info.json` → `a.jpg`). The files are only read.
+
+**Export sets** (Tornado, AIMG+, module `yamm.shared.export_sets`) keep images and
+prompts in separate, partly hidden folders:
+
+```text
+<set>/img/NAME.jpg                                  (AIMG+)
+<set>/img/.jpeg/NAME.jpeg                           (Tornado)
+<set>/img/.png/NAME.png, <set>/img/.webp/NAME.webp  (the same image as PNG, WebP)
+<set>/mdata/.json/NAME.json, <set>/mdata/.txt/NAME.txt
+```
+
+The prompts of a set belong to the images of the whole set. Only one file per name goes
+into the catalog: the JPEG, without it the PNG, then the WebP. The others are *variants*:
+the folder import skips them ("N Varianten (PNG/WebP) nicht aufgenommen"), the tile of
+the catalog image shows "⧉ PNG WEBP" (the paths in its tooltip, API field `variants`).
+Variants imported before are removed from the catalog (files stay) by the next folder
+import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file is catalogued.
 
 * **Reading**: automatically when a folder is added to the catalog and after a Darktable
   import; "⟳ Prompts einlesen" in the *Prompts* tab or `uv run yamm-prompts-import

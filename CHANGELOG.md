@@ -6,6 +6,24 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] – 2026-10-12
+
+Tornado/AIMG+ export sets: prompts linked, PNG/WebP variants kept out of the catalog.
+
+### Fixed
+
+- Prompts of Tornado/AIMG+ export sets (`<set>/mdata/.json/NAME.json`) are linked to the
+  images of the set (`<set>/img/.jpeg/NAME.jpeg`, `<set>/img/NAME.jpg`); before, only
+  sidecars in the image's own folder were linked.
+
+### Changed
+
+- The folder import takes only one file per name of an export set into the catalog (JPEG,
+  else PNG, else WebP) and skips the PNG/WebP variants in `img/.png`, `img/.webp`; the
+  tile of the catalog image shows "⧉ PNG WEBP" when variants exist (API: `variants`).
+  Variants imported before are removed from the catalog (files stay) by the next folder
+  import and by "🖼 Prüfen & Vorschaubilder", if their JPEG is in the catalog.
+
 ## [0.7.1] – 2026-10-12
 
 Series detection: optional AI time window, minimum number of images.
@@ -193,7 +211,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.5.0...v0.6.0

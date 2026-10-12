@@ -3,7 +3,9 @@
 A folder is handled as a unit: its ``*.json`` files are parsed (unchanged files, by
 content hash, are skipped), stored in ``prompts`` and then every catalog image of the
 folder is linked to the prompt whose key is the image name without extension
-(``meta.id`` / ``filename`` first, the sidecar's own file name second). A linked image
+(``meta.id`` / ``filename`` first, the sidecar's own file name second). In an export set
+of Tornado or AIMG+ (``<set>/img/…`` and ``<set>/mdata/.json``, see
+:mod:`yamm.shared.export_sets`) the prompts belong to the images of the whole set. A linked image
 without a capture date of its own (none, or only the file's modification time) takes
 the prompt's creation date. The files are only read; repeated imports are cheap and
 favorites are kept.
@@ -22,7 +24,18 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import DateTime, Integer, column, delete, func, or_, select, update, values
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Integer,
+    column,
+    delete,
+    func,
+    or_,
+    select,
+    update,
+    values,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -37,6 +50,7 @@ from yamm.apps.prompt_manager.parser import (
 )
 from yamm.apps.prompt_manager.queries import UnlinkedPrompt
 from yamm.apps.thumbnail_viewer.models import TAKEN_PROMPT, TAKEN_REPLACEABLE, CatalogImage
+from yamm.shared.export_sets import IMAGE_DIR, META_DIR, export_set, image_dirs, set_dirs
 from yamm.shared.files import is_image
 from yamm.shared.logging import get_logger
 
@@ -117,6 +131,15 @@ def folders_below(root: Path, *, recursive: bool) -> list[Path]:
     if not recursive:
         return [root]
     found = [Path(d) for d, _, _ in os.walk(root)]
+    return sorted(found)
+
+
+def with_set_folders(folders: Iterable[Path]) -> list[Path]:
+    """``folders`` plus all folders of the export sets they belong to (blocking)."""
+    found = dict.fromkeys(folders)
+    for folder in list(found):
+        if (set_dir := export_set(folder)) is not None:
+            found |= dict.fromkeys(set_dirs(set_dir))
     return sorted(found)
 
 
@@ -201,13 +224,7 @@ def explain_unlinked(
     result: list[tuple[UnlinkedReason, str | None]] = []
     for prompt in prompts:
         if prompt.folder not in listings:
-            try:
-                with os.scandir(prompt.folder) as entries:
-                    listings[prompt.folder] = {
-                        _stem(e.name): e.name for e in entries if is_image(Path(e.name))
-                    }
-            except OSError:
-                listings[prompt.folder] = None
+            listings[prompt.folder] = _image_names(Path(prompt.folder))
         images = listings[prompt.folder]
         if images is None:
             result.append((UnlinkedReason.FOLDER_MISSING, None))
@@ -221,26 +238,65 @@ def explain_unlinked(
     return result
 
 
+def _image_names(folder: Path) -> dict[str, str] | None:
+    """Image file names next to a sidecar (in its whole export set) by name (blocking)."""
+    set_dir = export_set(folder)
+    folders = image_dirs(set_dir) if set_dir is not None else [folder]
+    names: dict[str, str] = {}
+    readable = False
+    for path in folders:
+        try:
+            with os.scandir(path) as entries:
+                for e in entries:
+                    if is_image(Path(e.name)):
+                        names.setdefault(_stem(e.name), e.name)
+            readable = True
+        except OSError:
+            continue
+    return names if readable else None
+
+
+def _in_tree(folder: ColumnElement[str], base: Path) -> ColumnElement[bool]:
+    """``folder`` is ``base`` or one of its hidden sub-folders."""
+    return or_(folder == str(base), folder.startswith(f"{base}/.", autoescape=True))
+
+
+def link_scope(folder: Path) -> Path:
+    """Return the folder that links ``folder``'s images and prompts (one per export set)."""
+    set_dir = export_set(folder)
+    return folder if set_dir is None else set_dir / IMAGE_DIR
+
+
 async def link_folder(session: AsyncSession, folder: Path) -> tuple[int, int, int]:
-    """Link the catalog images of ``folder`` to its prompts.
+    """Link the catalog images of ``folder`` (its whole export set) to the prompts.
 
     Keys from the file content win over keys derived from the sidecar's file name; an
     image gets at most one prompt (the oldest matching one). Returns (linked images,
     prompts without image, images dated from their prompt).
     """
+    set_dir = export_set(folder)
+    if set_dir is None:
+        image_where = CatalogImage.folder == str(folder)
+        prompt_where = Prompt.folder == str(folder)
+    else:
+        image_where = _in_tree(CatalogImage.folder, set_dir / IMAGE_DIR)
+        prompt_where = or_(
+            _in_tree(Prompt.folder, set_dir / META_DIR),
+            _in_tree(Prompt.folder, set_dir / IMAGE_DIR),
+        )
     # an image switched to its upscaled file keeps the prompt of its original's name
     images = (
         await session.execute(
             select(
                 CatalogImage.id,
                 func.coalesce(CatalogImage.original_path, CatalogImage.filename),
-            ).where(CatalogImage.folder == str(folder))
+            ).where(image_where)
         )
     ).all()
     prompts = (
         await session.execute(
             select(Prompt.id, Prompt.key, Prompt.source_path, Prompt.generated_at)
-            .where(Prompt.folder == str(folder))
+            .where(prompt_where)
             .order_by(Prompt.id)
         )
     ).all()
@@ -322,7 +378,8 @@ async def import_prompts(
 ) -> PromptImportProgress:
     """Read the sidecars of ``roots`` (default: every catalog folder) and link them.
 
-    Each folder is committed on its own, so an interrupted import keeps what it did.
+    Each folder is committed on its own, so an interrupted import keeps what it did. The
+    images are linked after all sidecars are read (an export set keeps them apart).
     """
     progress = progress or PromptImportProgress()
     start = time.perf_counter()
@@ -333,7 +390,9 @@ async def import_prompts(
         folders = []
         for root in roots:
             folders += await asyncio.to_thread(folders_below, root, recursive=recursive)
+    folders = await asyncio.to_thread(with_set_folders, folders)
     progress.folders = len(folders)
+    scopes: dict[Path, None] = {}
 
     with ThreadPoolExecutor(workers, "yamm-prompt-import") as pool:
         for folder in folders:
@@ -346,18 +405,24 @@ async def import_prompts(
                     progress.new += new
                     progress.updated += updated
                     progress.unchanged += same
-                linked, unmatched, dated = await link_folder(session, folder)
-                await session.commit()
+                    await session.commit()
+            scopes[link_scope(folder)] = None
             progress.files += len(sidecars)
             for sidecar in sidecars:
                 if sidecar.error:
                     progress.error(sidecar.error)
                 progress.ignored += sidecar.ignored
-            progress.linked += linked
-            progress.unmatched += unmatched
-            progress.dated += dated
             progress.folders_done += 1
             progress.seconds = round(time.perf_counter() - start, 1)
+    for folder in scopes:
+        progress.current = str(folder)
+        async with session_factory() as session:
+            linked, unmatched, dated = await link_folder(session, folder)
+            await session.commit()
+        progress.linked += linked
+        progress.unmatched += unmatched
+        progress.dated += dated
+        progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None
     log.info("prompt import done: %s", progress)
     return progress

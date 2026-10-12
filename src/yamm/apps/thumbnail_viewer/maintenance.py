@@ -2,7 +2,8 @@
 
 Every catalog image is checked once per run (in a thread pool, the work is I/O and
 Pillow bound): a vanished file gets ``missing = true`` (and is hidden by default), a file
-that is back loses the flag, present files get their thumbnails created in advance so
+that is back loses the flag (PNG/WebP variants of an export set whose JPEG is catalogued
+are removed from the catalog first), present files get their thumbnails created in advance so
 browsing never waits for Pillow, and images without any date get the file's
 modification time (replaced later by a prompt's creation date, if one is linked).
 
@@ -37,6 +38,7 @@ from yamm.apps.thumbnail_viewer.models import (
     TAKEN_FILE,
     CatalogImage,
 )
+from yamm.apps.thumbnail_viewer.removal import remove_variants
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail, prune_thumbnails
 from yamm.backup import database_of
 from yamm.shared.catalogs import add_catalog_argument, cli_database
@@ -83,6 +85,8 @@ class MaintenanceProgress:
     thumbnails_removed: int = 0
     #: images without a date that got the file's modification time
     dated: int = 0
+    #: PNG/WebP variants of export sets removed from the catalog (their JPEG is in it)
+    variants_removed: int = 0
     seconds: float = 0.0
     current: str | None = None
 
@@ -174,6 +178,8 @@ async def run_maintenance(
     def check(path: str) -> _Outcome:
         return check_file(Path(path), ids[path], thumbs, sizes)
 
+    async with session_factory() as session:
+        progress.variants_removed = await remove_variants(session)
     async with session_factory() as session:
         rows = (
             await session.execute(

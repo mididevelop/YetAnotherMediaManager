@@ -103,6 +103,9 @@ class CatalogImageOut(TextFields, CameraFields):
     distance: float | None = None
     #: the series the image belongs to
     series: SeriesOut | None = None
+    #: the same image in other formats of its export set (Tornado ``img/.png``, ``.webp``;
+    #: not in the catalog)
+    variants: list[str] = Field(default_factory=list)
 
 
 class ImagePageOut(BaseModel):
@@ -344,6 +347,8 @@ class MaintenanceJobOut(BaseModel):
     damage_changed: int = 0
     thumbnails_removed: int = 0
     dated: int = 0
+    #: PNG/WebP variants of export sets removed from the catalog
+    variants_removed: int = 0
     seconds: float
 
 

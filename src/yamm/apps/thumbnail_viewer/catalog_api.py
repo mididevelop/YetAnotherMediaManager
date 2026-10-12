@@ -85,6 +85,7 @@ from yamm.apps.thumbnail_viewer.tagging import (
 )
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
+from yamm.shared.export_sets import variants_of
 from yamm.shared.media import in_container
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -97,6 +98,7 @@ def _image_out(
     prompt_id: int | None = None,
     original: OriginalOut | None = None,
     series: SeriesInfo | None = None,
+    variants: Sequence[Path] = (),
 ) -> CatalogImageOut:
     return CatalogImageOut(
         id=image.id,
@@ -120,6 +122,7 @@ def _image_out(
         source_path=image.source_path,
         prompt_id=prompt_id,
         series=SeriesOut(**asdict(series)) if series else None,
+        variants=[str(v) for v in variants],
         **{f: getattr(image, f) for f in (*CAMERA_FIELDS, *TEXT_FIELDS)},
     )
 
@@ -227,6 +230,8 @@ async def _images_out(
     originals = await originals_by_image(session, images)
     prompts = await prompt_ids_of_images(session, ids)
     series = await series_of_images(session, ids)
+    files = {i.id: Path(i.original_path or i.path) for i in images}
+    variants = await asyncio.to_thread(variants_of, files.values())
     return {
         i.id: _image_out(
             i,
@@ -235,6 +240,7 @@ async def _images_out(
             prompts.get(i.id),
             originals.get(i.id),
             series.get(i.id),
+            variants.get(files[i.id], ()),
         )
         for i in images
     }

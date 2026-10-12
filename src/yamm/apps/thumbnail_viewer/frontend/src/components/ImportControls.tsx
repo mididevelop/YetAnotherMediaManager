@@ -125,6 +125,8 @@ export function FolderImport({ folder, onImported }: FolderProps) {
       {result && (
         <span className="text-neutral-400">
           {fmt(result.imported)} neu · {fmt(result.already_known)} schon im Katalog
+          {Number(result.variants) > 0 && ` · ${fmt(result.variants)} Varianten (PNG/WebP) nicht aufgenommen`}
+          {Number(result.variants_removed) > 0 && ` · ${fmt(result.variants_removed)} früher aufgenommene Varianten entfernt`}
           {Number(result.with_sidecar) > 0 && ` · ${fmt(result.with_sidecar)} mit XMP-Daten`}
           {Number(result.with_prompt) > 0 && ` · ${fmt(result.with_prompt)} mit Prompt`}
           {Number(result.failed) > 0 && <span className="text-red-300"> · {fmt(result.failed)} nicht lesbar</span>}

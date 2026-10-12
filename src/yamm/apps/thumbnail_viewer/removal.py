@@ -20,7 +20,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +29,7 @@ from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved
 from yamm.apps.thumbnail_viewer.series import prune_series
 from yamm.apps.upscaler.models import UpscaleResult
+from yamm.shared.export_sets import IMAGE_DIR, superseded
 from yamm.shared.files import is_image
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
@@ -77,6 +78,27 @@ async def remove_images(session: AsyncSession, image_ids: Sequence[int]) -> int:
     await session.commit()
     log.info("removed %d images from the catalog", len(images))
     return len(images)
+
+
+async def remove_variants(session: AsyncSession) -> int:
+    """Remove PNG/WebP variants of export sets whose preferred file is catalogued too.
+
+    Variants came into the catalog before the folder import skipped them; their files
+    stay. Returns the number of images removed.
+    """
+    rows = await session.execute(
+        select(CatalogImage.id, func.coalesce(CatalogImage.original_path, CatalogImage.path)).where(
+            or_(
+                CatalogImage.folder.endswith(f"/{IMAGE_DIR}"),
+                CatalogImage.folder.contains(f"/{IMAGE_DIR}/."),
+            )
+        )
+    )
+    ids_by_path: dict[Path, list[int]] = defaultdict(list)
+    for image_id, path in rows:
+        ids_by_path[Path(path)].append(image_id)
+    ids = [i for path in superseded(ids_by_path) for i in ids_by_path[path]]
+    return await remove_images(session, ids) if ids else 0
 
 
 def sidecars_of(image: Path, staying: set[Path]) -> list[Path]:

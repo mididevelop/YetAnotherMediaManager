@@ -12,6 +12,7 @@ from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer import api as tv_api
+from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar, render_sidecar
 from yamm.apps.upscaler import UpscalerSettings
@@ -220,3 +221,54 @@ async def test_exports_carry_the_prompt(client: httpx2.AsyncClient) -> None:
     assert meta_a is not None and meta_a.description == FOX
     meta_d = read_sidecar(folder / "d.jpg")
     assert meta_d is not None and meta_d.description == "Holiday"  # kept
+
+
+def _write_tornado_set(set_dir: Path) -> None:
+    """A Tornado export set: JPEG, PNG and WebP of each image, prompts in ``mdata/.json``."""
+    for fmt, ext in (("JPEG", "jpeg"), ("PNG", "png"), ("WEBP", "webp")):
+        folder = set_dir / "img" / f".{ext}"
+        folder.mkdir(parents=True)
+        for name in ("t1", "t2"):
+            Image.new("RGB", (20, 10), "green").save(folder / f"{name}.{ext}", fmt)
+    # t3 exists as PNG and WebP only: the PNG goes into the catalog
+    Image.new("RGB", (20, 10), "green").save(set_dir / "img" / ".png" / "t3.png")
+    Image.new("RGB", (20, 10), "green").save(set_dir / "img" / ".webp" / "t3.webp", "WEBP")
+    meta = set_dir / "mdata" / ".json"
+    meta.mkdir(parents=True)
+    for name, seed in (("t1", 1), ("t2", 2), ("t3", 3), ("t4", 4)):
+        (meta / f"{name}.json").write_text(
+            json.dumps({"filename": name, "prompt": FOX, "seed": str(seed)})
+        )
+
+
+async def test_tornado_export_set(client: httpx2.AsyncClient, session: AsyncSession) -> None:
+    set_dir: Path = client.root / "Tornado_Img(6)"  # type: ignore[attr-defined]
+    _write_tornado_set(set_dir)
+    # a variant imported before the import skipped them, and the JPEG of t2 only
+    for path in (set_dir / "img/.png/t1.png", set_dir / "img/.jpeg/t2.jpeg"):
+        session.add(
+            CatalogImage(
+                path=str(path), source_path="", folder=str(path.parent), filename=path.name
+            )
+        )
+    await session.flush()
+    response = await client.post("/api/catalog/import/folder", json={"folder": str(set_dir)})
+    result = (await _wait(client, response.json()))["result"]
+    assert (result["imported"], result["variants"], result["variants_removed"]) == (2, 5, 1)
+    assert (result["prompts"], result["with_prompt"]) == (4, 3)
+
+    page = (await client.get("/api/catalog/images")).json()
+    images = {i["filename"]: i for i in page["images"]}
+    assert sorted(images) == ["t1.jpeg", "t2.jpeg", "t3.png"]
+    assert all(i["prompt_id"] for i in images.values())
+    assert [Path(v).name for v in images["t1.jpeg"]["variants"]] == ["t1.png", "t1.webp"]
+    assert [Path(v).name for v in images["t3.png"]["variants"]] == ["t3.webp"]
+
+    # reading the prompts of all catalog folders finds the set's sidecars too
+    job = (await client.post("/api/catalog/import/prompts", json={})).json()
+    again = (await _wait(client, job))["result"]
+    assert (again["linked"], again["unmatched"]) == (3, 1)
+    unlinked = (await client.get("/api/prompts/unlinked")).json()["items"]
+    assert [(Path(i["source_path"]).name, i["reason"]) for i in unlinked] == [
+        ("t4.json", "no_image")
+    ]

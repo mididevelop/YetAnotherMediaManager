@@ -6,7 +6,8 @@ rating, color labels, reject flag, tags and the descriptive fields (title, descr
 creator, publisher, rights, notes) from an XMP sidecar if one exists, so data exported
 by YAMM or another DAM tool comes back; prompt sidecars (``*.json``) next to the images
 are read and linked afterwards. Files already in the catalog are skipped, which makes a repeated
-import cheap and safe.
+import cheap and safe; so are the PNG/WebP variants of an image in a Tornado export set
+(:mod:`yamm.shared.export_sets`).
 """
 
 import asyncio
@@ -33,8 +34,10 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogImage,
     CatalogImageTag,
 )
+from yamm.apps.thumbnail_viewer.removal import remove_variants
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
+from yamm.shared.export_sets import drop_variants
 from yamm.shared.files import iter_images
 from yamm.shared.logging import get_logger
 
@@ -62,6 +65,10 @@ class FolderImportProgress:
     checked: int = 0
     imported: int = 0
     already_known: int = 0
+    #: PNG/WebP copies of an image in an export set (not catalogued)
+    variants: int = 0
+    #: such copies imported earlier, now removed from the catalog
+    variants_removed: int = 0
     with_sidecar: int = 0
     failed: int = 0
     #: prompt sidecars read and images of the folder(s) linked to a prompt
@@ -218,8 +225,11 @@ async def import_folder(
     """
     progress = progress or FolderImportProgress()
     start = time.perf_counter()
-    files = await asyncio.to_thread(lambda: list(iter_images(folder, recursive=recursive)))
+    files, variants = await asyncio.to_thread(
+        lambda: drop_variants(iter_images(folder, recursive=recursive))
+    )
     progress.total = len(files)
+    progress.variants = len(variants)
     with ThreadPoolExecutor(workers or default_workers(), "yamm-folder-import") as pool:
         for chunk in batched(files, CHUNK, strict=False):
             progress.current = str(chunk[0])
@@ -252,6 +262,8 @@ async def import_folder(
             progress.with_sidecar += sum(m.sidecar is not None for m in good)
             progress.failed += len(metas) - len(good)
             progress.seconds = round(time.perf_counter() - start, 1)
+    async with session_factory() as session:
+        progress.variants_removed = await remove_variants(session)
     progress.current = "Prompts"
     prompts = await import_prompts(session_factory, [folder], recursive=recursive)
     progress.prompts = prompts.files - prompts.ignored
