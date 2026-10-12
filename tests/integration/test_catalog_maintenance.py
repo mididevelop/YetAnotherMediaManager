@@ -9,6 +9,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import ClassVar
 
 import httpx2
 import pytest
@@ -21,6 +22,7 @@ from tests.fakes import FakeCNN
 from tests.shared.test_thumbnails import truncated_jpeg
 from yamm.apps.darktable_manager.models import DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
+from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.catalog import (
     ImageFilter,
@@ -297,6 +299,7 @@ def _app_on_session(
     cnn_factory: object = FakeCNN,
     *,
     auto_analyse: bool = True,
+    analyse_thumbnails: bool = False,
 ) -> FastAPI:
     """An app whose requests and jobs all use the rolled-back test session."""
     app = tv_api.create_app(
@@ -305,6 +308,7 @@ def _app_on_session(
             cache_dir=tmp_path / "cache",
             upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
             auto_analyse=auto_analyse,
+            analyse_thumbnails=analyse_thumbnails,
         ),
         cnn_factory=cnn_factory,  # type: ignore[arg-type]
     )
@@ -566,3 +570,35 @@ async def test_removed_images_lose_their_thumbnails(
         removed = await client.post("/api/catalog/images/remove", json=body)
         assert removed.json()["removed"] == 1
         assert not any(p.exists() for p in made)
+
+
+class ReadingCNN(FakeCNN):
+    """Remembers the files the analysis reads."""
+
+    read: ClassVar[list[Path]] = []
+
+    def encode_image(self, image_file: Path) -> object:
+        self.read.append(Path(image_file))
+        return self._vec("x")
+
+
+async def test_analysis_reads_the_thumbnails(
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    ReadingCNN.read.clear()
+    app = _app_on_session(
+        session, tmp_path, test_database, ReadingCNN, auto_analyse=False, analyse_thumbnails=True
+    )
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        started = await client.post("/api/duplicates/analyse")
+        job = await _wait(client, f"/api/duplicates/jobs/{started.json()['id']}")
+        assert job["result"] == {"images": 3, "reused": 0, "encoded": 3, "unreadable": 0}
+        await app.state.yamm.duplicates.jobs.wait_idle()
+    # rendered on demand into the cache; the embeddings belong to the image files
+    cache = tmp_path / "cache"
+    assert len(ReadingCNN.read) == 3
+    assert all(p.is_relative_to(cache) and p.name.endswith("_256.webp") for p in ReadingCNN.read)
+    stored = set(await session.execute(select(ImageEmbedding.file_path, ImageEmbedding.model_name)))
+    model = "resnet50_layer3_gem@thumb256"  # kept apart from embeddings of the files
+    assert stored == {(str(pics / n), model) for n in ("a1.jpg", "sub/a2.jpg", "b1.jpg")}

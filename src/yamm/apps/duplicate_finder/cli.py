@@ -10,8 +10,15 @@ import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from yamm.apps.duplicate_finder.api import catalog_files, default_cnn_factory, ml_installed
+from yamm.apps.duplicate_finder.api import (
+    ThumbnailInput,
+    catalog_files,
+    default_cnn_factory,
+    ml_installed,
+)
 from yamm.apps.duplicate_finder.service import ScanProgress, encode_outdated
+from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.backup import database_of
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import config_path, load_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
@@ -29,7 +36,7 @@ async def _report_until_done(progress: ScanProgress, task: asyncio.Task) -> None
             print(f"{progress.processed}/{progress.to_encode} analysiert{eta}", flush=True)
 
 
-async def _analyse(database: DatabaseSettings) -> ScanProgress:
+async def _analyse(database: DatabaseSettings, thumbnails: ThumbnailInput | None) -> ScanProgress:
     engine = create_engine(database)
     progress = ScanProgress()
 
@@ -41,9 +48,16 @@ async def _analyse(database: DatabaseSettings) -> ScanProgress:
         async with create_session_factory(engine)() as session:
             files = await catalog_files(session)
             print(f"{len(files)} Katalogbilder, prüfe gespeicherte Analysen …", flush=True)
+            source = await thumbnails.source(session, files) if thumbnails else None
             task = asyncio.create_task(
                 encode_outdated(
-                    session, load_cnn, files, progress=progress, checkpoint=session.commit
+                    session,
+                    load_cnn,
+                    files,
+                    progress=progress,
+                    checkpoint=session.commit,
+                    source=source,
+                    model_suffix=thumbnails.model_suffix if thumbnails else "",
                 )
             )
             await _report_until_done(progress, task)
@@ -59,12 +73,24 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("-c", "--config", type=Path, default=config_path())
     add_catalog_argument(parser)
+    parser.add_argument(
+        "--originals",
+        action="store_true",
+        help="read the image files instead of their thumbnails (<Duplicates> FromThumbnails)",
+    )
     args = parser.parse_args(argv)
     config = load_config(args.config)
     configure_logging(config.get("LogLevel", "WARNING"))
     if not ml_installed():
         raise SystemExit("ML dependencies missing, run: uv sync --extra ml")
-    p = asyncio.run(_analyse(cli_database(config, args.catalog)))
+    database = cli_database(config, args.catalog)
+    settings = ThumbnailViewerSettings.from_config(config)
+    thumbnails = None
+    if settings.analyse_thumbnails and not args.originals:
+        thumbnails = ThumbnailInput(
+            settings.cache_dir, database_of(database), settings.pregen_sizes[0]
+        )
+    p = asyncio.run(_analyse(database, thumbnails))
     print(
         f"{p.total} Katalogbilder: {p.encoded} neu analysiert, {p.reused} waren schon "
         f"analysiert, {p.unreadable} nicht lesbar"

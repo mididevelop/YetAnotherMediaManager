@@ -45,6 +45,9 @@ class ThumbnailViewerSettings:
     #: analyse new catalog images for the similar-image search after each check job
     #: (needs the ``ml`` extra; on only when built from the config)
     auto_analyse: bool = False
+    #: the CNN reads the images' cached thumbnails (first of ``pregen_sizes``) instead of
+    #: the files (on only when built from the config)
+    analyse_thumbnails: bool = False
 
     @property
     def media(self) -> MediaSettings:
@@ -62,7 +65,7 @@ class ThumbnailViewerSettings:
         """Build settings from ``<Media>``, ``CacheDir`` and the app sections.
 
         Reads ``<Database>`` (the catalog in use), ``<Darktable>``, ``<Upscaler>``, ``<Backup>``
-        and ``<Duplicates> AutoAnalyse`` (default on);
+        and ``<Duplicates> AutoAnalyse`` and ``FromThumbnails`` (both default on);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``User`` and ``Password`` (login, see
         :mod:`~yamm.apps.thumbnail_viewer.auth`), ``TrashDir`` (default: the old
@@ -99,4 +102,7 @@ class ThumbnailViewerSettings:
             user=str(section.get("User", defaults.user)),
             password=str(pw) if (pw := section.get("Password")) else None,
             auto_analyse=as_bool(config.get("Duplicates", {}).get("AutoAnalyse"), default=True),
+            analyse_thumbnails=as_bool(
+                config.get("Duplicates", {}).get("FromThumbnails"), default=True
+            ),
         )

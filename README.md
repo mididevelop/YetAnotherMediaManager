@@ -631,6 +631,14 @@ filter includes them. Folders outside the catalog are added in the *Ordner* tab 
   "Abbrechen"; "N fehlende analysieren" next to "Scannen" starts it by hand.
   `uv run yamm-analyse [--catalog C]` does the same in a terminal (e.g. the first run over
   a large catalog; Ctrl+C keeps what was stored).
+* **From thumbnails** (`<Duplicates> FromThumbnails On`, the default): analysis and scans
+  read each catalog image's cached thumbnail (256 px, rendered if missing, as the check
+  job does) instead of the file. The CNN works on 224 px anyway; big or odd originals
+  are not decoded again, which is faster and spares memory. These embeddings are stored
+  as model `resnet50_layer3_gem@thumb256`: a thumbnail's embedding lies about 0.03 from
+  its file's (the duplicate threshold is 0.05), so the two kinds are never compared and
+  switching the option analyses every image once more. `yamm-analyse --originals` reads
+  the files for one run.
 * Each group is sorted best-to-keep first (most pixels, then largest file). "Alle außer
   bester markieren" and "N löschen" delete the marked copies like the catalog's delete:
   files with their XMP and prompt sidecars into `TrashDir`, out of the catalog.

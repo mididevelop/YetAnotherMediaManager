@@ -14,7 +14,12 @@ from typing import Annotated, Any
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from yamm.apps.duplicate_finder.api import CnnFactory, DuplicateFinder, default_cnn_factory
+from yamm.apps.duplicate_finder.api import (
+    CnnFactory,
+    DuplicateFinder,
+    ThumbnailInput,
+    default_cnn_factory,
+)
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.backup import database_of
 from yamm.shared.catalogs import DEFAULT_NAME, Catalog, CatalogManager, read_catalog
@@ -39,8 +44,16 @@ Starter = Callable[["AppState"], Coroutine[Any, Any, list[asyncio.Task[None]]]]
 class CatalogContext:
     """The objects bound to one catalog's database."""
 
-    def __init__(self, database: DatabaseSettings, cnn_factory: CnnFactory) -> None:
-        """Create engine, session factory and job runners (no I/O happens here)."""
+    def __init__(
+        self,
+        database: DatabaseSettings,
+        cnn_factory: CnnFactory,
+        thumbnails: ThumbnailInput | None = None,
+    ) -> None:
+        """Create engine, session factory and job runners (no I/O happens here).
+
+        ``thumbnails`` (cache folder of this catalog) lets the analysis read thumbnails.
+        """
         self.database = database
         self.engine: AsyncEngine = create_engine(database)
         self.session_factory: async_sessionmaker[AsyncSession] = create_session_factory(self.engine)
@@ -50,7 +63,9 @@ class CatalogContext:
         #: separate queue so a long upscale run never delays the catalog jobs
         self.upscale_jobs = JobRunner(store=store)
         #: duplicate scans, also with their own queue
-        self.duplicates = DuplicateFinder(self.session_factory, JobRunner(store=store), cnn_factory)
+        self.duplicates = DuplicateFinder(
+            self.session_factory, JobRunner(store=store), cnn_factory, thumbnails
+        )
         self.lock = InstanceLock(self.engine)
         #: name, colour and file protection (read when the context opens)
         self.catalog = Catalog(database_of(database), DEFAULT_NAME)
@@ -86,9 +101,18 @@ class AppState:
         self.cnn_factory = cnn_factory
         #: ``None``: catalogs cannot be listed, created or switched (apps built in tests)
         self.catalogs = CatalogManager(settings.catalogs) if settings.catalogs else None
-        self.context = CatalogContext(settings.database, cnn_factory)
+        self.context = self.new_context(settings.database)
         #: serialises switching (and creating/deleting, which looks at the active catalog)
         self.switching = asyncio.Lock()
+
+    def new_context(self, database: DatabaseSettings) -> CatalogContext:
+        """Create the objects of the catalog in ``database`` (not opened yet)."""
+        thumbnails = None
+        if self.settings.analyse_thumbnails:
+            thumbnails = ThumbnailInput(
+                self.settings.cache_dir, database_of(database), self.settings.pregen_sizes[0]
+            )
+        return CatalogContext(database, self.cnn_factory, thumbnails)
 
     # the active catalog's objects, under their familiar names
     @property

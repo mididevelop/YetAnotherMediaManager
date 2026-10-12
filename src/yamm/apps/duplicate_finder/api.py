@@ -10,8 +10,8 @@ similar-image search knows new images). Duplicates are deleted through the catal
 
 import asyncio
 import importlib.util
-from collections.abc import AsyncIterator, Callable, Mapping
-from dataclasses import replace
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -31,12 +31,14 @@ from yamm.apps.duplicate_finder.schemas import (
 )
 from yamm.apps.duplicate_finder.service import (
     ScanProgress,
+    SourceFile,
     encode_outdated,
     group_duplicates,
     scan_files,
 )
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter, image_paths
 from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
+from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, JobStatus, Resumer, Work
 from yamm.shared.media import file_info
 
@@ -66,6 +68,36 @@ def ml_installed() -> bool:
     return all(importlib.util.find_spec(name) is not None for name in ("torch", "imagededup"))
 
 
+@dataclass(frozen=True, slots=True)
+class ThumbnailInput:
+    """Analyse catalog images from their cached thumbnails instead of the files.
+
+    The CNN works on 224 px anyway; the thumbnail (rendered if missing, like the
+    maintenance job does) spares decoding big or odd originals in the analysis.
+    """
+
+    cache_dir: Path
+    #: database name of the catalog (its folder in the cache)
+    database: str
+    size: int = 256
+
+    @property
+    def model_suffix(self) -> str:
+        """Mark of the embeddings computed from these thumbnails (``@thumb256``)."""
+        return f"@thumb{self.size}"
+
+    async def source(self, session: AsyncSession, files: Sequence[Path]) -> SourceFile:
+        """Return the thumbnail to read for each of ``files`` (files not in the catalog: itself)."""
+        ids = await catalog_image_ids(session, files)
+
+        def read(path: Path) -> Path:
+            if (image_id := ids.get(path)) is None:
+                return path
+            return image_thumbnail(path, self.cache_dir, self.database, image_id, self.size).path
+
+        return read
+
+
 class DuplicateFinder:
     """Long-lived state of the duplicate finder: its job queue and the lazily loaded CNN."""
 
@@ -74,11 +106,16 @@ class DuplicateFinder:
         session_factory: async_sessionmaker[AsyncSession],
         jobs: JobRunner,
         cnn_factory: CnnFactory = default_cnn_factory,
+        thumbnails: ThumbnailInput | None = None,
     ) -> None:
-        """Keep the collaborators (no I/O happens here)."""
+        """Keep the collaborators (no I/O happens here).
+
+        With ``thumbnails`` the CNN reads the images' thumbnails instead of the files.
+        """
         self.session_factory = session_factory
         #: own queue: a long scan never delays imports or exports
         self.jobs = jobs
+        self.thumbnails = thumbnails
         self._cnn_factory = cnn_factory
         self._cnn: CNN | None = None
         self._cnn_lock = asyncio.Lock()
@@ -144,6 +181,15 @@ class DuplicateFinder:
 
         return {SCAN: resume, ANALYSIS: resume_analysis}
 
+    @property
+    def _model_suffix(self) -> str:
+        return self.thumbnails.model_suffix if self.thumbnails is not None else ""
+
+    async def _source(self, session: AsyncSession, files: Sequence[Path]) -> SourceFile | None:
+        if self.thumbnails is None:
+            return None
+        return await self.thumbnails.source(session, files)
+
     def _work(self, request: ScanRequest, progress: ScanProgress, token: CancelToken) -> Work:
         return lambda: self._scan(request, progress, token)
 
@@ -158,6 +204,8 @@ class DuplicateFinder:
                 progress=progress,
                 cancel=token,
                 checkpoint=session.commit,
+                source=await self._source(session, files),
+                model_suffix=self._model_suffix,
             )
             await session.commit()
         progress.phase = "done"
@@ -183,6 +231,8 @@ class DuplicateFinder:
                 progress=progress,
                 cancel=token,
                 checkpoint=session.commit,
+                source=await self._source(session, files),
+                model_suffix=self._model_suffix,
             )
             await session.commit()
             groups = group_duplicates(matches)
@@ -213,6 +263,18 @@ async def catalog_files(session: AsyncSession) -> list[Path]:
     """Return the existing, readable files of all catalog images (rejected ones included)."""
     files = await image_paths(session, ImageFilter(include_rejected=True, skip_unreadable=True))
     return await asyncio.to_thread(lambda: [f for f in files if f.is_file()])
+
+
+async def catalog_image_ids(session: AsyncSession, paths: Sequence[Path]) -> dict[Path, int]:
+    """Return the catalog image of each file (the lowest id among Darktable versions)."""
+    found: dict[Path, int] = {}
+    for start in range(0, len(paths), _ID_CHUNK):
+        found |= await _image_ids(session, list(paths[start : start + _ID_CHUNK]))
+    return found
+
+
+#: paths per lookup (asyncpg allows 32767 parameters)
+_ID_CHUNK = 5000
 
 
 async def _image_ids(session: AsyncSession, paths: list[Path]) -> dict[Path, int]:

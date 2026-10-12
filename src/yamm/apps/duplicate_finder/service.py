@@ -297,16 +297,22 @@ class ScanProgress:
         return self.encoded + self.unreadable
 
 
+#: returns the file to read for an image file (e.g. its cached thumbnail; blocking)
+type SourceFile = Callable[[Path], Path]
+
+
 def _encode_files(
     cnn: CNN,
     files: Sequence[Path],
     progress: ScanProgress,
     cancel: CancelToken | None,
     started: float,
+    source: SourceFile | None = None,
 ) -> dict[Path, list[float]]:
     """Encode single files; unreadable ones are logged and skipped (blocking).
 
     Truncated files are encoded in Pillow's tolerant mode (the missing part is grey).
+    ``source`` gives the file actually read (default: the file itself).
 
     Stops early (returning what is done) once ``cancel`` is requested.
     """
@@ -317,12 +323,13 @@ def _encode_files(
         if cancel is not None and cancel.requested:
             break
         try:
+            read = source(file) if source is not None else file
             # imagededup logs unreadable files and returns None; a truncated file is read
             # in tolerant mode (the missing part is grey)
-            vector = cnn.encode_image(image_file=file)
+            vector = cnn.encode_image(image_file=read)
             if vector is None:
                 with tolerant_decoding():
-                    vector = cnn.encode_image(image_file=file)
+                    vector = cnn.encode_image(image_file=read)
             if vector is None:
                 raise ValueError("image cannot be read")
             encoded[file] = to_vector(vector)
@@ -346,20 +353,27 @@ async def encode_outdated(
     progress: ScanProgress | None = None,
     cancel: CancelToken | None = None,
     checkpoint: Callable[[], Awaitable[None]] | None = None,
+    source: SourceFile | None = None,
+    model_suffix: str = "",
 ) -> tuple[dict[Path, list[float]], dict[Path, list[float]]]:
     """Encode the files of ``files`` without a current embedding and store them.
 
-    ``load_cnn`` is only awaited when there is something to encode. New embeddings are
-    stored every :data:`ENCODE_CHUNK` files, followed by ``checkpoint`` (e.g. a commit),
-    so a cancelled or interrupted run keeps them; ``cancel`` stops with
-    :class:`~yamm.shared.jobs.JobCancelledError` after storing what was encoded.
+    ``source`` gives the file to read for each file (e.g. its thumbnail); the embedding
+    is stored for the file itself, its model name extended by ``model_suffix``
+    (embeddings of thumbnails and of files differ too much to be compared with each
+    other). ``load_cnn`` is only awaited when there is something to encode. New
+    embeddings are stored every :data:`ENCODE_CHUNK` files, followed by
+    ``checkpoint`` (e.g. a commit), so a cancelled or interrupted run keeps them;
+    ``cancel`` stops with :class:`~yamm.shared.jobs.JobCancelledError` after storing
+    what was encoded.
     Returns ``(reused embeddings, newly encoded embeddings)``.
     """
     from yamm.apps.duplicate_finder.features import MODEL_NAME
 
+    model_name = MODEL_NAME + model_suffix
     progress = progress if progress is not None else ScanProgress()
     progress.phase, progress.total = "checking", len(files)
-    stored = await stored_embeddings(session, files, MODEL_NAME)
+    stored = await stored_embeddings(session, files, model_name)
     todo = await asyncio.to_thread(_outdated, files, stored)
     progress.reused, progress.to_encode = len(files) - len(todo), len(todo)
     outdated = set(todo)
@@ -376,8 +390,8 @@ async def encode_outdated(
     started = time.monotonic()
     for start in range(0, len(todo), ENCODE_CHUNK):
         chunk = todo[start : start + ENCODE_CHUNK]
-        done = await asyncio.to_thread(_encode_files, cnn, chunk, progress, cancel, started)
-        await upsert_embeddings(session, done, MODEL_NAME)
+        done = await asyncio.to_thread(_encode_files, cnn, chunk, progress, cancel, started, source)
+        await upsert_embeddings(session, done, model_name)
         if checkpoint is not None:
             await checkpoint()
         encoded |= done
@@ -396,6 +410,8 @@ async def scan_files(
     progress: ScanProgress | None = None,
     cancel: CancelToken | None = None,
     checkpoint: Callable[[], Awaitable[None]] | None = None,
+    source: SourceFile | None = None,
+    model_suffix: str = "",
 ) -> tuple[int, int, ScanResult]:
     """Find duplicates among ``files``; only new or changed files are encoded.
 
@@ -406,7 +422,14 @@ async def scan_files(
 
     progress = progress if progress is not None else ScanProgress()
     reused, encoded = await encode_outdated(
-        session, load_cnn, files, progress=progress, cancel=cancel, checkpoint=checkpoint
+        session,
+        load_cnn,
+        files,
+        progress=progress,
+        cancel=cancel,
+        checkpoint=checkpoint,
+        source=source,
+        model_suffix=model_suffix,
     )
     if cancel is not None:
         cancel.check()

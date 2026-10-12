@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from yamm.apps.thumbnail_viewer import backup_api, manage_api, upscale_api
 from yamm.apps.thumbnail_viewer.catalog import unreachable_folders
-from yamm.apps.thumbnail_viewer.deps import AppState, CatalogContext
+from yamm.apps.thumbnail_viewer.deps import AppState
 from yamm.apps.thumbnail_viewer.thumbnail_cache import prune_catalogs
 from yamm.backup import database_of
 from yamm.initdb import create_schema
@@ -75,9 +75,7 @@ async def open_initial(state: AppState) -> None:
                 catalogs.default_database,
             )
             await context.engine.dispose()
-            context = CatalogContext(
-                catalogs.settings_for(catalogs.default_database), state.cnn_factory
-            )
+            context = state.new_context(catalogs.settings_for(catalogs.default_database))
             catalogs.set_active(catalogs.default_database)
     await state.open(context, start_context)
     await tidy_thumbnails(state)
@@ -139,7 +137,7 @@ async def switch_catalog(state: AppState, database: str) -> None:
         settings = state.catalogs.settings.settings_for(catalog.database)
         await create_schema(settings)  # an older catalog gets the newer migrations
         old = state.context
-        await state.open(CatalogContext(settings, state.cnn_factory), start_context)
+        await state.open(state.new_context(settings), start_context)
         await old.close()
         state.catalogs.settings.set_active(catalog.database)
         log.info("switched to catalog %r (%s)", catalog.name, catalog.database)

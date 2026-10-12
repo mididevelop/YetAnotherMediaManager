@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The analysis for duplicates and similar images reads the catalog images' cached
+  thumbnails (256 px) instead of the files (`<Duplicates> FromThumbnails`, default on):
+  faster, and big or odd originals no longer have to be decoded by the CNN. These
+  embeddings are kept apart (model `resnet50_layer3_gem@thumb256`), so every image is
+  analysed once more after the update. `yamm-analyse --originals` reads the files.
+
 ## [0.7.3] – 2026-10-12
 
 Check image files before an import.

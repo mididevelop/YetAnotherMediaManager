@@ -25,7 +25,8 @@
     "TrashDir": "var/trash"
   },
   "Duplicates": {
-    "AutoAnalyse": "On"
+    "AutoAnalyse": "On",
+    "FromThumbnails": "On"
   },
   "Backup": {
     "Dir": "var/backups",
