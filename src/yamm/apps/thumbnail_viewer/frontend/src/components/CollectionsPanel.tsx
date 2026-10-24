@@ -4,6 +4,7 @@ import { collectionsApi } from "../api";
 import { describe, filterKey, isUnfiltered, savable } from "../filters";
 import type { Collection, Filters } from "../types";
 import { confirmDialog, promptDialog } from "./Dialogs";
+import { FoldHeading, useFolded } from "./Fold";
 
 interface Props {
   filters: Filters;
@@ -19,6 +20,7 @@ const itemClass = (active: boolean) =>
 export function CollectionsPanel({ filters, recent, onApply }: Props) {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [folded, toggleFolded] = useFolded("collections");
   const current = filterKey(savable(filters));
 
   const reload = useCallback(() => {
@@ -79,7 +81,9 @@ export function CollectionsPanel({ filters, recent, onApply }: Props) {
   return (
     <section className="max-h-[35%] shrink-0 overflow-y-auto border-b border-neutral-800 p-2" aria-label="Sammlungen">
       <div className="flex items-center px-1 pb-1">
-        <h3 className="text-xs font-semibold tracking-wider text-neutral-500 uppercase">Sammlungen</h3>
+        <FoldHeading folded={folded} onToggle={toggleFolded}>
+          Sammlungen
+        </FoldHeading>
         <button
           type="button"
           onClick={() => void saveCurrent()}
@@ -91,10 +95,10 @@ export function CollectionsPanel({ filters, recent, onApply }: Props) {
         </button>
       </div>
       {error && <p className="m-1 rounded bg-red-950/60 p-1.5 text-xs text-red-200">{error}</p>}
-      {collections.length === 0 && (
+      {!folded && collections.length === 0 && (
         <p className="px-2 pb-1 text-xs text-neutral-600">Noch keine – Filter setzen und speichern.</p>
       )}
-      <ul className="text-sm">
+      <ul className="text-sm" hidden={folded}>
         {collections.map((c) => (
           <li key={c.id} className="group flex items-center">
             <button
@@ -126,7 +130,7 @@ export function CollectionsPanel({ filters, recent, onApply }: Props) {
           </li>
         ))}
       </ul>
-      {recentOnly.length > 0 && (
+      {!folded && recentOnly.length > 0 && (
         <details className="mt-1 text-sm">
           <summary className="cursor-pointer px-1 text-xs text-neutral-500 hover:text-neutral-300">
             Zuletzt verwendet ({recentOnly.length})

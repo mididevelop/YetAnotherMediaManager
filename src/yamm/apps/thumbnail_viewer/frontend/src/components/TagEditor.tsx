@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { catalogThumbnailUrl } from "../api";
 import { loadValue, save } from "../storage";
 import type { CatalogImage, Tag } from "../types";
+import { TagSuggestionChips } from "./TagSuggestionChips";
 
 interface Props {
   /** the selected images that are loaded (all of them, unless all filtered ones are selected) */
@@ -24,6 +25,8 @@ interface Props {
   actions?: ReactNode;
   /** Rarely used actions in a row folded out with "⋯ Mehr" (upscaling, export, …). */
   more?: ReactNode;
+  /** Offer tags from similar images and the content (the search by content is available). */
+  suggest?: boolean;
 }
 
 const MORE_KEY = "yamm.thumbnails.selectionMore";
@@ -47,6 +50,7 @@ export function TagEditor({
   edit,
   actions,
   more,
+  suggest = false,
 }: Props) {
   const [input, setInput] = useState("");
   const [showMore, setShowMore] = useState(() => loadValue(MORE_KEY, false));
@@ -218,6 +222,7 @@ export function TagEditor({
             </span>
           );
         })}
+        {suggest && selected.length > 0 && <TagSuggestionChips selected={selected} busy={busy} onAdd={onAdd} />}
       </div>
 
       {more && showMore && (

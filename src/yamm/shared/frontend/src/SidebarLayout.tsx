@@ -18,15 +18,18 @@ interface Props {
   onClose?: () => void;
   /** The scrolling content element (e.g. to keep a view's scroll position). */
   contentRef?: RefObject<HTMLDivElement | null>;
+  /** Wide screens: the sidebar is hidden, the content takes the whole width. */
+  collapsed?: boolean;
 }
 
 /**
  * Full-height two-column layout: fixed-width sidebar on the left, scrolling content.
- * Below the `lg` breakpoint the sidebar is a drawer, opened with a `SidebarToggle`.
+ * Below the `lg` breakpoint the sidebar is a drawer, opened with a `SidebarToggle`;
+ * above it the sidebar can be hidden (`collapsed`, toggled by the same button).
  * Scrolled down far, a button in the bottom right corner leads back to the top of the
  * content (above a bottom bar that sets {@link BOTTOM_BAR_VAR}).
  */
-export function SidebarLayout({ sidebar, children, open = false, onClose, contentRef }: Props) {
+export function SidebarLayout({ sidebar, children, open = false, onClose, contentRef, collapsed = false }: Props) {
   const ownRef = useRef<HTMLDivElement>(null);
   const content = contentRef ?? ownRef;
   const [scrolled, setScrolled] = useState(false);
@@ -45,7 +48,7 @@ export function SidebarLayout({ sidebar, children, open = false, onClose, conten
     <div className="flex h-dvh bg-neutral-950 text-neutral-100">
       {open && <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={onClose} aria-hidden="true" />}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] shrink-0 flex-col border-r border-neutral-800 bg-neutral-900 transition-[translate,visibility] duration-200 lg:static lg:z-auto lg:max-w-none lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full max-lg:invisible"}`}
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] shrink-0 flex-col border-r border-neutral-800 bg-neutral-900 transition-[translate,visibility] duration-200 lg:static lg:z-auto lg:max-w-none lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full max-lg:invisible"} ${collapsed ? "lg:hidden" : ""}`}
       >
         {sidebar}
       </aside>
@@ -75,19 +78,42 @@ export function SidebarLayout({ sidebar, children, open = false, onClose, conten
 interface ToggleProps {
   open: boolean;
   onToggle: () => void;
+  /** Wide screens: whether the sidebar is hidden (with `onCollapse`). */
+  collapsed?: boolean;
+  /** Wide screens: hide or show the sidebar; without it the button shows on narrow ones only. */
+  onCollapse?: () => void;
 }
 
-/** Menu button that opens the sidebar drawer; hidden where the sidebar is always shown. */
-export function SidebarToggle({ open, onToggle }: ToggleProps) {
+const toggleClass = "rounded-md border border-neutral-700 px-2 py-1 text-lg leading-none text-neutral-200 hover:bg-neutral-800";
+
+/**
+ * Menu button: opens the sidebar drawer on narrow screens and, with `onCollapse`, hides
+ * or shows the sidebar on wide ones.
+ */
+export function SidebarToggle({ open, onToggle, collapsed = false, onCollapse }: ToggleProps) {
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      aria-label={open ? "Seitenleiste schließen" : "Seitenleiste öffnen"}
-      className="rounded-md border border-neutral-700 px-2 py-1 text-lg leading-none text-neutral-200 hover:bg-neutral-800 lg:hidden"
-    >
-      ☰
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-label={open ? "Seitenleiste schließen" : "Seitenleiste öffnen"}
+        className={`${toggleClass} lg:hidden`}
+      >
+        ☰
+      </button>
+      {onCollapse && (
+        <button
+          type="button"
+          onClick={onCollapse}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? "Seitenleiste einblenden" : "Seitenleiste ausblenden"}
+          title={collapsed ? "Seitenleiste einblenden" : "Seitenleiste ausblenden (mehr Platz für die Bilder)"}
+          className={`${toggleClass} hidden lg:block ${collapsed ? "border-sky-700 text-sky-200" : ""}`}
+        >
+          ☰
+        </button>
+      )}
+    </>
   );
 }

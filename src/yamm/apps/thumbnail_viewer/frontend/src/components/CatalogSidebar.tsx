@@ -1,5 +1,6 @@
 import type { CatalogFolder, CatalogJob, Filters, Tag } from "../types";
 import { CollectionsPanel } from "./CollectionsPanel";
+import { FoldHeading, useFolded } from "./Fold";
 import { DarktableImport } from "./ImportControls";
 import { TagMatch } from "./TagMatch";
 import { TagTree } from "./TagTree";
@@ -44,12 +45,27 @@ export function CatalogSidebar({
   onFiltersChange,
 }: Props) {
   const total = folders.reduce((sum, f) => sum + f.images, 0);
+  const [foldersFolded, toggleFolders] = useFolded("folders");
+  const [tagsFolded, toggleTags] = useFolded("tags");
+  // a folded section gives its room to the others: with the tags folded, the folders
+  // take the rest of the column
+  const foldersSize = tagsFolded ? "min-h-0 flex-1" : "max-h-[30%] shrink-0";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <CollectionsPanel filters={filters} recent={recentFilters} onApply={onApplyFilters} />
-      <section className="max-h-[30%] shrink-0 overflow-y-auto border-b border-neutral-800 p-2">
-        <h3 className="px-1 pb-1 text-xs font-semibold tracking-wider text-neutral-500 uppercase">Katalog-Ordner</h3>
-        <ul className="text-sm">
+      <section
+        className={`${foldersFolded ? "shrink-0" : foldersSize} overflow-y-auto border-b border-neutral-800 p-2`}
+        aria-label="Katalog-Ordner"
+      >
+        <div className="px-1 pb-1">
+          <FoldHeading folded={foldersFolded} onToggle={toggleFolders}>
+            Katalog-Ordner
+            {foldersFolded && folder && (
+              <span className="ml-1 font-normal tracking-normal normal-case text-sky-300">· {shortFolder(folder)}</span>
+            )}
+          </FoldHeading>
+        </div>
+        <ul className="text-sm" hidden={foldersFolded}>
           {[{ folder: null, images: total }, ...folders].map((f) => (
             <li key={f.folder ?? "*"}>
               <button
@@ -65,18 +81,27 @@ export function CatalogSidebar({
           ))}
         </ul>
       </section>
-      <div className="flex items-center gap-2 px-4 pt-3 pb-2">
-        <h3 className="text-xs font-semibold tracking-wider text-neutral-500 uppercase">Tags</h3>
-        <TagMatch filters={filters} onChange={onFiltersChange} />
+      <div className="flex items-center gap-2 px-3 pt-3 pb-2">
+        <FoldHeading folded={tagsFolded} onToggle={toggleTags}>
+          Tags
+          {tagsFolded && selectedTags.length > 0 && (
+            <span className="ml-1 font-normal tracking-normal normal-case text-sky-300">· {selectedTags.length} gewählt</span>
+          )}
+        </FoldHeading>
+        {!tagsFolded && <TagMatch filters={filters} onChange={onFiltersChange} />}
       </div>
-      <TagTree
-        tags={tags}
-        selected={selectedTags}
-        onToggle={onToggleTag}
-        onCreate={onCreateTag}
-        onRename={onRenameTag}
-        onDelete={onDeleteTag}
-      />
+      {tagsFolded ? (
+        <div className="flex-1" />
+      ) : (
+        <TagTree
+          tags={tags}
+          selected={selectedTags}
+          onToggle={onToggleTag}
+          onCreate={onCreateTag}
+          onRename={onRenameTag}
+          onDelete={onDeleteTag}
+        />
+      )}
       <DarktableImport library={darktableLibrary} onImported={onImported} />
     </div>
   );

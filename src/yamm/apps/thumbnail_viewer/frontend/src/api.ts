@@ -19,6 +19,7 @@ import type {
   PromptStats,
   UnlinkedPage,
   SearchStats,
+  TagSuggestions,
   SemanticPage,
   SimilarPage,
   BackupDirs,
@@ -380,6 +381,12 @@ export const searchApi = {
   jobs: () => request<DuplicateJob[]>("/api/search/jobs"),
   job: (id: string) => request<DuplicateJob>(`/api/search/jobs/${id}`),
   cancel: (id: string) => request<DuplicateJob>(`/api/search/jobs/${id}/cancel`, { method: "POST" }),
+  /** Tags worth adding to these images: from similar tagged images and the content. */
+  tagSuggestions: (imageIds: number[]) =>
+    request<TagSuggestions>("/api/search/tag-suggestions", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
 };
 
 export const backupApi = {

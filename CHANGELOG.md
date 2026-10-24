@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tag suggestions in the selection bar ("+ Strand"): from the tags of similar analysed
+  images and from SigLIP comparing the tag names with the image content
+  (`POST /api/search/tag-suggestions`).
+- The sidebar sections Sammlungen, Katalog-Ordner and Tags fold away; on wide screens ☰
+  hides the whole sidebar (both remembered per browser).
+
 ## [0.11.0] – 2026-10-24
 
 Clearer starts and updates: version in the log, a plain message for newer catalogs, releases by script.

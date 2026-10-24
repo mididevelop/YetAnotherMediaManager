@@ -1,11 +1,11 @@
 """Router of the semantic search (``/api/search``), hosted by the thumbnail viewer.
 
-Statistics and the analysis job (started by hand; it also runs after each import). The
-search itself is part of the catalog search (``/api/catalog/images/semantic``), where
-the catalog filters apply.
+Statistics, the analysis job (started by hand; it also runs after each import) and tag
+suggestions for selected images. The search itself is part of the catalog search
+(``/api/catalog/images/semantic``), where the catalog filters apply.
 """
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -14,9 +14,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.duplicate_finder.api import job_out
 from yamm.apps.duplicate_finder.schemas import JobOut
 from yamm.apps.semantic_search.analysis import CLIP_ANALYSIS, CLIP_MISSING, SemanticSearch
-from yamm.apps.semantic_search.schemas import SearchStatsOut
+from yamm.apps.semantic_search.schemas import (
+    SearchStatsOut,
+    TagSuggestionOut,
+    TagSuggestionsIn,
+    TagSuggestionsOut,
+)
 from yamm.apps.semantic_search.search import analysed_images, unanalysed_images
+from yamm.apps.semantic_search.tag_suggestions import TextEncoder, suggest_tags
 from yamm.shared.jobs import Job
+from yamm.shared.logging import get_logger
+
+log = get_logger(__name__)
 
 type SessionGetter = Callable[..., AsyncIterator[AsyncSession]]
 
@@ -72,4 +81,40 @@ def create_router(
             raise HTTPException(status.HTTP_409_CONFLICT, f"job is {job.status.value}")
         return job_out(job)
 
+    @router.post("/tag-suggestions")
+    async def tag_suggestions(
+        body: TagSuggestionsIn, session: session_dep, search: search_dep
+    ) -> TagSuggestionsOut:
+        """Suggest tags for catalog images: from similar tagged images and the content.
+
+        Without the model (no ``clip`` extra, not loadable) only similar images count.
+        """
+        found = await suggest_tags(
+            session, body.image_ids, search.settings.model, _tag_encoder(search)
+        )
+        return TagSuggestionsOut(
+            suggestions=[
+                TagSuggestionOut(id=t.id, path=t.path, similar=t.similar, content=t.content)
+                for t in found.tags
+            ],
+            images=found.images,
+            analysed=found.analysed,
+            content=found.content,
+        )
+
     return router
+
+
+def _tag_encoder(search: SemanticSearch) -> TextEncoder | None:
+    """Encode tag names with the search's model; ``None`` without it, on errors."""
+    if not search.available:
+        return None
+
+    async def encode(texts: Sequence[str]) -> list[list[float]] | None:
+        try:
+            return await search.encode_texts(texts)
+        except Exception:  # download or load error of the model
+            log.exception("tag suggestions: cannot load %s", search.settings.model)
+            return None
+
+    return encode

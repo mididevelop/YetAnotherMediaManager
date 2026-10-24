@@ -49,7 +49,7 @@ class FakeEncoder:
     """Semantic search without a model: an image is its dominant colour channel.
 
     Images get the unit vector of channel 0 (red), 1 (green) or 2 (blue); the texts
-    ``red``, ``green`` and ``blue`` hit them exactly.
+    ``red``, ``green`` and ``blue`` hit them exactly, any other text gets channel 3.
     """
 
     COLOURS = ("red", "green", "blue")
@@ -57,8 +57,8 @@ class FakeEncoder:
     def __init__(self, settings: SearchSettings | None = None) -> None:
         """Take the model name of ``settings`` (default: SigLIP 2 base)."""
         self.model_name = settings.model if settings is not None else DEFAULT_MODEL
-        #: number of images encoded
-        self.encoded = 0
+        #: number of images and of texts (in batches) encoded
+        self.encoded = self.texts_encoded = 0
 
     def encode_images(self, images: Sequence[Image]) -> list[list[float]]:
         self.encoded += len(images)
@@ -70,6 +70,10 @@ class FakeEncoder:
 
     def encode_text(self, text: str) -> list[float]:
         return self._vec(self.COLOURS.index(text) if text in self.COLOURS else 3)
+
+    def encode_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        self.texts_encoded += len(texts)
+        return [self.encode_text(text) for text in texts]
 
     @staticmethod
     def _vec(index: int) -> list[float]:

@@ -6,7 +6,8 @@ busy, one after the other is faster than both at once.
 """
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from itertools import batched
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -31,6 +32,8 @@ CLIP_ANALYSIS = "clip_analysis"
 type EncoderFactory = Callable[[SearchSettings], ImageTextEncoder]
 
 CLIP_MISSING = "CLIP dependencies missing, run: uv sync --extra clip"
+#: texts encoded together
+TEXT_BATCH = 64
 
 
 def default_encoder_factory(settings: SearchSettings) -> ImageTextEncoder:
@@ -74,6 +77,8 @@ class SemanticSearch:
         self._encoder_factory = encoder_factory
         self._encoder: ImageTextEncoder | None = None
         self._encoder_lock = asyncio.Lock()
+        #: vectors of texts encoded for the tag suggestions (tag names change rarely)
+        self._text_vectors: dict[str, list[float]] = {}
 
     async def encoder(self) -> ImageTextEncoder:
         """Return the encoder, loading the model on first use."""
@@ -86,6 +91,16 @@ class SemanticSearch:
         """Return the vector of a search text (loads the model on first use)."""
         encoder = await self.encoder()
         return await asyncio.to_thread(encoder.encode_text, text)
+
+    async def encode_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        """Return the vectors of ``texts``, e.g. tag names; known ones come from a cache."""
+        missing = list(dict.fromkeys(t for t in texts if t not in self._text_vectors))
+        if missing:
+            encoder = await self.encoder()
+            for batch in batched(missing, TEXT_BATCH, strict=False):
+                vectors = await asyncio.to_thread(encoder.encode_texts, batch)
+                self._text_vectors.update(zip(batch, vectors, strict=True))
+        return [self._text_vectors[t] for t in texts]
 
     @property
     def available(self) -> bool:

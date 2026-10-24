@@ -108,6 +108,7 @@ export function SelectionBar({
       onClear={onClear}
       onSelectPage={onSelectPage}
       onSelectAll={onSelectAll}
+      suggest={onSimilarContent !== undefined}
       edit={<MetaControls selected={selected} busy={busy} onEdit={onEdit} />}
       actions={
         <>

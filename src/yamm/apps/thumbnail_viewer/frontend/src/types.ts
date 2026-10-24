@@ -184,6 +184,25 @@ export interface DuplicateStats {
 }
 
 /** How much of the catalog the search by content knows. */
+export interface TagSuggestion {
+  id: number;
+  path: string;
+  /** weighted share of the similar tagged images carrying the tag (0..1) */
+  similar: number | null;
+  /** how clearly the tag name matches the image content (z-score, from 2 on) */
+  content: number | null;
+}
+
+export interface TagSuggestions {
+  suggestions: TagSuggestion[];
+  /** images the suggestions are made for (the first ones of a big selection) */
+  images: number;
+  /** of those, images analysed for the search by content */
+  analysed: number;
+  /** the tag names were compared with the content (model available) */
+  content: boolean;
+}
+
 export interface SearchStats {
   /** catalog images analysed for the search by content */
   analysed: number;

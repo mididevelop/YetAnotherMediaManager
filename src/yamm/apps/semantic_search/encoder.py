@@ -34,6 +34,10 @@ class ImageTextEncoder(Protocol):
         """Return the vector of a search text (blocking)."""
         ...
 
+    def encode_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        """Return one vector per text, e.g. tag names (blocking)."""
+        ...
+
 
 def clip_installed() -> bool:
     """Whether the ``clip`` extra (torch, transformers) is installed."""
@@ -65,15 +69,19 @@ class SiglipEncoder:
 
     def encode_text(self, text: str) -> list[float]:
         """Return the unit vector of ``text`` (lower-cased, as SigLIP was trained)."""
+        return self.encode_texts([text])[0]
+
+    def encode_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        """Return the unit vectors of ``texts`` (lower-cased, as SigLIP was trained)."""
         with self._torch.inference_mode():
             inputs = self._processor(
-                text=[text.lower()],
+                text=[text.lower() for text in texts],
                 padding="max_length",
                 max_length=TEXT_TOKENS,
                 truncation=True,
                 return_tensors="pt",
             )
-            return self._unit_vectors(self._model.get_text_features(**inputs))[0]
+            return self._unit_vectors(self._model.get_text_features(**inputs))
 
     def _unit_vectors(self, output: object) -> list[list[float]]:
         # transformers 5 returns a model output whose pooled vector is the embedding

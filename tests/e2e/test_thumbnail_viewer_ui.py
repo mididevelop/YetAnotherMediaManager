@@ -707,6 +707,61 @@ def test_analyse_from_the_search_by_content_and_search_by_an_image(
     expect(app.get_by_label("Sortierung")).to_be_enabled()
 
 
+def test_tag_suggestions_from_similar_images(
+    app: Page, media_root: Path, e2e_database: DatabaseSettings
+) -> None:
+    beach1, beach2, city = (media_root / rel for rel in FILES)
+    run_async(_set_clip_embeddings(e2e_database, {beach1: 0, beach2: 0}))
+    app.reload()
+
+    # city.png is not analysed yet: nothing to compare
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    bar = app.get_by_role("region", name="Auswahl")
+    expect(bar).to_contain_text("keine Tag-Vorschläge: nicht analysiert")
+    app.get_by_role("button", name="Auswahl aufheben").click()
+
+    # like both beaches: Beach is on both of them, Caribbean only on one
+    run_async(_set_clip_embeddings(e2e_database, {city: 0}))
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    suggestions = bar.get_by_label("Tag-Vorschläge")
+    expect(suggestions.get_by_role("button")).to_have_text(["+ Beach"])
+    expect(suggestions.get_by_role("button", name="+ Beach")).to_have_attribute(
+        "title", re.compile("100 % der ähnlichen getaggten Bilder")
+    )
+    suggestions.get_by_role("button", name="+ Beach").click()
+    expect(app.get_by_role("status")).to_contain_text("Tag „Beach“ an 1 Bild(er) vergeben.")
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+
+def test_sidebar_and_its_sections_fold_away(app: Page) -> None:
+    sidebar = app.locator("aside")
+    tags = app.get_by_role("button", name="Tags", exact=True)
+    expect(_tag_checkbox(app, "Beach")).to_be_visible()
+    tags.click()
+    expect(tags).to_have_attribute("aria-expanded", "false")
+    expect(_tag_checkbox(app, "Beach")).to_have_count(0)
+    folders = app.get_by_role("region", name="Katalog-Ordner")
+    folders.get_by_role("button", name="Katalog-Ordner").click()
+    expect(folders.get_by_role("button", name="Alle Ordner")).to_be_hidden()
+    collections = app.get_by_role("region", name="Sammlungen")
+    collections.get_by_role("button", name="Sammlungen").click()
+    expect(collections.get_by_text("Noch keine")).to_have_count(0)
+
+    app.reload()  # remembered per browser
+    expect(_tag_checkbox(app, "Beach")).to_have_count(0)
+    tags.click()
+    expect(_tag_checkbox(app, "Beach")).to_be_visible()
+
+    # the whole sidebar gives its room to the images
+    app.get_by_role("button", name="Seitenleiste ausblenden").click()
+    expect(sidebar).to_be_hidden()
+    app.reload()
+    expect(sidebar).to_be_hidden()
+    app.get_by_role("button", name="Seitenleiste einblenden").click()
+    expect(sidebar.get_by_role("tab", name="Katalog")).to_be_visible()
+
+
 def test_remove_and_delete_images_with_their_sidecars(
     app: Page, server: LiveServer, media_root: Path
 ) -> None:

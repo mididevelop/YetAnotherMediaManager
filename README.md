@@ -436,6 +436,12 @@ reject state, color labels, folder (optionally recursive) and date range.
 * **Prompts** – search the prompts, see below.
 * **Duplikate** – duplicate scans of catalog images, see *Duplicates*.
 
+**More room for the images:** the sections *Sammlungen*, *Katalog-Ordner* and *Tags*
+fold away with a click on their heading (the others take the room; a folded section
+names the chosen folder or the number of chosen tags). On wide screens ☰ next to the
+title hides the whole column; on narrow ones it opens it as a drawer. Both are remembered
+per browser.
+
 **Editing.** All tags and metadata are editable, imported or not. "+ Tag" in the tag
 tree creates tags (`Urlaub|2025` creates the hierarchy; existing levels are matched
 case-insensitively); every tag can be renamed or deleted (✎ 🗑, own tags are marked ●).
@@ -741,6 +747,23 @@ vector (no model needed). Unlike "≈ Ähnliche" (ResNet-50, looks alike: same p
 crop or edit) it finds the same motif in other pictures; the filters stay, the chip
 "◈ Inhalt wie …" ends it.
 
+**Tag suggestions:** with images selected, the selection bar offers tags ("+ Strand",
+a click adds it) from two sources, both based on the stored vectors:
+
+* *similar images* – the tags of the 24 nearest analysed images that carry tags (other
+  files only), weighted by their closeness; a tag is offered when it carries at least
+  30 % of that weight and occurs at least twice. This learns the catalog's own tagging,
+  including tags no picture shows (people, places, events); no model needed.
+* *content* (◈) – SigLIP compares the tag names (the last level, e.g. `Strand` of
+  `Natur|Strand`) with the image. Its raw probabilities are tiny for single words, so
+  each tag counts by how much better the image matches it than a sample of 1000 catalog
+  images does (z-score ≥ 2, at most five tags; needs 50 analysed images). The tag
+  vectors are cached while the server runs.
+
+Darktable's `darktable|…` tags are never offered, nor tags all selected images have
+(also through a sub-tag) or a parent next to its offered sub-tag. A selection counts with
+its first 20 images; images not analysed yet get no suggestions.
+
 **Analysis in the UI:** the banner of a search by content names how many catalog images are
 analysed (only those can be found) and offers "N fehlende analysieren"; the analysis then
 runs in the background with progress and can be cancelled (stored vectors are kept), the
@@ -751,7 +774,9 @@ file is left out), the filter parameters of `/api/catalog/images`, `offset` and 
 (default 200, at most 500); `total` counts the analysed images matching the filter. 503
 without the extra or when the model cannot be loaded (only for `q`). `/api/search/stats`
 (analysed, still to analyse, model), `POST /api/search/analyse`, `/api/search/jobs[/{id}]`
-and `POST /api/search/jobs/{id}/cancel` follow the analysis.
+and `POST /api/search/jobs/{id}/cancel` follow the analysis. `POST
+/api/search/tag-suggestions` (`{"image_ids": [...]}`) returns the suggestions with
+`similar` (share) and `content` (z-score); without the model only similar images count.
 
 * Needs `uv sync --extra clip` (CPU-only torch + transformers). The weights (~1.5 GB) are
   downloaded on first use into `<CacheDir>/huggingface` (`<Search> ModelDir`).

@@ -103,6 +103,12 @@ export default function App() {
   // narrow screens: the sidebar is a drawer
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // wide screens: the sidebar hidden for more room (remembered per browser)
+  const [sidebarHidden, setSidebarHidden] = useState(() => loadValue("yamm.thumbnails.sidebarHidden", false));
+  function toggleSidebar() {
+    setSidebarHidden(!sidebarHidden);
+    save("yamm.thumbnails.sidebarHidden", !sidebarHidden);
+  }
 
   useEffect(() => {
     versionApi
@@ -389,10 +395,15 @@ export default function App() {
 
   return (
     <ActiveCatalog.Provider value={catalogs?.active ?? null}>
-      <SidebarLayout sidebar={sidebar} open={menuOpen} onClose={closeMenu} contentRef={contentRef}>
+      <SidebarLayout sidebar={sidebar} open={menuOpen} onClose={closeMenu} contentRef={contentRef} collapsed={sidebarHidden}>
         <header className="z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-3 py-3 backdrop-blur sm:px-6 sm:py-4 md:sticky md:top-0">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <SidebarToggle open={menuOpen} onToggle={() => setMenuOpen(!menuOpen)} />
+            <SidebarToggle
+              open={menuOpen}
+              onToggle={() => setMenuOpen(!menuOpen)}
+              collapsed={sidebarHidden}
+              onCollapse={toggleSidebar}
+            />
             <h1 className="flex items-baseline gap-2 text-xl font-semibold">
               YAMM
               {version && (
