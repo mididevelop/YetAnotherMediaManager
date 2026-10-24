@@ -37,6 +37,7 @@ async def start_context(state: AppState) -> list[asyncio.Task[None]]:
     await state.upscale_jobs.restore(upscale_api.resumers(state))
     # the semantic search's analysis shares the duplicate finder's queue
     await state.duplicates.jobs.restore(state.duplicates.resumers() | state.search.resumers())
+    await state.captions.jobs.restore(state.captions.resumers())
     return [
         asyncio.create_task(backup_api.run_scheduler(state)),
         asyncio.create_task(warn_unreachable(state)),

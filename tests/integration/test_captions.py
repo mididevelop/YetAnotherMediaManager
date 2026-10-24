@@ -1,0 +1,206 @@
+"""Captioning catalog images via the API: fields kept or replaced, prompt hints, resuming.
+
+The fake captioner names the dominant colour of an image (``Rot``, ``Blau``).
+"""
+
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx2
+import pytest
+from fastapi import FastAPI
+from PIL import Image
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from tests.fakes import FakeCaptioner
+from yamm.apps.captioner.jobs import CAPTIONS
+from yamm.apps.captioner.model import Captioner
+from yamm.apps.captioner.settings import CaptionSettings
+from yamm.apps.prompt_manager.models import Prompt, PromptImage
+from yamm.apps.thumbnail_viewer import api as tv_api
+from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
+from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.database import DatabaseSettings
+from yamm.shared.jobs import Job, JobStatus
+
+from .catalog_data import load_catalog
+from .test_catalog import _img
+
+
+@pytest.fixture
+async def ids(session: AsyncSession, tmp_path: Path) -> dict[str, int]:
+    """File name -> catalog id of red.jpg, blue.jpg and gone.jpg (no file)."""
+    pics = tmp_path / "pics"
+    pics.mkdir()
+    Image.new("RGB", (64, 48), "red").save(pics / "red.jpg")
+    Image.new("RGB", (64, 48), "blue").save(pics / "blue.jpg")
+    images = []
+    for dt_id, name in enumerate(["red.jpg", "blue.jpg", "gone.jpg"], start=1):
+        img = _img(dt_id, str(pics))
+        images.append(img.__class__(**{
+            **{f: getattr(img, f) for f in img.__slots__},
+            "filename": name,
+            "local_path": pics / name,
+        }))  # fmt: skip
+    await load_catalog(session, DarktableData(images, [], []))
+    found = dict((await session.execute(select(CatalogImage.filename, CatalogImage.id))).all())
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.filename == "gone.jpg").values(missing=True)
+    )
+    prompt = Prompt(
+        source_path=str(pics / "red.json"),
+        folder=str(pics),
+        key="red",
+        format="canonical",
+        content_hash="0" * 40,
+        core="a red square",
+        effective="a red square",
+        effective_hash="1" * 40,
+        raw={},
+    )
+    session.add(prompt)
+    await session.flush()
+    session.add(PromptImage(image_id=found["red.jpg"], prompt_id=prompt.id))
+    await session.flush()
+    return found
+
+
+@pytest.fixture
+def make_app(
+    session: AsyncSession, tmp_path: Path, test_database: DatabaseSettings
+) -> Callable[[Callable[[CaptionSettings], Captioner]], FastAPI]:
+    def make(factory: Callable[[CaptionSettings], Captioner]) -> FastAPI:
+        app = tv_api.create_app(
+            ThumbnailViewerSettings(
+                database=test_database,
+                cache_dir=tmp_path / "cache",
+                upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+            ),
+            captioner_factory=factory,
+        )
+
+        @asynccontextmanager
+        async def same_session() -> AsyncIterator[AsyncSession]:
+            yield session
+
+        app.state.yamm.captions.session_factory = same_session
+        return app
+
+    return make
+
+
+def _client(app: FastAPI) -> httpx2.AsyncClient:
+    return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://t")
+
+
+async def _texts(session: AsyncSession) -> dict[str, tuple[str | None, str | None]]:
+    rows = await session.execute(
+        select(CatalogImage.filename, CatalogImage.title, CatalogImage.description)
+    )
+    return {name: (title, description) for name, title, description in rows}
+
+
+async def _run(app: FastAPI, body: dict) -> dict:
+    async with _client(app) as client:
+        response = await client.post("/api/captions/jobs", json=body)
+        assert response.status_code == 202, response.text
+        await app.state.yamm.captions.jobs.wait_idle()
+        job = (await client.get(f"/api/captions/jobs/{response.json()['id']}")).json()
+    assert job["status"] == "done", job
+    return job
+
+
+async def test_captions_fill_empty_fields(session: AsyncSession, ids, make_app) -> None:
+    captioner = FakeCaptioner()
+    app = make_app(lambda _: captioner)
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.id == ids["blue.jpg"]).values(title="Mein Titel")
+    )
+    async with _client(app) as client:
+        status = (await client.get("/api/captions/status")).json()
+    assert status == {"available": True, "model": "Qwen/Qwen3-VL-2B-Instruct", "language": "de"}
+
+    job = await _run(app, {"image_ids": [ids["red.jpg"], ids["blue.jpg"], ids["gone.jpg"]]})
+    assert job["result"] == {"images": 3, "written": 2, "skipped": 1, "failed": 0}
+    assert job["progress"]["total"] == 3 and "image_ids" not in job["progress"]
+    assert await _texts(session) == {
+        "red.jpg": ("Rot", "Ein rotes Bild."),
+        # the title stays, the empty description is filled
+        "blue.jpg": ("Mein Titel", "Ein blaues Bild."),
+        "gone.jpg": (None, None),
+    }
+    # the linked prompt is the hint of the red image
+    assert captioner.hints == ["a red square", None]
+
+    # nothing left to fill: the model is not even loaded
+    loads = 0
+
+    def counting(_: CaptionSettings) -> Captioner:
+        nonlocal loads
+        loads += 1
+        return captioner
+
+    job = await _run(make_app(counting), {"image_ids": [ids["red.jpg"], ids["blue.jpg"]]})
+    assert job["result"]["skipped"] == 2 and loads == 0
+
+
+async def test_overwrite_only_the_chosen_fields(session: AsyncSession, ids, make_app) -> None:
+    captioner = FakeCaptioner()
+    await session.execute(update(CatalogImage).values(title="Alt", description="Alte Beschreibung"))
+    body = {
+        "image_ids": [ids["red.jpg"]],
+        "fields": ["title"],
+        "overwrite": True,
+        "use_prompt": False,
+    }
+    job = await _run(make_app(lambda _: captioner), body)
+    assert job["params"] == {
+        "images": 1,
+        "fields": ["title"],
+        "overwrite": True,
+        "use_prompt": False,
+    }
+    assert (await _texts(session))["red.jpg"] == ("Rot", "Alte Beschreibung")
+    assert captioner.hints == [None]
+
+
+async def test_unreadable_images_and_errors(session: AsyncSession, ids, make_app, tmp_path) -> None:
+    (tmp_path / "pics" / "red.jpg").write_bytes(b"no image")
+    app = make_app(lambda _: FakeCaptioner())
+    job = await _run(app, {"image_ids": [ids["red.jpg"], ids["blue.jpg"]]})
+    assert job["result"] == {"images": 2, "written": 1, "skipped": 0, "failed": 1}
+
+    async with _client(app) as client:
+        assert (await client.get("/api/captions/jobs/nope")).status_code == 404
+        bad = await client.post("/api/captions/jobs", json={"image_ids": [1], "fields": ["notes"]})
+        assert bad.status_code == 422
+        jobs = (await client.get("/api/captions/jobs")).json()
+        assert [j["id"] for j in jobs] == [job["id"]]
+        done = await client.post(f"/api/captions/jobs/{job['id']}/cancel")
+        assert done.status_code == 409
+
+
+async def test_an_interrupted_run_continues_where_it_stopped(
+    session: AsyncSession, ids, make_app
+) -> None:
+    captioner = FakeCaptioner()
+    app = make_app(lambda _: captioner)
+    state = app.state.yamm
+    # as restored from the database: the red image was done before the restart
+    job = Job(
+        kind=CAPTIONS,
+        params={"images": 2, "fields": ["title", "description"], "overwrite": True},
+        status=JobStatus.RUNNING,
+        progress={"image_ids": [ids["red.jpg"], ids["blue.jpg"]], "processed": 1, "written": 1},
+    )
+    work = state.captions.resumers()[CAPTIONS](job)
+    assert work is not None
+    result = await work()
+    assert (result.images, result.written) == (2, 2)
+    texts = await _texts(session)
+    assert texts["red.jpg"] == (None, None) and texts["blue.jpg"][0] == "Blau"
+    assert state.captions.resumers()[CAPTIONS](Job(kind=CAPTIONS, params={})) is None

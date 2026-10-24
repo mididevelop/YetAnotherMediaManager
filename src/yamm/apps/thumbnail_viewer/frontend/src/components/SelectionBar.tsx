@@ -54,6 +54,10 @@ interface Props {
   onLeaveSeries: () => void;
   /** Make the one selected image the cover of its series (only while a series is open). */
   onSetCover?: () => void;
+  /** Review tag suggestions for each selected image (absent: no search by content). */
+  onSuggestTags?: () => void;
+  /** Let the image model write titles and descriptions (absent: no captioner). */
+  onDescribe?: () => void;
 }
 
 /** Bottom bar for the selected catalog images: reject, rating, labels, tags and the bulk actions. */
@@ -87,6 +91,8 @@ export function SelectionBar({
   onMakeSeries,
   onLeaveSeries,
   onSetCover,
+  onSuggestTags,
+  onDescribe,
 }: Props) {
   const protectedFiles = useProtectedFiles();
   // deleting and upscaling go file by file: not for huge selections
@@ -142,6 +148,17 @@ export function SelectionBar({
               ◈ Ähnlicher Inhalt
             </button>
           )}
+          {ids.length > 1 && onSuggestTags && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onSuggestTags}
+              title="Für jedes ausgewählte Bild Tags vorschlagen (ähnliche getaggte Bilder, Bildinhalt), prüfen und vergeben"
+              className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
+            >
+              ◈ Tags vorschlagen
+            </button>
+          )}
           <button
             type="button"
             onClick={onEditFields}
@@ -169,6 +186,17 @@ export function SelectionBar({
       }
       more={
         <>
+          {onDescribe && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onDescribe}
+              title="Ein Bildmodell schreibt Titel und Beschreibung (im Hintergrund)"
+              className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
+            >
+              ✎ Beschreiben (KI)
+            </button>
+          )}
           {!tooMany && <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />}
           <ExportMenu target={exportTarget} scope={`${ids.length} ausgewählte Bilder`} compact dropUp />
           {ids.length > 1 && (

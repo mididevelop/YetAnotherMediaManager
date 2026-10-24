@@ -45,6 +45,10 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - Feature vectors (1024-dimension) are stored in PostgreSQL using `pgvector` (`Vector(1024)`).
    - New catalog images are analysed (embeddings only) in a background job after each import (`<Duplicates> AutoAnalyse`, needs the `ml` extra; `yamm-analyse` in a terminal), so the similar-image search knows them.
    - Search execution supports both SQL-level cosine distance query (`<->` / `cosine_distance`) for single image lookup, and `imagededup.methods.CNN.find_duplicates()` for batch folder scans.
+6. `semantic_search`:
+   - SigLIP 2 vectors (768, pgvector) of catalog images (`clip` extra, CPU): search by content, similar content and tag suggestions (per selection or per image); hosted by the `thumbnail_viewer` (`/api/search`).
+7. `captioner`:
+   - A small vision-language model (default Qwen3-VL 2B via `transformers`, CPU, `clip` extra) writes titles and descriptions of catalog images into their fields, optionally with the linked prompt as a hint; background job on its own queue, hosted by the `thumbnail_viewer` (`/api/captions`, `<Captions>`).
 
 ### 3. CODING CONVENTIONS & GUIDELINES
 - Always write type-hinted, clean Python 3.14 code.

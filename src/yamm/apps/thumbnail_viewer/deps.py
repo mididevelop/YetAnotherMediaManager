@@ -1,7 +1,7 @@
 """Shared state and FastAPI dependencies of the thumbnail viewer routers.
 
 Everything bound to one catalog's database (engine, job queues, duplicate finder,
-semantic search, instance lock, backup schedule) lives in a :class:`CatalogContext`; the
+semantic search, captioner, instance lock, backup schedule) lives in a :class:`CatalogContext`; the
 server has one active context and swaps it when the catalog is switched in the UI. :class:`AppState`
 forwards the familiar attributes (``state.jobs``, ``state.session_factory``, ...) to
 the active context, so routers and jobs always use the catalog in use.
@@ -14,6 +14,12 @@ from typing import Annotated, Any
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from yamm.apps.captioner.jobs import (
+    CaptionerFactory,
+    ImageCaptioner,
+    default_captioner_factory,
+)
+from yamm.apps.captioner.settings import CaptionSettings
 from yamm.apps.duplicate_finder.api import (
     CnnFactory,
     DuplicateFinder,
@@ -58,6 +64,8 @@ class CatalogContext:
         search: SearchSettings | None = None,
         encoder_factory: EncoderFactory = default_encoder_factory,
         search_thumbnails: ThumbnailInput | None = None,
+        captions: CaptionSettings | None = None,
+        captioner_factory: CaptionerFactory = default_captioner_factory,
     ) -> None:
         """Create engine, session factory and job runners (no I/O happens here).
 
@@ -84,6 +92,13 @@ class CatalogContext:
             encoder_factory,
             search_thumbnails,
         )
+        #: image captioner; its own queue, a run takes hours for many images
+        self.captions = ImageCaptioner(
+            self.session_factory,
+            JobRunner(store=store),
+            captions or CaptionSettings(),
+            captioner_factory,
+        )
         self.lock = InstanceLock(self.engine)
         #: name, colour and file protection (read when the context opens)
         self.catalog = Catalog(database_of(database), DEFAULT_NAME)
@@ -92,7 +107,7 @@ class CatalogContext:
     @property
     def runners(self) -> tuple[JobRunner, ...]:
         """Return the job queues of this catalog."""
-        return self.jobs, self.upscale_jobs, self.duplicates.jobs
+        return self.jobs, self.upscale_jobs, self.duplicates.jobs, self.captions.jobs
 
     def active_jobs(self) -> list[Job]:
         """Return the queued or running jobs of all queues."""
@@ -116,11 +131,13 @@ class AppState:
         settings: ThumbnailViewerSettings,
         cnn_factory: CnnFactory = default_cnn_factory,
         encoder_factory: EncoderFactory = default_encoder_factory,
+        captioner_factory: CaptionerFactory = default_captioner_factory,
     ) -> None:
         """Create the context of the catalog in ``settings`` (no I/O happens here)."""
         self.settings = settings
         self.cnn_factory = cnn_factory
         self.encoder_factory = encoder_factory
+        self.captioner_factory = captioner_factory
         #: ``None``: catalogs cannot be listed, created or switched (apps built in tests)
         self.catalogs = CatalogManager(settings.catalogs) if settings.catalogs else None
         self.context = self.new_context(settings.database)
@@ -140,6 +157,8 @@ class AppState:
             self.settings.search,
             self.encoder_factory,
             cached,
+            self.settings.captions,
+            self.captioner_factory,
         )
 
     # the active catalog's objects, under their familiar names
@@ -187,6 +206,11 @@ class AppState:
         """Return the semantic search."""
         return self.context.search
 
+    @property
+    def captions(self) -> ImageCaptioner:
+        """Return the image captioner."""
+        return self.context.captions
+
     def pending(self, kind: str) -> Job | None:
         """Return a queued or running catalog job of ``kind``."""
         return next((j for j in self.jobs.list() if j.kind == kind and j.status in ACTIVE), None)
@@ -224,6 +248,11 @@ def get_duplicates(state: Annotated[AppState, Depends(get_state)]) -> DuplicateF
 def get_search(state: Annotated[AppState, Depends(get_state)]) -> SemanticSearch:
     """Return the semantic search."""
     return state.search
+
+
+def get_captioner(state: Annotated[AppState, Depends(get_state)]) -> ImageCaptioner:
+    """Return the image captioner."""
+    return state.captions
 
 
 def get_media(state: Annotated[AppState, Depends(get_state)]) -> MediaSettings:

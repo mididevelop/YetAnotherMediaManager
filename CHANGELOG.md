@@ -6,6 +6,22 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tagging many images at once: "◈ Tags vorschlagen" in the selection bar makes tag
+  suggestions for each selected image on its own (similar tagged images, image content),
+  groups them by tag for review and gives the ticked ones; single images can be left
+  out. API `POST /api/search/tag-suggestions/per-image`.
+- Titles and descriptions by an image model: "✎ Beschreiben (KI)" lets Qwen3-VL 2B (CPU,
+  about 20 s per image) write a title and one or two sentences into empty fields (or
+  replace them), with the linked prompt as a hint; runs on a queue of its own, resumes
+  after a restart. Config section `<Captions>` (`Model`, `Language`, `ImageSize`,
+  `MaxTokens`, `DType`, `ModelDir`), API `/api/captions`.
+
+### Changed
+
+- Tag suggestions ask the nearest images of all selected images in one query.
+
 ## [0.12.0] – 2026-10-24
 
 Tag suggestions from similar images and the image content, more room by folding the sidebar.

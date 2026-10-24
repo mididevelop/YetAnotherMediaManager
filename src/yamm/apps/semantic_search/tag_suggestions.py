@@ -13,17 +13,22 @@ Two sources, both relative to the catalog's own tags:
 
 Darktable's automatic ``darktable|…`` tags are never suggested; tags the images already
 have (or a sub-tag of) are left out, as is a tag whose sub-tag is suggested too.
+
+:func:`suggest_tags` makes one list for a selection (the mean over its images),
+:func:`suggest_tags_per_image` one list per image (tagging many images at once).
 """
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, ColumnElement, cast, exists, select
+from sqlalchemy import BigInteger, ColumnElement, cast, exists, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
 from yamm.apps.semantic_search.models import ImageClipEmbedding
-from yamm.apps.semantic_search.search import nearest_images
+from yamm.apps.semantic_search.search import prepare_scan
 from yamm.apps.thumbnail_viewer.models import (
     CatalogImage,
     CatalogImageTag,
@@ -31,8 +36,13 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTagClosure,
 )
 
+if TYPE_CHECKING:
+    import numpy as np
+
 #: images whose tags are suggested together (the first ones of a bigger selection)
 MAX_SOURCES = 20
+#: images per call of :func:`suggest_tags_per_image`
+MAX_PER_IMAGE = 200
 #: tagged neighbours asked per image
 NEIGHBOURS = 24
 #: weighted share of the neighbours that must carry a tag
@@ -82,6 +92,17 @@ class Suggestions:
 
 
 @dataclass(frozen=True, slots=True)
+class ImageSuggestions:
+    """Suggestions per catalog image."""
+
+    #: analysed image id -> its suggestions, best first (images without a vector are
+    #: missing)
+    images: dict[int, list[TagSuggestion]]
+    #: whether the tag names were compared with the images
+    content: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _Source:
     id: int
     path: str
@@ -105,8 +126,8 @@ async def _sources(
     return [found[i] for i in image_ids if i in found]
 
 
-async def _owned_by_all(session: AsyncSession, image_ids: Sequence[int]) -> set[int]:
-    """Tags every image has, directly or through a sub-tag."""
+async def _owned(session: AsyncSession, image_ids: Sequence[int]) -> dict[int, set[int]]:
+    """Image id -> the tags it has, directly or through a sub-tag."""
     rows = await session.execute(
         select(CatalogImageTag.image_id, CatalogTagClosure.ancestor_id)
         .join(CatalogTagClosure, CatalogTagClosure.descendant_id == CatalogImageTag.tag_id)
@@ -116,44 +137,129 @@ async def _owned_by_all(session: AsyncSession, image_ids: Sequence[int]) -> set[
     owned: dict[int, set[int]] = {i: set() for i in image_ids}
     for image_id, tag_id in rows:
         owned[image_id].add(tag_id)
-    return set.intersection(*owned.values()) if owned else set()
+    return owned
+
+
+async def _user_tag_paths(session: AsyncSession) -> dict[int, str]:
+    """Tag id -> path of every tag a user gives."""
+    rows = await session.execute(select(CatalogTag.id, CatalogTag.path).where(_user_tags()))
+    return {tag_id: path for tag_id, path in rows}
+
+
+async def _neighbours(
+    session: AsyncSession, sources: Sequence[_Source], model_name: str
+) -> dict[int, dict[int, float]]:
+    """Source id -> its nearest tagged images (id -> closeness ``1 - distance``).
+
+    One query for all sources (a lateral index scan each). Images of the same file
+    (Darktable versions) do not count as neighbours.
+    """
+    if not sources:
+        return {}
+    await prepare_scan(session, NEIGHBOURS)
+    src = (
+        select(
+            CatalogImage.id.label("id"),
+            CatalogImage.path.label("path"),
+            ImageClipEmbedding.embedding.label("vector"),
+        )
+        .join(ImageClipEmbedding, ImageClipEmbedding.image_id == CatalogImage.id)
+        .where(
+            CatalogImage.id.in_([s.id for s in sources]),
+            ImageClipEmbedding.model_name == model_name,
+        )
+        .subquery("src")
+    )
+    near_image, near_vector = aliased(CatalogImage), aliased(ImageClipEmbedding)
+    tagged = (
+        select(CatalogImageTag.image_id)
+        .join(CatalogTag, CatalogTag.id == CatalogImageTag.tag_id)
+        .where(CatalogImageTag.image_id == near_image.id, _user_tags())
+    )
+    distance = near_vector.embedding.cosine_distance(src.c.vector)
+    near = (
+        select(near_vector.image_id.label("image_id"), distance.label("distance"))
+        .join(near_image, near_image.id == near_vector.image_id)
+        .where(
+            near_vector.model_name == model_name,
+            near_image.path != src.c.path,
+            exists(tagged),
+        )
+        .order_by(distance)
+        .limit(NEIGHBOURS)
+        .lateral("near")
+    )
+    rows = await session.execute(
+        select(src.c.id, near.c.image_id, near.c.distance).select_from(src).join(near, true())
+    )
+    found: dict[int, dict[int, float]] = {s.id: {} for s in sources}
+    for source_id, image_id, dist in rows:
+        found[source_id][image_id] = max(1.0 - float(dist), 0.0)
+    return found
+
+
+async def _tags_of(session: AsyncSession, image_ids: Sequence[int]) -> dict[int, set[int]]:
+    """Image id -> its user tags (direct assignments)."""
+    rows = await session.execute(
+        select(CatalogImageTag.image_id, CatalogImageTag.tag_id)
+        .join(CatalogTag, CatalogTag.id == CatalogImageTag.tag_id)
+        .where(CatalogImageTag.image_id.in_(image_ids), _user_tags())
+        .distinct()
+    )
+    tags: dict[int, set[int]] = {}
+    for image_id, tag_id in rows:
+        tags.setdefault(image_id, set()).add(tag_id)
+    return tags
+
+
+def _shares(
+    weights: Mapping[int, float], tags: Mapping[int, set[int]]
+) -> tuple[dict[int, float], dict[int, int]]:
+    """Tag id -> weighted share of the neighbours carrying it, and their number."""
+    total = sum(weights.values())
+    shares: dict[int, float] = {}
+    votes: dict[int, int] = {}
+    if not total:
+        return shares, votes
+    for image_id, weight in weights.items():
+        for tag_id in tags.get(image_id, ()):
+            shares[tag_id] = shares.get(tag_id, 0.0) + weight / total
+            votes[tag_id] = votes.get(tag_id, 0) + 1
+    return shares, votes
 
 
 async def _similar_shares(
     session: AsyncSession, sources: Sequence[_Source], model_name: str
-) -> dict[int, float]:
-    """Tag id -> weighted share of the nearest tagged images carrying it (mean of sources).
+) -> dict[int, dict[int, float]]:
+    """Source id -> tag id -> weighted share of its nearest tagged images carrying it.
 
-    Images of the same file (Darktable versions) do not count as neighbours.
+    Only tags carried by at least :data:`MIN_VOTES` of the neighbours.
     """
+    neighbours = await _neighbours(session, sources, model_name)
+    tags = await _tags_of(session, list({i for near in neighbours.values() for i in near}))
+    result: dict[int, dict[int, float]] = {}
+    for source_id, weights in neighbours.items():
+        shares, votes = _shares(weights, tags)
+        result[source_id] = {t: share for t, share in shares.items() if votes[t] >= MIN_VOTES}
+    return result
+
+
+async def _mean_shares(
+    session: AsyncSession, sources: Sequence[_Source], model_name: str
+) -> dict[int, float]:
+    """Tag id -> mean over the sources of its weighted share among their neighbours.
+
+    Only tags carried by at least :data:`MIN_VOTES` neighbours over all sources.
+    """
+    neighbours = await _neighbours(session, sources, model_name)
+    tags = await _tags_of(session, list({i for near in neighbours.values() for i in near}))
     shares: dict[int, float] = {}
     votes: dict[int, int] = {}
-    for source in sources:
-        tagged = (
-            select(CatalogImageTag.image_id)
-            .join(CatalogTag, CatalogTag.id == CatalogImageTag.tag_id)
-            .where(CatalogImageTag.image_id == CatalogImage.id, _user_tags())
-        )
-        candidates = select(CatalogImage.id).where(CatalogImage.path != source.path, exists(tagged))
-        found = await nearest_images(
-            session, source.vector, model_name, candidates, limit=NEIGHBOURS
-        )
-        weights = {image.id: max(1.0 - distance, 0.0) for image, distance in found}
-        total = sum(weights.values())
-        if not total:
-            continue
-        rows = await session.execute(
-            select(CatalogImageTag.image_id, CatalogImageTag.tag_id)
-            .join(CatalogTag, CatalogTag.id == CatalogImageTag.tag_id)
-            .where(CatalogImageTag.image_id.in_(weights), _user_tags())
-            .distinct()
-        )
-        carried: dict[int, float] = {}
-        for image_id, tag_id in rows:
-            carried[tag_id] = carried.get(tag_id, 0.0) + weights[image_id]
-            votes[tag_id] = votes.get(tag_id, 0) + 1
-        for tag_id, weight in carried.items():
-            shares[tag_id] = shares.get(tag_id, 0.0) + weight / total / len(sources)
+    for weights in neighbours.values():
+        own, own_votes = _shares(weights, tags)
+        for tag_id, share in own.items():
+            shares[tag_id] = shares.get(tag_id, 0.0) + share / len(sources)
+            votes[tag_id] = votes.get(tag_id, 0) + own_votes[tag_id]
     return {t: share for t, share in shares.items() if votes[t] >= MIN_VOTES}
 
 
@@ -169,25 +275,80 @@ async def baseline_vectors(session: AsyncSession, model_name: str) -> list[list[
     return [list(v) for v in vectors]
 
 
+def content_matrix(
+    images: Sequence[Sequence[float]],
+    texts: Sequence[Sequence[float]],
+    baseline: Sequence[Sequence[float]],
+) -> np.ndarray:
+    """Return how clearly each text matches each image (z-scores, images x texts)."""
+    import numpy as np
+
+    text_matrix = np.asarray(texts, dtype=np.float32)
+    usual = np.asarray(baseline, dtype=np.float32) @ text_matrix.T
+    mean, spread = usual.mean(axis=0), usual.std(axis=0) + 1e-6
+    return (np.asarray(images, dtype=np.float32) @ text_matrix.T - mean) / spread
+
+
 def content_scores(
     images: Sequence[Sequence[float]],
     texts: Sequence[Sequence[float]],
     baseline: Sequence[Sequence[float]],
 ) -> list[float]:
     """Return per text how clearly it matches ``images`` (mean z-score, see the module)."""
-    import numpy as np
+    return content_matrix(images, texts, baseline).mean(axis=0).tolist()
 
-    text_matrix = np.asarray(texts, dtype=np.float32)
-    usual = np.asarray(baseline, dtype=np.float32) @ text_matrix.T
-    mean, spread = usual.mean(axis=0), usual.std(axis=0) + 1e-6
-    scores = (np.asarray(images, dtype=np.float32) @ text_matrix.T - mean) / spread
-    return scores.mean(axis=0).tolist()
+
+async def _content(
+    session: AsyncSession,
+    sources: Sequence[_Source],
+    tags: Mapping[int, str],
+    model_name: str,
+    encode_texts: TextEncoder | None,
+) -> tuple[list[int], np.ndarray] | None:
+    """Tag ids and their z-scores per source (sources x tags); ``None``: not compared.
+
+    Not compared without the model, without sources or tags and while too few catalog
+    images are analysed for a baseline.
+    """
+    if encode_texts is None or not sources or not tags:
+        return None
+    baseline = await baseline_vectors(session, model_name)
+    if len(baseline) < MIN_BASELINE:
+        return None
+    ids = list(tags)
+    texts = await encode_texts([tags[t].rsplit("|", 1)[-1] for t in ids])
+    if texts is None:
+        return None
+    return ids, content_matrix([s.vector for s in sources], texts, baseline)
+
+
+def _best_content(
+    ids: Sequence[int], scores: Sequence[float], allowed: set[int]
+) -> dict[int, float]:
+    """Return the :data:`MAX_CONTENT` clearest matches from :data:`MIN_Z` on in ``allowed``."""
+    best = sorted(
+        ((float(z), t) for z, t in zip(scores, ids, strict=True) if z >= MIN_Z and t in allowed),
+        reverse=True,
+    )
+    return {t: z for z, t in best[:MAX_CONTENT]}
 
 
 def _without_ancestors(suggestions: list[TagSuggestion]) -> list[TagSuggestion]:
     """Drop a tag when one of its sub-tags is suggested (adding that implies it)."""
     paths = [s.path for s in suggestions]
     return [s for s in suggestions if not any(p.startswith(f"{s.path}|") for p in paths)]
+
+
+def _ranked(
+    tags: Mapping[int, str], similar: Mapping[int, float], content: Mapping[int, float]
+) -> list[TagSuggestion]:
+    """Merge both sources: the catalog's own tagging first, then the clearest content."""
+    found = [
+        TagSuggestion(t, tags[t], similar.get(t), content.get(t))
+        for t in similar.keys() | content.keys()
+    ]
+    found.sort(key=lambda s: (-(s.similar or 0.0), -(s.content or 0.0), s.path))
+    return _without_ancestors(found)[:LIMIT]
 
 
 async def suggest_tags(
@@ -203,40 +364,54 @@ async def suggest_tags(
     """
     image_ids = list(dict.fromkeys(image_ids))[:MAX_SOURCES]
     sources = await _sources(session, image_ids, model_name)
-    owned = await _owned_by_all(session, image_ids)
-    tags = {
-        tag_id: path
-        for tag_id, path in await session.execute(
-            select(CatalogTag.id, CatalogTag.path).where(_user_tags())
-        )
-        if tag_id not in owned
-    }
+    owned = await _owned(session, image_ids)
+    by_all = set.intersection(*owned.values()) if owned else set()
+    tags = {t: path for t, path in (await _user_tag_paths(session)).items() if t not in by_all}
     similar = {
         t: share
-        for t, share in (await _similar_shares(session, sources, model_name)).items()
+        for t, share in (await _mean_shares(session, sources, model_name)).items()
         if t in tags and share >= MIN_SHARE
     }
-
     content: dict[int, float] = {}
-    compared = False
-    if encode_texts is not None and sources and tags:
-        baseline = await baseline_vectors(session, model_name)
-        if len(baseline) >= MIN_BASELINE:
-            ids = list(tags)
-            texts = await encode_texts([tags[t].rsplit("|", 1)[-1] for t in ids])
-            if texts is not None:
-                scores = content_scores([s.vector for s in sources], texts, baseline)
-                best = sorted(
-                    ((z, t) for z, t in zip(scores, ids, strict=True) if z >= MIN_Z),
-                    reverse=True,
-                )
-                content = {t: z for z, t in best[:MAX_CONTENT]}
-                compared = True
+    compared = await _content(session, sources, tags, model_name, encode_texts)
+    if compared is not None:
+        ids, matrix = compared
+        content = _best_content(ids, matrix.mean(axis=0).tolist(), set(tags))
+    return Suggestions(
+        _ranked(tags, similar, content), len(image_ids), len(sources), compared is not None
+    )
 
-    found = [
-        TagSuggestion(t, tags[t], similar.get(t), content.get(t))
-        for t in similar.keys() | content.keys()
-    ]
-    # the catalog's own tagging first (more reliable), then the clearest content matches
-    found.sort(key=lambda s: (-(s.similar or 0.0), -(s.content or 0.0), s.path))
-    return Suggestions(_without_ancestors(found)[:LIMIT], len(image_ids), len(sources), compared)
+
+async def suggest_tags_per_image(
+    session: AsyncSession,
+    image_ids: Sequence[int],
+    model_name: str,
+    encode_texts: TextEncoder | None = None,
+) -> ImageSuggestions:
+    """Suggest tags for each of ``image_ids`` (at most :data:`MAX_PER_IMAGE`) on its own.
+
+    Like :func:`suggest_tags` for a single image, for many images at once: one query for
+    the neighbours of all, the tag names encoded once.
+    """
+    image_ids = list(dict.fromkeys(image_ids))
+    if len(image_ids) > MAX_PER_IMAGE:
+        raise ValueError(f"at most {MAX_PER_IMAGE} images at once")
+    sources = await _sources(session, image_ids, model_name)
+    owned = await _owned(session, [s.id for s in sources])
+    tags = await _user_tag_paths(session)
+    similar = await _similar_shares(session, sources, model_name)
+    compared = await _content(session, sources, tags, model_name, encode_texts)
+    result: dict[int, list[TagSuggestion]] = {}
+    for row, source in enumerate(sources):
+        allowed = set(tags) - owned[source.id]
+        shares = {
+            t: share
+            for t, share in similar[source.id].items()
+            if t in allowed and share >= MIN_SHARE
+        }
+        content: dict[int, float] = {}
+        if compared is not None:
+            ids, matrix = compared
+            content = _best_content(ids, matrix[row].tolist(), allowed)
+        result[source.id] = _ranked(tags, shares, content)
+    return ImageSuggestions(result, compared is not None)

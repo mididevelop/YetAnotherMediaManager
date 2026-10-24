@@ -162,3 +162,35 @@ async def test_tag_names_are_encoded_once(ids, client_for) -> None:
     # leaf names: Rot, Blau, Urlaub, Farbe, red, blue (darktable|… is no candidate)
     assert first == 6
     assert encoder.texts_encoded == first
+
+
+async def _per_image(client: httpx2.AsyncClient, *image_ids: int) -> dict:
+    response = await client.post(
+        "/api/search/tag-suggestions/per-image", json={"image_ids": image_ids}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_suggestions_per_image(ids, client_for) -> None:
+    async with client_for(FakeEncoder) as client:
+        result = await _per_image(client, ids[1], ids[2], ids[7], ids[8])
+        per_image = {int(i): [s["path"] for s in found] for i, found in result["images"].items()}
+        # each image like a single selection; the unanalysed image 8 is left out
+        assert per_image == {
+            ids[1]: ["Farbe|Rot", "red"],
+            ids[2]: [p for p in per_image[ids[2]] if p not in ("Farbe|Rot", "Farbe")],
+            ids[7]: per_image[ids[7]],
+        }
+        assert per_image[ids[7]][0] == "Farbe|Blau"
+        assert "red" in per_image[ids[2]]
+        assert result["content"] is True
+
+        # the same as asking for one image alone
+        alone = await _suggest(client, ids[7])
+        assert per_image[ids[7]] == _paths(alone)
+
+        too_many = await client.post(
+            "/api/search/tag-suggestions/per-image", json={"image_ids": list(range(1, 202))}
+        )
+        assert too_many.status_code == 422

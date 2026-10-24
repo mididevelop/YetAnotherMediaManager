@@ -21,6 +21,18 @@ DEFAULT_LIMIT = 200
 _MAX_SCAN_TUPLES = 1_000_000
 
 
+async def prepare_scan(session: AsyncSession, rows: int) -> None:
+    """Let the index scans of this transaction return ``rows`` nearest images per vector.
+
+    An HNSW scan returns at most ``ef_search`` rows, fewer when a filter drops some;
+    iterative scans go on until enough rows passed the filter (pgvector >= 0.8).
+    """
+    ef_search = min(max(rows, 40), 1000)
+    await session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
+    await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+    await session.execute(text(f"SET LOCAL hnsw.max_scan_tuples = {_MAX_SCAN_TUPLES}"))
+
+
 async def nearest_images(
     session: AsyncSession,
     vector: Sequence[float],
@@ -35,12 +47,7 @@ async def nearest_images(
     Only embeddings of ``model_name`` count; ``candidates`` (a select of catalog image
     ids, e.g. the active filter) restricts the images.
     """
-    # an HNSW scan returns at most ef_search rows, fewer when the filter drops some;
-    # iterative scans go on until enough rows passed the filter (pgvector >= 0.8)
-    ef_search = min(max(limit + offset, 40), 1000)
-    await session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
-    await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-    await session.execute(text(f"SET LOCAL hnsw.max_scan_tuples = {_MAX_SCAN_TUPLES}"))
+    await prepare_scan(session, limit + offset)
     distance = ImageClipEmbedding.embedding.cosine_distance(list(vector))
     stmt = (
         select(CatalogImage, distance.label("distance"))

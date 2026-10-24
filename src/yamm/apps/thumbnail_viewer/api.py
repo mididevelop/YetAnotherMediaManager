@@ -5,6 +5,7 @@
 * ``/api/prompts/...``: the prompt manager's router (prompt sidecars of catalog images)
 * ``/api/duplicates/...``: the duplicate finder's router (CNN scans of catalog images)
 * ``/api/search/...``: the semantic search's router (analysis of catalog images)
+* ``/api/captions/...``: the captioner's router (titles and descriptions by a VLM)
 * ``/api/backup``: database backups (``pg_dump``), also on a schedule
 * ``/api/catalogs``: list, create, change, delete and switch catalogs (one database each)
 * ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync) plus YAMM's
@@ -26,6 +27,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from yamm import __version__
+from yamm.apps.captioner.api import create_router as create_caption_router
+from yamm.apps.captioner.jobs import CaptionerFactory, default_captioner_factory
 from yamm.apps.duplicate_finder.api import CnnFactory, default_cnn_factory
 from yamm.apps.duplicate_finder.api import create_router as create_duplicate_router
 from yamm.apps.prompt_manager.api import create_router as create_prompt_router
@@ -43,6 +46,7 @@ from yamm.apps.thumbnail_viewer.auth import basic_auth
 from yamm.apps.thumbnail_viewer.catalogs_api import CATALOG_HEADER
 from yamm.apps.thumbnail_viewer.deps import (
     AppState,
+    get_captioner,
     get_duplicates,
     get_media,
     get_search,
@@ -98,17 +102,20 @@ def create_app(
     settings: ThumbnailViewerSettings | None = None,
     cnn_factory: CnnFactory = default_cnn_factory,
     encoder_factory: EncoderFactory = default_encoder_factory,
+    captioner_factory: CaptionerFactory = default_captioner_factory,
 ) -> FastAPI:
     """Create the thumbnail viewer app (API + built frontend, if present).
 
     Without ``settings`` the active config file is used, as by :func:`run`.
     ``cnn_factory`` loads the duplicate finder's CNN on the first scan,
-    ``encoder_factory`` the semantic search's model on its first analysis.
+    ``encoder_factory`` the semantic search's model on its first analysis,
+    ``captioner_factory`` the captioner's model for each captioning run.
     """
     state = AppState(
         settings or ThumbnailViewerSettings.from_config(load_default_config()),
         cnn_factory,
         encoder_factory,
+        captioner_factory,
     )
 
     @asynccontextmanager
@@ -146,6 +153,7 @@ def create_app(
     app.include_router(create_prompt_router(get_session))
     app.include_router(create_duplicate_router(get_session, get_duplicates))
     app.include_router(create_search_router(get_session, get_search))
+    app.include_router(create_caption_router(get_captioner))
     app.include_router(upscale_api.router)
     app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():

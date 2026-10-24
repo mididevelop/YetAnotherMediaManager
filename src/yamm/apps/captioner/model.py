@@ -1,0 +1,157 @@
+"""The vision-language model of the captioner and the parsing of its answers.
+
+torch and transformers are imported only when a model is created, so the module can be
+imported without the ``clip`` extra.
+"""
+
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+from yamm.apps.captioner.settings import CaptionSettings
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
+
+#: prompt texts handed to the model as a hint at most this long
+MAX_HINT = 1000
+#: titles longer than this are cut at a word boundary
+MAX_TITLE = 120
+
+
+@dataclass(frozen=True, slots=True)
+class Caption:
+    """What the model wrote about an image (``None``: missing in its answer)."""
+
+    title: str | None
+    description: str | None
+
+
+class Captioner(Protocol):
+    """Writes a caption for an image."""
+
+    #: Hugging Face id of the model
+    model_name: str
+
+    def describe(self, image: Image, hint: str | None = None) -> Caption:
+        """Return title and description of an RGB image (blocking).
+
+        ``hint``: the prompt the image was generated with, if any.
+        """
+        ...
+
+
+_INSTRUCTIONS = {
+    "de": (
+        "Beschreibe dieses Bild auf Deutsch. Antworte genau in diesem Format:\n"
+        "Titel: <kurzer Titel, höchstens 6 Wörter>\n"
+        "Beschreibung: <ein bis zwei sachliche Sätze darüber, was zu sehen ist>"
+    ),
+    "en": (
+        "Describe this image in English. Answer exactly in this format:\n"
+        "Title: <short title, at most 6 words>\n"
+        "Description: <one or two factual sentences about what is shown>"
+    ),
+}
+_HINTS = {
+    "de": "Das Bild wurde mit diesem Prompt erzeugt (nur ein Hinweis; beschreibe, was zu "
+    "sehen ist): «{hint}»\n\n",
+    "en": "The image was generated with this prompt (a hint only; describe what is "
+    "shown): «{hint}»\n\n",
+}
+_LABEL = re.compile(
+    r"^\W*(?P<label>titel|title|beschreibung|description)\W*:\s*(?P<text>.*)$",
+    re.IGNORECASE,
+)
+
+
+def instruction(language: str, hint: str | None = None) -> str:
+    """Return the request to the model in ``language``, with the prompt ``hint``."""
+    text = _INSTRUCTIONS[language]
+    if hint and (hint := " ".join(hint.split())):
+        if len(hint) > MAX_HINT:
+            hint = hint[:MAX_HINT].rsplit(" ", 1)[0] + " …"
+        text = _HINTS[language].format(hint=hint) + text
+    return text
+
+
+def _clean(text: str) -> str | None:
+    """Collapse whitespace, drop Markdown emphasis and surrounding quotes."""
+    text = " ".join(text.replace("**", "").replace("__", "").split())
+    text = text.strip("\"'„“”«»` ")
+    return text or None
+
+
+def parse_caption(answer: str) -> Caption:
+    """Read ``Titel:``/``Beschreibung:`` (or ``Title:``/``Description:``) from an answer.
+
+    The description runs to the end of the answer; without the labels the whole answer
+    is the description.
+    """
+    title: list[str] = []
+    description: list[str] = []
+    current: list[str] | None = None
+    for line in answer.splitlines():
+        if match := _LABEL.match(line):
+            label = match["label"].lower()
+            current = title if label in ("titel", "title") else description
+            current.append(match["text"])
+        elif current is description:
+            description.append(line)
+    if current is None:
+        return Caption(None, _clean(answer))
+    found = _clean(" ".join(title))
+    if found and len(found) > MAX_TITLE:
+        found = found[:MAX_TITLE].rsplit(" ", 1)[0] + " …"
+    return Caption(found.rstrip(".") if found else None, _clean(" ".join(description)))
+
+
+def model_installed() -> bool:
+    """Whether torch and transformers (the ``clip`` extra) are installed."""
+    from yamm.apps.semantic_search.encoder import clip_installed
+
+    return clip_installed()
+
+
+class VlmCaptioner:
+    """A chat model taking images (``image-text-to-text``) from Hugging Face, on the CPU."""
+
+    def __init__(self, settings: CaptionSettings) -> None:
+        """Load the weights (downloaded into ``settings.model_dir`` on first use; blocking)."""
+        import torch
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+        from transformers.utils import logging as hf_logging
+
+        hf_logging.set_verbosity_error()
+        hf_logging.disable_progress_bar()
+        self.model_name = settings.model
+        self._settings = settings
+        self._torch = torch
+        directory = settings.model_dir
+        self._processor = AutoProcessor.from_pretrained(settings.model, cache_dir=directory)
+        self._model = AutoModelForImageTextToText.from_pretrained(
+            settings.model, cache_dir=directory, dtype=getattr(torch, settings.dtype)
+        ).eval()
+
+    def describe(self, image: Image, hint: str | None = None) -> Caption:
+        """Return title and description of an RGB image."""
+        content = [
+            {"type": "image", "image": image},
+            {"type": "text", "text": instruction(self._settings.language, hint)},
+        ]
+        with self._torch.inference_mode():
+            inputs = self._processor.apply_chat_template(
+                [{"role": "user", "content": content}],
+                add_generation_prompt=True,
+                tokenize=True,
+                return_dict=True,
+                return_tensors="pt",
+            )
+            output = self._model.generate(
+                **inputs, max_new_tokens=self._settings.max_tokens, do_sample=False
+            )
+        prompt_length = inputs["input_ids"].shape[1]
+        answer = self._processor.batch_decode(output[:, prompt_length:], skip_special_tokens=True)[
+            0
+        ]
+        return parse_caption(answer)

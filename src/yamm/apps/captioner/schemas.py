@@ -1,0 +1,71 @@
+"""Pydantic schemas of the captioner's API."""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from yamm.shared.jobs import JobStatus
+
+
+class CaptionStatusOut(BaseModel):
+    """Whether and how images can be captioned."""
+
+    #: the model can run (the ``clip`` extra is installed)
+    available: bool
+    #: Hugging Face id of the configured model
+    model: str
+    #: language of the texts (``de`` or ``en``)
+    language: str
+
+
+class CaptionRequest(BaseModel):
+    """Catalog images to caption and what to write."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=10_000)
+    fields: list[Literal["title", "description"]] = Field(
+        default=["title", "description"], min_length=1
+    )
+    #: replace texts the images have already
+    overwrite: bool = False
+    #: hand the linked prompt to the model as a hint
+    use_prompt: bool = True
+
+
+class CaptionProgressOut(BaseModel):
+    """Live state of a run."""
+
+    phase: str
+    total: int
+    processed: int
+    written: int
+    skipped: int
+    failed: int
+    eta_seconds: float | None = None
+    last_image_id: int | None = None
+    last_title: str | None = None
+
+
+class CaptionResultOut(BaseModel):
+    """Outcome of a finished run."""
+
+    images: int
+    written: int
+    skipped: int
+    failed: int
+
+
+class CaptionJobOut(BaseModel):
+    """State of a captioning job."""
+
+    id: str
+    status: JobStatus
+    #: number of images, fields, overwrite, use_prompt
+    params: dict[str, object]
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    error: str | None
+    progress: CaptionProgressOut | None = None
+    result: CaptionResultOut | None = None
+    cancellable: bool = False

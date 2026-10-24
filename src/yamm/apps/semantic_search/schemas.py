@@ -43,3 +43,18 @@ class TagSuggestionsOut(BaseModel):
     analysed: int
     #: whether the tag names were compared with the image content (model available)
     content: bool
+
+
+class ImageTagSuggestionsIn(BaseModel):
+    """Catalog images to suggest tags for, each on its own."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class ImageTagSuggestionsOut(BaseModel):
+    """Tag suggestions per image, best first."""
+
+    #: analysed image id -> its suggestions (images without analysis are missing)
+    images: dict[int, list[TagSuggestionOut]]
+    #: whether the tag names were compared with the image content (model available)
+    content: bool

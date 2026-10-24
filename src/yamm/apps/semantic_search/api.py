@@ -1,8 +1,9 @@
 """Router of the semantic search (``/api/search``), hosted by the thumbnail viewer.
 
 Statistics, the analysis job (started by hand; it also runs after each import) and tag
-suggestions for selected images. The search itself is part of the catalog search
-(``/api/catalog/images/semantic``), where the catalog filters apply.
+suggestions for selected images (together, or each image on its own). The search itself
+is part of the catalog search (``/api/catalog/images/semantic``), where the catalog
+filters apply.
 """
 
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -15,13 +16,20 @@ from yamm.apps.duplicate_finder.api import job_out
 from yamm.apps.duplicate_finder.schemas import JobOut
 from yamm.apps.semantic_search.analysis import CLIP_ANALYSIS, CLIP_MISSING, SemanticSearch
 from yamm.apps.semantic_search.schemas import (
+    ImageTagSuggestionsIn,
+    ImageTagSuggestionsOut,
     SearchStatsOut,
     TagSuggestionOut,
     TagSuggestionsIn,
     TagSuggestionsOut,
 )
 from yamm.apps.semantic_search.search import analysed_images, unanalysed_images
-from yamm.apps.semantic_search.tag_suggestions import TextEncoder, suggest_tags
+from yamm.apps.semantic_search.tag_suggestions import (
+    TagSuggestion,
+    TextEncoder,
+    suggest_tags,
+    suggest_tags_per_image,
+)
 from yamm.shared.jobs import Job
 from yamm.shared.logging import get_logger
 
@@ -93,16 +101,38 @@ def create_router(
             session, body.image_ids, search.settings.model, _tag_encoder(search)
         )
         return TagSuggestionsOut(
-            suggestions=[
-                TagSuggestionOut(id=t.id, path=t.path, similar=t.similar, content=t.content)
-                for t in found.tags
-            ],
+            suggestions=[_suggestion_out(t) for t in found.tags],
             images=found.images,
             analysed=found.analysed,
             content=found.content,
         )
 
+    @router.post("/tag-suggestions/per-image")
+    async def tag_suggestions_per_image(
+        body: ImageTagSuggestionsIn, session: session_dep, search: search_dep
+    ) -> ImageTagSuggestionsOut:
+        """Suggest tags for each image on its own (tagging many images at once).
+
+        Images not analysed for the search by content are left out of the answer.
+        """
+        found = await suggest_tags_per_image(
+            session, body.image_ids, search.settings.model, _tag_encoder(search)
+        )
+        return ImageTagSuggestionsOut(
+            images={i: [_suggestion_out(t) for t in tags] for i, tags in found.images.items()},
+            content=found.content,
+        )
+
     return router
+
+
+def _suggestion_out(suggestion: TagSuggestion) -> TagSuggestionOut:
+    return TagSuggestionOut(
+        id=suggestion.id,
+        path=suggestion.path,
+        similar=suggestion.similar,
+        content=suggestion.content,
+    )
 
 
 def _tag_encoder(search: SemanticSearch) -> TextEncoder | None:

@@ -203,6 +203,57 @@ export interface TagSuggestions {
   content: boolean;
 }
 
+/** Tag suggestions for each image on its own (tagging many images at once). */
+export interface ImageTagSuggestions {
+  /** analysed image id -> its suggestions, best first (unanalysed images are missing) */
+  images: Record<string, TagSuggestion[]>;
+  /** the tag names were compared with the content (model available) */
+  content: boolean;
+}
+
+/** Whether and how the server writes titles and descriptions (captioner). */
+export interface CaptionStatus {
+  /** the model can run (the server has the clip extra) */
+  available: boolean;
+  /** the model's Hugging Face id */
+  model: string;
+  language: "de" | "en";
+}
+
+export type CaptionField = "title" | "description";
+
+export interface CaptionOptions {
+  fields: CaptionField[];
+  /** replace texts the images have already */
+  overwrite: boolean;
+  /** hand the linked prompt to the model as a hint */
+  use_prompt: boolean;
+}
+
+export interface CaptionJob {
+  id: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  params: { images?: number; fields?: CaptionField[]; overwrite?: boolean; use_prompt?: boolean };
+  progress: {
+    /** queued, loading (model), describing, done */
+    phase: string;
+    total: number;
+    processed: number;
+    written: number;
+    skipped: number;
+    failed: number;
+    eta_seconds: number | null;
+    last_image_id: number | null;
+    last_title: string | null;
+  } | null;
+  result: { images: number; written: number; skipped: number; failed: number } | null;
+  cancellable: boolean;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+}
+
 export interface SearchStats {
   /** catalog images analysed for the search by content */
   analysed: number;

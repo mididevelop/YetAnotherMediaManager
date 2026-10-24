@@ -1,0 +1,126 @@
+"""Captioning jobs: queue runs over catalog images, resume them after a restart.
+
+The model is loaded when a run first needs it and released when the run ends (it takes
+a few GB of memory, and runs are rare). The jobs have a queue of their own: a run takes
+hours for thousands of images and must not hold up the analyses after an import.
+"""
+
+import asyncio
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from yamm.apps.captioner.model import Captioner, VlmCaptioner, model_installed
+from yamm.apps.captioner.service import (
+    CaptionOptions,
+    CaptionProgress,
+    CaptionResult,
+    caption_images,
+)
+from yamm.apps.captioner.settings import CaptionSettings
+from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, Resumer, Work
+
+#: job kind of captioning catalog images
+CAPTIONS = "captions"
+CAPTIONS_MISSING = "captioner dependencies missing, run: uv sync --extra clip"
+
+type CaptionerFactory = Callable[[CaptionSettings], Captioner]
+
+
+def default_captioner_factory(settings: CaptionSettings) -> Captioner:
+    """Load the model of ``settings`` (requires ``uv sync --extra clip``)."""
+    if not model_installed():
+        raise RuntimeError(CAPTIONS_MISSING)
+    return VlmCaptioner(settings)
+
+
+class ImageCaptioner:
+    """Long-lived state of the captioner: settings, model factory and job queue."""
+
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        jobs: JobRunner,
+        settings: CaptionSettings,
+        factory: CaptionerFactory = default_captioner_factory,
+    ) -> None:
+        """Keep the collaborators (no I/O happens here)."""
+        self.session_factory = session_factory
+        self.jobs = jobs
+        self.settings = settings
+        self._factory = factory
+
+    @property
+    def available(self) -> bool:
+        """Whether images can be captioned (the ``clip`` extra or a test model is there)."""
+        return self._factory is not default_captioner_factory or model_installed()
+
+    def submit(self, image_ids: Sequence[int], options: CaptionOptions) -> Job:
+        """Queue captioning ``image_ids`` (duplicates dropped, order kept)."""
+        progress = CaptionProgress(image_ids=list(dict.fromkeys(image_ids)))
+        token = CancelToken()
+        params = {
+            "images": progress.total,
+            "fields": list(options.fields),
+            "overwrite": options.overwrite,
+            "use_prompt": options.use_prompt,
+        }
+        return self.jobs.submit(
+            CAPTIONS,
+            params,
+            self._work(options, progress, token),
+            progress=progress,
+            cancel_token=token,
+        )
+
+    def pending(self) -> Job | None:
+        """Return a queued or running captioning job."""
+        jobs = self.jobs.list()
+        return next((j for j in jobs if j.kind == CAPTIONS and j.status in ACTIVE), None)
+
+    def resumers(self) -> Mapping[str, Resumer]:
+        """Continue an interrupted run after a restart where it stopped."""
+
+        def resume(job: Job) -> Work | None:
+            stored: dict[str, Any] = job.progress if isinstance(job.progress, dict) else {}
+            if not stored.get("image_ids"):
+                return None
+            progress = CaptionProgress(
+                image_ids=[int(i) for i in stored["image_ids"]],
+                processed=int(stored.get("processed", 0)),
+                written=int(stored.get("written", 0)),
+                skipped=int(stored.get("skipped", 0)),
+                failed=int(stored.get("failed", 0)),
+            )
+            options = CaptionOptions(
+                fields=tuple(job.params.get("fields", ())) or CaptionOptions().fields,
+                overwrite=bool(job.params.get("overwrite", False)),
+                use_prompt=bool(job.params.get("use_prompt", True)),
+            )
+            token = CancelToken()
+            job.progress, job.cancel_token = progress, token
+            return self._work(options, progress, token)
+
+        return {CAPTIONS: resume}
+
+    def _work(self, options: CaptionOptions, progress: CaptionProgress, token: CancelToken) -> Work:
+        async def run() -> CaptionResult:
+            # the model lives only as long as this run
+            loaded: list[Captioner] = []
+
+            async def load() -> Captioner:
+                if not loaded:
+                    loaded.append(await asyncio.to_thread(self._factory, self.settings))
+                return loaded[0]
+
+            return await caption_images(
+                self.session_factory,
+                load,
+                self.settings.image_size,
+                options,
+                progress,
+                token,
+            )
+
+        return run

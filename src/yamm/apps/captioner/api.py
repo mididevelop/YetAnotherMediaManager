@@ -1,0 +1,92 @@
+"""Router of the image captioner (``/api/captions``), hosted by the thumbnail viewer."""
+
+from collections.abc import Callable
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from yamm.apps.captioner.jobs import CAPTIONS, CAPTIONS_MISSING, ImageCaptioner
+from yamm.apps.captioner.schemas import (
+    CaptionJobOut,
+    CaptionProgressOut,
+    CaptionRequest,
+    CaptionResultOut,
+    CaptionStatusOut,
+)
+from yamm.apps.captioner.service import CaptionOptions
+from yamm.shared.jobs import Job
+
+
+def job_out(job: Job) -> CaptionJobOut:
+    """Describe a captioning job (live, or restored from the database)."""
+    progress, result = job.snapshot()
+    return CaptionJobOut(
+        id=job.id,
+        status=job.status,
+        params=job.params,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        finished_at=job.finished_at,
+        error=job.error,
+        progress=_progress_out(progress),
+        result=CaptionResultOut.model_validate(result) if result else None,
+        cancellable=job.cancellable,
+    )
+
+
+def _progress_out(progress: dict[str, Any] | None) -> CaptionProgressOut | None:
+    if not progress:
+        return None
+    ids = progress.get("image_ids") or []
+    fields = {k: v for k, v in progress.items() if k != "image_ids"}
+    return CaptionProgressOut.model_validate(fields | {"total": len(ids)})
+
+
+def create_router(get_captioner: Callable[..., ImageCaptioner]) -> APIRouter:
+    """Build the ``/api/captions`` router on the host app's dependency."""
+    router = APIRouter(prefix="/api/captions", tags=["captions"])
+    captioner_dep = Annotated[ImageCaptioner, Depends(get_captioner)]
+
+    def captioning(captioner: ImageCaptioner, job_id: str) -> Job:
+        """Return a captioning job or raise 404."""
+        job = captioner.jobs.get(job_id)
+        if job is None or job.kind != CAPTIONS:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
+        return job
+
+    @router.get("/status")
+    async def caption_status(captioner: captioner_dep) -> CaptionStatusOut:
+        """Return whether images can be captioned, with which model and in which language."""
+        return CaptionStatusOut(
+            available=captioner.available,
+            model=captioner.settings.model,
+            language=captioner.settings.language,
+        )
+
+    @router.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
+    async def start(body: CaptionRequest, captioner: captioner_dep) -> CaptionJobOut:
+        """Caption catalog images in the background (one after another, on the CPU)."""
+        if not captioner.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
+        options = CaptionOptions(tuple(dict.fromkeys(body.fields)), body.overwrite, body.use_prompt)
+        return job_out(captioner.submit(body.image_ids, options))
+
+    @router.get("/jobs")
+    async def list_jobs(captioner: captioner_dep) -> list[CaptionJobOut]:
+        """Return the captioning jobs, newest first."""
+        return [job_out(j) for j in captioner.jobs.list() if j.kind == CAPTIONS]
+
+    @router.get("/jobs/{job_id}")
+    async def get_job(job_id: str, captioner: captioner_dep) -> CaptionJobOut:
+        """Return one captioning job with its progress or result."""
+        return job_out(captioning(captioner, job_id))
+
+    @router.post("/jobs/{job_id}/cancel")
+    async def cancel_job(job_id: str, captioner: captioner_dep) -> CaptionJobOut:
+        """Stop a queued or running job; texts written so far stay."""
+        job = captioning(captioner, job_id)
+        if not captioner.jobs.cancel(job_id):
+            raise HTTPException(status.HTTP_409_CONFLICT, f"job is {job.status.value}")
+        return job_out(job)
+
+    return router

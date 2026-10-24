@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
 
+from yamm.apps.captioner.settings import CaptionSettings
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.semantic_search.settings import SearchSettings
 from yamm.apps.upscaler.settings import UpscalerSettings
@@ -51,6 +52,8 @@ class ThumbnailViewerSettings:
     analyse_thumbnails: bool = False
     #: semantic search (model, analysis after imports)
     search: SearchSettings = field(default_factory=SearchSettings)
+    #: image captioner (model, language)
+    captions: CaptionSettings = field(default_factory=CaptionSettings)
 
     @property
     def media(self) -> MediaSettings:
@@ -69,7 +72,8 @@ class ThumbnailViewerSettings:
 
         Reads ``<Database>`` (the catalog in use), ``<Darktable>``, ``<Upscaler>``, ``<Backup>``
         ``<Duplicates> AutoAnalyse`` and ``FromThumbnails`` (both default on) and
-        ``<Search>`` (see :class:`~yamm.apps.semantic_search.settings.SearchSettings`);
+        ``<Search>`` (see :class:`~yamm.apps.semantic_search.settings.SearchSettings`),
+        ``<Captions>`` (see :class:`~yamm.apps.captioner.settings.CaptionSettings`);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``User`` and ``Password`` (login, see
         :mod:`~yamm.apps.thumbnail_viewer.auth`), ``TrashDir`` (default: the old
@@ -110,4 +114,5 @@ class ThumbnailViewerSettings:
                 config.get("Duplicates", {}).get("FromThumbnails"), default=True
             ),
             search=SearchSettings.from_config(config),
+            captions=CaptionSettings.from_config(config),
         )

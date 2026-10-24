@@ -13,6 +13,7 @@ from yamm.apps.semantic_search.models import CLIP_EMBEDDING_DIM
 if TYPE_CHECKING:
     from PIL.Image import Image
 
+    from yamm.apps.captioner.model import Caption
     from yamm.apps.semantic_search.settings import SearchSettings
 
 
@@ -80,6 +81,25 @@ class FakeEncoder:
         vec = [0.0] * CLIP_EMBEDDING_DIM
         vec[index] = 1.0
         return vec
+
+
+class FakeCaptioner:
+    """Captioner without a model: names the dominant colour channel, remembers the hints."""
+
+    COLOURS = ("Rot", "Grün", "Blau")
+    model_name = "fake/vlm"
+
+    def __init__(self, settings: object = None) -> None:
+        #: prompt hints handed over, one per described image
+        self.hints: list[str | None] = []
+
+    def describe(self, image: Image, hint: str | None = None) -> Caption:
+        from yamm.apps.captioner.model import Caption
+
+        self.hints.append(hint)
+        pixel = image.resize((1, 1)).getpixel((0, 0))
+        colour = self.COLOURS[max(range(3), key=lambda c: pixel[c])]
+        return Caption(colour, f"Ein {colour.lower()}es Bild.")
 
 
 def write_fake_upscayl(directory: Path) -> Path:

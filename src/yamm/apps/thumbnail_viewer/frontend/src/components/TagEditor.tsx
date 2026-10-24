@@ -156,7 +156,7 @@ export function TagEditor({
               onClick={toggleMore}
               aria-expanded={showMore}
               className={`rounded-md border px-2.5 py-1 text-xs ${showMore ? "border-sky-600 text-sky-100" : "border-neutral-700 text-neutral-300"} hover:bg-neutral-800`}
-              title="Hochskalieren, Export, Metadaten kopieren/einfügen, aus dem Katalog entfernen"
+              title="Beschreiben, Hochskalieren, Export, Metadaten kopieren/einfügen, aus dem Katalog entfernen"
             >
               ⋯ Mehr {showMore ? "▴" : "▾"}
             </button>

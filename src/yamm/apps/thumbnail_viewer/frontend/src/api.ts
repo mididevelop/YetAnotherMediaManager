@@ -20,6 +20,10 @@ import type {
   UnlinkedPage,
   SearchStats,
   TagSuggestions,
+  ImageTagSuggestions,
+  CaptionStatus,
+  CaptionOptions,
+  CaptionJob,
   SemanticPage,
   SimilarPage,
   BackupDirs,
@@ -387,6 +391,28 @@ export const searchApi = {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds }),
     }),
+  /** Tags worth adding to each image on its own (at most `PER_IMAGE_CHUNK` images). */
+  tagSuggestionsPerImage: (imageIds: number[]) =>
+    request<ImageTagSuggestions>("/api/search/tag-suggestions/per-image", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
+};
+
+/** Images per request of the tag suggestions per image (the server takes at most 200). */
+export const PER_IMAGE_CHUNK = 200;
+
+export const captionApi = {
+  status: () => request<CaptionStatus>("/api/captions/status"),
+  /** Write titles and/or descriptions of catalog images in the background. */
+  start: (imageIds: number[], options: CaptionOptions) =>
+    request<CaptionJob>("/api/captions/jobs", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, ...options }),
+    }),
+  jobs: () => request<CaptionJob[]>("/api/captions/jobs"),
+  job: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}`),
+  cancel: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}/cancel`, { method: "POST" }),
 };
 
 export const backupApi = {

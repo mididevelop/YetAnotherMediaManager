@@ -12,7 +12,9 @@ src/yamm/
     ├── darktable_manager/  # read-only access to the Darktable library DB
     ├── thumbnail_viewer/   # FastAPI + React catalog (hosts prompts and duplicates)
     ├── upscaler/           # Upscayl / Vulkan CLI wrapper (subprocess, no PyTorch)
-    └── duplicate_finder/   # imagededup CNN features in pgvector (router, no own app)
+    ├── duplicate_finder/   # imagededup CNN features in pgvector (router, no own app)
+    ├── semantic_search/    # SigLIP 2 vectors: search by content, tag suggestions (router)
+    └── captioner/          # titles and descriptions by a vision-language model (router)
 setup/                      # neutral config templates (linux, windows-wsl) for yamm-setup
 config/                     # this computer's config (yamm.json, written by yamm-setup)
 docs/                       # installation guide (Debian 13)
@@ -764,6 +766,13 @@ Darktable's `darktable|…` tags are never offered, nor tags all selected images
 (also through a sub-tag) or a parent next to its offered sub-tag. A selection counts with
 its first 20 images; images not analysed yet get no suggestions.
 
+**Tagging many images at once:** "◈ Tags vorschlagen" in the selection bar (two or more
+images, also "alle gefilterten") makes the suggestions for **each image on its own**, by
+the same rules as for a single image, in chunks of 200 (with progress). The dialog groups
+them by tag (most images first, with the mean share of similar images and how many match
+by content ◈); nothing is ticked at first. Ticked tags go to their images; "Bilder ▾"
+shows them, a click leaves one out. Images not analysed yet are counted and get nothing.
+
 **Analysis in the UI:** the banner of a search by content names how many catalog images are
 analysed (only those can be found) and offers "N fehlende analysieren"; the analysis then
 runs in the background with progress and can be cancelled (stored vectors are kept), the
@@ -777,6 +786,9 @@ without the extra or when the model cannot be loaded (only for `q`). `/api/searc
 and `POST /api/search/jobs/{id}/cancel` follow the analysis. `POST
 /api/search/tag-suggestions` (`{"image_ids": [...]}`) returns the suggestions with
 `similar` (share) and `content` (z-score); without the model only similar images count.
+`POST /api/search/tag-suggestions/per-image` (at most 200 ids) returns them per analysed
+image (`{"images": {"<id>": [...]}, "content": …}`); one query asks the neighbours of all
+images (a lateral index scan each), the tag names are encoded once.
 
 * Needs `uv sync --extra clip` (CPU-only torch + transformers). The weights (~1.5 GB) are
   downloaded on first use into `<CacheDir>/huggingface` (`<Search> ModelDir`).
@@ -792,6 +804,33 @@ and `POST /api/search/jobs/{id}/cancel` follow the analysis. `POST
   encoded together.
 * `yamm-reset` always deletes these embeddings (they belong to the catalog images);
   backups without embeddings leave them out like the CNN embeddings.
+
+### Titles and descriptions by an image model (captioner)
+
+"✎ Beschreiben (KI)" under "⋯ Mehr" of the selection bar lets a small vision-language
+model look at each selected image and write a short **title** and one or two sentences of
+**description** into the catalog fields (and from there into the XMP and JSON exports):
+
+* The dialog chooses the fields, whether existing texts are **overwritten** (off: only
+  empty fields are filled, images without one are skipped without loading the model) and
+  whether a linked **prompt** is handed over as a hint (generated images; the model is
+  told to describe what is shown, a wrong prompt does not mislead it).
+* It runs in the background on a **queue of its own** (a run over thousands of images
+  takes hours and must not hold up the analyses after imports), one image after the
+  other, each committed on its own. The banner shows progress, the remaining time, the
+  last title with its thumbnail (the grid updates as images are done) and can cancel;
+  written texts stay. An interrupted run continues after a restart where it stopped.
+* Default model **Qwen3-VL 2B Instruct** (`<Captions> Model`, any Hugging Face
+  `image-text-to-text` chat model): German or English (`Language de|en`), the image
+  handed over at most 448 px (`ImageSize`; larger sees more detail, much slower), up to
+  160 tokens (`MaxTokens`), weights in `bfloat16` (`DType`; as fast as `float32` on the
+  CPU with half the memory, ~4.5 GB). About **20 s per image** on a laptop CPU (12
+  threads); loading takes seconds once downloaded (~4.3 GB into `<CacheDir>/huggingface`,
+  `ModelDir`). The model is released when the run ends.
+* Needs the `clip` extra (in the Docker image); without it the button is hidden.
+  API: `GET /api/captions/status`, `POST /api/captions/jobs` (`image_ids`, `fields`,
+  `overwrite`, `use_prompt`), `/api/captions/jobs[/{id}]`, `POST
+  /api/captions/jobs/{id}/cancel`.
 
 ### Backups
 
@@ -855,12 +894,12 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
 
 ### Background jobs
 
-Imports (images and prompts), catalog checks, XMP exports, backups, upscaling, duplicate scans
-and analyses run as background jobs, one at a time per queue. They are stored in the table `jobs`
+Imports (images and prompts), catalog checks, XMP exports, backups, upscaling, duplicate scans,
+analyses and captioning run as background jobs, one at a time per queue. They are stored in the table `jobs`
 (status, parameters,
 progress and result as JSON; progress is saved every 2 s), so the job lists, progress
 and results survive a server restart. Jobs that were queued or running when the server
-stopped are resumed at the next start: an upscale batch continues with the images that
-were not finished yet, imports, checks, exports, scans and analyses start over (existing thumbnails and
+stopped are resumed at the next start: an upscale batch and a captioning run continue with
+the images that were not finished yet, imports, checks, exports, scans and analyses start over (existing thumbnails and
 embeddings are reused, so that is cheap). An interrupted backup is marked failed; the
 schedule makes a new one.

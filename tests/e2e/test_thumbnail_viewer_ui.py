@@ -14,7 +14,7 @@ from sqlalchemy import delete, insert, select, text
 from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
 from tests.e2e.dialogs import answer
-from tests.fakes import FakeEncoder, write_fake_upscayl
+from tests.fakes import FakeCaptioner, FakeEncoder, write_fake_upscayl
 from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import complete_hierarchy
@@ -152,7 +152,10 @@ def server(
         ),
     )
     # search texts are encoded by the fake: "red", "green", "blue" (see FakeEncoder)
-    return live_server(create_app(settings, encoder_factory=FakeEncoder))
+    # the captioner names the dominant colour of an image (see FakeCaptioner)
+    return live_server(
+        create_app(settings, encoder_factory=FakeEncoder, captioner_factory=FakeCaptioner)
+    )
 
 
 @pytest.fixture
@@ -732,6 +735,68 @@ def test_tag_suggestions_from_similar_images(
     expect(app.get_by_role("status")).to_contain_text("Tag „Beach“ an 1 Bild(er) vergeben.")
     _tag_checkbox(app, "Beach").check()
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+
+def test_tag_suggestions_for_each_image_reviewed_and_given(
+    app: Page, media_root: Path, e2e_database: DatabaseSettings
+) -> None:
+    beach1, beach2, city = (media_root / rel for rel in FILES)
+    run_async(_set_clip_embeddings(e2e_database, {beach1: 0, beach2: 0, city: 0}))
+    app.reload()
+
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    bar = app.get_by_role("region", name="Auswahl")
+    bar.get_by_role("button", name="alle geladenen").click()
+    bar.get_by_role("button", name="◈ Tags vorschlagen").click()
+    dialog = app.get_by_role("dialog", name="Tags vorschlagen")
+    # city.png is like both beaches: Beach; each beach has one neighbour per other tag only
+    tags = dialog.get_by_role("list", name="Vorgeschlagene Tags")
+    expect(tags.get_by_role("checkbox")).to_have_count(1)
+    expect(tags).to_contain_text("Beach")
+    expect(tags).to_contain_text("1 Bild")
+    give = dialog.get_by_role("button", name="Tags vergeben")
+    expect(give).to_be_disabled()
+
+    # an image left out gets nothing
+    tags.get_by_role("checkbox", name="Beach").check()
+    tags.get_by_role("button", name=re.compile("^Bilder")).click()
+    images = dialog.get_by_label("Bilder für Beach").get_by_role("button")
+    expect(images).to_have_count(1)
+    images.click()
+    expect(images).to_have_attribute("aria-pressed", "false")
+    expect(give).to_be_disabled()
+    images.click()
+
+    give.click()
+    expect(dialog).to_be_hidden()
+    expect(app.get_by_text("Tag „Beach“ vergeben (1 Zuweisung).")).to_be_visible()
+    app.get_by_role("button", name="Auswahl aufheben").click()
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+
+def test_describe_images_by_the_image_model(app: Page) -> None:
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    _more_actions(app)
+    bar = app.get_by_role("region", name="Auswahl")
+    bar.get_by_role("button", name="✎ Beschreiben (KI)").click()
+    dialog = app.get_by_role("dialog", name="Bilder beschreiben")
+    expect(dialog).to_contain_text("auf Deutsch")
+    dialog.get_by_role("button", name="Beschreiben starten").click()
+    expect(dialog).to_be_hidden()
+    expect(app.get_by_text("Beschreiben fertig: 1 beschrieben.")).to_be_visible()
+
+    # the loaded image shows its new texts
+    bar.get_by_role("button", name="✎ Felder").click()
+    fields = app.get_by_role("dialog", name="Felder bearbeiten")
+    expect(fields.get_by_label("Titel")).to_have_value("Rot")
+    expect(fields.get_by_label("Beschreibung")).to_have_value("Ein rotes Bild.")
+    fields.get_by_role("button", name="Abbrechen").click()
+
+    # the texts stay: a second run skips the image
+    bar.get_by_role("button", name="✎ Beschreiben (KI)").click()
+    dialog.get_by_role("button", name="Beschreiben starten").click()
+    expect(app.get_by_text("Beschreiben fertig: 0 beschrieben, 1 übersprungen.")).to_be_visible()
 
 
 def test_sidebar_and_its_sections_fold_away(app: Page) -> None:

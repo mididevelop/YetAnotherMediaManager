@@ -31,6 +31,9 @@
   "Search": {
     "AutoAnalyse": "On"
   },
+  "Captions": {
+    "Language": "de"
+  },
   "Backup": {
     "Dir": "var/backups",
     "Keep": 10,

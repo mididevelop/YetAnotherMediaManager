@@ -1,12 +1,14 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { catalogApi, catalogFileUrl, seriesApi } from "../api";
+import { captionApi, catalogApi, catalogFileUrl, seriesApi } from "../api";
 import { confirmDelete, describeFiles } from "../deletion";
 import { gridColumns } from "../grid";
 import { useGridKeys } from "../hooks/useGridKeys";
 import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
 import { editForKey, isTyping } from "../keys";
 import type {
+  CaptionJob,
+  CaptionStatus,
   CatalogImage,
   Filters,
   ImageEdit,
@@ -29,6 +31,9 @@ import { SimilarBanner } from "./SimilarBanner";
 import { ContentBanner } from "./ContentBanner";
 import { SeriesBanner } from "./SeriesBanner";
 import { confirmDialog, promptDialog } from "./Dialogs";
+import { TagReviewDialog } from "./TagReviewDialog";
+import { CaptionDialog } from "./CaptionDialog";
+import { CaptionBanner } from "./CaptionBanner";
 
 const PAGE_SIZE = 120;
 
@@ -107,6 +112,12 @@ export function CatalogView({
   const requestId = useRef(0);
   // the opened series (`filters.series`) with its size and cover
   const [series, setSeries] = useState<SeriesInfo | null>(null);
+  // images whose tag suggestions are reviewed one by one
+  const [reviewIds, setReviewIds] = useState<number[] | null>(null);
+  // the captioner (null: not asked yet), the images of its dialog and its latest run
+  const [captions, setCaptions] = useState<CaptionStatus | null>(null);
+  const [captionIds, setCaptionIds] = useState<number[] | null>(null);
+  const [captionJob, setCaptionJob] = useState<CaptionJob | null>(null);
 
   async function load(offset: number) {
     const id = ++requestId.current;
@@ -163,6 +174,34 @@ export function CatalogView({
     // `load` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, reloadKey, analysedKey]);
+
+  // whether images can be described, and a run still going (e.g. after a reload)
+  useEffect(() => {
+    captionApi
+      .status()
+      .then(setCaptions)
+      .catch(() => undefined);
+    captionApi
+      .jobs()
+      .then((jobs) => {
+        const running = jobs.find((j) => j.status === "queued" || j.status === "running");
+        if (running) setCaptionJob((current) => current ?? running);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  /** Follow the captioning run; once it ends, the loaded images get their texts. */
+  function captionUpdated(job: CaptionJob) {
+    const ended = captionJob?.status !== job.status && !["queued", "running"].includes(job.status);
+    setCaptionJob(job);
+    const ids = imagesRef.current.map((img) => img.id);
+    if (ended && ids.length) refreshImages(ids);
+  }
+
+  /** An image got its texts: show them if it is loaded. */
+  function captionDescribed(imageId: number) {
+    if (imagesRef.current.some((img) => img.id === imageId)) refreshImages([imageId]);
+  }
 
   // Refresh only the upscale marks: a full reload would drop the selection.
   const imagesRef = useRef(images);
@@ -269,7 +308,7 @@ export function CatalogView({
   }
 
   useGridKeys({
-    enabled: lightbox === null && compareIds === null && fieldIds === null,
+    enabled: lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null,
     images,
     grid: gridRef,
     cursor,
@@ -587,6 +626,14 @@ export function CatalogView({
       {similar && (
         <SimilarBanner source={similar.source} indexed={similar.indexed} onScanDuplicates={onScanDuplicates} />
       )}
+      {captionJob && (
+        <CaptionBanner
+          job={captionJob}
+          onUpdate={captionUpdated}
+          onDescribed={captionDescribed}
+          onDismiss={() => setCaptionJob(null)}
+        />
+      )}
       {content && <ContentBanner page={content} onAnalysed={() => setAnalysedKey((k) => k + 1)} />}
       {total === 0 && (!similar || similar.indexed) && (!content || (content.analysed > 0 && content.indexed)) && (
         <p className="py-16 text-center text-neutral-500">
@@ -662,6 +709,8 @@ export function CatalogView({
           onMakeSeries={() => void makeSeries()}
           onLeaveSeries={() => void leaveSeries()}
           onSetCover={filters.series ? () => void setCover() : undefined}
+          onSuggestTags={onSimilarContent ? () => setReviewIds([...selected]) : undefined}
+          onDescribe={captions?.available ? () => setCaptionIds([...selected]) : undefined}
         />
       )}
       {fieldIds !== null && (
@@ -670,6 +719,27 @@ export function CatalogView({
           busy={busy}
           onSave={(change) => void editImages(fieldIds, change).then((ok) => ok && setFieldIds(null))}
           onClose={() => setFieldIds(null)}
+        />
+      )}
+      {reviewIds !== null && (
+        <TagReviewDialog
+          ids={reviewIds}
+          onClose={(done) => {
+            setReviewIds(null);
+            if (!done) return;
+            applyResult(done.result);
+            setNotice(done.summary);
+          }}
+        />
+      )}
+      {captionIds !== null && captions && (
+        <CaptionDialog
+          ids={captionIds}
+          status={captions}
+          onClose={(job) => {
+            setCaptionIds(null);
+            if (job) setCaptionJob(job);
+          }}
         />
       )}
       {compareIds !== null && (
