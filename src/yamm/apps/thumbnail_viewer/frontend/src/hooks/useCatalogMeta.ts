@@ -1,0 +1,84 @@
+import { useCallback, useEffect, useState } from "react";
+import { catalogApi } from "../api";
+import { confirmDialog } from "../components/Dialogs";
+import type { CatalogFolder, CatalogStats, Cameras, Tag } from "../types";
+
+/** Tag tree, folders, counts and cameras of the catalog; `reload` fetches them again. */
+export function useCatalogMeta(onError: (message: string) => void) {
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [folders, setFolders] = useState<CatalogFolder[]>([]);
+  const [stats, setStats] = useState<CatalogStats | null>(null);
+  const [cameras, setCameras] = useState<Cameras | null>(null);
+
+  const reload = useCallback(() => {
+    Promise.all([catalogApi.tags(), catalogApi.folders(), catalogApi.stats(), catalogApi.cameras()])
+      .then(([t, f, s, c]) => {
+        setTags(t);
+        setFolders(f);
+        setStats(s);
+        setCameras(c);
+      })
+      .catch((e: Error) => onError(e.message));
+  }, [onError]);
+
+  useEffect(reload, [reload]);
+
+  return { tags, setTags, folders, stats, cameras, reload };
+}
+
+interface TagActionsOptions {
+  tags: Tag[];
+  setTags: (tags: Tag[]) => void;
+  /** the tag paths of the catalog filter, kept consistent with renames and deletions */
+  filterTags: string[];
+  onFilterTags: (tags: string[]) => void;
+  /** tags of images changed (tile labels must be reloaded) */
+  onImagesChanged: () => void;
+  onError: (message: string | null) => void;
+}
+
+/** Create, rename and delete tags of the tag tree. */
+export function useTagActions({ tags, setTags, filterTags, onFilterTags, onImagesChanged, onError }: TagActionsOptions) {
+  /** Run a tag mutation; on success replace the tree and keep the filter consistent. */
+  async function mutate(action: () => Promise<Tag[]>, fixFilter?: (paths: string[]) => string[]) {
+    try {
+      onError(null);
+      setTags(await action());
+      if (fixFilter) {
+        const next = fixFilter(filterTags);
+        if (next.join("\n") !== filterTags.join("\n")) onFilterTags(next);
+      }
+      return true;
+    } catch (e) {
+      onError((e as Error).message);
+      return false;
+    }
+  }
+
+  const create = (path: string) => mutate(() => catalogApi.createTag(path));
+
+  async function rename(tag: Tag, name: string) {
+    const parent = tag.path.includes("|") ? tag.path.slice(0, tag.path.lastIndexOf("|") + 1) : "";
+    const renamed = parent + name;
+    const ok = await mutate(
+      () => catalogApi.renameTag(tag.id, name),
+      (paths) =>
+        paths.map((p) => (p === tag.path || p.startsWith(`${tag.path}|`) ? renamed + p.slice(tag.path.length) : p)),
+    );
+    if (ok) onImagesChanged();
+    return ok;
+  }
+
+  async function remove(tag: Tag) {
+    const sub = tags.filter((t) => t.path.startsWith(`${tag.path}|`)).length;
+    const msg = `Tag „${tag.path}“${sub ? ` mit ${sub} Unter-Tag(s)` : ""} löschen? Er wird von ${tag.total} Bild(ern) entfernt.`;
+    if (!(await confirmDialog(msg, { title: "Tag löschen", confirmLabel: "Löschen", danger: true }))) return;
+    const ok = await mutate(
+      () => catalogApi.deleteTag(tag.id),
+      (paths) => paths.filter((p) => p !== tag.path && !p.startsWith(`${tag.path}|`)),
+    );
+    if (ok) onImagesChanged();
+  }
+
+  return { create, rename, remove };
+}

@@ -1,106 +1,41 @@
 import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { catalogApi, catalogsApi, MISSING_LIST_URL, upscaleApi, versionApi } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { upscaleApi } from "./api";
 import { ActiveCatalog } from "./catalog";
 import { AdminMenu } from "./components/AdminMenu";
 import { CatalogSidebar } from "./components/CatalogSidebar";
+import { CatalogCounts, UnreachableNotice } from "./components/CatalogStatus";
 import { CatalogSwitcher } from "./components/CatalogSwitcher";
 import { CatalogView } from "./components/CatalogView";
+import { DialogHost } from "./components/Dialogs";
 import { DuplicateSidebar } from "./components/DuplicateSidebar";
 import { DuplicateView } from "./components/DuplicateView";
+import { ExportMenu } from "./components/ExportMenu";
 import { FilterBar } from "./components/FilterBar";
 import { FolderView } from "./components/FolderView";
+import { ModeTabs } from "./components/ModeTabs";
 import { PromptSidebar } from "./components/PromptSidebar";
 import { PromptView } from "./components/PromptView";
 import { SeriesDetectDialog } from "./components/SeriesDetectDialog";
-import { ExportMenu } from "./components/ExportMenu";
+import { TileSizeSlider } from "./components/TileSizeSlider";
 import { UpscaleQueue } from "./components/UpscaleQueue";
-import { filterKey, isUnfiltered, restore, savable } from "./filters";
+import { restore } from "./filters";
+import { useCatalogFilters } from "./hooks/useCatalogFilters";
+import { useCatalogMeta, useTagActions } from "./hooks/useCatalogMeta";
+import { DEFAULT_SCOPE, useDuplicateScope } from "./hooks/useDuplicateScope";
+import { useCatalogs, useVersion } from "./hooks/useServerInfo";
+import { type Mode, useViewMode } from "./hooks/useViewMode";
 import { load, loadValue, save } from "./storage";
-import {
-  DEFAULT_FILTERS,
-  type CatalogFolder,
-  type CatalogImage,
-  type CatalogsState,
-  type CatalogStats,
-  type Cameras,
-  type DuplicateFile,
-  type DuplicateScope,
-  type Filters,
-  type PromptQuery,
-  type Tag,
-  type UpscaleOptions,
-} from "./types";
-import { confirmDialog, DialogHost } from "./components/Dialogs";
-
-type Mode = "catalog" | "folders" | "prompts" | "duplicates";
-
-const RECENT_KEY = "yamm.thumbnails.recent";
-const RECENT_MAX = 8;
-const RECENT_DELAY_MS = 1500;
-
-const SCOPE_KEY = "yamm.thumbnails.duplicateScope";
-const DEFAULT_SCOPE: DuplicateScope = { filters: DEFAULT_FILTERS, folders: [], recursive: true };
-
-/** The stored duplicate scope; older versions stored one folder (in the filter or alone) and tags. */
-function loadScope(): DuplicateScope {
-  const stored = loadValue<Record<string, unknown> | null>(SCOPE_KEY, null);
-  if (!stored) return DEFAULT_SCOPE;
-  const recursive = stored.recursive !== false;
-  if (stored.filters) {
-    const filters = restore(stored.filters as Partial<Filters>);
-    const folders = Array.isArray(stored.folders) ? (stored.folders as string[]) : filters.folder ? [filters.folder] : [];
-    return { filters: { ...filters, folder: null }, folders, recursive };
-  }
-  return {
-    filters: restore({ tags: (stored.tags as string[]) ?? [], match: stored.match_all === false ? "any" : "all" }),
-    folders: stored.folder ? [stored.folder as string] : [],
-    recursive,
-  };
-}
+import { DEFAULT_FILTERS, type Filters, type PromptQuery, type UpscaleOptions } from "./types";
 
 const DEFAULT_PROMPT_QUERY: PromptQuery = { q: "", favorites: false, linkedOnly: false, order: "newest" };
 
-const tabClass = (active: boolean) =>
-  `flex-1 py-2.5 text-sm font-medium ${active ? "border-b-2 border-sky-500 text-white" : "text-neutral-400 hover:text-neutral-200"}`;
+const actionClass = "rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800";
 
 export default function App() {
-  const [mode, setMode] = useState<Mode>(() => loadValue<Mode>("yamm.thumbnails.mode", "catalog"));
-  // the prompt list stays mounted once opened, so coming back keeps its pages and position
-  const [promptsOpened, setPromptsOpened] = useState(mode === "prompts");
-  // the catalog shows the images of a prompt opened from the prompt list: offer the way back
-  const [backToPrompts, setBackToPrompts] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
-  const scrollPositions = useRef<Partial<Record<Mode, number>>>({});
-
-  // every view starts at the top, only the prompt list returns to where it was left
-  useLayoutEffect(() => {
-    const content = contentRef.current;
-    if (content) content.scrollTop = mode === "prompts" ? (scrollPositions.current.prompts ?? 0) : 0;
-  }, [mode]);
-  const [filters, setFilters] = useState<Filters>(() => load("yamm.thumbnails.filters", DEFAULT_FILTERS));
-  // the filter before a series was opened, restored by "Zurück"
-  const seriesReturn = useRef<Filters | null>(null);
-  const [detectOpen, setDetectOpen] = useState(false);
-  const [promptQuery, setPromptQuery] = useState<PromptQuery>(() =>
-    load("yamm.thumbnails.prompts", DEFAULT_PROMPT_QUERY),
-  );
-  const [promptKey, setPromptKey] = useState(0);
-  const [folder, setFolder] = useState<string | null>(() => loadValue<string | null>("yamm.thumbnails.folder", null));
-  const [tileSize, setTileSize] = useState(() => loadValue("yamm.thumbnails.size", 200));
-  const [tags, setTags] = useState<Tag[]>([]);
-  const [folders, setFolders] = useState<CatalogFolder[]>([]);
-  const [stats, setStats] = useState<CatalogStats | null>(null);
-  const [cameras, setCameras] = useState<Cameras | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [upscaleOptions, setUpscaleOptions] = useState<UpscaleOptions | null>(null);
-  const [upscaleKey, setUpscaleKey] = useState(0);
-  const [upscaleDoneKey, setUpscaleDoneKey] = useState(0);
-  const [maintenanceKey, setMaintenanceKey] = useState(0);
-  const [duplicateScope, setDuplicateScope] = useState<DuplicateScope>(loadScope);
-  const [catalogs, setCatalogs] = useState<CatalogsState | null>(null);
-  const [version, setVersion] = useState<string | null>(null);
+  const view = useViewMode(contentRef);
+  const { mode } = view;
   // narrow screens: the sidebar is a drawer
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
@@ -111,75 +46,69 @@ export default function App() {
     save("yamm.thumbnails.sidebarHidden", !sidebarHidden);
   }
 
-  useEffect(() => {
-    versionApi
-      .get()
-      .then((v) => setVersion(v.version))
-      .catch(() => setVersion(null));
-  }, []);
+  function changeMode(next: Mode) {
+    view.change(next);
+    setMenuOpen(false);
+  }
 
-  // the catalog in use; checked again when the tab gets the focus back, so a switch in
-  // another tab is noticed (the response header makes the page reload)
-  useEffect(() => {
-    const refresh = () => {
-      catalogsApi
-        .state()
-        .then(setCatalogs)
-        .catch(() => setCatalogs(null));
-    };
-    refresh();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const reloadImages = useCallback(() => setReloadKey((k) => k + 1), []);
 
-  const [recentFilters, setRecentFilters] = useState<Partial<Filters>[]>(() =>
-    loadValue<Partial<Filters>[]>(RECENT_KEY, []),
+  const catalog = useCatalogFilters(() => changeMode("catalog"));
+  const { filters, update: updateFilters } = catalog;
+  // the catalog shows the images of a prompt opened from the prompt list: offer the way back
+  const [backToPrompts, setBackToPrompts] = useState(false);
+  const [detectOpen, setDetectOpen] = useState(false);
+  const meta = useCatalogMeta(setError);
+  const { tags, stats } = meta;
+  const tagActions = useTagActions({
+    tags,
+    setTags: meta.setTags,
+    filterTags: filters.tags,
+    onFilterTags: (next) => updateFilters({ tags: next }),
+    onImagesChanged: reloadImages,
+    onError: setError,
+  });
+  const duplicates = useDuplicateScope();
+
+  const [promptQuery, setPromptQuery] = useState<PromptQuery>(() =>
+    load("yamm.thumbnails.prompts", DEFAULT_PROMPT_QUERY),
   );
-
-  // remember a filter once it has stayed unchanged for a moment (not every keystroke)
-  useEffect(() => {
-    if (isUnfiltered(filters) || filters.similarTo || filters.contentLike || filters.series || filters.paths.length) return;
-    const timer = setTimeout(() => {
-      const entry = savable(filters);
-      setRecentFilters((current) => {
-        const next = [entry, ...current.filter((f) => filterKey(f) !== filterKey(entry))].slice(0, RECENT_MAX);
-        save(RECENT_KEY, next);
-        return next;
-      });
-    }, RECENT_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [filters]);
-  const onUpscaleItemsDone = useCallback(() => setUpscaleDoneKey((k) => k + 1), []);
-
-  const loadCatalogMeta = useCallback(() => {
-    Promise.all([catalogApi.tags(), catalogApi.folders(), catalogApi.stats(), catalogApi.cameras()])
-      .then(([t, f, s, c]) => {
-        setTags(t);
-        setFolders(f);
-        setStats(s);
-        setCameras(c);
-      })
-      .catch((e: Error) => setError(e.message));
-  }, []);
-
-  useEffect(loadCatalogMeta, [loadCatalogMeta]);
+  const [promptKey, setPromptKey] = useState(0);
+  const [folder, setFolder] = useState<string | null>(() => loadValue<string | null>("yamm.thumbnails.folder", null));
+  const [tileSize, setTileSize] = useState(() => loadValue("yamm.thumbnails.size", 200));
+  const [upscaleOptions, setUpscaleOptions] = useState<UpscaleOptions | null>(null);
+  const [upscaleKey, setUpscaleKey] = useState(0);
+  const [upscaleDoneKey, setUpscaleDoneKey] = useState(0);
+  const [maintenanceKey, setMaintenanceKey] = useState(0);
+  const [catalogs, setCatalogs] = useCatalogs();
+  const version = useVersion();
 
   useEffect(() => {
     upscaleApi.options().then(setUpscaleOptions).catch((e: Error) => setError(e.message));
   }, []);
 
+  const onUpscaleItemsDone = useCallback(() => setUpscaleDoneKey((k) => k + 1), []);
+  const reloadMeta = meta.reload;
+
   // an import adds images (and their prompts) and queues a check + thumbnail run
   const onImported = useCallback(() => {
-    loadCatalogMeta();
-    setReloadKey((k) => k + 1);
+    reloadMeta();
+    reloadImages();
     setMaintenanceKey((k) => k + 1);
     setPromptKey((k) => k + 1);
-  }, [loadCatalogMeta]);
+  }, [reloadMeta, reloadImages]);
 
   const onPromptsImported = useCallback(() => {
-    setReloadKey((k) => k + 1);
+    reloadImages();
     setPromptKey((k) => k + 1);
-  }, []);
+  }, [reloadImages]);
+
+  const onMaintenanceChanged = useCallback(() => {
+    reloadMeta();
+    reloadImages();
+  }, [reloadMeta, reloadImages]);
 
   const updatePromptQuery = useCallback((patch: Partial<PromptQuery>) => {
     setPromptQuery((current) => {
@@ -189,208 +118,54 @@ export default function App() {
     });
   }, []);
 
-  const onMaintenanceChanged = useCallback(() => {
-    loadCatalogMeta();
-    setReloadKey((k) => k + 1);
-  }, [loadCatalogMeta]);
-
-  const updateFilters = useCallback((patch: Partial<Filters>) => {
-    setFilters((current) => {
-      const next = { ...current, ...patch };
-      save("yamm.thumbnails.filters", next);
-      return next;
-    });
-  }, []);
-
-  function toggleTag(path: string) {
-    updateFilters({
-      tags: filters.tags.includes(path) ? filters.tags.filter((t) => t !== path) : [...filters.tags, path],
-    });
-  }
-
-  /** Run a tag mutation; on success replace the tree and keep filters consistent. */
-  async function mutateTags(action: () => Promise<Tag[]>, fixFilter?: (tags: string[]) => string[]) {
-    try {
-      setError(null);
-      setTags(await action());
-      if (fixFilter) {
-        const next = fixFilter(filters.tags);
-        if (next.join("\n") !== filters.tags.join("\n")) updateFilters({ tags: next });
-      }
-      return true;
-    } catch (e) {
-      setError((e as Error).message);
-      return false;
-    }
-  }
-
-  const createTag = (path: string) => mutateTags(() => catalogApi.createTag(path));
-
-  const renameTag = (tag: Tag, name: string) => {
-    const parent = tag.path.includes("|") ? tag.path.slice(0, tag.path.lastIndexOf("|") + 1) : "";
-    const renamed = parent + name;
-    return mutateTags(
-      () => catalogApi.renameTag(tag.id, name),
-      (paths) =>
-        paths.map((p) => (p === tag.path || p.startsWith(`${tag.path}|`) ? renamed + p.slice(tag.path.length) : p)),
-    ).then((ok) => {
-      if (ok) setReloadKey((k) => k + 1); // tile tag labels change
-      return ok;
-    });
-  };
-
-  async function deleteTag(tag: Tag) {
-    const sub = tags.filter((t) => t.path.startsWith(`${tag.path}|`)).length;
-    const msg = `Tag „${tag.path}“${sub ? ` mit ${sub} Unter-Tag(s)` : ""} löschen? Er wird von ${tag.total} Bild(ern) entfernt.`;
-    if (!(await confirmDialog(msg, { title: "Tag löschen", confirmLabel: "Löschen", danger: true }))) return;
-    void mutateTags(
-      () => catalogApi.deleteTag(tag.id),
-      (paths) => paths.filter((p) => p !== tag.path && !p.startsWith(`${tag.path}|`)),
-    ).then((ok) => ok && setReloadKey((k) => k + 1));
-  }
-
-  function changeMode(next: Mode) {
-    if (next !== mode) scrollPositions.current[mode] = contentRef.current?.scrollTop ?? 0;
-    if (next === "prompts") setPromptsOpened(true);
-    setMode(next);
-    setMenuOpen(false);
-    save("yamm.thumbnails.mode", next);
-  }
-
-  function changeScope(next: DuplicateScope) {
-    setDuplicateScope(next);
-    save(SCOPE_KEY, { ...next, filters: savable(next.filters) });
-  }
-
   /** Open the duplicate scan with this filter (from the catalog). */
   function scanDuplicates(patch: Partial<Filters>) {
-    // the scan compares images; a search by content only ranks them
-    const { folder, ...rest } = patch;
-    const scope = { ...DEFAULT_FILTERS, ...rest, similarTo: null, content: "", contentLike: null };
-    changeScope({ filters: scope, folders: folder ? [folder] : [], recursive: duplicateScope.recursive });
+    duplicates.fromFilter(patch);
     changeMode("duplicates");
   }
 
-  /** Show exactly these files in the catalog (a duplicate group), other filters reset. */
-  function showFiles(paths: string[]) {
-    updateFilters({
-      ...DEFAULT_FILTERS,
-      order: filters.order,
-      rejected: true,
-      missing: "show",
-      stackSeries: false,
-      paths,
-    });
-    changeMode("catalog");
-  }
-
-  /** Show all images of a series (rejected and missing ones included); "Zurück" restores the filter. */
-  function openSeries(series: { id: number; name: string }) {
-    if (!filters.series) seriesReturn.current = filters;
-    updateFilters({ ...DEFAULT_FILTERS, order: filters.order, rejected: true, missing: "show", series });
-    changeMode("catalog");
-  }
-
-  function closeSeries() {
-    const before = seriesReturn.current;
-    seriesReturn.current = null;
-    updateFilters(before ? { ...before, series: null } : { series: null });
-  }
-
-  /** Show the images visually similar to `image` (other filters reset, like for prompts). */
-  const showSimilar = useCallback(
-    (image: Pick<CatalogImage, "id" | "filename" | "folder">) => {
-      updateFilters({
-        ...DEFAULT_FILTERS,
-        order: filters.order,
-        maxDistance: filters.maxDistance,
-        similarTo: { id: image.id, name: image.filename, folder: image.folder },
-      });
-    },
-    [updateFilters, filters.order, filters.maxDistance],
-  );
-
-  /** Rank the filtered images by their content's likeness to `image` (the filters stay). */
-  function showSimilarContent(image: CatalogImage) {
-    updateFilters({ content: "", contentLike: { id: image.id, name: image.filename }, similarTo: null, series: null });
-  }
-
-  function showSimilarFile(file: DuplicateFile) {
-    showSimilar({ id: file.image_id, filename: file.name, folder: file.path.slice(0, file.path.lastIndexOf("/")) });
-    changeMode("catalog");
-  }
-
-  /**
-   * Show the catalog images generated from one prompt text: all other filters are reset
-   * (only the sort order stays), rejected and missing images included, so exactly the
-   * counted images appear.
-   */
   function showPromptImages(hash: string, label: string, fromPrompts = false) {
     setBackToPrompts(fromPrompts);
-    updateFilters({
-      ...DEFAULT_FILTERS,
-      order: filters.order,
-      rejected: true,
-      missing: "show",
-      stackSeries: false,
-      promptHash: hash,
-      promptLabel: label,
-    });
-    changeMode("catalog");
+    catalog.showPromptImages(hash, label);
+  }
+
+  function chooseFolder(path: string) {
+    setFolder(path);
+    save("yamm.thumbnails.folder", path);
   }
 
   function openFolder(path: string) {
-    setFolder(path);
-    save("yamm.thumbnails.folder", path);
+    chooseFolder(path);
     changeMode("folders");
   }
 
   const sidebar = (
     <>
-      <div className="flex border-b border-neutral-800" role="tablist">
-        <button type="button" role="tab" aria-selected={mode === "catalog"} className={tabClass(mode === "catalog")} onClick={() => changeMode("catalog")}>
-          Katalog
-        </button>
-        <button type="button" role="tab" aria-selected={mode === "folders"} className={tabClass(mode === "folders")} onClick={() => changeMode("folders")}>
-          Ordner
-        </button>
-        <button type="button" role="tab" aria-selected={mode === "prompts"} className={tabClass(mode === "prompts")} onClick={() => changeMode("prompts")}>
-          Prompts
-        </button>
-        <button type="button" role="tab" aria-selected={mode === "duplicates"} className={tabClass(mode === "duplicates")} onClick={() => changeMode("duplicates")}>
-          Duplikate
-        </button>
-      </div>
+      <ModeTabs mode={mode} onChange={changeMode} />
       {mode === "duplicates" ? (
-        <DuplicateSidebar folders={folders} tags={tags} scope={duplicateScope} onChange={changeScope} />
+        <DuplicateSidebar folders={meta.folders} tags={tags} scope={duplicates.scope} onChange={duplicates.change} />
       ) : mode === "prompts" ? (
         <PromptSidebar onImported={onPromptsImported} />
       ) : mode === "catalog" ? (
         <CatalogSidebar
           tags={tags}
-          folders={folders}
+          folders={meta.folders}
           selectedTags={filters.tags}
           folder={filters.folder}
-          onToggleTag={toggleTag}
+          onToggleTag={catalog.toggleTag}
           onFolder={(f) => updateFilters({ folder: f })}
-          onCreateTag={createTag}
-          onRenameTag={renameTag}
-          onDeleteTag={(tag) => void deleteTag(tag)}
+          onCreateTag={tagActions.create}
+          onRenameTag={tagActions.rename}
+          onDeleteTag={(tag) => void tagActions.remove(tag)}
           onImported={onImported}
           darktableLibrary={stats?.darktable_library ?? null}
           filters={filters}
-          recentFilters={recentFilters}
+          recentFilters={catalog.recent}
           onApplyFilters={(saved) => updateFilters(restore(saved))}
           onFiltersChange={updateFilters}
         />
       ) : (
-        <DirectoryPicker
-          selected={folder}
-          onSelect={(path) => {
-            setFolder(path);
-            save("yamm.thumbnails.folder", path);
-          }}
-        />
+        <DirectoryPicker selected={folder} onSelect={chooseFolder} />
       )}
     </>
   );
@@ -408,71 +183,19 @@ export default function App() {
             />
             <h1 className="flex items-baseline gap-2 text-xl font-semibold">
               YAMM
-              {version && (
-                <span className="text-xs font-normal text-neutral-500">
-                  {version}
-                </span>
-              )}
+              {version && <span className="text-xs font-normal text-neutral-500">{version}</span>}
             </h1>
             {catalogs && <CatalogSwitcher state={catalogs} onState={setCatalogs} />}
-            {mode === "catalog" && stats && (
-              <span className="text-sm text-neutral-400">
-                {stats.images.toLocaleString("de-DE")} Bilder · {stats.tags} Tags
-                {stats.missing > 0 && (
-                  <>
-                    {" · "}
-                    <button
-                      type="button"
-                      onClick={() => updateFilters({ missing: "only" })}
-                      className="text-red-300 hover:text-red-200"
-                      title="Fehlende Bilder anzeigen"
-                    >
-                      {stats.missing === 1 ? "1 Bild fehlt" : `${stats.missing.toLocaleString("de-DE")} Bilder fehlen`}
-                    </button>{" "}
-                    <a
-                      href={MISSING_LIST_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-neutral-500 hover:text-neutral-300"
-                      title="Darktable-Pfade der fehlenden Bilder (zum Entfernen in Darktable)"
-                    >
-                      (Liste)
-                    </a>
-                  </>
-                )}
-                {stats.damaged > 0 && (
-                  <>
-                    {" · "}
-                    <button
-                      type="button"
-                      onClick={() => updateFilters({ damaged: true })}
-                      className="text-amber-300 hover:text-amber-200"
-                      title="Bilder mit abgeschnittener oder nicht lesbarer Datei anzeigen"
-                    >
-                      {stats.damaged.toLocaleString("de-DE")} beschädigt
-                    </button>
-                  </>
-                )}
-              </span>
-            )}
+            {mode === "catalog" && stats && <CatalogCounts stats={stats} onFilter={updateFilters} />}
             <div className="ml-auto flex items-center gap-2 sm:gap-3">
               {(mode === "catalog" || mode === "folders") && (
-                <label className="hidden items-center gap-2 text-sm text-neutral-400 sm:flex" title="Kachelgröße">
-                  <span className="hidden 2xl:inline">Größe</span>
-                  <input
-                    type="range"
-                    min={120}
-                    max={400}
-                    step={20}
-                    value={tileSize}
-                    onChange={(e) => {
-                      setTileSize(Number(e.target.value));
-                      save("yamm.thumbnails.size", Number(e.target.value));
-                    }}
-                    className="w-20 accent-sky-500 2xl:w-28"
-                    aria-label="Kachelgröße"
-                  />
-                </label>
+                <TileSizeSlider
+                  value={tileSize}
+                  onChange={(size) => {
+                    setTileSize(size);
+                    save("yamm.thumbnails.size", size);
+                  }}
+                />
               )}
               <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
               <AdminMenu
@@ -493,40 +216,11 @@ export default function App() {
               />
             </div>
           </div>
-          {mode === "catalog" && stats && stats.unreachable.length > 0 && (
-            <div
-              role="alert"
-              className="rounded-lg border border-amber-800 bg-amber-950/40 px-4 py-2 text-sm text-amber-100"
-            >
-              <p>
-                ⚠ {stats.unreachable.length === 1 ? "Ein Ordner ist" : `${stats.unreachable.length} Ordner sind`} nicht
-                erreichbar – die Bilder darin gelten als fehlend, die Dateien sind vermutlich in Ordnung:
-              </p>
-              <ul className="my-1 ml-5 list-disc">
-                {stats.unreachable.map((u) => (
-                  <li key={u.path}>
-                    <code className="font-mono">{u.path}</code> ({u.images.toLocaleString("de-DE")} Bilder)
-                  </li>
-                ))}
-              </ul>
-              <p className="text-xs text-amber-200/80">
-                {stats.in_container ? (
-                  <>
-                    YAMM läuft im Container: den Ordner in <code>docker-compose.override.yml</code> unter{" "}
-                    <code>volumes</code> mit demselben Pfad eintragen (z. B.{" "}
-                    <code>- {stats.unreachable[0].path}:{stats.unreachable[0].path}</code>), dann{" "}
-                    <code>docker compose --profile app up -d</code> und „Prüfen &amp; Vorschaubilder“.
-                  </>
-                ) : (
-                  <>Ist das Laufwerk verbunden? Danach „Prüfen &amp; Vorschaubilder“ ausführen.</>
-                )}
-              </p>
-            </div>
-          )}
+          {mode === "catalog" && stats && <UnreachableNotice stats={stats} />}
           {mode === "catalog" && (
             <FilterBar
               filters={filters}
-              cameras={cameras}
+              cameras={meta.cameras}
               contentSearch={stats?.semantic_search ?? false}
               onChange={updateFilters}
               onReset={() => updateFilters(DEFAULT_FILTERS)}
@@ -535,7 +229,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => scanDuplicates(filters)}
-                    className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+                    className={actionClass}
                     title={
                       filters.series
                         ? "Die Bilder dieser Serie untereinander auf Duplikate prüfen"
@@ -548,7 +242,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setDetectOpen(true)}
-                      className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+                      className={actionClass}
                       title="Serienbilder und KI-Batches unter den gefilterten Bildern finden und als Serie zusammenfassen"
                     >
                       ▤ Serien erkennen
@@ -560,12 +254,12 @@ export default function App() {
           )}
           {mode === "duplicates" && (
             <FilterBar
-              filters={duplicateScope.filters}
-              cameras={cameras}
+              filters={duplicates.scope.filters}
+              cameras={meta.cameras}
               onChange={(patch) =>
-                changeScope({ ...duplicateScope, filters: { ...duplicateScope.filters, ...patch } })
+                duplicates.change({ ...duplicates.scope, filters: { ...duplicates.scope.filters, ...patch } })
               }
-              onReset={() => changeScope(DEFAULT_SCOPE)}
+              onReset={() => duplicates.change(DEFAULT_SCOPE)}
               stackTitle={
                 "An: von jeder Serie nur ein Bild (das Titelbild) vergleichen – fast gleiche Serienbilder gelten nicht als " +
                 "Duplikate · Aus: alle Bilder einzeln vergleichen"
@@ -594,30 +288,30 @@ export default function App() {
               tileSize={tileSize}
               reloadKey={reloadKey}
               tags={tags}
-              onTag={(path) => !filters.tags.includes(path) && toggleTag(path)}
-              onTagsChanged={setTags}
+              onTag={(path) => !filters.tags.includes(path) && catalog.toggleTag(path)}
+              onTagsChanged={meta.setTags}
               upscaleOptions={upscaleOptions}
               onUpscaleStarted={() => setUpscaleKey((k) => k + 1)}
               upscaleDoneKey={upscaleDoneKey}
               onShowPromptImages={showPromptImages}
-              onSimilar={showSimilar}
-              onSimilarContent={stats?.semantic_search ? showSimilarContent : undefined}
-              onScanDuplicates={(folder) => scanDuplicates({ folder })}
-              onCatalogChanged={loadCatalogMeta}
-              onOpenSeries={openSeries}
-              onCloseSeries={closeSeries}
+              onSimilar={catalog.showSimilar}
+              onSimilarContent={stats?.semantic_search ? catalog.showSimilarContent : undefined}
+              onScanDuplicates={(f) => scanDuplicates({ folder: f })}
+              onCatalogChanged={reloadMeta}
+              onOpenSeries={catalog.openSeries}
+              onCloseSeries={catalog.closeSeries}
             />
           ) : mode === "duplicates" ? (
             <DuplicateView
-              scope={duplicateScope}
-              onShowGroup={showFiles}
-              onSimilar={showSimilarFile}
+              scope={duplicates.scope}
+              onShowGroup={catalog.showFiles}
+              onSimilar={catalog.showSimilarFile}
               onCatalogChanged={onMaintenanceChanged}
             />
           ) : mode === "prompts" ? null : (
             <FolderView folder={folder} tileSize={tileSize} onImported={onImported} />
           )}
-          {promptsOpened && (
+          {view.promptsOpened && (
             <div hidden={mode !== "prompts"}>
               <PromptView
                 query={promptQuery}
@@ -630,11 +324,7 @@ export default function App() {
         </main>
       </SidebarLayout>
       {detectOpen && (
-        <SeriesDetectDialog
-          filters={filters}
-          onClose={() => setDetectOpen(false)}
-          onApplied={() => setReloadKey((k) => k + 1)}
-        />
+        <SeriesDetectDialog filters={filters} onClose={() => setDetectOpen(false)} onApplied={reloadImages} />
       )}
       <DialogHost />
     </ActiveCatalog.Provider>
