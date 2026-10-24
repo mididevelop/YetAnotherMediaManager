@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] – 2026-10-24
+
+Search by content without a terminal: analysis from the UI, similar content, all results.
+
 ### Added
 
 - Search by content, third part: "◈ Ähnlicher Inhalt" in the selection bar ranks the
@@ -300,7 +304,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.5...v0.8.0
 [0.7.5]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.4...v0.7.5
