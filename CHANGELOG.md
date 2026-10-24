@@ -18,6 +18,9 @@ All notable changes to YAMM. The format follows
 ### Changed
 
 - Backups without embeddings also leave out the semantic search's embeddings.
+- Container image: installs the `clip` extra as well (transformers; ~540 MB compressed
+  instead of ~460 MB); the GitHub Container Registry keeps only the 2 newest versions
+  instead of 3 to save package storage.
 
 ## [0.7.5] – 2026-10-12
 

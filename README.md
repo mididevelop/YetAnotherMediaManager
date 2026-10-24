@@ -205,7 +205,7 @@ server stops.
 
 ```bash
 uv run yamm-setup windows-wsl        # once (or linux): .env, config, media mounts, see setup/
-YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   # once and after code changes (~2 GB, CPU torch)
+YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   # once and after code changes (~2.5 GB, CPU torch)
 docker compose --profile app up -d
 docker compose logs -f yamm
 ```
@@ -215,13 +215,14 @@ docker compose logs -f yamm
 * **Published image:** `.github/workflows/image.yml` builds the image for every release
   tag (`v*`, or by hand: Actions → Image → Run) and pushes it to the GitHub Container
   Registry as `ghcr.io/mididevelop/yamm` (`:0.2.1`, `:0.2`, `:latest`; by hand `:main`,
-  `:sha-…`), private like the repository; only the 3 newest versions are kept (free
-  accounts have 500 MB package storage, the image is ~460 MB compressed). Another
+  `:sha-…`), private like the repository; only the 2 newest versions are kept (free
+  accounts have 500 MB package storage, the image is ~540 MB compressed). Another
   computer sets `YAMM_IMAGE=ghcr.io/mididevelop/yamm:latest` in `.env`, logs in once
   (`docker login ghcr.io`, token with `read:packages`) and runs
   `docker compose --profile app pull yamm` instead of building.
 * The image (`docker/yamm/Dockerfile`) builds the frontend, installs the `ml` extra (CPU
-  torch for duplicate scans) and `pg_dump` 18; at start it runs `yamm-initdb`, then
+  torch for duplicate scans), the `clip` extra (transformers for the semantic search) and
+  `pg_dump` 18; at start it runs `yamm-initdb`, then
   `yamm-thumbnails`. imagededup's C++ extension is compiled for any x86-64 CPU with
   SSE4.2 (`docker/yamm/portable-cc` replaces its `-march=native`), so an image built on
   one computer (or by GitHub) runs on every other.
