@@ -1,5 +1,6 @@
 """``yamm-initdb`` on a catalog migrated by a newer YAMM: a clear message, no traceback."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -29,7 +30,7 @@ def test_newer_schema_is_named_with_this_version(
     run_async(_set_revision(db, "ffffffffffff"))
 
     with pytest.raises(
-        initdb.NewerSchemaError, match=f"newer YAMM than this one \\({__version__}\\)"
+        initdb.NewerSchemaError, match=re.escape(f"newer YAMM than this one ({__version__})")
     ):
         run_async(initdb.create_schema(db))
 

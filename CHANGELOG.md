@@ -17,6 +17,11 @@ All notable changes to YAMM. The format follows
   version and the fix (update the image, check `YAMM_IMAGE`) instead of an Alembic
   traceback.
 
+### Fixed
+
+- Text questions (e.g. the name of a new series) show their suggestion right away: typed
+  very quickly, the text could end up behind the suggestion.
+
 ## [0.10.0] – 2026-10-24
 
 Search by content without a terminal: analysis from the UI, similar content, all results.

@@ -52,6 +52,13 @@ export function DialogHost() {
   const [queue, setQueue] = useState<Question[]>([]);
   const question = queue[0];
   const [text, setText] = useState("");
+  // the question whose default is in `text`: set while rendering, so the input never
+  // shows up empty first (fast typing would end up next to the default)
+  const [shown, setShown] = useState<Question | undefined>(undefined);
+  if (question !== shown) {
+    setShown(question);
+    setText(question?.defaultValue ?? "");
+  }
   const confirmButton = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -64,7 +71,6 @@ export function DialogHost() {
 
   useEffect(() => {
     if (!question) return;
-    setText(question.defaultValue ?? "");
     // focus after the dialog is shown: Enter confirms, Escape cancels
     requestAnimationFrame(() => {
       if (question.defaultValue !== undefined) input.current?.select();
