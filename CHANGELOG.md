@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] – 2026-10-24
+
+Semantic search, first part: catalog images are analysed with SigLIP 2; smaller image.
+
 ### Added
 
 - Semantic search, first part: catalog images are analysed with SigLIP 2
@@ -23,6 +27,8 @@ All notable changes to YAMM. The format follows
 - Container image ~400 MB compressed instead of ~490 MB, despite the `clip` extra: no
   Python bytecode in the image (compiled into `var/cache/pycache` at the first start,
   `PYTHONPYCACHEPREFIX`) and no `uv` in the runtime image (base `python:3.14-slim-bookworm`).
+- Container: `HF_HOME` points at `var/cache/huggingface`; the model download's xet cache
+  otherwise went to the host's home, which is not mounted ("Permission denied").
 
 ## [0.7.5] – 2026-10-12
 
@@ -262,7 +268,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.5...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.5...v0.8.0
 [0.7.5]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.2...v0.7.3

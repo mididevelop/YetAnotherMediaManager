@@ -5,7 +5,7 @@
 #   ghcr.io/mididevelop/yamm:main, :sha-1a2b3c4     started by hand (Actions → Image → Run)
 #
 # The package is private like the repository: pulling needs `docker login ghcr.io`. Free
-# accounts have 500 MB package storage; the image is ~460 MB compressed and its big layers
+# accounts have 500 MB package storage; the image is ~400 MB compressed and its big layers
 # (PyTorch, Python packages) are shared between versions, so only the newest versions are
 # kept.
 name: Image
