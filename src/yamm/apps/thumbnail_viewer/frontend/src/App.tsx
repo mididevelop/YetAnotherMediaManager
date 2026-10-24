@@ -131,7 +131,7 @@ export default function App() {
 
   // remember a filter once it has stayed unchanged for a moment (not every keystroke)
   useEffect(() => {
-    if (isUnfiltered(filters) || filters.similarTo || filters.series || filters.paths.length) return;
+    if (isUnfiltered(filters) || filters.similarTo || filters.contentLike || filters.series || filters.paths.length) return;
     const timer = setTimeout(() => {
       const entry = savable(filters);
       setRecentFilters((current) => {
@@ -257,7 +257,9 @@ export default function App() {
 
   /** Open the duplicate scan with this filter (from the catalog). */
   function scanDuplicates(patch: Partial<Filters>) {
-    changeScope({ filters: { ...DEFAULT_FILTERS, ...patch, similarTo: null }, recursive: duplicateScope.recursive });
+    // the scan compares images; a search by content only ranks them
+    const scope = { ...DEFAULT_FILTERS, ...patch, similarTo: null, content: "", contentLike: null };
+    changeScope({ filters: scope, recursive: duplicateScope.recursive });
     changeMode("duplicates");
   }
 
@@ -299,6 +301,11 @@ export default function App() {
     },
     [updateFilters, filters.order, filters.maxDistance],
   );
+
+  /** Rank the filtered images by their content's likeness to `image` (the filters stay). */
+  function showSimilarContent(image: CatalogImage) {
+    updateFilters({ content: "", contentLike: { id: image.id, name: image.filename }, similarTo: null, series: null });
+  }
 
   function showSimilarFile(file: DuplicateFile) {
     showSimilar({ id: file.image_id, filename: file.name, folder: file.path.slice(0, file.path.lastIndexOf("/")) });
@@ -573,7 +580,6 @@ export default function App() {
               filters={filters}
               tileSize={tileSize}
               reloadKey={reloadKey}
-              catalogImages={stats ? stats.images - stats.missing : null}
               tags={tags}
               onTag={(path) => !filters.tags.includes(path) && toggleTag(path)}
               onTagsChanged={setTags}
@@ -582,6 +588,7 @@ export default function App() {
               upscaleDoneKey={upscaleDoneKey}
               onShowPromptImages={showPromptImages}
               onSimilar={showSimilar}
+              onSimilarContent={stats?.semantic_search ? showSimilarContent : undefined}
               onScanDuplicates={(folder) => scanDuplicates({ folder })}
               onCatalogChanged={loadCatalogMeta}
               onOpenSeries={openSeries}

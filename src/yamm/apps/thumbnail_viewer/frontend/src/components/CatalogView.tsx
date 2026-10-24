@@ -31,16 +31,12 @@ import { SeriesBanner } from "./SeriesBanner";
 import { confirmDialog, promptDialog } from "./Dialogs";
 
 const PAGE_SIZE = 120;
-/** Images the search by content shows (the nearest ones; no paging). */
-const CONTENT_LIMIT = 300;
 
 interface Props {
   filters: Filters;
   tileSize: number;
   /** Changes after a sync to force a reload. */
   reloadKey: number;
-  /** Catalog images whose file is present (shown against the analysed ones), if known. */
-  catalogImages?: number | null;
   tags: Tag[];
   onTag: (path: string) => void;
   onTagsChanged: (tags: Tag[]) => void;
@@ -52,6 +48,8 @@ interface Props {
   onShowPromptImages: (hash: string, label: string) => void;
   /** Show the images visually similar to `image`. */
   onSimilar: (image: CatalogImage) => void;
+  /** Rank the filtered images by their content's likeness to `image` (search by content). */
+  onSimilarContent?: (image: CatalogImage) => void;
   /** Open the duplicate scan preset to `folder` (for the "not analysed yet" hint). */
   onScanDuplicates: (folder: string) => void;
   /** Images were removed or deleted: folder/tag counts and stats changed. */
@@ -68,7 +66,6 @@ export function CatalogView({
   filters,
   tileSize,
   reloadKey,
-  catalogImages = null,
   tags,
   onTag,
   onTagsChanged,
@@ -77,6 +74,7 @@ export function CatalogView({
   upscaleDoneKey,
   onShowPromptImages,
   onSimilar,
+  onSimilarContent,
   onScanDuplicates,
   onCatalogChanged,
   onOpenSeries,
@@ -101,8 +99,10 @@ export function CatalogView({
   const { copied, copy, pasteOptions, changePasteOptions } = useMetadataClipboard();
   // source of the similarity view; `indexed` false: no embedding stored yet
   const [similar, setSimilar] = useState<{ source: CatalogImage; indexed: boolean } | null>(null);
-  // the search by content shown (`filters.content`)
+  // the search by content shown (`filters.content` or `filters.contentLike`)
   const [content, setContent] = useState<SemanticPage | null>(null);
+  // an analysis for the search by content finished: search again
+  const [analysedKey, setAnalysedKey] = useState(0);
   const lastClicked = useRef<number | null>(null);
   const requestId = useRef(0);
   // the opened series (`filters.series`) with its size and cover
@@ -122,14 +122,14 @@ export function CatalogView({
         setImages(page.images);
         return;
       }
-      if (filters.content.trim()) {
-        const page = await catalogApi.semantic(filters, CONTENT_LIMIT);
+      if (filters.content.trim() || filters.contentLike) {
+        const page = await catalogApi.semantic(filters, offset, PAGE_SIZE);
         if (id !== requestId.current) return;
         setSimilar(null);
         setSeries(null);
         setContent(page);
-        setTotal(page.images.length);
-        setImages(page.images);
+        setTotal(page.total);
+        setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
         return;
       }
       const [page, opened] = await Promise.all([
@@ -162,7 +162,7 @@ export function CatalogView({
     void load(0);
     // `load` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, reloadKey]);
+  }, [filters, reloadKey, analysedKey]);
 
   // Refresh only the upscale marks: a full reload would drop the selection.
   const imagesRef = useRef(images);
@@ -285,7 +285,7 @@ export function CatalogView({
 
   /** Select every image matching the filter, loaded or not (ids from the server). */
   async function selectAllFiltered() {
-    if (filters.similarTo || filters.content.trim()) {
+    if (filters.similarTo) {
       setSelected(new Set(images.map((img) => img.id))); // the found images are all loaded
       return;
     }
@@ -587,16 +587,8 @@ export function CatalogView({
       {similar && (
         <SimilarBanner source={similar.source} indexed={similar.indexed} onScanDuplicates={onScanDuplicates} />
       )}
-      {content && (
-        <ContentBanner
-          query={content.query}
-          found={content.images.length}
-          analysed={content.analysed}
-          images={catalogImages}
-          analysing={content.analysing}
-        />
-      )}
-      {total === 0 && (!similar || similar.indexed) && (!content || content.analysed > 0) && (
+      {content && <ContentBanner page={content} onAnalysed={() => setAnalysedKey((k) => k + 1)} />}
+      {total === 0 && (!similar || similar.indexed) && (!content || (content.analysed > 0 && content.indexed)) && (
         <p className="py-16 text-center text-neutral-500">
           {similar ? "Keine ähnlichen Bilder – Schwelle in der Filterleiste lockern." : "Keine Bilder für diese Filter."}
         </p>
@@ -639,7 +631,8 @@ export function CatalogView({
         <SelectionBar
           selected={selectedImages}
           ids={selectedIds}
-          total={total ?? selected.size}
+          // a ranking by content has no end: "all" are the loaded images
+          total={content ? images.length : (total ?? selected.size)}
           exportTarget={allFiltered ? { filter: filters } : { image_ids: selectedIds }}
           tags={tags}
           busy={busy}
@@ -657,6 +650,7 @@ export function CatalogView({
           onEdit={(change) => void editImages([...selected], change)}
           onCompare={() => setCompareIds(selectedImages.map((img) => img.id))}
           onSimilar={onSimilar}
+          onSimilarContent={onSimilarContent}
           onUpscaleStarted={onUpscaleStarted}
           onEditFields={() => setFieldIds([...selected])}
           onCopy={copyFrom}

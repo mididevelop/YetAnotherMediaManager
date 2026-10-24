@@ -715,14 +715,29 @@ deleted together with the image.
 
 **Searching:** the field *Bildinhalt* in the filter bar (shown when the server has the
 `clip` extra) ranks the filtered images by their distance to the text: the other filters
-still apply, the 300 nearest images are shown, best first (the sort order is off meanwhile);
-"Alle auswählen" selects these. A banner names the search and how many catalog images are
-analysed, since only those can be found. The first search loads the model (a few seconds),
-later ones take well under a second. There is no distance threshold: SigLIP's
-text-to-image distances lie close together (~0.9) and differ between queries, so the ranking
-counts, not the number. API: `GET /api/catalog/images/semantic?q=…` with the filter
-parameters of `/api/catalog/images` and `limit` (default 200, at most 500); 503 without the
-extra or when the model cannot be loaded.
+still apply, the nearest images come first and further pages load on scrolling ("Mehr
+laden"); the sort order is off meanwhile, "alle geladenen" selects the images loaded so far.
+The first search loads the model (a few seconds), later ones take well under a second.
+There is no distance threshold: SigLIP's text-to-image distances lie close together (~0.9)
+and differ between queries, so the ranking counts, not the number.
+
+**Similar content:** "◈ Ähnlicher Inhalt" in the selection bar (one image selected) ranks
+the filtered images by the likeness of their content to that image, using its stored
+vector (no model needed). Unlike "≈ Ähnliche" (ResNet-50, looks alike: same picture,
+crop or edit) it finds the same motif in other pictures; the filters stay, the chip
+"◈ Inhalt wie …" ends it.
+
+**Analysis in the UI:** the banner of a search by content names how many catalog images are
+analysed (only those can be found) and offers "N fehlende analysieren"; the analysis then
+runs in the background with progress and can be cancelled (stored vectors are kept), the
+results update when it is done.
+
+**API:** `GET /api/catalog/images/semantic` with `q=<text>` or `like=<image id>` (its own
+file is left out), the filter parameters of `/api/catalog/images`, `offset` and `limit`
+(default 200, at most 500); `total` counts the analysed images matching the filter. 503
+without the extra or when the model cannot be loaded (only for `q`). `/api/search/stats`
+(analysed, still to analyse, model), `POST /api/search/analyse`, `/api/search/jobs[/{id}]`
+and `POST /api/search/jobs/{id}/cancel` follow the analysis.
 
 * Needs `uv sync --extra clip` (CPU-only torch + transformers). The weights (~1.5 GB) are
   downloaded on first use into `<CacheDir>/huggingface` (`<Search> ModelDir`).

@@ -221,6 +221,11 @@ def get_duplicates(state: Annotated[AppState, Depends(get_state)]) -> DuplicateF
     return state.duplicates
 
 
+def get_search(state: Annotated[AppState, Depends(get_state)]) -> SemanticSearch:
+    """Return the semantic search."""
+    return state.search
+
+
 def get_media(state: Annotated[AppState, Depends(get_state)]) -> MediaSettings:
     """Return the media settings for the shared browse endpoints."""
     return state.settings.media

@@ -672,6 +672,41 @@ def test_search_by_content_ranks_the_filtered_images(
     expect(app.get_by_role("status")).to_have_count(0)
 
 
+def test_analyse_from_the_search_by_content_and_search_by_an_image(
+    app: Page, media_root: Path, e2e_database: DatabaseSettings
+) -> None:
+    beach1, beach2, _ = (media_root / rel for rel in FILES)
+    run_async(_set_clip_embeddings(e2e_database, {beach1: 2, beach2: 0}))  # city.png not yet
+    app.reload()
+
+    app.get_by_label("Bildinhalt").fill("blue")
+    banner = app.get_by_role("status").filter(has_text="Inhalt „blue“")
+    expect(banner).to_contain_text("2 von 3 Bildern analysiert")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    expect(app.locator("main ul > li").first.get_by_role("img", name="beach1.png")).to_be_visible()
+
+    # the missing image is analysed in the background, then found too
+    app.get_by_role("button", name="1 fehlende analysieren").click()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    expect(banner).not_to_contain_text("analysiert")
+    expect(app.get_by_role("button", name=re.compile("fehlende analysieren"))).to_have_count(0)
+
+    # an image as the query: the others ranked by likeness (city.png is grey -> red)
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    app.get_by_role("button", name="◈ Ähnlicher Inhalt").click()
+    expect(app.get_by_role("status").filter(has_text="Inhalt ähnlich zu city.png")).to_be_visible()
+    expect(app.get_by_label("Bildinhalt")).to_have_value("")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    tiles = app.locator("main ul > li")
+    expect(tiles.first.get_by_role("img", name="beach2.png")).to_be_visible()
+    expect(app.get_by_role("img", name="city.png")).to_have_count(0)
+    expect(app.get_by_label("Sortierung")).to_be_disabled()
+
+    app.get_by_role("button", name="◈ Inhalt wie city.png ✕").click()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    expect(app.get_by_label("Sortierung")).to_be_enabled()
+
+
 def test_remove_and_delete_images_with_their_sidecars(
     app: Page, server: LiveServer, media_root: Path
 ) -> None:

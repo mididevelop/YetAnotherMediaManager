@@ -4,6 +4,7 @@
 * ``/api/upscale``: queue catalog images or files for Upscayl (one image at a time)
 * ``/api/prompts/...``: the prompt manager's router (prompt sidecars of catalog images)
 * ``/api/duplicates/...``: the duplicate finder's router (CNN scans of catalog images)
+* ``/api/search/...``: the semantic search's router (analysis of catalog images)
 * ``/api/backup``: database backups (``pg_dump``), also on a schedule
 * ``/api/catalogs``: list, create, change, delete and switch catalogs (one database each)
 * ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync) plus YAMM's
@@ -30,6 +31,7 @@ from yamm.apps.duplicate_finder.api import CnnFactory, default_cnn_factory
 from yamm.apps.duplicate_finder.api import create_router as create_duplicate_router
 from yamm.apps.prompt_manager.api import create_router as create_prompt_router
 from yamm.apps.semantic_search.analysis import EncoderFactory, default_encoder_factory
+from yamm.apps.semantic_search.api import create_router as create_search_router
 from yamm.apps.thumbnail_viewer import (
     backup_api,
     catalog_api,
@@ -44,6 +46,7 @@ from yamm.apps.thumbnail_viewer.deps import (
     AppState,
     get_duplicates,
     get_media,
+    get_search,
     get_session,
 )
 from yamm.apps.thumbnail_viewer.lifecycle import open_initial, preflight
@@ -139,6 +142,7 @@ def create_app(
     app.include_router(backup_api.router)
     app.include_router(create_prompt_router(get_session))
     app.include_router(create_duplicate_router(get_session, get_duplicates))
+    app.include_router(create_search_router(get_session, get_search))
     app.include_router(upscale_api.router)
     app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():

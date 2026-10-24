@@ -18,6 +18,7 @@ import type {
   PromptQuery,
   PromptStats,
   UnlinkedPage,
+  SearchStats,
   SemanticPage,
   SimilarPage,
   BackupDirs,
@@ -178,10 +179,12 @@ export const catalogApi = {
   /** The ids of all images matching the filter (to select them all). */
   imageIds: (filters: Filters) =>
     request<{ ids: number[] }>(`/api/catalog/images/ids?${searchParams(filters, 0, 1)}`).then((r) => r.ids),
-  /** The filtered images nearest to `filters.content` (no paging: the best `limit`). */
-  semantic: (filters: Filters, limit: number) =>
+  /** One page of the filtered images nearest to `filters.content` or to `filters.contentLike`. */
+  semantic: (filters: Filters, offset: number, limit: number) =>
     request<SemanticPage>(
-      `/api/catalog/images/semantic?${searchParams(filters, 0, limit)}&q=${encodeURIComponent(filters.content.trim())}`,
+      `/api/catalog/images/semantic?${searchParams(filters, offset, limit)}&${
+        filters.contentLike ? `like=${filters.contentLike.id}` : `q=${encodeURIComponent(filters.content.trim())}`
+      }`,
     ),
   similar: (id: number, maxDistance: number) =>
     request<SimilarPage>(`/api/catalog/images/${id}/similar?max_distance=${maxDistance}`),
@@ -368,6 +371,15 @@ export const duplicatesApi = {
         min_similarity: minSimilarity,
       }),
     }),
+};
+
+export const searchApi = {
+  stats: () => request<SearchStats>("/api/search/stats"),
+  /** Analyse the catalog images not yet known to the search by content (in the background). */
+  analyse: () => request<DuplicateJob>("/api/search/analyse", { method: "POST" }),
+  jobs: () => request<DuplicateJob[]>("/api/search/jobs"),
+  job: (id: string) => request<DuplicateJob>(`/api/search/jobs/${id}`),
+  cancel: (id: string) => request<DuplicateJob>(`/api/search/jobs/${id}/cancel`, { method: "POST" }),
 };
 
 export const backupApi = {

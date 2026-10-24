@@ -115,9 +115,17 @@ export interface SeriesDetectOptions {
   minImages: number;
 }
 
-/** Catalog images matching a description of their content, nearest first. */
+/** One page of catalog images matching a description or an image's content, nearest first. */
 export interface SemanticPage {
+  /** the search text (empty when searching by `source`) */
   query: string;
+  /** the image whose content is searched */
+  source: CatalogImage | null;
+  /** false: `source` is not analysed yet */
+  indexed: boolean;
+  /** analysed images matching the filter (all can be paged through) */
+  total: number;
+  offset: number;
   images: CatalogImage[];
   /** catalog images analysed for this search (only these can be found) */
   analysed: number;
@@ -175,6 +183,18 @@ export interface DuplicateStats {
   available: boolean;
 }
 
+/** How much of the catalog the search by content knows. */
+export interface SearchStats {
+  /** catalog images analysed for the search by content */
+  analysed: number;
+  /** catalog images (file present) still to analyse */
+  unanalysed: number;
+  /** images can be analysed (the server has the clip extra) */
+  available: boolean;
+  /** the model's Hugging Face id */
+  model: string;
+}
+
 /** Live state of a duplicate scan or an analysis. */
 export interface ScanProgress {
   phase: "queued" | "loading" | "checking" | "encoding" | "comparing" | "done";
@@ -189,8 +209,9 @@ export interface ScanProgress {
 
 export interface DuplicateJob {
   id: string;
-  /** a scan compares images, an analysis only stores their embeddings */
-  kind: "duplicate_scan" | "duplicate_analysis";
+  /** a scan compares images, an analysis only stores their embeddings (for the
+   * similar-image search or, `clip_analysis`, the search by content) */
+  kind: "duplicate_scan" | "duplicate_analysis" | "clip_analysis";
   status: "queued" | "running" | "done" | "failed" | "cancelled";
   progress: ScanProgress | null;
   /** queued or running and can still be cancelled */
@@ -399,6 +420,8 @@ export interface Filters {
   filename: string;
   /** Description of the image content (semantic search): ranks the filtered images. */
   content: string;
+  /** Rank the filtered images by their content's likeness to this image instead. */
+  contentLike: { id: number; name: string } | null;
   folder: string | null;
   order: SortOrder;
   missing: MissingMode;
@@ -522,6 +545,7 @@ export const DEFAULT_FILTERS: Filters = {
   colorMatch: "any",
   filename: "",
   content: "",
+  contentLike: null,
   folder: null,
   order: "taken_desc",
   missing: "hide",

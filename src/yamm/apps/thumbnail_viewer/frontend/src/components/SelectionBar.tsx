@@ -38,6 +38,8 @@ interface Props {
   onEdit: (change: ImageEdit) => void;
   onCompare: () => void;
   onSimilar: (image: CatalogImage) => void;
+  /** Rank the filtered images by content likeness (absent: no search by content). */
+  onSimilarContent?: (image: CatalogImage) => void;
   onUpscaleStarted: (job: UpscaleJob) => void;
   onEditFields: () => void;
   onCopy: (image: CatalogImage) => void;
@@ -73,6 +75,7 @@ export function SelectionBar({
   onEdit,
   onCompare,
   onSimilar,
+  onSimilarContent,
   onUpscaleStarted,
   onEditFields,
   onCopy,
@@ -126,6 +129,16 @@ export function SelectionBar({
               className="rounded-md border border-emerald-800 px-2.5 py-1 text-xs text-emerald-200 hover:bg-emerald-900/50"
             >
               ≈ Ähnliche
+            </button>
+          )}
+          {ids.length === 1 && selected.length === 1 && onSimilarContent && (
+            <button
+              type="button"
+              onClick={() => onSimilarContent(selected[0])}
+              title="Die gefilterten Bilder nach inhaltlicher Ähnlichkeit zu diesem Bild ordnen (Inhaltssuche)"
+              className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50"
+            >
+              ◈ Ähnlicher Inhalt
             </button>
           )}
           <button

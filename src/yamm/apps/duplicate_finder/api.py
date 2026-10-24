@@ -289,7 +289,8 @@ async def _image_ids(session: AsyncSession, paths: list[Path]) -> dict[Path, int
     return {Path(path): image_id for path, image_id in rows}
 
 
-def _job_out(job: Job) -> JobOut:
+def job_out(job: Job) -> JobOut:
+    """Describe a job of the duplicate finder's queue (also used by the semantic search)."""
     return JobOut(
         id=job.id,
         kind=job.kind,
@@ -357,12 +358,12 @@ def create_router(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "ML dependencies missing, run: uv sync --extra ml",
             )
-        return _job_out(finder.submit_analysis())
+        return job_out(finder.submit_analysis())
 
     @router.post("/scan", status_code=status.HTTP_202_ACCEPTED)
     async def start_scan(body: ScanRequest, finder: finder_dep) -> JobOut:
         """Start a background duplicate scan of catalog images."""
-        return _job_out(finder.submit(body))
+        return job_out(finder.submit(body))
 
     @router.get("/jobs")
     async def list_jobs(finder: finder_dep) -> list[JobOut]:
@@ -370,7 +371,7 @@ def create_router(
 
         Jobs of other kinds sharing the queue (the semantic search's analysis) are left out.
         """
-        return [_job_out(j) for j in finder.jobs.list() if j.kind in (SCAN, ANALYSIS)]
+        return [job_out(j) for j in finder.jobs.list() if j.kind in (SCAN, ANALYSIS)]
 
     @router.post("/jobs/{job_id}/cancel")
     async def cancel_job(job_id: str, finder: finder_dep) -> JobOut:
@@ -379,13 +380,13 @@ def create_router(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
         if not finder.jobs.cancel(job_id):
             raise HTTPException(status.HTTP_409_CONFLICT, f"job is {job.status.value}")
-        return _job_out(job)
+        return job_out(job)
 
     @router.get("/jobs/{job_id}")
     async def get_job(job_id: str, finder: finder_dep) -> JobOut:
         """Return a single scan including its result once finished."""
         if (job := finder.jobs.get(job_id)) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
-        return _job_out(job)
+        return job_out(job)
 
     return router

@@ -6,6 +6,21 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Search by content, third part: "◈ Ähnlicher Inhalt" in the selection bar ranks the
+  filtered images by the likeness of their content to the selected image (stored SigLIP
+  vectors; finds the same motif, not only the same picture). API
+  `GET /api/catalog/images/semantic?like=<id>`.
+- The banner of the search by content starts the analysis of the missing images ("N fehlende
+  analysieren") and shows its progress (cancellable); the results update afterwards. API
+  `/api/search/stats`, `POST /api/search/analyse`, `/api/search/jobs`.
+
+### Changed
+
+- The search by content pages through all analysed images ("Mehr laden") instead of
+  stopping after the best 300; the API takes `offset` and returns `total`.
+
 ## [0.9.0] – 2026-10-24
 
 Search by content: find catalog images by a description of what they show.

@@ -258,8 +258,13 @@ async def test_search_by_content_ranks_the_filtered_images(
         assert found.status_code == 200, found.text
         page = found.json()
         assert page["query"] == "blue"
-        assert page["analysed"] == 3  # gone.jpg has no file
+        assert page["analysed"] == page["total"] == 3  # gone.jpg has no file
         assert [i["filename"] for i in page["images"]] == ["blue.jpg", "red.jpg", "red.jpg"]
+        # pages go on where the last one ended
+        params = {"q": "blue", "limit": 2, "offset": 1}
+        page = (await client.get("/api/catalog/images/semantic", params=params)).json()
+        assert [i["filename"] for i in page["images"]] == ["red.jpg", "red.jpg"]
+        assert (page["offset"], page["total"]) == (1, 3)
         # the catalog filter restricts the images, the limit cuts the ranking
         params = {"q": "red", "filename": "red", "limit": 1}
         page = (await client.get("/api/catalog/images/semantic", params=params)).json()
@@ -270,9 +275,79 @@ async def test_search_by_content_ranks_the_filtered_images(
         ] == []
         blank = await client.get("/api/catalog/images/semantic", params={"q": "  "})
         assert blank.status_code == 422
+        both = await client.get("/api/catalog/images/semantic", params={"q": "red", "like": 1})
+        assert both.status_code == 422
 
-    transport = httpx2.ASGITransport(app=app_with(broken))
+        # an image as the query needs no model: its stored vector is compared
+        ids = dict(
+            (await session.execute(select(CatalogImage.filename, func.min(CatalogImage.id))
+             .group_by(CatalogImage.filename))).all()
+        )  # fmt: skip
+        found = await client.get("/api/catalog/images/semantic", params={"like": ids["blue.jpg"]})
+        assert found.status_code == 200, found.text
+        page = found.json()
+        assert (page["source"]["filename"], page["indexed"], page["query"]) == (
+            "blue.jpg",
+            True,
+            "",
+        )
+        assert [i["filename"] for i in page["images"]] == ["red.jpg", "red.jpg"]
+        assert page["total"] == 2  # the source's file is left out
+        # red.jpg's other version shares the file: it is left out too
+        page = (
+            await client.get("/api/catalog/images/semantic", params={"like": ids["red.jpg"]})
+        ).json()
+        assert [i["filename"] for i in page["images"]] == ["blue.jpg"]
+        # not analysed: nothing to compare
+        page = (
+            await client.get("/api/catalog/images/semantic", params={"like": ids["gone.jpg"]})
+        ).json()
+        assert (page["indexed"], page["images"], page["total"]) == (False, [], 0)
+        unknown_image = await client.get("/api/catalog/images/semantic", params={"like": 999999})
+        assert unknown_image.status_code == 404
+
+
+async def test_analysis_started_and_followed_through_the_search_api(
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    app = tv_api.create_app(
+        ThumbnailViewerSettings(
+            database=test_database,
+            cache_dir=tmp_path / "cache",
+            upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+        ),
+        cnn_factory=FakeCNN,  # type: ignore[arg-type]
+        encoder_factory=FakeEncoder,
+    )
+
+    async def same_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    app.dependency_overrides[tv_api.get_session] = same_session
+    state = app.state.yamm
+    state.search.session_factory = _factory(session)
+    transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
-        failed = await client.get("/api/catalog/images/semantic", params={"q": "red"})
-        assert failed.status_code == 503
-        assert "no network" in failed.json()["detail"]
+        stats = (await client.get("/api/search/stats")).json()
+        assert stats == {"analysed": 0, "unanalysed": 4, "available": True, "model": DEFAULT}
+        started = await client.post("/api/search/analyse")
+        assert started.status_code == 202, started.text
+        job = started.json()
+        assert job["kind"] == CLIP_ANALYSIS
+        await state.duplicates.jobs.wait_idle()
+
+        done = (await client.get(f"/api/search/jobs/{job['id']}")).json()
+        assert done["status"] == "done", done["error"]
+        assert done["result"] == {"images": 2, "reused": 0, "encoded": 2, "unreadable": 0}
+        assert [j["id"] for j in (await client.get("/api/search/jobs")).json()] == [job["id"]]
+        cancel = await client.post(f"/api/search/jobs/{job['id']}/cancel")
+        assert cancel.status_code == 409
+        # gone.jpg is not flagged missing yet: it stays to be analysed
+        stats = (await client.get("/api/search/stats")).json()
+        assert (stats["analysed"], stats["unanalysed"]) == (3, 1)
+
+        # the duplicate finder's jobs share the queue, but not this API
+        scan = await client.post("/api/duplicates/analyse")
+        await state.duplicates.jobs.wait_idle()
+        assert (await client.get(f"/api/search/jobs/{scan.json()['id']}")).status_code == 404
+        assert (await client.get("/api/search/jobs/nope")).status_code == 404

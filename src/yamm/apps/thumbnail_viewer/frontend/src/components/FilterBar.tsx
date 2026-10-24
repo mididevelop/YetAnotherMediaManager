@@ -160,6 +160,7 @@ export function FilterBar({
     filters.colors.length > 0 ||
     filters.filename.trim() !== "" ||
     filters.content.trim() !== "" ||
+    filters.contentLike !== null ||
     filters.folder ||
     filters.promptHash !== null ||
     filters.paths.length > 0 ||
@@ -178,6 +179,7 @@ export function FilterBar({
     filters.promptHash ||
     filters.paths.length > 0 ||
     filters.similarTo ||
+    filters.contentLike ||
     filters.series ||
     (!more && chips.length > 0);
 
@@ -249,7 +251,7 @@ export function FilterBar({
         {(contentSearch || filters.content.trim() !== "") && (
           <SearchInput
             value={filters.content}
-            onChange={(content) => onChange({ content })}
+            onChange={(content) => onChange({ content, contentLike: null })}
             placeholder="Bildinhalt, z. B. Hund am Strand"
             label="Bildinhalt"
             title="Inhaltssuche: findet Bilder nach einer Beschreibung ihres Inhalts (auch auf Englisch), passendste zuerst; die übrigen Filter gelten weiter"
@@ -291,8 +293,10 @@ export function FilterBar({
           <select
             value={filters.order}
             onChange={(e) => onChange({ order: e.target.value as SortOrder })}
-            disabled={filters.content.trim() !== ""}
-            title={filters.content.trim() ? "Die Inhaltssuche zeigt die passendsten Bilder zuerst" : undefined}
+            disabled={filters.content.trim() !== "" || filters.contentLike !== null}
+            title={
+              filters.content.trim() || filters.contentLike ? "Die Inhaltssuche zeigt die passendsten Bilder zuerst" : undefined
+            }
             className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs disabled:opacity-50"
             aria-label="Sortierung"
           >
@@ -423,6 +427,16 @@ export function FilterBar({
 
       {showChips && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {filters.contentLike && (
+            <button
+              type="button"
+              onClick={() => onChange({ contentLike: null })}
+              className="rounded-full bg-violet-800/70 px-2 py-0.5 text-violet-50 hover:bg-violet-700"
+              title="Suche nach ähnlichem Inhalt beenden"
+            >
+              ◈ Inhalt wie {filters.contentLike.name} ✕
+            </button>
+          )}
           {filters.similarTo && (
             <>
               <button

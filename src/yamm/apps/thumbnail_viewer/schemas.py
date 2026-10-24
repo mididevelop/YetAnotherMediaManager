@@ -142,9 +142,17 @@ class SimilarPageOut(BaseModel):
 
 
 class SemanticPageOut(BaseModel):
-    """Catalog images matching a description of their content, nearest first."""
+    """One page of catalog images matching a description or an image, nearest first."""
 
+    #: the search text (empty when searching by ``source``)
     query: str
+    #: the image whose content is searched (instead of a text)
+    source: CatalogImageOut | None = None
+    #: false: ``source`` is not analysed yet (nothing can be found)
+    indexed: bool = True
+    #: analysed images matching the filter (all of them can be paged through)
+    total: int = 0
+    offset: int = 0
     images: list[CatalogImageOut]
     #: catalog images analysed for the semantic search (only these can be found)
     analysed: int

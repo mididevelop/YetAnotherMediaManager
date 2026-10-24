@@ -22,8 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
 from yamm.apps.prompt_manager.queries import prompt_ids_of_images
-from yamm.apps.semantic_search.analysis import CLIP_MISSING
-from yamm.apps.semantic_search.search import DEFAULT_LIMIT, analysed_images, nearest_images
+from yamm.apps.semantic_search.analysis import CLIP_MISSING, SemanticSearch
+from yamm.apps.semantic_search.search import (
+    DEFAULT_LIMIT,
+    analysed_images,
+    image_vector,
+    nearest_images,
+)
 from yamm.apps.thumbnail_viewer.catalog import (
     FileDamage,
     ImageFilter,
@@ -218,41 +223,68 @@ async def semantic_images(
     state: StateDep,
     session: SessionDep,
     image_filter: FilterDep,
-    q: Annotated[str, Query(min_length=1, max_length=500)],
+    q: Annotated[str | None, Query(max_length=500)] = None,
+    like: Annotated[int | None, Query(ge=1)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = DEFAULT_LIMIT,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SemanticPageOut:
-    """Search the catalog by a description of the image content, nearest first.
+    """Search the catalog by content, nearest first: a description (``q``) or an image.
 
-    The text is encoded by the semantic search's model (loaded on the first search);
-    the filter restricts the images, only analysed ones are found.
+    ``like`` searches the images whose content resembles catalog image ``like`` (its
+    file's images are left out). A text is encoded by the semantic search's model
+    (loaded on the first search); the filter restricts the images, only analysed ones
+    are found.
     """
     search = state.search
-    query = q.strip()
-    if not query:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "empty search text")
+    model = search.settings.model
+    query = (q or "").strip()
+    if bool(query) == (like is not None):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "give either a search text (q) or an image (like)",
+        )
+    candidates = await image_id_query(session, image_filter)
+    source: CatalogImageOut | None = None
+    if like is not None:
+        image = await get_image(session, like)
+        if image is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown image")
+        source = (await _images_out(session, [image]))[image.id]
+        vector = await image_vector(session, like, model)
+        if candidates is not None:
+            candidates = candidates.where(CatalogImage.path != image.path)
+    else:
+        vector = await _text_vector(search, query)
+    found: list[tuple[CatalogImage, float]] = []
+    total = 0
+    if candidates is not None and vector is not None:
+        found = await nearest_images(session, vector, model, candidates, limit=limit, offset=offset)
+        total = await analysed_images(session, model, candidates)
+    outs = await _images_out(session, [image for image, _ in found])
+    return SemanticPageOut(
+        query=query,
+        source=source,
+        indexed=vector is not None,
+        total=total,
+        offset=offset,
+        images=list(outs.values()),
+        analysed=await analysed_images(session, model),
+        analysing=search.pending_analysis() is not None,
+    )
+
+
+async def _text_vector(search: SemanticSearch, query: str) -> list[float]:
+    """Encode a search text or raise 503 (no ``clip`` extra, model not loadable)."""
     if not search.available:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
     try:
-        vector = await search.encode_text(query)
+        return await search.encode_text(query)
     except Exception as exc:  # download or load error of the model
         log.exception("semantic search: cannot load %s", search.settings.model)
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             f"Modell {search.settings.model} lässt sich nicht laden: {exc}",
         ) from exc
-    candidates = await image_id_query(session, image_filter)
-    found = (
-        await nearest_images(session, vector, search.settings.model, candidates, limit=limit)
-        if candidates is not None
-        else []
-    )
-    outs = await _images_out(session, [image for image, _ in found])
-    return SemanticPageOut(
-        query=query,
-        images=list(outs.values()),
-        analysed=await analysed_images(session, search.settings.model),
-        analysing=search.pending_analysis() is not None,
-    )
 
 
 @router.get("/images/ids")
