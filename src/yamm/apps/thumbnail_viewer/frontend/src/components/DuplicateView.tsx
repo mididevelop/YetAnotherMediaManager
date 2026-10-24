@@ -1,5 +1,5 @@
 import { formatBytes, formatDimensions, formatDuration, Lightbox, parentDir, type LightboxItem } from "@yamm/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { confirmDelete, describeFiles } from "../deletion";
@@ -231,6 +231,8 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
   const [compare, setCompare] = useState<CatalogImage[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // a scan was started here: the restored latest scan must not replace it
+  const scanStarted = useRef(false);
 
   const refreshStats = useCallback(() => {
     duplicatesApi
@@ -247,7 +249,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
       .jobs()
       .then((jobs) => {
         const scan = jobs.find((j) => j.kind === "duplicate_scan");
-        if (scan) {
+        if (scan && !scanStarted.current) {
           setJob(scan);
           setResult(scanResult(scan));
         }
@@ -301,6 +303,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
   );
 
   function startScan() {
+    scanStarted.current = true;
     setError(null);
     setMessage(null);
     duplicatesApi
