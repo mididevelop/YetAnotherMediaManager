@@ -156,6 +156,9 @@ export interface DuplicateFile extends FileInfo {
   image_id: number;
 }
 
+/** What makes images duplicates: the content, the file name, or the name without extension. */
+export type ScanMatch = "content" | "name" | "stem";
+
 export interface ScanResult {
   /** Description of the scanned images. */
   scope: string;
@@ -164,6 +167,7 @@ export interface ScanResult {
   groups: DuplicateFile[][];
   /** Newly computed embeddings (stored ones are reused). */
   encoded: number;
+  match?: ScanMatch;
 }
 
 /** Outcome of an analysis job (embeddings only, no comparison). */

@@ -658,6 +658,11 @@ images are then compared with each other (e.g. a download folder against the arc
 away (remembered per browser). The API takes them as `folders` in the filter (any of
 them, each with its sub-folders while `recursive`).
 
+* **Vergleichen nach**: *Bildinhalt* (default, the CNN scan below), *Dateiname* (files
+  of the same name, ignoring case, in different folders) or *Dateiname ohne Endung*
+  (also `a.jpg` with `a.png`). Comparing names needs no analysis and no `ml` extra; the
+  groups look the same (largest image first), with the name in the heading. API: `match`
+  = `content` | `name` | `stem` in `POST /api/duplicates/scan`.
 * A scan encodes each image once with ResNet-50 (`layer3` + GeM pooling, 1024-d), stores
   the embeddings in PostgreSQL (pgvector) and groups duplicates via `imagededup`; the
   default threshold is 95 % similarity (cosine distance 0.05). Stored embeddings are

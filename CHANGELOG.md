@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Duplicates tab: "Vergleichen nach Dateiname" (or without extension) finds files of
+  the same name in different folders, without image analysis.
+
 ## [0.15.0] – 2026-10-24
 
 Prompt sidecars without image can be deleted, sloppy JSON is read, the duplicate sidebar folds.

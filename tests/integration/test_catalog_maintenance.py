@@ -240,6 +240,56 @@ async def test_duplicate_scan_of_catalog_and_delete(
     assert await _names(session, ImageFilter()) == ["a1.jpg", "b1.jpg", "c1.jpg"]
 
 
+def _no_cnn() -> object:
+    raise AssertionError("a scan by name must not load the CNN")
+
+
+async def test_duplicate_scan_by_file_name(
+    session: AsyncSession, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    pics = tmp_path / "names"
+    for folder in ("x", "y", "z"):
+        (pics / folder).mkdir(parents=True)
+    Image.new("RGB", (16, 12), "red").save(pics / "x" / "a.jpg")
+    Image.new("RGB", (64, 48), "blue").save(pics / "y" / "A.JPG")  # same name, other case
+    Image.new("RGB", (64, 48), "red").save(pics / "z" / "a.png")  # same name without extension
+    Image.new("RGB", (64, 48), "red").save(pics / "z" / "b.jpg")
+    images = []
+    for dt_id, rel in enumerate(["x/a.jpg", "y/A.JPG", "z/a.png", "z/b.jpg"], start=1):
+        img = _img(dt_id, str((pics / rel).parent))
+        images.append(img.__class__(**{
+            **{f: getattr(img, f) for f in img.__slots__},
+            "filename": Path(rel).name,
+            "local_path": pics / rel,
+        }))  # fmt: skip
+    await load_catalog(session, DarktableData(images, [], []))
+    app = _app_on_session(session, tmp_path, test_database, _no_cnn, auto_analyse=False)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+
+        async def scan(body: dict) -> dict:
+            started = await client.post("/api/duplicates/scan", json=body)
+            assert started.status_code == 202, started.text
+            job = await _wait(client, f"/api/duplicates/jobs/{started.json()['id']}")
+            assert job["status"] == "done", job["error"]
+            return job["result"]
+
+        result = await scan({"match": "name"})
+        assert (result["match"], result["image_count"], result["encoded"]) == ("name", 4, 0)
+        assert result["scope"] == "Katalog: alle Ordner · gleicher Dateiname"
+        # larger image first, like the visual scan
+        assert [[f["path"] for f in g] for g in result["groups"]] == [
+            [str(pics / "y" / "A.JPG"), str(pics / "x" / "a.jpg")]
+        ]
+        result = await scan({"match": "stem"})
+        assert [len(g) for g in result["groups"]] == [3]
+        # the scope limits the comparison as usual
+        result = await scan({"match": "stem", "folder": str(pics / "z")})
+        assert result["groups"] == []
+        assert (await client.post("/api/duplicates/scan", json={"match": "x"})).status_code == 422
+        await app.state.yamm.duplicates.jobs.wait_idle()
+
+
 class SlowCNN(FakeCNN):
     def encode_image(self, image_file: Path) -> object:
         time.sleep(0.2)

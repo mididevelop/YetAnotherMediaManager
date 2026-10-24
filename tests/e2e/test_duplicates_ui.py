@@ -202,6 +202,19 @@ def test_scan_compares_several_chosen_folders(app: Page, media_root: Path) -> No
     expect(selection.get_by_placeholder("Tags filtern …")).to_be_visible()
 
 
+def test_scan_by_file_name(app: Page) -> None:
+    app.get_by_role("tab", name="Duplikate").click()
+    match = app.get_by_label("Vergleichen nach")
+    match.select_option("Dateiname ohne Endung")
+    expect(app.get_by_text("Ähnlichkeit")).to_be_hidden()  # no threshold for names
+    app.get_by_role("button", name="Scannen").click()
+    expect(app.get_by_text("Keine gleichen Dateinamen gefunden.")).to_be_visible(timeout=15_000)
+    expect(app.get_by_text(re.compile(r"3 Bilder verglichen in"))).to_be_visible()
+    expect(app.get_by_label("Gewählte Bilder")).to_have_text("Alle Bilder")
+    app.reload()
+    expect(app.get_by_label("Vergleichen nach")).to_have_value("stem")  # remembered
+
+
 @pytest.mark.parametrize("cnn_factory", [SlowCNN])
 def test_scan_shows_progress_and_can_be_cancelled(app: Page) -> None:
     app.get_by_role("tab", name="Duplikate").click()

@@ -18,6 +18,7 @@ import type {
   PromptQuery,
   PromptStats,
   OrphanTrashResult,
+  ScanMatch,
   UnlinkedPage,
   SearchStats,
   TagSuggestions,
@@ -375,12 +376,13 @@ export const duplicatesApi = {
   jobs: () => request<DuplicateJob[]>("/api/duplicates/jobs"),
   job: (id: string) => request<DuplicateJob>(`/api/duplicates/jobs/${id}`),
   cancel: (id: string) => request<DuplicateJob>(`/api/duplicates/jobs/${id}/cancel`, { method: "POST" }),
-  scan: (scope: DuplicateScope, minSimilarity: number) =>
+  scan: (scope: DuplicateScope, minSimilarity: number, match: ScanMatch = "content") =>
     request<DuplicateJob>("/api/duplicates/scan", {
       method: "POST",
       body: JSON.stringify({
         filter: { ...filterBody(scope.filters), folder: null, folders: scope.folders, recursive: scope.recursive },
         min_similarity: minSimilarity,
+        match,
       }),
     }),
 };

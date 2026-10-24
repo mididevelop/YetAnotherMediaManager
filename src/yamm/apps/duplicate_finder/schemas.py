@@ -1,6 +1,7 @@
 """Pydantic request/response models of the duplicate finder API."""
 
 from datetime import datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
@@ -10,6 +11,21 @@ from yamm.apps.thumbnail_viewer.schemas import FilterIn
 from yamm.shared.jobs import JobStatus
 from yamm.shared.media import FileInfo
 from yamm.shared.media_api import FileOut
+
+
+class ScanMatch(StrEnum):
+    """What makes images duplicates in a scan."""
+
+    #: the image content (CNN embeddings, ``min_similarity``)
+    CONTENT = "content"
+    #: the same file name (ignoring case), in different folders
+    NAME = "name"
+    #: the same file name without extension (``a.jpg`` and ``a.png``)
+    STEM = "stem"
+
+
+#: how the scope description names the comparison by name
+MATCH_LABELS = {ScanMatch.NAME: "gleicher Dateiname", ScanMatch.STEM: "gleicher Name ohne Endung"}
 
 
 class ScanRequest(BaseModel):
@@ -25,6 +41,7 @@ class ScanRequest(BaseModel):
     tags: list[str] = Field(default_factory=list)
     match_all: bool = True
     min_similarity: float = Field(0.95, ge=0.5, le=1.0)
+    match: ScanMatch = ScanMatch.CONTENT
 
     def to_filter(self) -> ImageFilter:
         """Return the catalog filter selecting the images."""
@@ -39,12 +56,18 @@ class ScanRequest(BaseModel):
         )
 
     def describe(self) -> str:
-        """Describe the scanned images, e.g. ``Katalog: /pics · Tags: a + b · ★ ≥ 3``."""
+        """Describe the scanned images, e.g. ``Katalog: /pics · Tags: a + b · ★ ≥ 3``.
+
+        A comparison by name is named at the end (``· gleicher Dateiname``).
+        """
         if self.filter is not None:
-            return describe_filter(self.filter)
-        parts = [f"Katalog: {self.folder or 'alle Ordner'}"]
-        if self.tags:
-            parts.append(f"Tags: {(' + ' if self.match_all else ' | ').join(self.tags)}")
+            parts = [describe_filter(self.filter)]
+        else:
+            parts = [f"Katalog: {self.folder or 'alle Ordner'}"]
+            if self.tags:
+                parts.append(f"Tags: {(' + ' if self.match_all else ' | ').join(self.tags)}")
+        if self.match in MATCH_LABELS:
+            parts.append(MATCH_LABELS[self.match])
         return " · ".join(parts)
 
 
@@ -70,6 +93,7 @@ class ScanResultOut(BaseModel):
     image_count: int
     groups: list[list[DuplicateFileOut]]
     encoded: int
+    match: ScanMatch = ScanMatch.CONTENT
 
 
 class AnalysisResultOut(BaseModel):

@@ -24,6 +24,7 @@ from yamm.apps.duplicate_finder.schemas import (
     AnalysisResultOut,
     DuplicateFileOut,
     JobOut,
+    ScanMatch,
     ScanProgressOut,
     ScanRequest,
     ScanResultOut,
@@ -33,6 +34,7 @@ from yamm.apps.duplicate_finder.service import (
     ScanProgress,
     SourceFile,
     encode_outdated,
+    group_by_name,
     group_duplicates,
     scan_files,
 )
@@ -219,10 +221,25 @@ class DuplicateFinder:
     async def _scan(
         self, request: ScanRequest, progress: ScanProgress, token: CancelToken
     ) -> ScanResultOut:
-        """Background work of a scan job: encode, store, find and group duplicates."""
+        """Background work of a scan job: encode, store, find and group duplicates.
+
+        A scan by name compares file names only (no CNN, unreadable images included).
+        """
+        by_name = request.match != ScanMatch.CONTENT
         async with self.session_factory() as session:
-            files = await image_paths(session, replace(request.to_filter(), skip_unreadable=True))
+            progress.phase = "checking"
+            image_filter = request.to_filter()
+            if not by_name:
+                image_filter = replace(image_filter, skip_unreadable=True)
+            files = await image_paths(session, image_filter)
             files = await asyncio.to_thread(lambda: [f for f in files if f.is_file()])
+            if by_name:
+                progress.total = count = len(files)
+                progress.phase = "comparing"
+                with_extension = request.match == ScanMatch.NAME
+                groups = group_by_name(files, with_extension=with_extension)
+                ids = await catalog_image_ids(session, [p for g in groups for p in g])
+                return await self._result(request, progress, count, 0, groups, ids)
             count, encoded, matches = await scan_files(
                 session,
                 self.cnn,
@@ -236,7 +253,19 @@ class DuplicateFinder:
             )
             await session.commit()
             groups = group_duplicates(matches)
-            ids = await _image_ids(session, [p for g in groups for p in g])
+            ids = await catalog_image_ids(session, [p for g in groups for p in g])
+        return await self._result(request, progress, count, encoded, groups, ids)
+
+    @staticmethod
+    async def _result(
+        request: ScanRequest,
+        progress: ScanProgress,
+        count: int,
+        encoded: int,
+        groups: Sequence[Sequence[Path]],
+        ids: Mapping[Path, int],
+    ) -> ScanResultOut:
+        """Describe the groups: files of catalog images, best to keep first."""
 
         def describe() -> list[list[DuplicateFileOut]]:
             described = []
@@ -256,6 +285,7 @@ class DuplicateFinder:
             image_count=count,
             groups=await asyncio.to_thread(describe),
             encoded=encoded,
+            match=request.match,
         )
 
 

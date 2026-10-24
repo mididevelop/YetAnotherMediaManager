@@ -13,6 +13,7 @@ import {
   type DuplicateScope,
   type DuplicateStats,
   type ImageEdit,
+  type ScanMatch,
   type ScanResult,
 } from "../types";
 import { CompareView } from "./CompareView";
@@ -22,6 +23,13 @@ import { isActive, JobBanner, usePolling } from "./JobBanner";
 const COMPARE_MAX = 4;
 
 const SIMILARITY_KEY = "yamm.thumbnails.duplicateSimilarity";
+const MATCH_KEY = "yamm.thumbnails.duplicateMatch";
+
+const MATCHES: [ScanMatch, string][] = [
+  ["content", "Bildinhalt"],
+  ["name", "Dateiname"],
+  ["stem", "Dateiname ohne Endung"],
+];
 
 interface Props {
   scope: DuplicateScope;
@@ -117,6 +125,7 @@ function DuplicateTile({ file, keep, selected, onToggle, onOpen, onSimilar }: Ti
 export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged }: Props) {
   const protectedFiles = useProtectedFiles();
   const [similarity, setSimilarity] = useState(() => loadValue(SIMILARITY_KEY, 0.95));
+  const [match, setMatch] = useState<ScanMatch>(() => loadValue<ScanMatch>(MATCH_KEY, "content"));
   const [stats, setStats] = useState<DuplicateStats | null>(null);
   // the latest scan and the latest analysis (new catalog images, queued after imports)
   const [job, setJob] = useState<DuplicateJob | null>(null);
@@ -182,6 +191,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
   usePolling(analysis, duplicatesApi.job, analysisUpdated, showError);
 
   const busy = isActive(job);
+  const byName = result?.match === "name" || result?.match === "stem";
   const analysing = isActive(analysis);
   const allFiles = useMemo(() => result?.groups.flat() ?? [], [result]);
   const selectedBytes = useMemo(
@@ -204,7 +214,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
     setError(null);
     setMessage(null);
     duplicatesApi
-      .scan(scope, similarity)
+      .scan(scope, similarity, match)
       .then(setJob)
       .catch((e: Error) => setError(e.message));
   }
@@ -317,7 +327,25 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
             {describeScope(scope)}
           </span>
         </div>
-        <label className="flex w-56 flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-neutral-400">Vergleichen nach</span>
+          <select
+            value={match}
+            onChange={(e) => {
+              setMatch(e.target.value as ScanMatch);
+              save(MATCH_KEY, e.target.value);
+            }}
+            className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2"
+            title="Bildinhalt: ähnlich aussehende Bilder (ResNet-50) · Dateiname: gleich benannte Dateien in verschiedenen Ordnern"
+          >
+            {MATCHES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={`w-56 flex-col gap-1 text-sm ${match === "content" ? "flex" : "hidden"}`}>
           <span className="flex justify-between text-neutral-400">
             Ähnlichkeit <span className="font-mono text-neutral-200">{(similarity * 100).toFixed(1)} %</span>
           </span>
@@ -362,7 +390,8 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-neutral-300">
             <strong>{result.groups.length}</strong> Gruppen · {allFiles.length} Dateien · {result.image_count} Bilder
-            verglichen ({result.encoded} neu analysiert) in <span className="font-mono">{result.scope}</span>
+            verglichen{byName ? "" : ` (${result.encoded} neu analysiert)`} in{" "}
+            <span className="font-mono">{result.scope}</span>
           </span>
           {message && <span className="text-emerald-400">{message}</span>}
           <div className="ml-auto flex gap-2">
@@ -405,18 +434,22 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
       )}
 
       {result && result.groups.length === 0 && (
-        <p className="py-16 text-center text-neutral-400">Keine Duplikate gefunden. 🎉</p>
+        <p className="py-16 text-center text-neutral-400">
+          {byName ? "Keine gleichen Dateinamen gefunden." : "Keine Duplikate gefunden."} 🎉
+        </p>
       )}
       {!result && !busy && (
         <p className="py-16 text-center text-neutral-500">
           Links Ordner und Tags, oben weitere Filter wählen und scannen – Bilder werden mit ResNet-50 analysiert, bereits
-          gespeicherte Analysen werden wiederverwendet. Ordner außerhalb des Katalogs vorher im Tab „Ordner“ aufnehmen.
+          gespeicherte Analysen werden wiederverwendet; „Vergleichen nach Dateiname“ findet gleich benannte Dateien in
+          verschiedenen Ordnern. Ordner außerhalb des Katalogs vorher im Tab „Ordner“ aufnehmen.
         </p>
       )}
       {result?.groups.map((group, g) => (
         <section key={group[0].path} className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-4">
           <h2 className="mb-3 flex items-center gap-3 text-sm text-neutral-400">
             Gruppe {g + 1} · {group.length} Bilder
+            {byName && <span className="font-mono text-neutral-200">„{group[0].name}“</span>}
             <button
               type="button"
               onClick={() => onShowGroup(group.map((f) => f.path))}

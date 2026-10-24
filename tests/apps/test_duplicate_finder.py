@@ -10,6 +10,7 @@ from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
 from yamm.apps.duplicate_finder.service import (
     Match,
     find_similar,
+    group_by_name,
     group_duplicates,
     upsert_embeddings,
 )
@@ -89,3 +90,11 @@ def test_group_duplicates_merges_transitive_matches() -> None:
         e: [Match(d, 0.01)],
     }
     assert group_duplicates(result) == [[a, b, c], [d, e]]
+
+
+def test_group_by_name_ignores_case_and_optionally_the_extension() -> None:
+    files = [Path(p) for p in ("/x/a.jpg", "/y/A.JPG", "/y/a.png", "/z/b.jpg")]
+    assert group_by_name(files) == [[Path("/x/a.jpg"), Path("/y/A.JPG")]]
+    assert group_by_name(files, with_extension=False) == [
+        [Path("/x/a.jpg"), Path("/y/A.JPG"), Path("/y/a.png")]
+    ]

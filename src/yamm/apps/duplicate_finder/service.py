@@ -7,6 +7,7 @@ does not import torch unless the folder functions (method C) are used.
 
 import asyncio
 import time
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -295,6 +296,17 @@ class ScanProgress:
     def processed(self) -> int:
         """Files of ``to_encode`` handled so far (encoded or unreadable)."""
         return self.encoded + self.unreadable
+
+
+def group_by_name(files: Iterable[Path], *, with_extension: bool = True) -> list[list[Path]]:
+    """Group files of the same name (ignoring case; ``with_extension=False``: the stem).
+
+    Only groups of at least two files are returned, sorted by name.
+    """
+    by_name: dict[str, list[Path]] = defaultdict(list)
+    for path in files:
+        by_name[(path.name if with_extension else path.stem).casefold()].append(path)
+    return [sorted(group) for _, group in sorted(by_name.items()) if len(group) > 1]
 
 
 #: returns the file to read for an image file (e.g. its cached thumbnail; blocking)
