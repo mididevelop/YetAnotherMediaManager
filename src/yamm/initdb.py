@@ -23,6 +23,7 @@ log = get_logger(__name__)
 MODEL_MODULES = (
     "yamm.apps.duplicate_finder.models",
     "yamm.apps.prompt_manager.models",
+    "yamm.apps.semantic_search.models",
     "yamm.apps.thumbnail_viewer.models",
     "yamm.apps.upscaler.models",
     "yamm.shared.catalogs",

@@ -2,9 +2,18 @@
 
 import stat
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from yamm.apps.duplicate_finder.models import EMBEDDING_DIM
+from yamm.apps.semantic_search.encoder import DEFAULT_MODEL
+from yamm.apps.semantic_search.models import CLIP_EMBEDDING_DIM
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
+
+    from yamm.apps.semantic_search.settings import SearchSettings
 
 
 class FakeCNN:
@@ -34,6 +43,39 @@ class FakeCNN:
             ]
             for name, vec in encoding_map.items()
         }
+
+
+class FakeEncoder:
+    """Semantic search without a model: an image is its dominant colour channel.
+
+    Images get the unit vector of channel 0 (red), 1 (green) or 2 (blue); the texts
+    ``red``, ``green`` and ``blue`` hit them exactly.
+    """
+
+    COLOURS = ("red", "green", "blue")
+
+    def __init__(self, settings: SearchSettings | None = None) -> None:
+        """Take the model name of ``settings`` (default: SigLIP 2 base)."""
+        self.model_name = settings.model if settings is not None else DEFAULT_MODEL
+        #: number of images encoded
+        self.encoded = 0
+
+    def encode_images(self, images: Sequence[Image]) -> list[list[float]]:
+        self.encoded += len(images)
+        vectors = []
+        for image in images:
+            pixel = image.resize((1, 1)).getpixel((0, 0))
+            vectors.append(self._vec(max(range(3), key=lambda c: pixel[c])))
+        return vectors
+
+    def encode_text(self, text: str) -> list[float]:
+        return self._vec(self.COLOURS.index(text) if text in self.COLOURS else 3)
+
+    @staticmethod
+    def _vec(index: int) -> list[float]:
+        vec = [0.0] * CLIP_EMBEDDING_DIM
+        vec[index] = 1.0
+        return vec
 
 
 def write_fake_upscayl(directory: Path) -> Path:

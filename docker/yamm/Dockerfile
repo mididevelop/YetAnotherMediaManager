@@ -27,12 +27,13 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     CC=/usr/local/bin/portable-gcc \
     CXX=/usr/local/bin/portable-g++
-# dependencies first (cached while only the code changes); ml: CPU torch for duplicate scans;
+# dependencies first (cached while only the code changes); ml: CPU torch for duplicate scans,
+# clip: transformers for the semantic search (SigLIP 2);
 # imagededup is always built anew: a cached wheel may come from a build with other flags
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv cache clean imagededup \
-    && uv sync --frozen --no-default-groups --extra ml --no-install-project \
+    && uv sync --frozen --no-default-groups --extra ml --extra clip --no-install-project \
         --reinstall-package imagededup
 COPY src ./src
 # the build context has no .git, so hatch-vcs gets the version from the build argument;
@@ -41,7 +42,7 @@ COPY src ./src
 ARG YAMM_VERSION=""
 RUN --mount=type=cache,target=/root/.cache/uv \
     SETUPTOOLS_SCM_PRETEND_VERSION="${YAMM_VERSION:-0+unknown}" \
-    uv sync --frozen --no-default-groups --extra ml --reinstall-package yamm
+    uv sync --frozen --no-default-groups --extra ml --extra clip --reinstall-package yamm
 
 # --- 3. runtime ------------------------------------------------------------------------------
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim

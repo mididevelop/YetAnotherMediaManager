@@ -29,6 +29,7 @@ from yamm import __version__
 from yamm.apps.duplicate_finder.api import CnnFactory, default_cnn_factory
 from yamm.apps.duplicate_finder.api import create_router as create_duplicate_router
 from yamm.apps.prompt_manager.api import create_router as create_prompt_router
+from yamm.apps.semantic_search.analysis import EncoderFactory, default_encoder_factory
 from yamm.apps.thumbnail_viewer import (
     backup_api,
     catalog_api,
@@ -92,14 +93,18 @@ async def app_version() -> dict[str, str]:
 def create_app(
     settings: ThumbnailViewerSettings | None = None,
     cnn_factory: CnnFactory = default_cnn_factory,
+    encoder_factory: EncoderFactory = default_encoder_factory,
 ) -> FastAPI:
     """Create the thumbnail viewer app (API + built frontend, if present).
 
     Without ``settings`` the active config file is used, as by :func:`run`.
-    ``cnn_factory`` loads the duplicate finder's CNN on the first scan.
+    ``cnn_factory`` loads the duplicate finder's CNN on the first scan,
+    ``encoder_factory`` the semantic search's model on its first analysis.
     """
     state = AppState(
-        settings or ThumbnailViewerSettings.from_config(load_default_config()), cnn_factory
+        settings or ThumbnailViewerSettings.from_config(load_default_config()),
+        cnn_factory,
+        encoder_factory,
     )
 
     @asynccontextmanager

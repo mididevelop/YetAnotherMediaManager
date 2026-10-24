@@ -13,12 +13,19 @@ from tests.db import DISPOSABLE_SUFFIXES
 E2E_DIR = Path(__file__).parent / "e2e"
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Mark browser tests ``e2e`` and run them last.
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Mark browser tests ``e2e`` and run them last; drop ``clip_model`` tests by default.
 
     Playwright's sync API keeps an event loop running in the main thread until the
-    session ends, which would break the async tests collected after it.
+    session ends, which would break the async tests collected after it. Tests of the
+    real SigLIP model need the ``clip`` extra and its weights: they are deselected (not
+    skipped, which fails CI) unless ``YAMM_CLIP_MODEL=1``.
     """
+    if os.environ.get("YAMM_CLIP_MODEL") != "1":
+        model = [item for item in items if item.get_closest_marker("clip_model")]
+        if model:
+            config.hook.pytest_deselected(items=model)
+            items[:] = [item for item in items if item not in model]
     for item in items:
         if item.path.is_relative_to(E2E_DIR):
             item.add_marker(pytest.mark.e2e)

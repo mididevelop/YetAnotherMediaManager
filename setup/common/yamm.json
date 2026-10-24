@@ -28,6 +28,9 @@
     "AutoAnalyse": "On",
     "FromThumbnails": "On"
   },
+  "Search": {
+    "AutoAnalyse": "On"
+  },
   "Backup": {
     "Dir": "var/backups",
     "Keep": 10,

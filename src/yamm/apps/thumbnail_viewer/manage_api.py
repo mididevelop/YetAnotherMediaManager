@@ -139,14 +139,19 @@ def _maintenance_work(state: AppState, thumbnails: bool, progress: MaintenancePr
     return work
 
 
-def queue_analysis(state: AppState) -> Job | None:
-    """Queue analysing new catalog images when ``AutoAnalyse`` is on and ML is installed.
+def queue_analysis(state: AppState) -> list[Job]:
+    """Queue analysing new catalog images for the similar-image and the semantic search.
 
-    It runs on the duplicate finder's own queue, so imports and exports never wait for it.
+    Each analysis is queued when its ``AutoAnalyse`` is on and its extra (``ml``,
+    ``clip``) is installed. They run on the duplicate finder's own queue, so imports and
+    exports never wait for them.
     """
-    if not (state.settings.auto_analyse and state.duplicates.available):
-        return None
-    return state.duplicates.submit_analysis()
+    jobs = []
+    if state.settings.auto_analyse and state.duplicates.available:
+        jobs.append(state.duplicates.submit_analysis())
+    if state.settings.search.auto_analyse and state.search.available:
+        jobs.append(state.search.submit_analysis())
+    return jobs
 
 
 def _darktable_work(state: AppState, progress: DarktableImportProgress) -> Work:

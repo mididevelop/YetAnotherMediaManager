@@ -42,6 +42,12 @@ ml = [
     "torch>=2.14",
     "torchvision>=0.29",
 ]
+# Semantic search (SigLIP 2): torch again, so the extra works without `ml` (CPU index).
+clip = [
+    "torch>=2.14",
+    "torchvision>=0.29",
+    "transformers>=5.20.1",
+]
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]
@@ -116,7 +122,10 @@ convention = "pep257"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-markers = ["e2e: browser tests (Playwright/Chromium, built frontends, PostgreSQL)"]
+markers = [
+    "e2e: browser tests (Playwright/Chromium, built frontends, PostgreSQL)",
+    "clip_model: runs the real SigLIP model (clip extra, ~1.5 GB download); only with YAMM_CLIP_MODEL=1",
+]
 
 
 [tool.alembic]

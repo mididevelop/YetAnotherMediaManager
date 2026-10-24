@@ -1,8 +1,8 @@
 """Shared state and FastAPI dependencies of the thumbnail viewer routers.
 
 Everything bound to one catalog's database (engine, job queues, duplicate finder,
-instance lock, backup schedule) lives in a :class:`CatalogContext`; the server has one
-active context and swaps it when the catalog is switched in the UI. :class:`AppState`
+semantic search, instance lock, backup schedule) lives in a :class:`CatalogContext`; the
+server has one active context and swaps it when the catalog is switched in the UI. :class:`AppState`
 forwards the familiar attributes (``state.jobs``, ``state.session_factory``, ...) to
 the active context, so routers and jobs always use the catalog in use.
 """
@@ -20,6 +20,12 @@ from yamm.apps.duplicate_finder.api import (
     ThumbnailInput,
     default_cnn_factory,
 )
+from yamm.apps.semantic_search.analysis import (
+    EncoderFactory,
+    SemanticSearch,
+    default_encoder_factory,
+)
+from yamm.apps.semantic_search.settings import SearchSettings
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.backup import database_of
 from yamm.shared.catalogs import DEFAULT_NAME, Catalog, CatalogManager, read_catalog
@@ -49,10 +55,14 @@ class CatalogContext:
         database: DatabaseSettings,
         cnn_factory: CnnFactory,
         thumbnails: ThumbnailInput | None = None,
+        search: SearchSettings | None = None,
+        encoder_factory: EncoderFactory = default_encoder_factory,
+        search_thumbnails: ThumbnailInput | None = None,
     ) -> None:
         """Create engine, session factory and job runners (no I/O happens here).
 
-        ``thumbnails`` (cache folder of this catalog) lets the analysis read thumbnails.
+        ``thumbnails`` (cache folder of this catalog) lets the duplicate analysis read
+        thumbnails, ``search_thumbnails`` the semantic search's analysis.
         """
         self.database = database
         self.engine: AsyncEngine = create_engine(database)
@@ -65,6 +75,14 @@ class CatalogContext:
         #: duplicate scans, also with their own queue
         self.duplicates = DuplicateFinder(
             self.session_factory, JobRunner(store=store), cnn_factory, thumbnails
+        )
+        #: semantic search; its analysis shares the duplicate finder's queue (CPU-bound)
+        self.search = SemanticSearch(
+            self.session_factory,
+            self.duplicates.jobs,
+            search or SearchSettings(),
+            encoder_factory,
+            search_thumbnails,
         )
         self.lock = InstanceLock(self.engine)
         #: name, colour and file protection (read when the context opens)
@@ -94,11 +112,15 @@ class AppState:
     """Long-lived objects shared by all requests."""
 
     def __init__(
-        self, settings: ThumbnailViewerSettings, cnn_factory: CnnFactory = default_cnn_factory
+        self,
+        settings: ThumbnailViewerSettings,
+        cnn_factory: CnnFactory = default_cnn_factory,
+        encoder_factory: EncoderFactory = default_encoder_factory,
     ) -> None:
         """Create the context of the catalog in ``settings`` (no I/O happens here)."""
         self.settings = settings
         self.cnn_factory = cnn_factory
+        self.encoder_factory = encoder_factory
         #: ``None``: catalogs cannot be listed, created or switched (apps built in tests)
         self.catalogs = CatalogManager(settings.catalogs) if settings.catalogs else None
         self.context = self.new_context(settings.database)
@@ -107,12 +129,18 @@ class AppState:
 
     def new_context(self, database: DatabaseSettings) -> CatalogContext:
         """Create the objects of the catalog in ``database`` (not opened yet)."""
-        thumbnails = None
-        if self.settings.analyse_thumbnails:
-            thumbnails = ThumbnailInput(
-                self.settings.cache_dir, database_of(database), self.settings.pregen_sizes[0]
-            )
-        return CatalogContext(database, self.cnn_factory, thumbnails)
+        # the semantic search always reads thumbnails: its model works on 224 px
+        cached = ThumbnailInput(
+            self.settings.cache_dir, database_of(database), self.settings.pregen_sizes[0]
+        )
+        return CatalogContext(
+            database,
+            self.cnn_factory,
+            cached if self.settings.analyse_thumbnails else None,
+            self.settings.search,
+            self.encoder_factory,
+            cached,
+        )
 
     # the active catalog's objects, under their familiar names
     @property
@@ -153,6 +181,11 @@ class AppState:
     def duplicates(self) -> DuplicateFinder:
         """Return the duplicate finder."""
         return self.context.duplicates
+
+    @property
+    def search(self) -> SemanticSearch:
+        """Return the semantic search."""
+        return self.context.search
 
     def pending(self, kind: str) -> Job | None:
         """Return a queued or running catalog job of ``kind``."""

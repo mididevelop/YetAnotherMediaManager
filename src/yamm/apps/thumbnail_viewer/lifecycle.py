@@ -35,7 +35,8 @@ async def start_context(state: AppState) -> list[asyncio.Task[None]]:
     """Resume the active catalog's interrupted jobs and start its backup schedule."""
     await state.jobs.restore(manage_api.resumers(state) | backup_api.resumers())
     await state.upscale_jobs.restore(upscale_api.resumers(state))
-    await state.duplicates.jobs.restore(state.duplicates.resumers())
+    # the semantic search's analysis shares the duplicate finder's queue
+    await state.duplicates.jobs.restore(state.duplicates.resumers() | state.search.resumers())
     return [
         asyncio.create_task(backup_api.run_scheduler(state)),
         asyncio.create_task(warn_unreachable(state)),

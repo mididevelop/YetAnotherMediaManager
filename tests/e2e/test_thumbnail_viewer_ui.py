@@ -45,6 +45,7 @@ CATALOG_TABLES = (
     "catalog_tag_closure",
     "catalog_tags",
     "catalog_series",
+    "image_clip_embeddings",
     "catalog_images",
     "upscale_results",
 )

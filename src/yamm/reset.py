@@ -5,7 +5,8 @@ metadata, the list of removed Darktable images, prompts, upscale entries and job
 catalog keeps its name, colour and options). The
 CNN embeddings of the duplicate finder are kept by default (they belong to the files, not
 to the catalog, and take hours to recompute); ``--embeddings`` deletes them too and
-recreates the whole schema. Files are never touched (images, sidecars, prompt JSONs,
+recreates the whole schema. The semantic search's embeddings belong to the catalog
+images and are always deleted with them. Files are never touched (images, sidecars, prompt JSONs,
 trash, backups, upscale results). The catalog's thumbnails are deleted with it;
 ``--cache`` empties the whole thumbnail cache (all catalogs and the folder view).
 

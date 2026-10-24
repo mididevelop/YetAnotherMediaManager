@@ -1,0 +1,145 @@
+"""Analysis job of the semantic search: encode the catalog images without an embedding.
+
+The encoder is loaded lazily on first use, so the hosting app starts without the
+``clip`` extra. Jobs run on the duplicate finder's queue: both analyses keep the CPU
+busy, one after the other is faster than both at once.
+"""
+
+import asyncio
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from yamm.apps.duplicate_finder.api import ThumbnailInput
+from yamm.apps.duplicate_finder.schemas import AnalysisResultOut
+from yamm.apps.duplicate_finder.service import ScanProgress
+from yamm.apps.semantic_search.encoder import ImageTextEncoder, SiglipEncoder, clip_installed
+from yamm.apps.semantic_search.service import (
+    CatalogFile,
+    SourceFile,
+    catalog_files,
+    encode_outdated,
+)
+from yamm.apps.semantic_search.settings import SearchSettings
+from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
+from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, JobStatus, Resumer, Work
+
+#: job kind of analysing catalog images for the semantic search
+CLIP_ANALYSIS = "clip_analysis"
+
+type EncoderFactory = Callable[[SearchSettings], ImageTextEncoder]
+
+CLIP_MISSING = "CLIP dependencies missing, run: uv sync --extra clip"
+
+
+def default_encoder_factory(settings: SearchSettings) -> ImageTextEncoder:
+    """Load the SigLIP model of ``settings`` (requires ``uv sync --extra clip``)."""
+    if not clip_installed():
+        raise RuntimeError(CLIP_MISSING)
+    return SiglipEncoder(settings.model, settings.model_dir)
+
+
+def thumbnail_source(thumbnails: ThumbnailInput) -> SourceFile:
+    """Read the cached thumbnail of each file (rendered if missing; blocking)."""
+
+    def read(file: CatalogFile) -> Path:
+        return image_thumbnail(
+            file.path, thumbnails.cache_dir, thumbnails.database, file.image_ids[0], thumbnails.size
+        ).path
+
+    return read
+
+
+class SemanticSearch:
+    """Long-lived state of the semantic search: the lazily loaded encoder and its jobs."""
+
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        jobs: JobRunner,
+        settings: SearchSettings,
+        encoder_factory: EncoderFactory = default_encoder_factory,
+        thumbnails: ThumbnailInput | None = None,
+    ) -> None:
+        """Keep the collaborators (no I/O happens here).
+
+        With ``thumbnails`` the images' cached thumbnails are read instead of the files
+        (the model works on 224 px anyway).
+        """
+        self.session_factory = session_factory
+        self.jobs = jobs
+        self.settings = settings
+        self.thumbnails = thumbnails
+        self._encoder_factory = encoder_factory
+        self._encoder: ImageTextEncoder | None = None
+        self._encoder_lock = asyncio.Lock()
+
+    async def encoder(self) -> ImageTextEncoder:
+        """Return the encoder, loading the model on first use."""
+        async with self._encoder_lock:
+            if self._encoder is None:
+                self._encoder = await asyncio.to_thread(self._encoder_factory, self.settings)
+            return self._encoder
+
+    @property
+    def available(self) -> bool:
+        """Whether images can be analysed (the ``clip`` extra or a test encoder is there)."""
+        return self._encoder_factory is not default_encoder_factory or clip_installed()
+
+    def submit_analysis(self) -> Job:
+        """Queue analysing the catalog images without a current embedding.
+
+        A queued analysis is reused; while one runs, another one is queued (it covers
+        images imported meanwhile and only encodes what the running one left).
+        """
+        queued = (j for j in self.jobs.list() if j.kind == CLIP_ANALYSIS)
+        if (job := next((j for j in queued if j.status == JobStatus.QUEUED), None)) is not None:
+            return job
+        progress, token = ScanProgress(), CancelToken()
+        return self.jobs.submit(
+            CLIP_ANALYSIS,
+            {},
+            lambda: self._analyse(progress, token),
+            progress=progress,
+            cancel_token=token,
+        )
+
+    def pending_analysis(self) -> Job | None:
+        """Return a queued or running analysis."""
+        jobs = self.jobs.list()
+        return next((j for j in jobs if j.kind == CLIP_ANALYSIS and j.status in ACTIVE), None)
+
+    def resumers(self) -> Mapping[str, Resumer]:
+        """Rerun an interrupted analysis after a restart (stored embeddings are kept)."""
+
+        def resume(job: Job) -> Work:
+            progress, token = ScanProgress(), CancelToken()
+            job.progress, job.cancel_token = progress, token
+            return lambda: self._analyse(progress, token)
+
+        return {CLIP_ANALYSIS: resume}
+
+    async def _analyse(self, progress: ScanProgress, token: CancelToken) -> AnalysisResultOut:
+        """Background work of an analysis job: encode and store."""
+        source = thumbnail_source(self.thumbnails) if self.thumbnails is not None else None
+        async with self.session_factory() as session:
+            await encode_outdated(
+                session,
+                self.encoder,
+                await catalog_files(session),
+                self.settings.model,
+                progress=progress,
+                cancel=token,
+                checkpoint=session.commit,
+                source=source,
+                batch_size=self.settings.batch_size,
+            )
+            await session.commit()
+        progress.phase = "done"
+        return AnalysisResultOut(
+            images=progress.total,
+            reused=progress.reused,
+            encoded=progress.encoded,
+            unreadable=progress.unreadable,
+        )

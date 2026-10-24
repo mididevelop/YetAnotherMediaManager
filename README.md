@@ -24,6 +24,7 @@ tests/
 ```bash
 uv sync
 uv sync --extra ml        # imagededup + CPU-only torch (duplicate scans)
+uv sync --extra ml --extra clip   # + transformers (semantic search, SigLIP 2)
 uv run yamm-setup linux   # or windows-wsl: config/yamm.json, .env, docker-compose.override.yml
 uv run pytest
 uv run ruff format . && uv run ruff check .
@@ -91,6 +92,8 @@ frontend `package.json` files are private and keep `0.0.0`.
   Only browser tests: `uv run pytest -m e2e`; without them: `-m "not e2e"`.
   Failing browser tests leave a screenshot in `var/e2e/`.
 - `YAMM_NO_SKIP=1` turns every skip into a failure (used by CI).
+- Tests marked `clip_model` run the real SigLIP model (`clip` extra, ~1.5 GB download
+  once); they are deselected unless `YAMM_CLIP_MODEL=1`.
 - CI (`.github/workflows/ci.yml`) runs the pre-commit hooks, the frontend builds and all
   tests with a `pgvector/pgvector:pg18` service on every push and pull request.
 
@@ -698,6 +701,30 @@ on the tile; the slider next to the "≈ Ähnlich zu …" chip sets the threshol
 the automatic analysis computes for new images after each import: an image not analysed
 yet offers "Ordner auf Duplikate scannen →", which opens the *Duplikate* tab with its
 folder preset.
+
+### Semantic search (analysis)
+
+Module `semantic_search` finds catalog images by a description of their content
+("Frau im roten Kleid am Strand"). It encodes images and texts with SigLIP 2
+(`google/siglip2-base-patch16-224`, multilingual, 768-d) into one vector space; the image
+vectors are stored per catalog image in `image_clip_embeddings` (pgvector, HNSW index),
+deleted together with the image. *So far only the analysis exists; search API and UI
+follow.*
+
+* Needs `uv sync --extra clip` (CPU-only torch + transformers). The weights (~1.5 GB) are
+  downloaded on first use into `<CacheDir>/huggingface` (`<Search> ModelDir`).
+* **Automatic analysis:** after every check job (so after each import), like the
+  similar-image analysis and on the same queue (one CPU-heavy analysis after the other);
+  skipped silently without the extra, switched off with `<Search> AutoAnalyse Off`.
+* `uv run yamm-analyse --clip` analyses for both searches, `--clip-only` only for this
+  one (e.g. the first run over a large catalog; Ctrl+C keeps what was stored).
+* It always reads the cached thumbnails (256 px, rendered if missing): the model works
+  on 224 px. A file is encoded once, its vector stored for each of its Darktable
+  versions; it is encoded again when the file changes or `<Search> Model` names another
+  model (which must yield 768 features). `<Search> BatchSize` (default 16) images are
+  encoded together.
+* `yamm-reset` always deletes these embeddings (they belong to the catalog images);
+  backups without embeddings leave them out like the CNN embeddings.
 
 ### Backups
 

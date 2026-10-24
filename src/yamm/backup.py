@@ -12,8 +12,8 @@ it and the schema revision (Alembic) it holds, so ``yamm-restore`` refuses a bac
 by a newer YAMM (whose schema this version does not know) and migrates an older one.
 
 The thumbnail viewer runs them on a schedule; the folder, the number kept, the interval
-and whether the CNN embeddings are included can be changed in its UI (stored in a small
-JSON state file, so restoring an old backup does not change them).
+and whether the embeddings (CNN, semantic search) are included can be changed in its UI
+(stored in a small JSON state file, so restoring an old backup does not change them).
 """
 
 import argparse
@@ -45,8 +45,11 @@ SUFFIX = ".dump"
 INFO_SUFFIX = ".json"
 #: ``<database>-YYYY-MM-DD_HHMMSS.dump``
 ARCHIVE_RE = re.compile(r"(?P<database>[a-z0-9_]+)-\d{4}-\d{2}-\d{2}_\d{6}\.dump")
-#: table whose data ``--no-embeddings`` leaves out (recomputable, but slow on a CPU)
+#: table of the duplicate finder's CNN embeddings (kept by ``yamm-reset``)
 EMBEDDINGS_TABLE = "image_embeddings"
+#: tables whose data ``--no-embeddings`` leaves out (recomputable, but slow on a CPU):
+#: the CNN embeddings and the semantic search's SigLIP embeddings
+EMBEDDING_TABLES = (EMBEDDINGS_TABLE, "image_clip_embeddings")
 #: docker CLIs tried in this order (``docker.exe``: Docker Desktop from WSL)
 DOCKER_CANDIDATES = ("docker", "docker.exe")
 
@@ -323,7 +326,7 @@ def create_backup(
     partial = target.with_name(target.name + ".part")
     args = ["-Fc", "--no-owner"]
     if not embeddings:
-        args.append(f"--exclude-table-data={EMBEDDINGS_TABLE}")
+        args.extend(f"--exclude-table-data={table}" for table in EMBEDDING_TABLES)
     cmd, env = tools.command("pg_dump", db, *args)
     try:
         _run(cmd, env, stdin=None, stdout=partial)
@@ -402,7 +405,11 @@ def main(argv: list[str] | None = None) -> None:
     add_catalog_argument(parser)
     parser.add_argument("--all", action="store_true", help="back up every catalog")
     parser.add_argument("--dir", type=Path, help="backup folder (default: the chosen one)")
-    parser.add_argument("--no-embeddings", action="store_true", help="leave out CNN embeddings")
+    parser.add_argument(
+        "--no-embeddings",
+        action="store_true",
+        help="leave out the embeddings (CNN, semantic search)",
+    )
     args = parser.parse_args(argv)
     configure_logging("INFO")
     config, settings = _load(args.config)

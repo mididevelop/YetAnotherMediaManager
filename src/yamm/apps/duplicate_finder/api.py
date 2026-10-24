@@ -366,8 +366,11 @@ def create_router(
 
     @router.get("/jobs")
     async def list_jobs(finder: finder_dep) -> list[JobOut]:
-        """Return all known scans and analyses, newest first."""
-        return [_job_out(j) for j in finder.jobs.list()]
+        """Return all known scans and analyses, newest first.
+
+        Jobs of other kinds sharing the queue (the semantic search's analysis) are left out.
+        """
+        return [_job_out(j) for j in finder.jobs.list() if j.kind in (SCAN, ANALYSIS)]
 
     @router.post("/jobs/{job_id}/cancel")
     async def cancel_job(job_id: str, finder: finder_dep) -> JobOut:

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from yamm.apps.darktable_manager.settings import DarktableSettings
+from yamm.apps.semantic_search.settings import SearchSettings
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.backup import BackupSettings
 from yamm.shared.catalogs import CatalogSettings, catalog_database
@@ -48,6 +49,8 @@ class ThumbnailViewerSettings:
     #: the CNN reads the images' cached thumbnails (first of ``pregen_sizes``) instead of
     #: the files (on only when built from the config)
     analyse_thumbnails: bool = False
+    #: semantic search (model, analysis after imports)
+    search: SearchSettings = field(default_factory=SearchSettings)
 
     @property
     def media(self) -> MediaSettings:
@@ -65,7 +68,8 @@ class ThumbnailViewerSettings:
         """Build settings from ``<Media>``, ``CacheDir`` and the app sections.
 
         Reads ``<Database>`` (the catalog in use), ``<Darktable>``, ``<Upscaler>``, ``<Backup>``
-        and ``<Duplicates> AutoAnalyse`` and ``FromThumbnails`` (both default on);
+        ``<Duplicates> AutoAnalyse`` and ``FromThumbnails`` (both default on) and
+        ``<Search>`` (see :class:`~yamm.apps.semantic_search.settings.SearchSettings`);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``User`` and ``Password`` (login, see
         :mod:`~yamm.apps.thumbnail_viewer.auth`), ``TrashDir`` (default: the old
@@ -105,4 +109,5 @@ class ThumbnailViewerSettings:
             analyse_thumbnails=as_bool(
                 config.get("Duplicates", {}).get("FromThumbnails"), default=True
             ),
+            search=SearchSettings.from_config(config),
         )

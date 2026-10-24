@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Semantic search, first part: catalog images are analysed with SigLIP 2
+  (`google/siglip2-base-patch16-224`, multilingual) for a search by content; the vectors
+  are stored per catalog image (`image_clip_embeddings`, deleted with the image). New
+  extra `clip` (`uv sync --extra clip`); the analysis runs after each import on the
+  duplicate finder's queue (`<Search> AutoAnalyse`, `Model`, `ModelDir`, `BatchSize`) and
+  by `yamm-analyse --clip` / `--clip-only`. Search API and UI follow.
+
+### Changed
+
+- Backups without embeddings also leave out the semantic search's embeddings.
+
 ## [0.7.5] – 2026-10-12
 
 Container image runs the duplicate analysis on every x86-64 CPU.
