@@ -50,7 +50,10 @@ naming the key.
 YAMM follows [Semantic Versioning](https://semver.org) (`MAJOR.MINOR.PATCH`); the git
 tag is the only place the version is written down (`hatch-vcs`, `[tool.hatch.version]`
 in `pyproject.toml`). The UI shows it next to the title, `/api/version` and
-`uv run yamm-version` print it.
+`uv run yamm-version` print it, and the server and `yamm-initdb` log it at start (in the
+container: `docker compose logs yamm`). A catalog migrated by a newer YAMM stops
+`yamm-initdb` with a message naming this version and the fix (update the image or
+restore a backup of this version) instead of an Alembic traceback.
 
 | Change | Bump | Examples |
 |---|---|---|
@@ -67,6 +70,10 @@ least a MINOR release.
 git tag -a v0.2.0 -m "YAMM 0.2.0"
 git push --follow-tags
 ```
+
+The image workflow (`.github/workflows/image.yml`) builds a release tag only when
+`CHANGELOG.md` has its section (`## [0.2.0]`); otherwise it fails before anything is
+pushed.
 
 Commits after a tag get a development version such as `0.2.1.dev3+g1a2b3c4`
 (`.dYYYYMMDD` with uncommitted changes). `uv run` reinstalls the project after every

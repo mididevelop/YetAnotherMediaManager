@@ -11,8 +11,9 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError
-from sqlalchemy import inspect
+from sqlalchemy import inspect, make_url
 
+from yamm import __version__
 from yamm.shared.config import ConfigDict, config_path, load_config
 from yamm.shared.database import Base, DatabaseSettings, create_engine
 from yamm.shared.logging import configure_logging, get_logger
@@ -54,6 +55,10 @@ class SchemaAge(StrEnum):
     NEWER = "newer"  # unknown here: written by a newer YAMM (or not a YAMM database)
 
 
+class NewerSchemaError(RuntimeError):
+    """The database was migrated by a newer YAMM: this one cannot use or migrate it."""
+
+
 @cache
 def _migrations() -> ScriptDirectory:
     """Return the packaged migrations (read once)."""
@@ -71,9 +76,22 @@ def schema_age(revision: str) -> SchemaAge:
 
 
 async def create_schema(settings: DatabaseSettings, revision: str = "head") -> list[str]:
-    """Upgrade the schema to ``revision``; return the tables present afterwards."""
+    """Upgrade the schema to ``revision``; return the tables present afterwards.
+
+    Raises :class:`NewerSchemaError` when the database's revision is unknown here.
+    """
     # env.py runs its own event loop, so Alembic must not share ours.
-    await asyncio.to_thread(command.upgrade, alembic_config(settings.url), revision)
+    try:
+        await asyncio.to_thread(command.upgrade, alembic_config(settings.url), revision)
+    except CommandError as exc:
+        if "Can't locate revision" not in str(exc):
+            raise
+        raise NewerSchemaError(
+            f"catalog {make_url(settings.url).database!r} was migrated by a newer YAMM than "
+            f"this one ({__version__}): {exc}. Update YAMM (container: docker compose "
+            "--profile app pull yamm, check YAMM_IMAGE in .env) or restore a backup made "
+            "by this version"
+        ) from exc
     engine = create_engine(settings)
     try:
         async with engine.connect() as conn:
@@ -107,9 +125,10 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     configure_logging("INFO")
+    log.info("YAMM %s: migrating the catalogs", __version__)
     try:
         migrated = asyncio.run(migrate_all(load_config(args.config), args.catalog))
-    except CatalogError as exc:
+    except (CatalogError, NewerSchemaError) as exc:
         raise SystemExit(str(exc)) from exc
     for database, tables in migrated.items():
         log.info("database %s ready: %s", database, ", ".join(tables))

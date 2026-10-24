@@ -15,7 +15,6 @@
 
 import argparse
 import asyncio
-import logging
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -53,11 +52,13 @@ from yamm.apps.thumbnail_viewer.lifecycle import open_initial, preflight
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.config import load_default_config, resolve_path
-from yamm.shared.logging import configure_logging
+from yamm.shared.logging import configure_logging, get_logger
 from yamm.shared.media import in_container
 from yamm.shared.media_api import create_media_router
 
 __all__ = ["create_app", "get_session", "run"]
+
+log = get_logger(__name__)
 
 FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
 
@@ -114,7 +115,9 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # one server per catalog (instance lock): a second one would resume the same
         # jobs; jobs interrupted by the last shutdown continue where possible
+        log.info("YAMM %s starting", __version__)
         await open_initial(state)
+        log.info("YAMM %s ready, catalog %s", __version__, state.catalog.database)
         yield
         await state.context.close()
 
@@ -182,7 +185,7 @@ def run(argv: list[str] | None = None) -> None:
     # in a container the published port decides who reaches it (YAMM_BIND), not the host
     local = host in {"127.0.0.1", "localhost", "::1"} or in_container()
     if not local and not settings.password:
-        logging.getLogger(__name__).warning(
+        log.warning(
             "listening on %s without a password: everyone who reaches this server can edit "
             "and delete images (set <ThumbnailViewer> Password)",
             host,

@@ -6,6 +6,17 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The server and `yamm-initdb` log the YAMM version at start.
+- The image workflow refuses a release tag without its `CHANGELOG.md` section.
+
+### Changed
+
+- `yamm-initdb` on a catalog migrated by a newer YAMM stops with a message naming this
+  version and the fix (update the image, check `YAMM_IMAGE`) instead of an Alembic
+  traceback.
+
 ## [0.10.0] – 2026-10-24
 
 Search by content without a terminal: analysis from the UI, similar content, all results.
