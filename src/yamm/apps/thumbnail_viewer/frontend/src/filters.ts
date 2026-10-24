@@ -26,6 +26,7 @@ export function filterKey(filters: Partial<Filters>): string {
     colors: [...f.colors].sort(),
     prompt: f.prompt.trim(),
     filename: f.filename.trim(),
+    content: f.content.trim(),
     // with fewer than two colors AND and OR mean the same
     colorMatch: f.colors.length > 1 ? f.colorMatch : "any",
   };
@@ -52,6 +53,7 @@ export function describe(filters: Partial<Filters>): string {
     parts.push(f.colors.map((c) => COLOR_LABELS[c]?.name ?? c).join(f.colorMatch === "all" ? "+" : "/"));
   }
   if (f.filename.trim()) parts.push(`Text „${f.filename.trim()}“`);
+  if (f.content.trim()) parts.push(`Inhalt „${f.content.trim()}“`);
   if (f.camera) parts.push(`📷 ${f.camera}`);
   if (f.lens) parts.push(f.lens);
   if (f.takenFrom || f.takenTo) parts.push(`${f.takenFrom ? formatDay(f.takenFrom) : "…"}–${f.takenTo ? formatDay(f.takenTo) : "…"}`);

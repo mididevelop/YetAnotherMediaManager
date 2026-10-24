@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Search by content (semantic search, second part): the field *Bildinhalt* in the filter
+  bar ranks the filtered images by a description of their content (SigLIP 2, also German),
+  best 300 first; a banner shows how many catalog images are analysed. API
+  `GET /api/catalog/images/semantic?q=…` with the usual filter parameters; `/api/catalog/stats`
+  tells whether the server can encode texts (`semantic_search`).
+
 ## [0.8.0] – 2026-10-24
 
 Semantic search, first part: catalog images are analysed with SigLIP 2; smaller image.

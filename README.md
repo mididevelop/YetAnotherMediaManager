@@ -705,14 +705,24 @@ the automatic analysis computes for new images after each import: an image not a
 yet offers "Ordner auf Duplikate scannen →", which opens the *Duplikate* tab with its
 folder preset.
 
-### Semantic search (analysis)
+### Semantic search (search by content)
 
 Module `semantic_search` finds catalog images by a description of their content
 ("Frau im roten Kleid am Strand"). It encodes images and texts with SigLIP 2
 (`google/siglip2-base-patch16-224`, multilingual, 768-d) into one vector space; the image
 vectors are stored per catalog image in `image_clip_embeddings` (pgvector, HNSW index),
-deleted together with the image. *So far only the analysis exists; search API and UI
-follow.*
+deleted together with the image.
+
+**Searching:** the field *Bildinhalt* in the filter bar (shown when the server has the
+`clip` extra) ranks the filtered images by their distance to the text: the other filters
+still apply, the 300 nearest images are shown, best first (the sort order is off meanwhile);
+"Alle auswählen" selects these. A banner names the search and how many catalog images are
+analysed, since only those can be found. The first search loads the model (a few seconds),
+later ones take well under a second. There is no distance threshold: SigLIP's
+text-to-image distances lie close together (~0.9) and differ between queries, so the ranking
+counts, not the number. API: `GET /api/catalog/images/semantic?q=…` with the filter
+parameters of `/api/catalog/images` and `limit` (default 200, at most 500); 503 without the
+extra or when the model cannot be loaded.
 
 * Needs `uv sync --extra clip` (CPU-only torch + transformers). The weights (~1.5 GB) are
   downloaded on first use into `<CacheDir>/huggingface` (`<Search> ModelDir`).

@@ -15,6 +15,8 @@ interface Props {
   actions?: ReactNode;
   /** Tooltip of the series toggle (what stacking means here). */
   stackTitle?: string;
+  /** Offer the search by content (the server can encode texts). */
+  contentSearch?: boolean;
 }
 
 const ORDERS: { value: SortOrder; label: string }[] = [
@@ -140,7 +142,15 @@ const selectClass = (changed: boolean, extra = "") =>
 
 const STACK_TITLE = "An: eine Serie (Serienbilder, KI-Batch) als Stapel mit ihrem Titelbild zeigen · Aus: alle Bilder einzeln";
 
-export function FilterBar({ filters, onChange, onReset, cameras = null, actions, stackTitle = STACK_TITLE }: Props) {
+export function FilterBar({
+  filters,
+  onChange,
+  onReset,
+  cameras = null,
+  actions,
+  stackTitle = STACK_TITLE,
+  contentSearch = false,
+}: Props) {
   const [more, setMore] = useState(() => loadValue(MORE_KEY, false));
   const chips = moreChips(filters);
   const active =
@@ -149,6 +159,7 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions,
     filters.ratingOp !== "ge" ||
     filters.colors.length > 0 ||
     filters.filename.trim() !== "" ||
+    filters.content.trim() !== "" ||
     filters.folder ||
     filters.promptHash !== null ||
     filters.paths.length > 0 ||
@@ -235,6 +246,17 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions,
           className="w-full sm:w-44"
         />
 
+        {(contentSearch || filters.content.trim() !== "") && (
+          <SearchInput
+            value={filters.content}
+            onChange={(content) => onChange({ content })}
+            placeholder="Bildinhalt, z. B. Hund am Strand"
+            label="Bildinhalt"
+            title="Inhaltssuche: findet Bilder nach einer Beschreibung ihres Inhalts (auch auf Englisch), passendste zuerst; die übrigen Filter gelten weiter"
+            className="w-full sm:w-56"
+          />
+        )}
+
         <button
           type="button"
           onClick={toggleMore}
@@ -269,7 +291,9 @@ export function FilterBar({ filters, onChange, onReset, cameras = null, actions,
           <select
             value={filters.order}
             onChange={(e) => onChange({ order: e.target.value as SortOrder })}
-            className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+            disabled={filters.content.trim() !== ""}
+            title={filters.content.trim() ? "Die Inhaltssuche zeigt die passendsten Bilder zuerst" : undefined}
+            className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs disabled:opacity-50"
             aria-label="Sortierung"
           >
             {ORDERS.map((o) => (

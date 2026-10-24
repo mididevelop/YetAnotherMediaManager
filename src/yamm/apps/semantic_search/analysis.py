@@ -82,6 +82,11 @@ class SemanticSearch:
                 self._encoder = await asyncio.to_thread(self._encoder_factory, self.settings)
             return self._encoder
 
+    async def encode_text(self, text: str) -> list[float]:
+        """Return the vector of a search text (loads the model on first use)."""
+        encoder = await self.encoder()
+        return await asyncio.to_thread(encoder.encode_text, text)
+
     @property
     def available(self) -> bool:
         """Whether images can be analysed (the ``clip`` extra or a test encoder is there)."""

@@ -141,6 +141,17 @@ class SimilarPageOut(BaseModel):
     images: list[CatalogImageOut]
 
 
+class SemanticPageOut(BaseModel):
+    """Catalog images matching a description of their content, nearest first."""
+
+    query: str
+    images: list[CatalogImageOut]
+    #: catalog images analysed for the semantic search (only these can be found)
+    analysed: int
+    #: an analysis is queued or running (more images become searchable)
+    analysing: bool = False
+
+
 class TagOut(BaseModel):
     """A tag with direct and hierarchical (incl. sub-tags) image counts."""
 
@@ -182,6 +193,8 @@ class CatalogStatsOut(BaseModel):
     unreachable: list[UnreachableFolderOut] = Field(default_factory=list)
     #: the server runs in a container (unreachable folders must be mounted there)
     in_container: bool = False
+    #: the semantic search can encode search texts (the ``clip`` extra is installed)
+    semantic_search: bool = False
 
 
 class JobOut(BaseModel):

@@ -115,6 +115,16 @@ export interface SeriesDetectOptions {
   minImages: number;
 }
 
+/** Catalog images matching a description of their content, nearest first. */
+export interface SemanticPage {
+  query: string;
+  images: CatalogImage[];
+  /** catalog images analysed for this search (only these can be found) */
+  analysed: number;
+  /** an analysis is queued or running */
+  analysing: boolean;
+}
+
 /** Catalog images similar to `source`, nearest first. */
 export interface SimilarPage {
   source: CatalogImage;
@@ -246,6 +256,8 @@ export interface CatalogStats {
   unreachable: { path: string; images: number }[];
   /** the server runs in a container: unreachable folders must be mounted there */
   in_container: boolean;
+  /** the search by content can encode texts (the server has the clip extra) */
+  semantic_search: boolean;
 }
 
 export interface MaintenanceJob {
@@ -385,6 +397,8 @@ export interface Filters {
   colorMatch: "any" | "all";
   /** Part of the file name. */
   filename: string;
+  /** Description of the image content (semantic search): ranks the filtered images. */
+  content: string;
   folder: string | null;
   order: SortOrder;
   missing: MissingMode;
@@ -507,6 +521,7 @@ export const DEFAULT_FILTERS: Filters = {
   colors: [],
   colorMatch: "any",
   filename: "",
+  content: "",
   folder: null,
   order: "taken_desc",
   missing: "hide",

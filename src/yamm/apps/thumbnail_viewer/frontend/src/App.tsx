@@ -507,6 +507,7 @@ export default function App() {
             <FilterBar
               filters={filters}
               cameras={cameras}
+              contentSearch={stats?.semantic_search ?? false}
               onChange={updateFilters}
               onReset={() => updateFilters(DEFAULT_FILTERS)}
               actions={
@@ -572,6 +573,7 @@ export default function App() {
               filters={filters}
               tileSize={tileSize}
               reloadKey={reloadKey}
+              catalogImages={stats ? stats.images - stats.missing : null}
               tags={tags}
               onTag={(path) => !filters.tags.includes(path) && toggleTag(path)}
               onTagsChanged={setTags}

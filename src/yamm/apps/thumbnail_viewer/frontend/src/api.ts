@@ -18,6 +18,7 @@ import type {
   PromptQuery,
   PromptStats,
   UnlinkedPage,
+  SemanticPage,
   SimilarPage,
   BackupDirs,
   BackupOptions,
@@ -177,6 +178,11 @@ export const catalogApi = {
   /** The ids of all images matching the filter (to select them all). */
   imageIds: (filters: Filters) =>
     request<{ ids: number[] }>(`/api/catalog/images/ids?${searchParams(filters, 0, 1)}`).then((r) => r.ids),
+  /** The filtered images nearest to `filters.content` (no paging: the best `limit`). */
+  semantic: (filters: Filters, limit: number) =>
+    request<SemanticPage>(
+      `/api/catalog/images/semantic?${searchParams(filters, 0, limit)}&q=${encodeURIComponent(filters.content.trim())}`,
+    ),
   similar: (id: number, maxDistance: number) =>
     request<SimilarPage>(`/api/catalog/images/${id}/similar?max_distance=${maxDistance}`),
   tags: () => request<Tag[]>("/api/catalog/tags"),

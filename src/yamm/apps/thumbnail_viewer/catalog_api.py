@@ -1,7 +1,8 @@
 """Catalog read and tagging endpoints (``/api/catalog``) of the thumbnail viewer.
 
 Search, tags (create/rename/delete, assign/remove), metadata paste, cameras, folders,
-stats, similar images and the catalog files and thumbnails (served by image id).
+stats, similar images, the search by content and the catalog files and thumbnails
+(served by image id).
 Imports, edits, removal, exports and saved filters live in :mod:`manage_api`.
 """
 
@@ -21,6 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
 from yamm.apps.prompt_manager.queries import prompt_ids_of_images
+from yamm.apps.semantic_search.analysis import CLIP_MISSING
+from yamm.apps.semantic_search.search import DEFAULT_LIMIT, analysed_images, nearest_images
 from yamm.apps.thumbnail_viewer.catalog import (
     FileDamage,
     ImageFilter,
@@ -32,6 +35,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
     catalog_stats,
     folder_counts,
     get_image,
+    image_id_query,
     mark_damage,
     matching_image_ids,
     search_images,
@@ -63,6 +67,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     OriginalOut,
     PastedImageOut,
     PasteResultOut,
+    SemanticPageOut,
     SeriesOut,
     SimilarPageOut,
     TagCreate,
@@ -86,7 +91,10 @@ from yamm.apps.thumbnail_viewer.tagging import (
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
 from yamm.shared.export_sets import variants_of
+from yamm.shared.logging import get_logger
 from yamm.shared.media import in_container
+
+log = get_logger(__name__)
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
@@ -203,6 +211,48 @@ async def images(
     result = await search_images(session, image_filter, order=order, limit=limit, offset=offset)
     outs = await _images_out(session, result.images, result.tags)
     return ImagePageOut(total=result.total, offset=offset, images=list(outs.values()))
+
+
+@router.get("/images/semantic")
+async def semantic_images(
+    state: StateDep,
+    session: SessionDep,
+    image_filter: FilterDep,
+    q: Annotated[str, Query(min_length=1, max_length=500)],
+    limit: Annotated[int, Query(ge=1, le=500)] = DEFAULT_LIMIT,
+) -> SemanticPageOut:
+    """Search the catalog by a description of the image content, nearest first.
+
+    The text is encoded by the semantic search's model (loaded on the first search);
+    the filter restricts the images, only analysed ones are found.
+    """
+    search = state.search
+    query = q.strip()
+    if not query:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "empty search text")
+    if not search.available:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
+    try:
+        vector = await search.encode_text(query)
+    except Exception as exc:  # download or load error of the model
+        log.exception("semantic search: cannot load %s", search.settings.model)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            f"Modell {search.settings.model} lässt sich nicht laden: {exc}",
+        ) from exc
+    candidates = await image_id_query(session, image_filter)
+    found = (
+        await nearest_images(session, vector, search.settings.model, candidates, limit=limit)
+        if candidates is not None
+        else []
+    )
+    outs = await _images_out(session, [image for image, _ in found])
+    return SemanticPageOut(
+        query=query,
+        images=list(outs.values()),
+        analysed=await analysed_images(session, search.settings.model),
+        analysing=search.pending_analysis() is not None,
+    )
 
 
 @router.get("/images/ids")
@@ -388,6 +438,7 @@ async def stats(state: StateDep, session: SessionDep) -> CatalogStatsOut:
         damaged=s.damaged,
         unreachable=[UnreachableFolderOut(path=u.path, images=u.images) for u in unreachable],
         in_container=in_container(),
+        semantic_search=state.search.available,
     )
 
 

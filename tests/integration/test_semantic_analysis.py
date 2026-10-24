@@ -4,12 +4,13 @@ Runs inside the rolled-back test session (the CLI test uses its own database).
 """
 
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx2
 import pytest
+from fastapi import FastAPI
 from PIL import Image
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -220,3 +221,58 @@ def test_analyse_command_clip_only(
     monkeypatch.setattr(cli, "clip_installed", lambda: False)
     with pytest.raises(SystemExit, match="uv sync --extra clip"):
         cli.main(["-c", str(conf), "--clip-only"])
+
+
+async def test_search_by_content_ranks_the_filtered_images(
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    def broken(_: SearchSettings) -> ImageTextEncoder:
+        raise OSError("no network")
+
+    def app_with(encoder_factory: Callable[[SearchSettings], ImageTextEncoder]) -> FastAPI:
+        app = tv_api.create_app(
+            ThumbnailViewerSettings(
+                database=test_database,
+                cache_dir=tmp_path / "cache",
+                upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+            ),
+            encoder_factory=encoder_factory,
+        )
+
+        async def same_session() -> AsyncIterator[AsyncSession]:
+            yield session
+
+        app.dependency_overrides[tv_api.get_session] = same_session
+        return app
+
+    encoder = FakeEncoder()
+
+    async def load() -> ImageTextEncoder:
+        return encoder
+
+    await encode_outdated(session, load, await catalog_files(session), DEFAULT)
+    transport = httpx2.ASGITransport(app=app_with(FakeEncoder))
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        assert (await client.get("/api/catalog/stats")).json()["semantic_search"] is True
+        found = await client.get("/api/catalog/images/semantic", params={"q": " blue "})
+        assert found.status_code == 200, found.text
+        page = found.json()
+        assert page["query"] == "blue"
+        assert page["analysed"] == 3  # gone.jpg has no file
+        assert [i["filename"] for i in page["images"]] == ["blue.jpg", "red.jpg", "red.jpg"]
+        # the catalog filter restricts the images, the limit cuts the ranking
+        params = {"q": "red", "filename": "red", "limit": 1}
+        page = (await client.get("/api/catalog/images/semantic", params=params)).json()
+        assert [i["filename"] for i in page["images"]] == ["red.jpg"]
+        unknown = {"q": "red", "tags": "no|such|tag"}
+        assert (await client.get("/api/catalog/images/semantic", params=unknown)).json()[
+            "images"
+        ] == []
+        blank = await client.get("/api/catalog/images/semantic", params={"q": "  "})
+        assert blank.status_code == 422
+
+    transport = httpx2.ASGITransport(app=app_with(broken))
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+        failed = await client.get("/api/catalog/images/semantic", params={"q": "red"})
+        assert failed.status_code == 503
+        assert "no network" in failed.json()["detail"]

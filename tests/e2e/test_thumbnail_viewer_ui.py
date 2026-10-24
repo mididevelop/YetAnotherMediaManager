@@ -9,18 +9,20 @@ import pytest
 from fastapi import FastAPI
 from PIL import Image
 from playwright.sync_api import Locator, Page, expect
-from sqlalchemy import delete, insert, text
+from sqlalchemy import delete, insert, select, text
 
 from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
 from tests.e2e.dialogs import answer
-from tests.fakes import write_fake_upscayl
+from tests.fakes import FakeEncoder, write_fake_upscayl
 from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
+from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
+from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.apps.upscaler import UpscalerSettings
@@ -149,7 +151,8 @@ def server(
             state_file=backups / "backup.json",
         ),
     )
-    return live_server(create_app(settings))
+    # search texts are encoded by the fake: "red", "green", "blue" (see FakeEncoder)
+    return live_server(create_app(settings, encoder_factory=FakeEncoder))
 
 
 @pytest.fixture
@@ -618,6 +621,55 @@ def test_similar_images_and_the_duplicates_tab(
         expect(app.get_by_label("Gewählte Bilder")).to_have_text(f"📁 {city.parent.name}")
     finally:
         run_async(_set_embeddings(e2e_database, dict.fromkeys(vectors)))
+
+
+async def _set_clip_embeddings(db: DatabaseSettings, channels: dict[Path, int]) -> None:
+    """Give the catalog images of ``channels`` the fake encoder's vector of that colour."""
+    engine = create_engine(db)
+    try:
+        async with create_session_factory(engine)() as session, session.begin():
+            for path, channel in channels.items():
+                image_id = await session.scalar(
+                    select(CatalogImage.id).where(CatalogImage.path == str(path))
+                )
+                vector = FakeEncoder().encode_text(FakeEncoder.COLOURS[channel])
+                await session.execute(
+                    insert(ImageClipEmbedding),
+                    [
+                        {
+                            "image_id": image_id,
+                            "embedding": vector,
+                            "model_name": FakeEncoder().model_name,
+                        }
+                    ],
+                )
+    finally:
+        await engine.dispose()
+
+
+def test_search_by_content_ranks_the_filtered_images(
+    app: Page, media_root: Path, e2e_database: DatabaseSettings
+) -> None:
+    beach1, beach2, city = (media_root / rel for rel in FILES)
+    run_async(_set_clip_embeddings(e2e_database, {beach1: 0, beach2: 0, city: 2}))
+    app.reload()  # the stats tell the page that texts can be encoded
+
+    content = app.get_by_label("Bildinhalt")
+    content.fill("blue")
+    expect(app.get_by_role("status")).to_contain_text("Inhalt „blue“")
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    tiles = app.locator("main ul > li")
+    expect(tiles.first.get_by_role("img", name="city.png")).to_be_visible()  # nearest first
+    expect(app.get_by_label("Sortierung")).to_be_disabled()
+
+    # the other filters still apply
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    expect(app.get_by_role("img", name="city.png")).to_have_count(0)
+
+    content.fill("")
+    expect(app.get_by_label("Sortierung")).to_be_enabled()
+    expect(app.get_by_role("status")).to_have_count(0)
 
 
 def test_remove_and_delete_images_with_their_sidecars(

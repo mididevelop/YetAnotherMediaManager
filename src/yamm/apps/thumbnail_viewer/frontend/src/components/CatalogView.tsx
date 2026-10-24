@@ -10,6 +10,7 @@ import type {
   CatalogImage,
   Filters,
   ImageEdit,
+  SemanticPage,
   MetadataClipboard,
   SeriesInfo,
   Tag,
@@ -25,16 +26,21 @@ import { MetadataDialog } from "./MetadataDialog";
 import { SelectionBar } from "./SelectionBar";
 import { LoadMore } from "./LoadMore";
 import { SimilarBanner } from "./SimilarBanner";
+import { ContentBanner } from "./ContentBanner";
 import { SeriesBanner } from "./SeriesBanner";
 import { confirmDialog, promptDialog } from "./Dialogs";
 
 const PAGE_SIZE = 120;
+/** Images the search by content shows (the nearest ones; no paging). */
+const CONTENT_LIMIT = 300;
 
 interface Props {
   filters: Filters;
   tileSize: number;
   /** Changes after a sync to force a reload. */
   reloadKey: number;
+  /** Catalog images whose file is present (shown against the analysed ones), if known. */
+  catalogImages?: number | null;
   tags: Tag[];
   onTag: (path: string) => void;
   onTagsChanged: (tags: Tag[]) => void;
@@ -62,6 +68,7 @@ export function CatalogView({
   filters,
   tileSize,
   reloadKey,
+  catalogImages = null,
   tags,
   onTag,
   onTagsChanged,
@@ -94,6 +101,8 @@ export function CatalogView({
   const { copied, copy, pasteOptions, changePasteOptions } = useMetadataClipboard();
   // source of the similarity view; `indexed` false: no embedding stored yet
   const [similar, setSimilar] = useState<{ source: CatalogImage; indexed: boolean } | null>(null);
+  // the search by content shown (`filters.content`)
+  const [content, setContent] = useState<SemanticPage | null>(null);
   const lastClicked = useRef<number | null>(null);
   const requestId = useRef(0);
   // the opened series (`filters.series`) with its size and cover
@@ -108,6 +117,17 @@ export function CatalogView({
         const page = await catalogApi.similar(filters.similarTo.id, filters.maxDistance);
         if (id !== requestId.current) return;
         setSimilar({ source: page.source, indexed: page.indexed });
+        setContent(null);
+        setTotal(page.images.length);
+        setImages(page.images);
+        return;
+      }
+      if (filters.content.trim()) {
+        const page = await catalogApi.semantic(filters, CONTENT_LIMIT);
+        if (id !== requestId.current) return;
+        setSimilar(null);
+        setSeries(null);
+        setContent(page);
         setTotal(page.images.length);
         setImages(page.images);
         return;
@@ -120,6 +140,7 @@ export function CatalogView({
       if (opened !== undefined) setSeries(opened);
       if (!filters.series) setSeries(null);
       setSimilar(null);
+      setContent(null);
       setTotal(page.total);
       setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
     } catch (e) {
@@ -264,8 +285,8 @@ export function CatalogView({
 
   /** Select every image matching the filter, loaded or not (ids from the server). */
   async function selectAllFiltered() {
-    if (filters.similarTo) {
-      setSelected(new Set(images.map((img) => img.id))); // the similar images are all loaded
+    if (filters.similarTo || filters.content.trim()) {
+      setSelected(new Set(images.map((img) => img.id))); // the found images are all loaded
       return;
     }
     setBusy(true);
@@ -566,7 +587,16 @@ export function CatalogView({
       {similar && (
         <SimilarBanner source={similar.source} indexed={similar.indexed} onScanDuplicates={onScanDuplicates} />
       )}
-      {total === 0 && (!similar || similar.indexed) && (
+      {content && (
+        <ContentBanner
+          query={content.query}
+          found={content.images.length}
+          analysed={content.analysed}
+          images={catalogImages}
+          analysing={content.analysing}
+        />
+      )}
+      {total === 0 && (!similar || similar.indexed) && (!content || content.analysed > 0) && (
         <p className="py-16 text-center text-neutral-500">
           {similar ? "Keine ähnlichen Bilder – Schwelle in der Filterleiste lockern." : "Keine Bilder für diese Filter."}
         </p>
