@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] – 2026-10-24
+
+Search by content: find catalog images by a description of what they show.
+
 ### Added
 
 - Search by content (semantic search, second part): the field *Bildinhalt* in the filter
@@ -13,6 +17,11 @@ All notable changes to YAMM. The format follows
   best 300 first; a banner shows how many catalog images are analysed. API
   `GET /api/catalog/images/semantic?q=…` with the usual filter parameters; `/api/catalog/stats`
   tells whether the server can encode texts (`semantic_search`).
+
+### Fixed
+
+- Duplicates tab: a scan started right after opening the tab could be replaced by the
+  previous, finished scan (no progress, no result).
 
 ## [0.8.0] – 2026-10-24
 
@@ -276,7 +285,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.5...v0.8.0
 [0.7.5]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.7.3...v0.7.4
