@@ -124,6 +124,13 @@ async def test_rating_rejected_color_and_folder_filters(session: AsyncSession) -
     recursive = ImageFilter(folder="/pics/a", recursive=True, include_rejected=True)
     # "/pics/a_b" must not match "/pics/a" + "%" ('_' is escaped)
     assert await _names(session, recursive) == ["img1.jpg", "img2.jpg", "img3.jpg"]
+    # several folders: images of any of them
+    both = ImageFilter(folders=("/pics/a/sub", "/pics/a_b"), include_rejected=True)
+    assert await _names(session, both) == ["img3.jpg", "img4.jpg"]
+    below = ImageFilter(folders=("/pics/a", "/pics/a_b"), recursive=True, include_rejected=True)
+    assert await _names(session, below) == ["img1.jpg", "img2.jpg", "img3.jpg", "img4.jpg"]
+    flat = ImageFilter(folders=("/pics/a/", "/pics/a_b"), include_rejected=True)
+    assert await _names(session, flat) == ["img1.jpg", "img2.jpg", "img4.jpg"]
 
 
 async def test_first_import_keeps_unused_tags(session: AsyncSession) -> None:

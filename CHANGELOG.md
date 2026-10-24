@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Duplicates tab: scan several chosen folders at once; the checkbox of a folder adds it,
+  a click on its name scans only that one. The catalog filter takes `folders` (any of
+  them).
+
 ## [0.13.0] – 2026-10-24
 
 Tag many images at once from suggestions per image, titles and descriptions by an image model.

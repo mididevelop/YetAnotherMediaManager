@@ -28,6 +28,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         colors_match_all=f.color_match == "all",
         filename=f.filename,
         folder=f.folder,
+        folders=tuple(f.folders),
         recursive=f.recursive,
         taken_from=f.taken_from,
         taken_to=f.taken_to,
@@ -49,8 +50,11 @@ def describe_filter(f: FilterIn) -> str:
 
     Only parts that narrow the selection are named (defaults are left out).
     """
-    folder = f.folder or "alle Ordner"
-    if f.folder and not f.recursive:
+    if f.folders:
+        folder = f.folders[0] if len(f.folders) == 1 else f"{len(f.folders)} Ordner"
+    else:
+        folder = f.folder or "alle Ordner"
+    if (f.folder or f.folders) and not f.recursive:
         folder += " (ohne Unterordner)"
     parts = [f"Katalog: {folder}"]
     if f.tags:

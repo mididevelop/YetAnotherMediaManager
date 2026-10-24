@@ -162,6 +162,33 @@ def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_
     assert list((tmp_path / "trash").rglob("a2.png"))
 
 
+def test_scan_compares_several_chosen_folders(app: Page, media_root: Path) -> None:
+    app.get_by_role("tab", name="Duplikate").click()
+    selection = app.get_by_role("navigation", name="Scan-Auswahl")
+    chosen = app.get_by_label("Gewählte Bilder")
+    selection.get_by_role("checkbox", name="Unterordner").uncheck()
+    # a click on a name chooses only that folder: a1 and b1 differ
+    row = selection.get_by_role("listitem").filter(
+        has=app.get_by_role("checkbox", name=f"{media_root} mitvergleichen")
+    )
+    row.get_by_role("button").click()
+    expect(chosen).to_have_text(f"📁 {media_root.name} (ohne Unterordner)")
+    app.get_by_role("button", name="Scannen").click()
+    expect(app.get_by_text(re.compile(r"2 Bilder verglichen"))).to_be_visible(timeout=30_000)
+
+    # the ticked sub-folder joins: a2 lies there, its twin a1 in the first folder
+    selection.get_by_role("checkbox", name=f"{media_root / 'sub'} mitvergleichen").check()
+    expect(chosen).to_have_text(f"📁 {media_root.name} · 📁 sub (ohne Unterordner)")
+    expect(selection).to_contain_text("2 gewählt")
+    app.get_by_role("button", name="Scannen").click()
+    summary = app.get_by_text(re.compile(r"1 Gruppen · 2 Dateien · 3 Bilder verglichen"))
+    expect(summary).to_be_visible(timeout=30_000)
+    expect(app.get_by_text("2 Ordner (ohne Unterordner)", exact=False)).to_be_visible()
+
+    selection.get_by_role("button", name="Alle Ordner").click()
+    expect(chosen).to_have_text("Alle Bilder")
+
+
 @pytest.mark.parametrize("cnn_factory", [SlowCNN])
 def test_scan_shows_progress_and_can_be_cancelled(app: Page) -> None:
     app.get_by_role("tab", name="Duplikate").click()

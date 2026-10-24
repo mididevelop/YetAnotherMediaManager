@@ -15,7 +15,7 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
-from sqlalchemy import Select, distinct, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, distinct, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
@@ -81,6 +81,8 @@ class ImageFilter:
     camera: str | None = None
     lens: str | None = None
     folder: str | None = None
+    #: only images in one of these folders (each with its sub-folders if ``recursive``)
+    folders: tuple[str, ...] = ()
     recursive: bool = False
     taken_from: datetime | None = None
     taken_to: datetime | None = None
@@ -144,6 +146,17 @@ async def _tag_ids(session: AsyncSession, paths: Sequence[str]) -> list[int] | N
     return None if set(found) != wanted else list(found.values())
 
 
+def _in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
+    """Images in ``folder`` (with its sub-folders if ``recursive``)."""
+    folder = folder.rstrip("/")
+    if not recursive:
+        return CatalogImage.folder == folder
+    return or_(
+        CatalogImage.folder == folder,
+        CatalogImage.folder.startswith(f"{folder}/", autoescape=True),
+    )
+
+
 def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
     """Add all non-tag criteria plus the tag sub-query to ``stmt``."""
     if tag_ids:
@@ -200,16 +213,9 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
     if f.lens:
         stmt = stmt.where(CatalogImage.lens == f.lens)
     if f.folder:
-        folder = f.folder.rstrip("/")
-        if f.recursive:
-            stmt = stmt.where(
-                or_(
-                    CatalogImage.folder == folder,
-                    CatalogImage.folder.startswith(f"{folder}/", autoescape=True),
-                )
-            )
-        else:
-            stmt = stmt.where(CatalogImage.folder == folder)
+        stmt = stmt.where(_in_folder(f.folder, f.recursive))
+    if f.folders:
+        stmt = stmt.where(or_(*(_in_folder(folder, f.recursive) for folder in f.folders)))
     if f.taken_from:
         stmt = stmt.where(CatalogImage.taken_at >= f.taken_from)
     if f.taken_to:

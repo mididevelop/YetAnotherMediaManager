@@ -40,20 +40,21 @@ const RECENT_MAX = 8;
 const RECENT_DELAY_MS = 1500;
 
 const SCOPE_KEY = "yamm.thumbnails.duplicateScope";
-const DEFAULT_SCOPE: DuplicateScope = { filters: DEFAULT_FILTERS, recursive: true };
+const DEFAULT_SCOPE: DuplicateScope = { filters: DEFAULT_FILTERS, folders: [], recursive: true };
 
-/** The stored duplicate scope; older versions stored only folder and tags. */
+/** The stored duplicate scope; older versions stored one folder (in the filter or alone) and tags. */
 function loadScope(): DuplicateScope {
   const stored = loadValue<Record<string, unknown> | null>(SCOPE_KEY, null);
   if (!stored) return DEFAULT_SCOPE;
   const recursive = stored.recursive !== false;
-  if (stored.filters) return { filters: restore(stored.filters as Partial<Filters>), recursive };
+  if (stored.filters) {
+    const filters = restore(stored.filters as Partial<Filters>);
+    const folders = Array.isArray(stored.folders) ? (stored.folders as string[]) : filters.folder ? [filters.folder] : [];
+    return { filters: { ...filters, folder: null }, folders, recursive };
+  }
   return {
-    filters: restore({
-      folder: (stored.folder as string | null) ?? null,
-      tags: (stored.tags as string[]) ?? [],
-      match: stored.match_all === false ? "any" : "all",
-    }),
+    filters: restore({ tags: (stored.tags as string[]) ?? [], match: stored.match_all === false ? "any" : "all" }),
+    folders: stored.folder ? [stored.folder as string] : [],
     recursive,
   };
 }
@@ -264,8 +265,9 @@ export default function App() {
   /** Open the duplicate scan with this filter (from the catalog). */
   function scanDuplicates(patch: Partial<Filters>) {
     // the scan compares images; a search by content only ranks them
-    const scope = { ...DEFAULT_FILTERS, ...patch, similarTo: null, content: "", contentLike: null };
-    changeScope({ filters: scope, recursive: duplicateScope.recursive });
+    const { folder, ...rest } = patch;
+    const scope = { ...DEFAULT_FILTERS, ...rest, similarTo: null, content: "", contentLike: null };
+    changeScope({ filters: scope, folders: folder ? [folder] : [], recursive: duplicateScope.recursive });
     changeMode("duplicates");
   }
 

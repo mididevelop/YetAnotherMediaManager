@@ -484,6 +484,8 @@ class FilterIn(BaseModel):
     color_match: Literal["any", "all"] = "any"
     filename: str | None = None
     folder: str | None = None
+    #: only images in one of these folders (each with its sub-folders if ``recursive``)
+    folders: list[str] = Field(default_factory=list, max_length=1000)
     recursive: bool = False
     #: capture date range: ``taken_from`` inclusive, ``taken_to`` exclusive
     taken_from: datetime | None = None

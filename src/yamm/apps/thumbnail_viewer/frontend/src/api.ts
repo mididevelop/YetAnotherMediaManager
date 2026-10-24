@@ -372,7 +372,7 @@ export const duplicatesApi = {
     request<DuplicateJob>("/api/duplicates/scan", {
       method: "POST",
       body: JSON.stringify({
-        filter: { ...filterBody(scope.filters), recursive: scope.recursive },
+        filter: { ...filterBody(scope.filters), folder: null, folders: scope.folders, recursive: scope.recursive },
         min_similarity: minSimilarity,
       }),
     }),

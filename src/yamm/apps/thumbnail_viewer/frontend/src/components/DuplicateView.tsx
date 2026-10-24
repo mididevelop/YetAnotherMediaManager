@@ -35,8 +35,10 @@ interface Props {
 
 /** Short description of a scope, e.g. "📁 pics · Beach + Sea · ★≥3". */
 export function describeScope(scope: DuplicateScope): string {
-  const text = describe(scope.filters) || "Alle Bilder";
-  return scope.filters.folder && !scope.recursive ? `${text} (ohne Unterordner)` : text;
+  const folders = scope.folders.map((f) => `📁 ${f.split("/").filter(Boolean).slice(-1)[0]}`);
+  const rest = describe({ ...scope.filters, folder: null });
+  const text = [...folders, ...(rest === "Alle Bilder" ? [] : [rest])].join(" · ") || "Alle Bilder";
+  return scope.folders.length && !scope.recursive ? `${text} (ohne Unterordner)` : text;
 }
 
 const fmt = (n: number) => n.toLocaleString("de-DE");

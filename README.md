@@ -638,11 +638,16 @@ unreadable files by name.
 ### Duplicates
 
 The **Duplikate** tab (module `duplicate_finder`, router `/api/duplicates`, hosted by the
-thumbnail viewer) compares the catalog images a filter selects: folder (or all, optionally
-without sub-folders) and tags (AND/OR, incl. sub-tags) in the left column, everything else
+thumbnail viewer) compares the catalog images a filter selects: folders (all, one or
+several, optionally without sub-folders) and tags (AND/OR, incl. sub-tags) in the left
+column, everything else
 (rating, colour labels, rejected, date, camera, lens, text, prompt) in the same filter bar
 as the catalog; "zurücksetzen" clears it. Rejected images are left out unless the
 filter includes them. Folders outside the catalog are added in the *Ordner* tab first.
+A click on a folder's name scans only that folder; its checkbox adds further folders, whose
+images are then compared with each other (e.g. a download folder against the archive);
+"Alle Ordner" clears the choice. The API takes them as `folders` in the filter (any of
+them, each with its sub-folders while `recursive`).
 
 * A scan encodes each image once with ResNet-50 (`layer3` + GeM pooling, 1024-d), stores
   the embeddings in PostgreSQL (pgvector) and groups duplicates via `imagededup`; the

@@ -14,7 +14,11 @@ const shortFolder = (path: string) => {
   return parts.length > 3 ? `…/${parts.slice(-3).join("/")}` : path;
 };
 
-/** Folder and tags of the duplicate scan's filter (the filter bar sets the rest). */
+/**
+ * Folders and tags of the duplicate scan (the filter bar sets the rest). Several folders
+ * can be ticked: their images are compared with each other; a click on a name chooses
+ * only that folder.
+ */
 export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
   const filters = scope.filters;
   const patch = (change: Partial<Filters>) => onChange({ ...scope, filters: { ...filters, ...change } });
@@ -25,31 +29,61 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
     [tags, needle],
   );
   const total = folders.reduce((n, f) => n + f.images, 0);
+  const [folderQuery, setFolderQuery] = useState("");
+  const folderNeedle = folderQuery.trim().toLocaleLowerCase("de");
+  const chosen = new Set(scope.folders);
+  // chosen folders stay visible while searching
+  const visibleFolders = folders.filter(
+    (f) => !folderNeedle || chosen.has(f.folder) || f.folder.toLocaleLowerCase("de").includes(folderNeedle),
+  );
+  const chosenImages = folders.filter((f) => chosen.has(f.folder)).reduce((n, f) => n + f.images, 0);
+
+  function setFolders(next: string[]) {
+    onChange({ ...scope, folders: next });
+  }
+
+  function toggleFolder(folder: string) {
+    setFolders(chosen.has(folder) ? scope.folders.filter((f) => f !== folder) : [...scope.folders, folder]);
+  }
 
   function toggleTag(path: string) {
     const next = filters.tags.includes(path) ? filters.tags.filter((t) => t !== path) : [...filters.tags, path];
     patch({ tags: next });
   }
 
-  const folderButton = (folder: string | null, label: string, count: number) => (
-    <li key={folder ?? ""}>
-      <button
-        type="button"
-        onClick={() => patch({ folder })}
-        title={folder ?? "alle Ordner"}
-        aria-pressed={filters.folder === folder}
-        className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm ${filters.folder === folder ? "bg-sky-600/30 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
-      >
-        <span className="truncate">{label}</span>
-        <span className="ml-auto shrink-0 font-mono text-xs text-neutral-500">{count}</span>
-      </button>
-    </li>
-  );
+  const folderRow = (folder: string, count: number) => {
+    const on = chosen.has(folder);
+    return (
+      <li key={folder} className={`flex items-center gap-2 rounded-md px-2 ${on ? "bg-sky-600/30" : "hover:bg-neutral-800"}`}>
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={() => toggleFolder(folder)}
+          aria-label={`${folder} mitvergleichen`}
+          className="size-3.5 shrink-0 accent-sky-500"
+        />
+        <button
+          type="button"
+          onClick={() => setFolders([folder])}
+          title={`${folder}\nKlick: nur diesen Ordner · Kästchen: weiteren Ordner dazunehmen`}
+          className={`flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm ${on ? "text-white" : "text-neutral-300"}`}
+        >
+          <span className="truncate">{shortFolder(folder)}</span>
+          <span className="ml-auto shrink-0 font-mono text-xs text-neutral-500">{count}</span>
+        </button>
+      </li>
+    );
+  };
 
   return (
     <nav className="flex min-h-0 flex-1 flex-col" aria-label="Scan-Auswahl">
       <div className="flex items-center gap-2 px-3 pt-3 pb-1">
         <h2 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">Ordner</h2>
+        {scope.folders.length > 1 && (
+          <span className="text-xs text-sky-300" title={`${chosenImages} Bilder in den gewählten Ordnern`}>
+            {scope.folders.length} gewählt
+          </span>
+        )}
         <label className="ml-auto flex items-center gap-1.5 text-xs text-neutral-400">
           <input
             type="checkbox"
@@ -60,9 +94,30 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
           Unterordner
         </label>
       </div>
-      <ul className="max-h-[40%] min-h-16 overflow-y-auto px-2">
-        {folderButton(null, "Alle Ordner", total)}
-        {folders.map((f) => folderButton(f.folder, shortFolder(f.folder), f.images))}
+      {folders.length > 8 && (
+        <div className="px-3 pb-1">
+          <input
+            value={folderQuery}
+            onChange={(e) => setFolderQuery(e.target.value)}
+            placeholder="Ordner filtern …"
+            aria-label="Ordner filtern"
+            className="w-full rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm outline-none focus:border-sky-500"
+          />
+        </div>
+      )}
+      <ul className="max-h-[40%] min-h-16 overflow-y-auto px-2" aria-label="Ordner des Scans">
+        <li>
+          <button
+            type="button"
+            onClick={() => setFolders([])}
+            aria-pressed={scope.folders.length === 0}
+            className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm ${scope.folders.length === 0 ? "bg-sky-600/30 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
+          >
+            <span className="truncate">Alle Ordner</span>
+            <span className="ml-auto shrink-0 font-mono text-xs text-neutral-500">{total}</span>
+          </button>
+        </li>
+        {visibleFolders.map((f) => folderRow(f.folder, f.images))}
       </ul>
 
       <div className="flex items-center gap-2 border-t border-neutral-800 px-3 pt-3 pb-1">

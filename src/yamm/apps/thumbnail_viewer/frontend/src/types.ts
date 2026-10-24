@@ -142,11 +142,12 @@ export interface SimilarPage {
   images: CatalogImage[];
 }
 
-/** Catalog images a duplicate scan compares: one folder (or all) and optional tags. */
-/** What a duplicate scan compares: the catalog filter, a folder with its sub-folders. */
+/** What a duplicate scan compares: the catalog filter (without its folder) in the chosen folders. */
 export interface DuplicateScope {
   filters: Filters;
-  /** include the sub-folders of `filters.folder` */
+  /** catalog folders to compare (empty: all); images of all of them are compared with each other */
+  folders: string[];
+  /** include the sub-folders of `folders` */
   recursive: boolean;
 }
 
