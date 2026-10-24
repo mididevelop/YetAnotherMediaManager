@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] – 2026-10-24
+
+Tag many images at once from suggestions per image, titles and descriptions by an image model.
+
 ### Added
 
 - Tagging many images at once: "◈ Tags vorschlagen" in the selection bar makes tag
@@ -354,7 +358,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.9.0...v0.10.0
