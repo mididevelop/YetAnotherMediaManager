@@ -13,7 +13,10 @@ COPY src/yamm/apps/thumbnail_viewer/frontend src/yamm/apps/thumbnail_viewer/fron
 RUN npm run build
 
 # --- 2. Python environment (imagededup builds a C++ extension) -----------------------------
-FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS python
+# both Python stages use the same base image (the venv links to its /usr/local/bin/python3);
+# uv is only needed for the build, the runtime image stays without it
+FROM python:3.14-slim-bookworm AS python
+COPY --from=ghcr.io/astral-sh/uv:0.9.30 /uv /usr/local/bin/uv
 RUN apt-get update \
     && apt-get install -y --no-install-recommends g++ \
     && rm -rf /var/lib/apt/lists/*
@@ -22,8 +25,9 @@ RUN apt-get update \
 COPY docker/yamm/portable-cc /usr/local/bin/portable-gcc
 RUN ln -s portable-gcc /usr/local/bin/portable-g++
 WORKDIR /app
-ENV UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
+# no bytecode in the image (~300 MB): Python writes it to PYTHONPYCACHEPREFIX at the first
+# start, the venv itself is read-only for the container's user
+ENV UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     CC=/usr/local/bin/portable-gcc \
     CXX=/usr/local/bin/portable-g++
@@ -45,7 +49,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-default-groups --extra ml --extra clip --reinstall-package yamm
 
 # --- 3. runtime ------------------------------------------------------------------------------
-FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+FROM python:3.14-slim-bookworm
 
 # pg_dump/pg_restore 18 for backups (the server is PostgreSQL 18)
 RUN apt-get update \
@@ -55,10 +59,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-# docker-compose.yml points YAMM_CONFIG/TORCH_HOME at the project mounted at its host path
+# docker-compose.yml points YAMM_CONFIG/TORCH_HOME/PYTHONPYCACHEPREFIX at the project
+# mounted at its host path
 ENV PATH=/opt/venv/bin:$PATH \
     YAMM_CONFIG=/app/config \
-    TORCH_HOME=/app/var/cache/torch
+    TORCH_HOME=/app/var/cache/torch \
+    PYTHONPYCACHEPREFIX=/app/var/cache/pycache
 COPY --from=python /opt/venv /opt/venv
 COPY --from=python /app /app
 COPY --from=frontend /app/src/yamm/apps/thumbnail_viewer/frontend/dist \

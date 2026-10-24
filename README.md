@@ -205,7 +205,7 @@ server stops.
 
 ```bash
 uv run yamm-setup windows-wsl        # once (or linux): .env, config, media mounts, see setup/
-YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   # once and after code changes (~2.5 GB, CPU torch)
+YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   # once and after code changes (~1.9 GB, CPU torch)
 docker compose --profile app up -d
 docker compose logs -f yamm
 ```
@@ -216,7 +216,7 @@ docker compose logs -f yamm
   tag (`v*`, or by hand: Actions → Image → Run) and pushes it to the GitHub Container
   Registry as `ghcr.io/mididevelop/yamm` (`:0.2.1`, `:0.2`, `:latest`; by hand `:main`,
   `:sha-…`), private like the repository; only the 2 newest versions are kept (free
-  accounts have 500 MB package storage, the image is ~540 MB compressed). Another
+  accounts have 500 MB package storage, the image is ~400 MB compressed). Another
   computer sets `YAMM_IMAGE=ghcr.io/mididevelop/yamm:latest` in `.env`, logs in once
   (`docker login ghcr.io`, token with `read:packages`) and runs
   `docker compose --profile app pull yamm` instead of building.
@@ -225,7 +225,9 @@ docker compose logs -f yamm
   `pg_dump` 18; at start it runs `yamm-initdb`, then
   `yamm-thumbnails`. imagededup's C++ extension is compiled for any x86-64 CPU with
   SSE4.2 (`docker/yamm/portable-cc` replaces its `-march=native`), so an image built on
-  one computer (or by GitHub) runs on every other.
+  one computer (or by GitHub) runs on every other. The image holds no Python bytecode
+  (~300 MB): the first start compiles it into `var/cache/pycache`
+  (`PYTHONPYCACHEPREFIX`) and takes a few seconds longer, later starts reuse it.
 * It reads the same `config/yamm.json` or `config/yamm.conf` (mounted read-only); only the values that differ
   are set in `docker-compose.yml` as environment variables `YAMM__<Section>__<Key>`
   (database host `postgres`, listen on `0.0.0.0`, backups with the local `pg_dump`,

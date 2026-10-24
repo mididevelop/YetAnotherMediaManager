@@ -65,6 +65,8 @@ services:
       # the folder: YAMM reads config/yamm.json, else config/yamm.conf
       YAMM_CONFIG: ${YAMM_PROJECT_DIR:-${PWD}}/config
       TORCH_HOME: ${YAMM_PROJECT_DIR:-${PWD}}/var/cache/torch
+      # bytecode of the read-only venv, compiled at the first start
+      PYTHONPYCACHEPREFIX: ${YAMM_PROJECT_DIR:-${PWD}}/var/cache/pycache
       YAMM__Database__Url: postgresql+asyncpg://${POSTGRES_USER:-yamm}:${POSTGRES_PASSWORD:-yamm}@postgres:5432/${POSTGRES_DB:-yamm}
       YAMM__ThumbnailViewer__Host: 0.0.0.0
       YAMM__ThumbnailViewer__Port: "8001"

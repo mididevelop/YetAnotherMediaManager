@@ -18,9 +18,11 @@ All notable changes to YAMM. The format follows
 ### Changed
 
 - Backups without embeddings also leave out the semantic search's embeddings.
-- Container image: installs the `clip` extra as well (transformers; ~540 MB compressed
-  instead of ~460 MB); the GitHub Container Registry keeps only the 2 newest versions
-  instead of 3 to save package storage.
+- Container image: installs the `clip` extra as well (transformers); the GitHub Container
+  Registry keeps only the 2 newest versions instead of 3 to save package storage.
+- Container image ~400 MB compressed instead of ~490 MB, despite the `clip` extra: no
+  Python bytecode in the image (compiled into `var/cache/pycache` at the first start,
+  `PYTHONPYCACHEPREFIX`) and no `uv` in the runtime image (base `python:3.14-slim-bookworm`).
 
 ## [0.7.5] – 2026-10-12
 
