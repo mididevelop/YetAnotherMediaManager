@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] – 2026-10-24
+
+Duplicate scans by file name.
+
 ### Added
 
 - Duplicates tab: "Vergleichen nach Dateiname" (or without extension) finds files of
@@ -391,7 +395,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.12.0...v0.13.0
