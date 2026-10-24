@@ -49,12 +49,17 @@ def image_dirs(set_dir: Path) -> list[Path]:
     return _with_hidden(set_dir / IMAGE_DIR)
 
 
+def meta_dirs(set_dir: Path) -> list[Path]:
+    """Return the metadata folder of a set and its hidden format folders (blocking)."""
+    return _with_hidden(set_dir / META_DIR)
+
+
 def set_dirs(set_dir: Path) -> list[Path]:
     """All image and metadata folders of a set (blocking)."""
-    return [*image_dirs(set_dir), *_with_hidden(set_dir / META_DIR)]
+    return [*image_dirs(set_dir), *meta_dirs(set_dir)]
 
 
-def _image_set(path: Path) -> Path | None:
+def image_set(path: Path) -> Path | None:
     """Return the set of a file in its image folder (``img`` or a hidden one below)."""
     folder = path.parent
     if IMAGE_DIR not in (folder.name, folder.parent.name):
@@ -90,7 +95,7 @@ class _Sets:
 
     def same_name(self, path: Path) -> list[Path] | None:
         """Files of ``path``'s set with its name, ``None`` outside of an image folder."""
-        set_dir = _image_set(path)
+        set_dir = image_set(path)
         if set_dir is None:
             return None
         if set_dir not in self._listings:
@@ -135,7 +140,7 @@ def superseded(paths: Iterable[Path]) -> list[Path]:
     best: dict[tuple[Path, str], int] = {}
     keyed: list[tuple[Path, tuple[Path, str], int]] = []
     for path in paths:
-        if (set_dir := _image_set(path)) is None:
+        if (set_dir := image_set(path)) is None:
             continue
         key, own = (set_dir, path.stem.casefold()), rank(path)
         keyed.append((path, key, own))

@@ -488,7 +488,8 @@ editor):
   Darktable images are remembered in `catalog_removed`).
 * **🗑 Löschen** moves each image file together with its sidecars into the trash folder:
   the XMP sidecars (`a.jpg.xmp`, `a.xmp`) and the prompt JSON (the linked prompt's file,
-  `a.json`, `a.info.json`). The confirmation names exactly the files that will move, by
+  `a.json`, `a.info.json` in any case, in an export set `mdata/…/a.json`, and further
+  unlinked sidecars whose key is `a`). The confirmation names exactly the files that will move, by
   type (e.g. "2 Bilder, 1 Prompt-Datei (JSON) und 1 XMP-Datei"; asked from
   `/api/catalog/images/delete/preview`). They keep their original path below
   `TrashDir/<date>/` (e.g. `var/trash/2026-10-06/home/…/a.jpg`), so they can be moved
@@ -544,7 +545,14 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
 * **Reading**: automatically when a folder is added to the catalog and after a Darktable
   import; "⟳ Prompts einlesen" in the *Prompts* tab or `uv run yamm-prompts-import
   [FOLDER ...] [-r]` reads every catalog folder (or the given ones). Unchanged files are
-  skipped (content hash), changed ones updated; other JSON files are ignored.
+  skipped (content hash), changed ones updated; other JSON files are ignored. Sloppy
+  JSON is read anyway (line breaks or tabs inside texts, a byte order mark, Windows-1252
+  bytes, NUL characters); the files stay unchanged.
+* **JSON-Dateien ohne Bild** (*Prompts* tab): the sidecars no catalog image is linked to,
+  with the reason. Those without any image of their name next to them (in an export set:
+  in the whole set) can be moved into the trash folder, all at once or one by one
+  (`POST /api/prompts/unlinked/trash`, `dry_run` only counts); sidecars whose image is
+  just not in the catalog, or whose folder cannot be read, stay.
 * **Prompts tab**: full-text search (`fox snow`, `"golden hour"`, `beach -night`, English
   stemming) over the prompts grouped by text (equal prompts with different seeds form
   one entry), favorites (★, stored per text), copy, "N Bilder zeigen" opens the catalog
@@ -646,7 +654,8 @@ as the catalog; "zurücksetzen" clears it. Rejected images are left out unless t
 filter includes them. Folders outside the catalog are added in the *Ordner* tab first.
 A click on a folder's name scans only that folder; its checkbox adds further folders, whose
 images are then compared with each other (e.g. a download folder against the archive);
-"Alle Ordner" clears the choice. The API takes them as `folders` in the filter (any of
+"Alle Ordner" clears the choice. Like in the catalog, ▼/▶ fold the folder and tag lists
+away (remembered per browser). The API takes them as `folders` in the filter (any of
 them, each with its sub-folders while `recursive`).
 
 * A scan encodes each image once with ResNet-50 (`layer3` + GeM pooling, 1024-d), stores

@@ -130,6 +130,22 @@ def test_invalid_json(tmp_path: Path) -> None:
     assert load_prompt_file(tmp_path / "y.json")[0].core == "ok"
 
 
+def test_invalid_characters_are_tolerated(tmp_path: Path) -> None:
+    # raw line breaks and tabs inside texts, as some generators write them
+    (tmp_path / "nl.json").write_text(
+        '{"meta": {"id": "a"}, "info": {"prompt": "line one\nline\ttwo"}}'
+    )
+    prompt, _ = load_prompt_file(tmp_path / "nl.json")
+    assert (prompt.core, prompt.key) == ("line one line two", "a")
+    # a byte order mark, NUL characters and bytes that are no UTF-8 (Windows-1252)
+    content = '{"prompt": "caf\xe9 \\u0000bar", "filename": "x.png"}'.encode("cp1252")
+    (tmp_path / "bom.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"prompt": "ok"}).encode())
+    (tmp_path / "w.json").write_bytes(content)
+    assert load_prompt_file(tmp_path / "bom.json")[0].core == "ok"
+    prompt, raw_data = load_prompt_file(tmp_path / "w.json")
+    assert prompt.core == "café bar" and raw_data["prompt"] == "café bar"
+
+
 def test_sidecar_key() -> None:
     assert sidecar_key(Path("/a/abc.info.json")) == "abc"
     assert sidecar_key(Path("/a/abc.JSON")) == "abc"

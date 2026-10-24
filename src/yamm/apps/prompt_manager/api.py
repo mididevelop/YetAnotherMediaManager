@@ -1,16 +1,19 @@
 """Prompt endpoints (``/api/prompts``), mounted by the app that owns the database session.
 
 Importing sidecars is long-running and therefore a job of the hosting app; this router
-only reads prompts and marks favorites.
+reads prompts, marks favorites and moves sidecars without image into the trash folder
+the app provides.
 """
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.prompt_manager.cleanup import trash_orphans
 from yamm.apps.prompt_manager.importer import explain_unlinked
 from yamm.apps.prompt_manager.models import Prompt
 from yamm.apps.prompt_manager.queries import (
@@ -24,6 +27,8 @@ from yamm.apps.prompt_manager.queries import (
 )
 from yamm.apps.prompt_manager.schemas import (
     FavoriteOut,
+    OrphanTrashIn,
+    OrphanTrashOut,
     PromptGroupOut,
     PromptOut,
     PromptPageOut,
@@ -64,8 +69,14 @@ def group_out(group: PromptGroup) -> PromptGroupOut:
     )
 
 
-def create_router(get_session: SessionFactory) -> APIRouter:
-    """Return the prompt router using the app's ``get_session`` dependency."""
+def create_router(
+    get_session: SessionFactory, get_trash_dir: Callable[..., Path] | None = None
+) -> APIRouter:
+    """Return the prompt router using the app's ``get_session`` dependency.
+
+    ``get_trash_dir`` is a dependency returning the trash folder (raising if files must
+    not be moved); without it sidecars cannot be deleted.
+    """
     router = APIRouter(prefix="/api/prompts", tags=["prompts"])
     # commit before the response is sent (see the thumbnail viewer's ``SessionDep``)
     session_dep = Annotated[AsyncSession, Depends(get_session, scope="function")]
@@ -119,6 +130,24 @@ def create_router(get_session: SessionFactory) -> APIRouter:
                 for p, (reason, image) in zip(prompts, reasons, strict=True)
             ],
         )
+
+    if get_trash_dir is not None:
+        trash_dep = Annotated[Path, Depends(get_trash_dir)]
+
+        @router.post("/unlinked/trash")
+        async def trash_unlinked(
+            body: OrphanTrashIn, session: session_dep, trash_dir: trash_dep
+        ) -> OrphanTrashOut:
+            """Move the sidecars without any image of their name into the trash folder."""
+            report = await trash_orphans(session, trash_dir, ids=body.ids, dry_run=body.dry_run)
+            return OrphanTrashOut(
+                orphans=report.orphans,
+                moved=len(report.moved),
+                vanished=report.vanished,
+                failed=report.failed,
+                kept=report.kept,
+                trash_dir=str(trash_dir),
+            )
 
     @router.get("/{prompt_id}")
     async def get_prompt(prompt_id: int, session: session_dep) -> PromptOut:

@@ -150,7 +150,7 @@ def create_app(
     app.include_router(manage_api.router)
     app.include_router(series_api.router)
     app.include_router(backup_api.router)
-    app.include_router(create_prompt_router(get_session))
+    app.include_router(create_prompt_router(get_session, manage_api.writable_trash_dir))
     app.include_router(create_duplicate_router(get_session, get_duplicates))
     app.include_router(create_search_router(get_session, get_search))
     app.include_router(create_caption_router(get_captioner))

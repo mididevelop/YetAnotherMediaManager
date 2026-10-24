@@ -167,6 +167,47 @@ async def test_shared_prompt_json_and_stem_sidecars_stay_with_the_other_image(
     assert set(result["moved"]) == {str(folder / "c.png"), str(folder / "c.info.json")}
 
 
+async def test_every_prompt_json_of_the_image_goes_along(
+    client: httpx2.AsyncClient,
+) -> None:
+    folder = client.root / "gen"  # type: ignore[attr-defined]
+    meta = {"date": 1766015762937, "w": 20, "h": 10}
+    # a second sidecar for a (not linked: a has x.info.json) and one in other case
+    (folder / "y.info.json").write_text(
+        json.dumps({"meta": meta | {"id": "a"}, "info": {"prompt": "a fox again"}})
+    )
+    Image.new("RGB", (20, 10), "blue").save(folder / "F.jpg")
+    (folder / "f.INFO.json").write_text("{not even json")
+    # an export set: the JSON lies in mdata/.json, unreadable for the prompt import
+    images = client.root / "set" / "img"  # type: ignore[attr-defined]
+    meta_dir = client.root / "set" / "mdata" / ".json"  # type: ignore[attr-defined]
+    images.mkdir(parents=True)
+    meta_dir.mkdir(parents=True)
+    for name in ("s.jpg", "t.jpg"):
+        Image.new("RGB", (20, 10), "red").save(images / name)
+    (meta_dir / "s.json").write_text("{broken")
+    (meta_dir / "t.json").write_text("{broken")
+    (images / ".png").mkdir()
+    Image.new("RGB", (20, 10), "red").save(images / ".png" / "t.png")  # t's variant stays
+    await _import(client)
+    job = (await client.post("/api/catalog/import/folder", json={"folder": str(images)})).json()
+    for _ in range(500):
+        if (await client.get(f"/api/catalog/jobs/{job['id']}")).json()["status"] == "done":
+            break
+        await asyncio.sleep(0.02)
+    ids = await _ids(client)
+
+    body = {"image_ids": [ids["a.jpg"], ids["F.jpg"], ids["s.jpg"], ids["t.jpg"]]}
+    result = (await client.post("/api/catalog/images/delete", json=body)).json()
+    assert set(result["moved"]) == {
+        str(folder / n) for n in ("a.jpg", "a.jpg.xmp", "x.info.json", "y.info.json")
+    } | {str(folder / "F.jpg"), str(folder / "f.INFO.json")} | {
+        str(images / "s.jpg"), str(meta_dir / "s.json"), str(images / "t.jpg")
+    }  # fmt: skip
+    assert result["prompts"] == 2
+    assert (meta_dir / "t.json").is_file()
+
+
 async def test_delete_an_image_whose_file_is_already_gone(client: httpx2.AsyncClient) -> None:
     folder = client.root / "gen"  # type: ignore[attr-defined]
     (folder / "b.jpg").unlink()

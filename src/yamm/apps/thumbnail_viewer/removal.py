@@ -2,9 +2,11 @@
 
 * **remove**: only the catalog rows go (tags, prompt links with them); files stay.
 * **delete**: the image file is moved into the trash together with its sidecars: the XMP
-  sidecars (``a.jpg.xmp``, ``a.xmp``) and the prompt JSON (the linked prompt's file plus
-  ``a.json`` / ``a.info.json``). A sidecar shared by name with another image that stays
-  (``a.png`` next to ``a.jpg``) is kept, so is a prompt still linked to such an image.
+  sidecars (``a.jpg.xmp``, ``a.xmp``) and the prompt JSON (the linked prompt's file,
+  ``a.json`` / ``a.info.json`` – names compared ignoring case –, in an export set also
+  ``mdata/…/a.json``, and unlinked prompts whose key is the image name). A sidecar
+  shared by name with another image that stays (``a.png`` next to ``a.jpg``) is kept,
+  so is a prompt still linked to such an image.
   Every catalog row of the file (all Darktable versions) goes, with its embedding and
   the prompt rows of the moved JSON files. An image showing its upscaled file keeps its
   original file (with its sidecars and prompt JSON) unless ``with_originals`` is set.
@@ -15,12 +17,13 @@ again, as Darktable does.
 """
 
 import asyncio
+import os
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,7 +32,14 @@ from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved
 from yamm.apps.thumbnail_viewer.series import prune_series
 from yamm.apps.upscaler.models import UpscaleResult
-from yamm.shared.export_sets import IMAGE_DIR, superseded
+from yamm.shared.export_sets import (
+    IMAGE_DIR,
+    META_DIR,
+    image_dirs,
+    image_set,
+    meta_dirs,
+    superseded,
+)
 from yamm.shared.files import is_image
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
@@ -101,23 +111,70 @@ async def remove_variants(session: AsyncSession) -> int:
     return await remove_images(session, ids) if ids else 0
 
 
-def sidecars_of(image: Path, staying: set[Path]) -> list[Path]:
+type _Listing = dict[str, Path]
+
+
+def _listing(folder: Path) -> _Listing:
+    """Files directly in ``folder`` by lower-case name (empty if unreadable; blocking)."""
+    try:
+        with os.scandir(folder) as entries:
+            return {e.name.casefold(): Path(e.path) for e in entries if e.is_file()}
+    except OSError:
+        return {}
+
+
+def _shares_name(image: Path, others: Iterable[Path]) -> bool:
+    key = image.stem.casefold()
+    return any(o.stem.casefold() == key for o in others if o != image)
+
+
+def sidecars_of(image: Path, staying: set[Path], listing: _Listing | None = None) -> list[Path]:
     """Existing XMP/JSON sidecars of ``image`` that no other (staying) image shares (blocking).
 
-    ``staying`` are the image files of the folder that are not deleted.
+    ``staying`` are the image files of the folder that are not deleted; ``listing`` is
+    the folder's listing (read if not given). Names are compared ignoring case.
     """
-    found = [image.with_name(f"{image.name}{suffix}") for suffix in (".xmp", ".json")]
-    shared_stem = any(other.stem == image.stem for other in staying if other != image)
-    if not shared_stem:
-        found += [image.with_name(f"{image.stem}{suffix}") for suffix in _STEM_SIDECARS]
-    return [f for f in dict.fromkeys(found) if f.is_file()]
+    files = _listing(image.parent) if listing is None else listing
+    names = [f"{image.name}{suffix}" for suffix in (".xmp", ".json")]
+    if not _shares_name(image, staying):
+        names += [f"{image.stem}{suffix}" for suffix in _STEM_SIDECARS]
+    found = [files[n.casefold()] for n in names if n.casefold() in files]
+    return list(dict.fromkeys(found))
 
 
-def _staying_images(folder: Path, deleted: set[Path]) -> set[Path]:
-    try:
-        return {p for p in folder.iterdir() if is_image(p) and p not in deleted}
-    except OSError:
-        return set()
+def _alone(
+    image: Path, staying: set[Path], deleted: set[Path], listing: Callable[[Path], _Listing]
+) -> bool:
+    """No other image of ``image``'s name stays in its folder or export set (blocking).
+
+    In a set, the format variants (``img/.png/a.png``) count as staying images too.
+    """
+    if _shares_name(image, staying):
+        return False
+    if (set_dir := image_set(image)) is None:
+        return True
+    for folder in image_dirs(set_dir):
+        others = (p for p in listing(folder).values() if is_image(p) and p not in deleted)
+        if _shares_name(image, others):
+            return False
+    return True
+
+
+def set_sidecars(image: Path, listing: Callable[[Path], _Listing] = _listing) -> list[Path]:
+    """Prompt JSON named after ``image`` in the metadata folders of its export set (blocking)."""
+    if (set_dir := image_set(image)) is None:
+        return []
+    names = {f"{image.stem}{suffix}".casefold() for suffix in (".json", ".info.json")}
+    return [
+        path
+        for folder in meta_dirs(set_dir)
+        for name, path in sorted(listing(folder).items())
+        if name in names
+    ]
+
+
+def _staying_images(listing: _Listing, deleted: set[Path]) -> set[Path]:
+    return {p for p in listing.values() if is_image(p) and p not in deleted}
 
 
 async def _prompt_files(session: AsyncSession, row_ids: set[int]) -> dict[str, set[Path]]:
@@ -142,6 +199,44 @@ async def _prompt_files(session: AsyncSession, row_ids: set[int]) -> dict[str, s
         if image_id in row_ids and images_of[prompt_id] <= row_ids:
             files[path].add(Path(source))
     return files
+
+
+async def _unlinked_prompts(
+    session: AsyncSession, images: Sequence[Path]
+) -> dict[tuple[str, str], list[Path]]:
+    """Unlinked prompts named after one of ``images``, by (folder, lower-case key).
+
+    A second sidecar of the same name, or one whose image was imported after the last
+    prompt import, has no link; it belongs to the image all the same.
+    """
+    if not images:
+        return {}
+    keys = {image.stem.casefold() for image in images}
+    folders = {str(image.parent) for image in images}
+    for image in images:
+        if (set_dir := image_set(image)) is not None:
+            folders |= {str(set_dir / IMAGE_DIR), str(set_dir / META_DIR)}
+    rows = await session.execute(
+        select(Prompt.folder, Prompt.key, Prompt.source_path).where(
+            func.lower(Prompt.key).in_(keys),
+            or_(
+                *(Prompt.folder == f for f in folders),
+                *(Prompt.folder.startswith(f"{f}/.", autoescape=True) for f in folders),
+            ),
+            ~exists().where(PromptImage.prompt_id == Prompt.id),
+        )
+    )
+    found: dict[tuple[str, str], list[Path]] = defaultdict(list)
+    for folder, key, source in rows:
+        found[folder, key.casefold()].append(Path(source))
+    return found
+
+
+def _scope_folders(image: Path) -> list[str]:
+    """Folders whose prompts may belong to ``image`` (its own, or its whole export set)."""
+    if (set_dir := image_set(image)) is None:
+        return [str(image.parent)]
+    return [str(f) for f in [*image_dirs(set_dir), *meta_dirs(set_dir)]]
 
 
 @dataclass(slots=True)
@@ -180,6 +275,7 @@ async def plan_deletion(
         await session.scalars(select(CatalogImage).where(CatalogImage.path.in_(plan.paths)))
     )
     prompt_files = await _prompt_files(session, {r.id for r in plan.rows})
+    unlinked = await _unlinked_prompts(session, [Path(p) for p in plan.paths])
     plan.originals = {r.path: Path(r.original_path) for r in plan.rows if r.original_path}
 
     deleted = {Path(p) for p in plan.paths}
@@ -189,13 +285,26 @@ async def plan_deletion(
     for path in plan.paths:  # originals join the group of their upscaled image
         by_folder[Path(path).parent].add(Path(path))
 
+    listings: dict[Path, _Listing] = {}
+
+    def cached(folder: Path) -> _Listing:
+        if folder not in listings:
+            listings[folder] = _listing(folder)
+        return listings[folder]
+
     def collect() -> None:
         for folder, images in sorted(by_folder.items()):
-            staying = _staying_images(folder, deleted)
+            listing = cached(folder)
+            staying = _staying_images(listing, deleted)
             for image in sorted(images):
                 group = [image] if image.is_file() else []  # a missing file: sidecars only
-                group += sidecars_of(image, staying)
-                prompts = [f for f in sorted(prompt_files.get(str(image), ())) if f.is_file()]
+                group += sidecars_of(image, staying, listing)
+                own = set(prompt_files.get(str(image), ()))
+                if _alone(image, staying, deleted, cached):
+                    own |= set(set_sidecars(image, cached))
+                    for scope in _scope_folders(image):
+                        own |= set(unlinked.get((scope, image.stem.casefold()), ()))
+                prompts = [f for f in sorted(own) if f.is_file()]
                 original = plan.originals.get(str(image))
                 if original is not None and original.is_file():
                     plan.existing_originals += 1

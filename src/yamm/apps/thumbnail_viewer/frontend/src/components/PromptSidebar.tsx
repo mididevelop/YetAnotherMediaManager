@@ -126,7 +126,7 @@ export function PromptSidebar({ onImported }: Props) {
             )}
           </ul>
         )}
-        {showUnlinked && <UnlinkedPrompts onClose={() => setShowUnlinked(false)} />}
+        {showUnlinked && <UnlinkedPrompts onClose={() => setShowUnlinked(false)} onChanged={loadStats} />}
         {job.error && <p className="text-xs text-red-300">{job.error}</p>}
         <p className="text-xs text-neutral-500">
           Beim Aufnehmen eines Ordners in den Katalog werden seine Prompts automatisch mitgelesen.

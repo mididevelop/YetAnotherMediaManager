@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { CatalogFolder, DuplicateScope, Filters, Tag } from "../types";
+import { FoldHeading, useFolded } from "./Fold";
 import { TagMatch } from "./TagMatch";
 
 interface Props {
@@ -17,7 +18,7 @@ const shortFolder = (path: string) => {
 /**
  * Folders and tags of the duplicate scan (the filter bar sets the rest). Several folders
  * can be ticked: their images are compared with each other; a click on a name chooses
- * only that folder.
+ * only that folder. Both sections fold away like in the catalog sidebar.
  */
 export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
   const filters = scope.filters;
@@ -37,6 +38,13 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
     (f) => !folderNeedle || chosen.has(f.folder) || f.folder.toLocaleLowerCase("de").includes(folderNeedle),
   );
   const chosenImages = folders.filter((f) => chosen.has(f.folder)).reduce((n, f) => n + f.images, 0);
+  const [foldersFolded, toggleFolders] = useFolded("duplicateFolders");
+  const [tagsFolded, toggleTags] = useFolded("duplicateTags");
+  // a folded section gives its room to the other one
+  const folderListSize = tagsFolded ? "min-h-0 flex-1" : "max-h-[40%] min-h-16";
+  const chosenHint = (text: string) => (
+    <span className="ml-1 font-normal tracking-normal normal-case text-sky-300">· {text}</span>
+  );
 
   function setFolders(next: string[]) {
     onChange({ ...scope, folders: next });
@@ -78,7 +86,10 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
   return (
     <nav className="flex min-h-0 flex-1 flex-col" aria-label="Scan-Auswahl">
       <div className="flex items-center gap-2 px-3 pt-3 pb-1">
-        <h2 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">Ordner</h2>
+        <FoldHeading folded={foldersFolded} onToggle={toggleFolders}>
+          Ordner
+          {foldersFolded && scope.folders.length === 1 && chosenHint(shortFolder(scope.folders[0]))}
+        </FoldHeading>
         {scope.folders.length > 1 && (
           <span className="text-xs text-sky-300" title={`${chosenImages} Bilder in den gewählten Ordnern`}>
             {scope.folders.length} gewählt
@@ -94,7 +105,7 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
           Unterordner
         </label>
       </div>
-      {folders.length > 8 && (
+      {!foldersFolded && folders.length > 8 && (
         <div className="px-3 pb-1">
           <input
             value={folderQuery}
@@ -105,7 +116,7 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
           />
         </div>
       )}
-      <ul className="max-h-[40%] min-h-16 overflow-y-auto px-2" aria-label="Ordner des Scans">
+      <ul className={`${folderListSize} overflow-y-auto px-2`} aria-label="Ordner des Scans" hidden={foldersFolded}>
         <li>
           <button
             type="button"
@@ -121,10 +132,13 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
       </ul>
 
       <div className="flex items-center gap-2 border-t border-neutral-800 px-3 pt-3 pb-1">
-        <h2 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">Tags</h2>
-        <TagMatch filters={filters} onChange={patch} />
+        <FoldHeading folded={tagsFolded} onToggle={toggleTags}>
+          Tags
+          {tagsFolded && filters.tags.length > 0 && chosenHint(`${filters.tags.length} gewählt`)}
+        </FoldHeading>
+        {!tagsFolded && <TagMatch filters={filters} onChange={patch} />}
       </div>
-      <div className="px-3 pb-2">
+      <div className="px-3 pb-2" hidden={tagsFolded}>
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -132,7 +146,7 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
           className="w-full rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm outline-none focus:border-sky-500"
         />
       </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" hidden={tagsFolded}>
         {visibleTags.map((tag) => (
           <li key={tag.path}>
             <label

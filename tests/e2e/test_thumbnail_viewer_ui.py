@@ -523,6 +523,12 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
         dialog = app.get_by_role("dialog", name="Prompts ohne Bild")
         expect(dialog).to_contain_text("lost.json")
         expect(dialog).to_contain_text("Kein Bild „lost.*“ im Ordner")
+        # a sidecar without image goes into the trash
+        dialog.get_by_role("button", name="🗑 1 JSON-Datei ohne Bilddatei löschen").click()
+        assert "eine JSON-Datei ohne Bilddatei" in answer(app)
+        expect(dialog.get_by_role("status")).to_contain_text("1 JSON-Datei in den Papierkorb")
+        expect(dialog).not_to_contain_text("lost.json")
+        assert not sidecars[2].exists()
         app.keyboard.press("Escape")
         expect(dialog).to_be_hidden()
 
@@ -568,7 +574,7 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
         expect(app.get_by_text("1 Prompts")).to_be_visible()
     finally:
         for sidecar in sidecars:
-            sidecar.unlink()
+            sidecar.unlink(missing_ok=True)
 
 
 async def _set_embeddings(db: DatabaseSettings, vectors: dict[Path, list[float] | None]) -> None:

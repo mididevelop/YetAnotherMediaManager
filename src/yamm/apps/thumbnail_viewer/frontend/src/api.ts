@@ -17,6 +17,7 @@ import type {
   PromptPage,
   PromptQuery,
   PromptStats,
+  OrphanTrashResult,
   UnlinkedPage,
   SearchStats,
   TagSuggestions,
@@ -343,6 +344,12 @@ export const promptApi = {
   stats: () => request<PromptStats>("/api/prompts/stats"),
   unlinked: (offset: number, limit: number) =>
     request<UnlinkedPage>(`/api/prompts/unlinked?offset=${offset}&limit=${limit}`),
+  /** Move the sidecars without any image into the trash (`dryRun`: only count them). */
+  trashOrphans: (ids: number[] | null, dryRun = false) =>
+    request<OrphanTrashResult>("/api/prompts/unlinked/trash", {
+      method: "POST",
+      body: JSON.stringify({ ids, dry_run: dryRun }),
+    }),
   favorite: (hash: string, favorite: boolean) =>
     request<{ effective_hash: string; favorite: boolean }>(`/api/prompts/favorites/${hash}`, {
       method: favorite ? "PUT" : "DELETE",

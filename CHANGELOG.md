@@ -6,6 +6,20 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Prompts tab: sidecars without any image ("JSON-Dateien ohne Bild") can be moved into
+  the trash folder, all at once or one by one.
+- Duplicates tab: the folder and tag lists fold away (▼/▶) like in the catalog.
+
+### Fixed
+
+- Deleting images (also from the duplicate scan) takes every prompt JSON of the image
+  along: names in other case, unlinked second sidecars of the same name and, in export
+  sets, `mdata/…/NAME.json` that the prompt import could not read.
+- Prompt sidecars with raw line breaks or tabs inside texts, a byte order mark,
+  Windows-1252 bytes or NUL characters are read instead of reported as invalid JSON.
+
 ## [0.14.0] – 2026-10-24
 
 Duplicate scans over several chosen folders.

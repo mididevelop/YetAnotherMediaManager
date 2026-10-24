@@ -14,6 +14,10 @@ Three layouts are understood (all are JSON files next to the generated image):
 
 ``meta.id`` (or ``filename``) is the name of the image without extension; it links a
 prompt to its image in the same folder.
+
+Generators do not always write valid JSON: raw line breaks or tabs inside texts, a
+byte order mark, bytes that are no UTF-8 (read as Windows-1252) and NUL characters
+(which PostgreSQL does not store) are tolerated when reading; the files stay as they are.
 """
 
 import hashlib
@@ -251,10 +255,39 @@ def is_prompt_sidecar(path: Path) -> bool:
     return path.suffix.lower() == ".json" and not path.name.startswith(".")
 
 
+def _decode(content: bytes) -> str:
+    """UTF-8 text of a file (without byte order mark), Windows-1252 if it is no UTF-8."""
+    try:
+        return content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return content.decode("cp1252", errors="replace")
+
+
+def _clean(value: Any) -> Any:
+    """``value`` without NUL characters and lone surrogates in its strings (and keys)."""
+    if isinstance(value, str):
+        value = value.replace("\0", "")
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            value = value.encode("utf-8", errors="replace").decode("utf-8")
+        return value
+    if isinstance(value, dict):
+        return {_clean(k): _clean(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clean(v) for v in value]
+    return value
+
+
+def read_json(content: bytes) -> Any:
+    """Parse JSON leniently: control characters inside strings and a BOM are accepted."""
+    return _clean(json.loads(_decode(content), strict=False))
+
+
 def load_prompt_file(path: Path) -> tuple[PromptData, dict[str, Any]]:
     """Read and parse one sidecar; return the prompt and the raw JSON (blocking)."""
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raw = read_json(path.read_bytes())
+    except json.JSONDecodeError as exc:
         raise PromptParseError(f"invalid JSON: {exc}") from exc
     return parse_prompt_dict(raw), raw

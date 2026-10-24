@@ -595,6 +595,18 @@ export interface UnlinkedPage {
   items: UnlinkedPrompt[];
 }
 
+/** Sidecars without image found (dry run) or moved into the trash. */
+export interface OrphanTrashResult {
+  orphans: number;
+  moved: number;
+  /** already gone from disk (their prompts were dropped) */
+  vanished: number;
+  failed: Record<string, string>;
+  /** unlinked prompts kept: image not in the catalog or folder not readable */
+  kept: number;
+  trash_dir: string;
+}
+
 export type PromptOrder = "newest" | "images";
 
 export interface PromptQuery {

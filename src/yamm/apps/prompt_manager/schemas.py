@@ -93,3 +93,25 @@ class UnlinkedPageOut(BaseModel):
     total: int
     offset: int
     items: list[UnlinkedPromptOut]
+
+
+class OrphanTrashIn(BaseModel):
+    """Which sidecars without image to move into the trash."""
+
+    #: these unlinked prompts only (default: all)
+    ids: list[int] | None = Field(default=None, max_length=100_000)
+    #: only count, move nothing
+    dry_run: bool = False
+
+
+class OrphanTrashOut(BaseModel):
+    """Sidecars without image found or moved into the trash."""
+
+    orphans: int
+    moved: int
+    #: already gone from disk (their prompts were dropped)
+    vanished: int
+    failed: dict[str, str]
+    #: unlinked prompts kept: image not in the catalog or folder not readable
+    kept: int
+    trash_dir: str

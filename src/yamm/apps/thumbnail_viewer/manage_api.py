@@ -384,6 +384,12 @@ def check_files_writable(state: AppState) -> None:
         )
 
 
+def writable_trash_dir(state: StateDep) -> Path:
+    """Return the trash folder; refused in a catalog with file protection."""
+    check_files_writable(state)
+    return state.settings.trash_dir
+
+
 @router.post("/images/delete/preview")
 async def delete_preview(
     body: DeleteRequest, state: StateDep, session: SessionDep

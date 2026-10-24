@@ -188,6 +188,19 @@ def test_scan_compares_several_chosen_folders(app: Page, media_root: Path) -> No
     selection.get_by_role("button", name="Alle Ordner").click()
     expect(chosen).to_have_text("Alle Bilder")
 
+    # both lists fold away like in the catalog (remembered)
+    folders = selection.get_by_role("list", name="Ordner des Scans")
+    selection.get_by_role("button", name="Ordner", exact=True).click()
+    expect(folders).to_be_hidden()
+    selection.get_by_role("button", name="Tags", exact=True).click()
+    expect(selection.get_by_placeholder("Tags filtern …")).to_be_hidden()
+    app.reload()
+    expect(folders).to_be_hidden()
+    selection.get_by_role("button", name="Ordner", exact=True).click()
+    selection.get_by_role("button", name="Tags", exact=True).click()
+    expect(folders).to_be_visible()
+    expect(selection.get_by_placeholder("Tags filtern …")).to_be_visible()
+
 
 @pytest.mark.parametrize("cnn_factory", [SlowCNN])
 def test_scan_shows_progress_and_can_be_cancelled(app: Page) -> None:

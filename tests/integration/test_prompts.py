@@ -73,6 +73,7 @@ async def client(
             database=test_database,
             roots=(root,),
             cache_dir=tmp_path / "cache",
+            trash_dir=tmp_path / "trash",
             upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
         )
     )
@@ -159,6 +160,42 @@ async def test_unlinked_prompts_and_unreadable_files(client: httpx2.AsyncClient)
         ("e.json", "not_in_catalog", "e.jpg"),
         ("gone.json", "no_image", None),
     ]
+
+
+async def test_sidecars_without_image_go_into_the_trash(
+    client: httpx2.AsyncClient, tmp_path: Path
+) -> None:
+    await _import(client)
+    gen: Path = client.root / "gen"  # type: ignore[attr-defined]
+    Image.new("RGB", (20, 10), "red").save(gen / "e.jpg")
+    (gen / "e.json").write_text(json.dumps({"filename": "e.jpg", "prompt": "an owl"}))
+    for name in ("gone", "lost"):
+        (gen / f"{name}.json").write_text(json.dumps({"filename": f"{name}.png", "prompt": name}))
+    job = (await client.post("/api/catalog/import/prompts", json={})).json()
+    await _wait(client, job)
+    unlinked = (await client.get("/api/prompts/unlinked")).json()["items"]
+    ids = {Path(i["source_path"]).name: i["id"] for i in unlinked}
+
+    # a dry run only counts; the sidecar whose image is merely not in the catalog stays
+    dry = await client.post("/api/prompts/unlinked/trash", json={"dry_run": True})
+    assert dry.json() | {"trash_dir": ""} == {
+        "orphans": 2, "moved": 0, "vanished": 0, "failed": {}, "kept": 1, "trash_dir": ""
+    }  # fmt: skip
+    assert (gen / "gone.json").is_file()
+
+    # only the chosen ones; one that is not without image is ignored
+    body = {"ids": [ids["gone.json"], ids["e.json"]]}
+    one = (await client.post("/api/prompts/unlinked/trash", json=body)).json()
+    assert (one["orphans"], one["moved"], one["kept"]) == (1, 1, 1)
+    assert not (gen / "gone.json").exists() and (gen / "e.json").is_file()
+    assert one["trash_dir"] == str(tmp_path / "trash")
+
+    # all of them; a file already deleted on disk only loses its prompt
+    (gen / "lost.json").unlink()
+    rest = (await client.post("/api/prompts/unlinked/trash", json={})).json()
+    assert (rest["orphans"], rest["moved"], rest["vanished"]) == (1, 0, 1)
+    left = (await client.get("/api/prompts/unlinked")).json()["items"]
+    assert [Path(i["source_path"]).name for i in left] == ["e.json"]
 
 
 async def test_search_and_catalog_filters(client: httpx2.AsyncClient) -> None:
