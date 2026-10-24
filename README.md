@@ -65,10 +65,17 @@ While the version starts with `0.` a MINOR release may also be incompatible; `1.
 follows once YAMM has replaced Darktable in daily use. Every Alembic migration is at
 least a MINOR release.
 
+Releases are made with `scripts/release.py` from a clean, pushed `main` whose CI run
+is green. It moves "Unreleased" in `CHANGELOG.md` under the new version (heading with
+date, optional summary line, compare links), commits "Release X.Y.Z", creates the
+annotated tag `vX.Y.Z` and, after asking, pushes both at once; the tag starts the image
+workflow (`:X.Y.Z`, `:X.Y`, `:latest` on GHCR).
+
 ```bash
-# release: move "Unreleased" in CHANGELOG.md under the new version, commit, then
-git tag -a v0.2.0 -m "YAMM 0.2.0"
-git push --follow-tags
+uv run scripts/release.py minor -s "One line on what the release brings" --dry-run
+uv run scripts/release.py minor -s "One line on what the release brings"
+# major | minor | patch (from the latest tag) or X.Y.Z; --yes pushes without asking,
+# --skip-ci skips the CI check (needs gh), --trailer adds a line to commit and tag
 ```
 
 The image workflow (`.github/workflows/image.yml`) builds a release tag only when

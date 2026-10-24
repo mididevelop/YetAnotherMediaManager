@@ -10,6 +10,8 @@ All notable changes to YAMM. The format follows
 
 - The server and `yamm-initdb` log the YAMM version at start.
 - The image workflow refuses a release tag without its `CHANGELOG.md` section.
+- `scripts/release.py` makes a release: checks (clean pushed `main`, green CI), moves
+  "Unreleased" in `CHANGELOG.md` under the version, commits, tags and pushes.
 
 ### Changed
 
