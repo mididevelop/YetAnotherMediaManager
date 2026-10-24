@@ -59,11 +59,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-# docker-compose.yml points YAMM_CONFIG/TORCH_HOME/PYTHONPYCACHEPREFIX at the project
+# docker-compose.yml points YAMM_CONFIG/TORCH_HOME/HF_HOME/PYTHONPYCACHEPREFIX at the project
 # mounted at its host path
 ENV PATH=/opt/venv/bin:$PATH \
     YAMM_CONFIG=/app/config \
     TORCH_HOME=/app/var/cache/torch \
+    HF_HOME=/app/var/cache/huggingface \
     PYTHONPYCACHEPREFIX=/app/var/cache/pycache
 COPY --from=python /opt/venv /opt/venv
 COPY --from=python /app /app

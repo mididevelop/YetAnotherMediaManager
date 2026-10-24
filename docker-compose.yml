@@ -65,6 +65,9 @@ services:
       # the folder: YAMM reads config/yamm.json, else config/yamm.conf
       YAMM_CONFIG: ${YAMM_PROJECT_DIR:-${PWD}}/config
       TORCH_HOME: ${YAMM_PROJECT_DIR:-${PWD}}/var/cache/torch
+      # Hugging Face (semantic search): the download's xet cache goes to $HF_HOME/xet, not
+      # only the model to <Search> ModelDir; the host's home is not mounted
+      HF_HOME: ${YAMM_PROJECT_DIR:-${PWD}}/var/cache/huggingface
       # bytecode of the read-only venv, compiled at the first start
       PYTHONPYCACHEPREFIX: ${YAMM_PROJECT_DIR:-${PWD}}/var/cache/pycache
       YAMM__Database__Url: postgresql+asyncpg://${POSTGRES_USER:-yamm}:${POSTGRES_PASSWORD:-yamm}@postgres:5432/${POSTGRES_DB:-yamm}
