@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The server warns at start about every `<Media> Root` that does not exist (e.g. a
+  folder not mounted into the container).
+
 ## [0.17.0] – 2026-10-25
 
 Watched folders, a faster catalog with many images.

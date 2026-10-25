@@ -7,6 +7,8 @@ was; it is refused while jobs are queued or running.
 """
 
 import asyncio
+from collections.abc import Iterable
+from pathlib import Path
 
 from sqlalchemy import make_url
 from sqlalchemy.exc import DBAPIError
@@ -53,9 +55,7 @@ async def warn_unreachable(state: AppState) -> None:
     except Exception:
         log.exception("could not check the catalog folders")
         return
-    hint = (
-        "mount it in docker-compose.override.yml" if in_container() else "is the drive connected?"
-    )
+    hint = _mount_hint()
     for folder in found:
         log.warning(
             "catalog %r: %s is not reachable (%d images below it); %s",
@@ -66,8 +66,27 @@ async def warn_unreachable(state: AppState) -> None:
         )
 
 
+def _mount_hint() -> str:
+    """Say what to do about a folder that is not there."""
+    if in_container():
+        return "mount it in docker-compose.override.yml"
+    return "is the drive connected?"
+
+
+def missing_roots(roots: Iterable[Path]) -> list[Path]:
+    """Return the media roots that are no folder (blocking)."""
+    return [root for root in roots if not root.is_dir()]
+
+
+async def warn_missing_roots(state: AppState) -> None:
+    """Log ``<Media> Root`` entries that do not exist (e.g. not mounted into the container)."""
+    for root in await asyncio.to_thread(missing_roots, state.settings.roots):
+        log.warning("media root %s does not exist: %s", root, _mount_hint())
+
+
 async def open_initial(state: AppState) -> None:
     """Open the catalog of the settings at server start (default catalog if it is gone)."""
+    await warn_missing_roots(state)
     context = state.context
     if state.catalogs is not None:
         catalogs = state.catalogs.settings

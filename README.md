@@ -262,6 +262,9 @@ docker compose logs -f yamm
 * **Media folders must be mounted at the same paths** as on the host, since the catalog
   stores absolute paths: every `<Media> Root`, every folder imported into the catalog and
   a backup folder outside `./var`, in `docker-compose.override.yml` (not committed).
+  Conversely, a mounted folder appears in the *Ordner* tab only once it is listed under
+  `<Media> Root` too. At start the server logs every `Root` that does not exist ("media
+  root … does not exist: mount it in docker-compose.override.yml").
 * The container runs as your user (`YAMM_UID`/`YAMM_GID`, default 1000) with your `HOME`,
   so written files belong to you and `~` in the config means the same folder.
 * **Upscaling runs on the upscale agent** (see *Upscaler*): the container cannot start the
