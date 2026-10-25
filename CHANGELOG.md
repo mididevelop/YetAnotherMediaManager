@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] – 2026-10-25
+
+File manager in the folder view: create, rename and move folders and images.
+
 ### Added
 
 - File manager in the folder view: create folders, rename or move the folder shown and
@@ -454,7 +458,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.16.0...v0.17.0
