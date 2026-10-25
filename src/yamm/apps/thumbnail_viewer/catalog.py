@@ -16,6 +16,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from sqlalchemy import ColumnElement, Select, distinct, func, or_, select, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
@@ -129,10 +130,10 @@ class ImageTags:
 
 @dataclass(frozen=True, slots=True)
 class SearchResult:
-    """One page of matching images plus the total count."""
+    """One page of matching images plus the total count (``None``: not counted)."""
 
     images: list[CatalogImage]
-    total: int
+    total: int | None
     tags: dict[int, ImageTags] = field(default_factory=dict)
 
 
@@ -159,19 +160,17 @@ def _in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
 
 def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
     """Add all non-tag criteria plus the tag sub-query to ``stmt``."""
-    if tag_ids:
+    # AND: one semi-join per tag (a GROUP BY ... HAVING count would hide the number of
+    # matches from the planner); OR: one for all of them
+    groups = [[t] for t in tag_ids] if f.match_all else [tag_ids] if tag_ids else []
+    for ids in groups:
         matched = (
             select(CatalogImageTag.image_id)
             .join(CatalogTagClosure, CatalogTagClosure.descendant_id == CatalogImageTag.tag_id)
-            .where(CatalogTagClosure.ancestor_id.in_(tag_ids))
-            .group_by(CatalogImageTag.image_id)
+            .where(CatalogTagClosure.ancestor_id.in_(ids))
         )
         if not f.include_children:
             matched = matched.where(CatalogTagClosure.depth == 0)
-        if f.match_all:
-            matched = matched.having(
-                func.count(distinct(CatalogTagClosure.ancestor_id)) == len(tag_ids)
-            )
         stmt = stmt.where(CatalogImage.id.in_(matched))
     if f.rating_op is RatingOp.EQ:
         stmt = stmt.where(CatalogImage.rating == f.min_rating)
@@ -227,28 +226,39 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
     return _apply_prompt_filters(stmt, f)
 
 
-def _stacked(f: ImageFilter, tag_ids: list[int]) -> Select:
-    """Select the ids matching ``f`` with one image per series (cover first)."""
+def _series_covers(f: ImageFilter, tag_ids: list[int]) -> Select:
+    """Select the id of the first image matching ``f`` per series (cover first).
+
+    Only images of a series are sorted: images without one need no representative.
+    """
     is_cover = func.coalesce(CatalogImage.id == CatalogSeries.cover_id, False)
-    rank = func.row_number().over(
-        partition_by=CatalogImage.series_id,
-        order_by=(is_cover.desc(), CatalogImage.series_pos, CatalogImage.id),
-    )
-    ranked = _apply_filters(
-        select(CatalogImage.id, CatalogImage.series_id, rank.label("rank")).outerjoin(
-            CatalogSeries, CatalogSeries.id == CatalogImage.series_id
+    return _apply_filters(
+        select(CatalogImage.id)
+        .outerjoin(CatalogSeries, CatalogSeries.id == CatalogImage.series_id)
+        .where(CatalogImage.series_id.is_not(None))
+        .ext(distinct_on(CatalogImage.series_id))
+        .order_by(
+            CatalogImage.series_id, is_cover.desc(), CatalogImage.series_pos, CatalogImage.id
         ),
         f,
         tag_ids,
-    ).subquery()
-    return select(ranked.c.id).where(or_(ranked.c.series_id.is_(None), ranked.c.rank == 1))
+    )
 
 
 def _restrict(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
-    """Restrict ``stmt`` (over ``catalog_images``) to the images ``f`` shows."""
+    """Restrict ``stmt`` (over ``catalog_images``) to the images ``f`` shows.
+
+    Stacked, a series shows only its first matching image (:func:`_series_covers`). The
+    covers are joined rather than tested with ``IN``: inside an ``OR`` the planner then
+    scans every image instead of the few a tag selects.
+    """
+    stmt = _apply_filters(stmt, f, tag_ids)
     if f.stack_series and f.series_id is None:
-        return stmt.where(CatalogImage.id.in_(_stacked(f, tag_ids)))
-    return _apply_filters(stmt, f, tag_ids)
+        covers = _series_covers(f, tag_ids).subquery("covers")
+        stmt = stmt.outerjoin(covers, covers.c.id == CatalogImage.id).where(
+            or_(CatalogImage.series_id.is_(None), covers.c.id.is_not(None))
+        )
+    return stmt
 
 
 def _apply_prompt_filters(stmt: Select, f: ImageFilter) -> Select:
@@ -284,8 +294,12 @@ async def search_images(
     limit: int = 200,
     offset: int = 0,
     with_tags: bool = True,
+    with_total: bool = True,
 ) -> SearchResult:
-    """Return one page of images matching ``f`` and the total number of matches."""
+    """Return one page of images matching ``f`` and the total number of matches.
+
+    Without ``with_total`` the matches are not counted (e.g. for the next page).
+    """
     tag_ids: list[int] = []
     if f.tags:
         resolved = await _tag_ids(session, f.tags)
@@ -293,8 +307,10 @@ async def search_images(
             return SearchResult(images=[], total=0)
         tag_ids = resolved
 
-    base = _restrict(select(CatalogImage.id), f, tag_ids)
-    total = await session.scalar(select(func.count()).select_from(base.subquery())) or 0
+    total = None
+    if with_total:
+        base = _restrict(select(CatalogImage.id), f, tag_ids)
+        total = await session.scalar(select(func.count()).select_from(base.subquery())) or 0
     page = _restrict(select(CatalogImage), f, tag_ids)
     ordering = _SERIES_ORDER if f.series_id is not None else _ORDER[order]
     images = list(

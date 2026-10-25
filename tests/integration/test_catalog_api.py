@@ -69,6 +69,28 @@ async def test_search_tags_folders_stats(client: httpx2.AsyncClient) -> None:
     assert (await client.get("/api/catalog/stats")).json()["images"] == 3
 
 
+async def test_next_pages_are_not_counted(client: httpx2.AsyncClient) -> None:
+    first = (await client.get("/api/catalog/images", params={"limit": 2})).json()
+    rest = (
+        await client.get("/api/catalog/images", params={"limit": 2, "offset": 2, "count": False})
+    ).json()
+    assert (first["total"], len(first["images"])) == (3, 2)
+    assert (rest["total"], len(rest["images"])) == (None, 1)
+
+
+async def test_tags_and_or(client: httpx2.AsyncClient) -> None:
+    async def names(**params: object) -> list[str]:
+        page = (await client.get("/api/catalog/images", params=params)).json()
+        return sorted(i["filename"] for i in page["images"])
+
+    both = await names(tags=["beach", "colors"], match="all")
+    either = await names(tags=["beach", "colors"], match="any")
+    assert both == ["img1.jpg"]
+    assert set(both) <= set(either)
+    # without sub-tags, "colors" itself is on no image
+    assert await names(tags=["colors"], children=False) == []
+
+
 async def test_ids_of_all_filtered_images(client: httpx2.AsyncClient) -> None:
     page = (await client.get("/api/catalog/images", params={"limit": 500})).json()
     everything = (await client.get("/api/catalog/images/ids")).json()["ids"]

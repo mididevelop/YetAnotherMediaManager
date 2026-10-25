@@ -1,10 +1,11 @@
 import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { captionApi, catalogApi, catalogFileUrl, seriesApi } from "../api";
 import { confirmDelete, describeFiles } from "../deletion";
 import { gridColumns } from "../grid";
 import { useGridKeys } from "../hooks/useGridKeys";
 import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
+import { useStableActions } from "../hooks/useStableActions";
 import { editForKey, isTyping } from "../keys";
 import type {
   CaptionJob,
@@ -36,6 +37,50 @@ import { CaptionDialog } from "./CaptionDialog";
 import { CaptionBanner } from "./CaptionBanner";
 
 const PAGE_SIZE = 120;
+
+/** What a tile of the grid can do (one stable object for all tiles). */
+interface TileActions {
+  hover: (index: number) => void;
+  select: (index: number, event: MouseEvent) => void;
+  open: (index: number) => void;
+  tag: (path: string) => void;
+  rate: (image: CatalogImage, rating: number) => void;
+  reject: (image: CatalogImage) => void;
+  removeTag: (image: CatalogImage, path: string) => void;
+  openSeries: (image: CatalogImage) => void;
+}
+
+interface GridTileProps {
+  image: CatalogImage;
+  index: number;
+  size: number;
+  selected: boolean;
+  current: boolean;
+  seriesView: boolean;
+  stacked: boolean;
+  actions: TileActions;
+}
+
+/**
+ * A tile of the grid that re-renders only when its own props change: hovering or
+ * selecting one tile must not render the thousands of others loaded.
+ */
+const GridTile = memo(function GridTile({ image, index, actions, ...props }: GridTileProps) {
+  return (
+    <CatalogTile
+      image={image}
+      {...props}
+      onHover={() => actions.hover(index)}
+      onSelect={(e) => actions.select(index, e)}
+      onOpen={() => actions.open(index)}
+      onTag={actions.tag}
+      onRate={(rating) => actions.rate(image, rating)}
+      onReject={() => actions.reject(image)}
+      onRemoveTag={(path) => actions.removeTag(image, path)}
+      onOpenSeries={() => actions.openSeries(image)}
+    />
+  );
+});
 
 interface Props {
   filters: Filters;
@@ -152,7 +197,7 @@ export function CatalogView({
       if (!filters.series) setSeries(null);
       setSimilar(null);
       setContent(null);
-      setTotal(page.total);
+      if (page.total !== null) setTotal(page.total);
       setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
     } catch (e) {
       if (id === requestId.current) setError((e as Error).message);
@@ -526,6 +571,19 @@ export function CatalogView({
   }
 
   const tagIds = useMemo(() => new Map(tags.map((t) => [t.path, t.id])), [tags]);
+  const tileActions: TileActions = useStableActions({
+    hover: (index: number) => setCursor(index),
+    select,
+    open: (index: number) => setLightbox(index),
+    tag: onTag,
+    rate: (image: CatalogImage, rating: number) => void editImages([image.id], { rating }),
+    reject: (image: CatalogImage) => void editImages([image.id], { rejected: !image.rejected }),
+    removeTag: (image: CatalogImage, path: string) => {
+      const tagId = tagIds.get(path);
+      if (tagId !== undefined) void tagging([image.id], [], [tagId]);
+    },
+    openSeries: (image: CatalogImage) => image.series && onOpenSeries({ id: image.series.id, name: image.series.name }),
+  });
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
   const selectedIds = useMemo(() => [...selected], [selected]);
   const allFiltered = filterSelection !== null && selected.size === filterSelection;
@@ -642,25 +700,17 @@ export function CatalogView({
       )}
       <ul ref={gridRef} className="grid gap-3" style={{ gridTemplateColumns: gridColumns(tileSize) }}>
         {images.map((image, i) => (
-          <li key={image.id}>
-            <CatalogTile
+          // tiles off screen skip layout and painting (thousands of them after scrolling)
+          <li key={image.id} className="[content-visibility:auto]" style={{ containIntrinsicSize: `auto ${tileSize + 110}px` }}>
+            <GridTile
               image={image}
+              index={i}
               size={tileSize}
               selected={selected.has(image.id)}
               current={cursor === i}
-              onHover={() => setCursor(i)}
-              onSelect={(e) => select(i, e)}
-              onOpen={() => setLightbox(i)}
-              onTag={onTag}
-              onRate={(rating) => void editImages([image.id], { rating })}
-              onReject={() => void editImages([image.id], { rejected: !image.rejected })}
-              onRemoveTag={(path) => {
-                const tagId = tagIds.get(path);
-                if (tagId !== undefined) void tagging([image.id], [], [tagId]);
-              }}
               seriesView={filters.series !== null}
               stacked={filters.stackSeries && !filters.similarTo}
-              onOpenSeries={() => image.series && onOpenSeries({ id: image.series.id, name: image.series.name })}
+              actions={tileActions}
             />
           </li>
         ))}

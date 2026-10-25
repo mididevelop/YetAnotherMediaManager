@@ -208,12 +208,16 @@ async def images(
     order: SortOrder = SortOrder.TAKEN_DESC,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
+    count: bool = True,
 ) -> ImagePageOut:
     """Search the catalog: several tags (AND/OR, incl. sub-tags) plus metadata filters.
 
     ``prompt`` searches the images' prompts (words, "phrases", ``or``, ``-word``).
+    ``count=false`` leaves ``total`` out (``null``), e.g. for the next pages.
     """
-    result = await search_images(session, image_filter, order=order, limit=limit, offset=offset)
+    result = await search_images(
+        session, image_filter, order=order, limit=limit, offset=offset, with_total=count
+    )
     outs = await _images_out(session, result.images, result.tags)
     return ImagePageOut(total=result.total, offset=offset, images=list(outs.values()))
 

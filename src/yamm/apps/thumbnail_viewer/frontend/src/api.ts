@@ -182,8 +182,9 @@ function pasteChunk(imageIds: number[], copied: MetadataClipboard, options: Past
 }
 
 export const catalogApi = {
+  /** One page of the filtered images; the next pages are not counted again. */
   images: (filters: Filters, offset: number, limit: number) =>
-    request<ImagePage>(`/api/catalog/images?${searchParams(filters, offset, limit)}`),
+    request<ImagePage>(`/api/catalog/images?${searchParams(filters, offset, limit)}${offset > 0 ? "&count=false" : ""}`),
   /** The ids of all images matching the filter (to select them all). */
   imageIds: (filters: Filters) =>
     request<{ ids: number[] }>(`/api/catalog/images/ids?${searchParams(filters, 0, 1)}`).then((r) => r.ids),

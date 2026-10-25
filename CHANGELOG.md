@@ -14,6 +14,18 @@ All notable changes to YAMM. The format follows
   Images removed from the catalog stay out; files still being written wait. API
   `/api/catalog/watch`.
 
+### Changed
+
+- Faster catalog with many images (measured with 200 000 images): the default view
+  with stacked series loads a page in about a third of the time (450 → 150 ms), filters
+  by a parent tag or by several tags 2–3× faster, sorted by name 3× faster; the next
+  pages ("Mehr laden") no longer count all matches again (`count=false`).
+- The grid stays smooth with thousands of loaded tiles: moving the mouse over a tile or
+  selecting one no longer redraws all the others (hover 80 → 1 ms, a click 175 → 50 ms
+  with 2 000 tiles), tiles off screen skip layout and painting.
+- PostgreSQL in the container runs with `random_page_cost=1.1` and `jit=off`; takes
+  effect once `docker compose up -d` recreates the container.
+
 ## [0.16.0] – 2026-10-24
 
 Duplicate scans by file name.

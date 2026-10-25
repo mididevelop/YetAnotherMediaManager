@@ -109,9 +109,9 @@ class CatalogImageOut(TextFields, CameraFields):
 
 
 class ImagePageOut(BaseModel):
-    """One page of search results."""
+    """One page of search results (``total``: ``null`` when not counted)."""
 
-    total: int
+    total: int | None
     offset: int
     images: list[CatalogImageOut]
 

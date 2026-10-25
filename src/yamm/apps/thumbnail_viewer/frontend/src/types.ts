@@ -311,7 +311,8 @@ export interface Upscale {
 }
 
 export interface ImagePage {
-  total: number;
+  /** Null when not counted (the next pages). */
+  total: number | null;
   offset: number;
   images: CatalogImage[];
 }

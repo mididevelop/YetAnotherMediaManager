@@ -146,6 +146,13 @@ docker compose down       # stop (data persists in volume yamm_postgres-data)
 docker compose down -v    # stop and delete all data
 ```
 
+The container starts PostgreSQL with `random_page_cost=1.1` (index lookups cost about as
+much as reading the table on an SSD or with the catalog in memory) and `jit=off` (the
+catalog's queries are short; compiling them only delays them). With a large catalog
+this makes filtering noticeably faster; an older container takes it after
+`docker compose up -d` recreates it. A PostgreSQL of your own can do the same with
+`ALTER SYSTEM SET random_page_cost = 1.1; ALTER SYSTEM SET jit = off;`.
+
 ### Catalogs
 
 Several separate catalogs (e.g. private, work, a test catalog) are separate PostgreSQL
