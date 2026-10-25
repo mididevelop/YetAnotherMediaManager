@@ -929,8 +929,8 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
 * **Relocate:** when images move (another folder or drive, or the catalog on a computer
   that mounts them elsewhere), `uv run yamm-relocate OLD NEW [--catalog C]` rewrites the
   stored paths below `OLD` and keeps every rating, tag and edit: catalog images (incl.
-  upscaled originals), removed Darktable images, prompts, CNN embeddings, upscale results
-  and the folder of saved collections. Thumbnails stay valid, files are not touched.
+  upscaled originals), removed images, prompts, CNN embeddings, upscale results, watched
+  folders and the folder of saved collections. Thumbnails stay valid, files are not touched.
   It first shows what would move and how many files are found at the new place
   (`--dry-run` stops there and also works next to a running server), asks, writes a
   safety backup and needs the server stopped. Refused: overlapping folders, images that
@@ -939,6 +939,19 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
   the moved images says whether their file was found. In the container:
   `docker compose --profile app stop yamm` and
   `docker compose --profile app run --rm yamm yamm-relocate /mnt/d/Bilder /daten/Bilder`.
+* **Moving or renaming folders and images** (files and catalog together):
+  `uv run yamm-relocate --move SOURCE... TARGET` works like `mv`: several sources, or one
+  into an existing folder, go into `TARGET` under their names; a single source whose
+  `TARGET` does not exist yet is moved or renamed to it. Example: create `daten/AI`, then
+  `yamm-relocate --move daten/Fotos daten/Skizzen daten/AI` moves both folders into it.
+  A folder moves with everything in it; an image file moves with its XMP and prompt
+  sidecars (those another image of its folder shares stay) and keeps its name, since
+  sidecars and prompts are found by name. Nothing is overwritten. Each folder or file is
+  moved on disk, then its catalog paths like above; if the catalog refuses (e.g. an image
+  of the same path is in the catalog already), it is moved back. Same procedure as above
+  (shown first, `--dry-run`, asks, safety backup, server stopped); refused in a catalog
+  with file protection. Moving a folder that is or holds a `<Media> Root` prints a reminder
+  to change `Root` and the mount. Folders on another drive are copied, which takes a while.
 * `<Backup>` in the config sets the defaults, `Container` (empty: local
   `pg_dump`) and `Docker`.
 

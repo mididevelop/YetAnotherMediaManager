@@ -3,8 +3,9 @@
 The catalog stores absolute paths. When images move to another folder or drive, or the
 catalog moves to a computer that mounts them elsewhere, the paths are rewritten here,
 keeping every rating, tag and edit: catalog images (incl. upscaled originals), the
-list of removed Darktable images, prompts, CNN embeddings, upscale results and the
-folder of saved collections. Files are never touched and the thumbnails stay valid
+lists of removed images, prompts, CNN embeddings, upscale results, watched folders and
+the folder of saved collections. ``--move`` moves the folders (or image files) on disk
+first, see :mod:`.moving`. Files are never touched and the thumbnails stay valid
 (they belong to the image id).
 
 ``OLD`` matches whole path components (``/a/b`` moves ``/a/b/c.jpg``, not
@@ -18,29 +19,29 @@ The server must be stopped (the instance lock is taken) and a safety backup come
 ``--dry-run`` only shows what would move and also works next to a running server.
 """
 
-import argparse
 import asyncio
 import os
-import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sqlalchemy import ColumnElement, String, case, delete, func, or_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.prompt_manager.importer import link_folder
 from yamm.apps.prompt_manager.models import Prompt
-from yamm.apps.thumbnail_viewer.models import CatalogCollection, CatalogImage, CatalogRemoved
+from yamm.apps.thumbnail_viewer.models import (
+    CatalogCollection,
+    CatalogImage,
+    CatalogRemoved,
+    CatalogRemovedFile,
+    CatalogWatchFolder,
+)
 from yamm.apps.upscaler.models import UpscaleResult
-from yamm.backup import BackupError, BackupSettings, create_backup, find_tools
-from yamm.shared.catalogs import CatalogError, add_catalog_argument, catalog_database
-from yamm.shared.config import config_path, load_config
-from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
-from yamm.shared.instance import InstanceLock, InstanceLockedError
-from yamm.shared.logging import configure_logging, get_logger
+from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
 
@@ -152,6 +153,17 @@ def _move_filter(data: dict[str, Any], old: str, new: str) -> dict[str, Any] | N
     return changed if changed != data else None
 
 
+async def move_collections(session: AsyncSession, old: str, new: str) -> int:
+    """Move the folder and paths of saved collections; return the collections changed."""
+    changed = 0
+    for collection in await session.scalars(select(CatalogCollection)):
+        if (moved := _move_filter(collection.filter, old, new)) is not None:
+            collection.filter = moved
+            changed += 1
+    await session.flush()
+    return changed
+
+
 def _existing(paths: list[str]) -> set[str]:
     """Return the paths that are files (blocking)."""
     return {p for p in paths if os.path.isfile(p)}
@@ -233,12 +245,11 @@ async def relocate(
         session, UpscaleResult, [UpscaleResult.source_path, UpscaleResult.output_path], old, new
     )
 
-    collections = 0
-    for collection in await session.scalars(select(CatalogCollection)):
-        if (moved := _move_filter(collection.filter, old, new)) is not None:
-            collection.filter = moved
-            collections += 1
-    await session.flush()
+    replaced += await _drop_clashes(session, CatalogRemovedFile, CatalogRemovedFile.path, old, new)
+    removed += await _move(session, CatalogRemovedFile, [CatalogRemovedFile.path], old, new)
+    replaced += await _drop_clashes(session, CatalogWatchFolder, CatalogWatchFolder.path, old, new)
+    await _move(session, CatalogWatchFolder, [CatalogWatchFolder.path], old, new)
+    collections = await move_collections(session, old, new)
 
     report = RelocateReport(
         old=old,
@@ -256,107 +267,71 @@ async def relocate(
     return report
 
 
-def _describe(report: RelocateReport) -> str:
-    missing = report.images - report.found
-    lines = [
-        f"{report.old} → {report.new}",
-        f"  Bilder:          {report.images} ({report.found} gefunden, {missing} fehlen)",
-        f"  Prompts:         {report.prompts}",
-        f"  Embeddings:      {report.embeddings}",
-        f"  Hochskaliert:    {report.upscales}",
-        f"  Entfernte Bilder (Darktable): {report.removed}",
-        f"  Sammlungen:      {report.collections}",
-    ]
-    if report.replaced:
-        lines.append(f"  ersetzt (neuer Pfad hatte schon einen Eintrag): {report.replaced}")
-    return "\n".join(lines)
-
-
-async def _run(
-    db: DatabaseSettings,
-    backups: BackupSettings | None,
-    old: str,
-    new: str,
-    *,
-    dry_run: bool,
-    force: bool,
-    confirm: bool,
+async def relocate_file(
+    session: AsyncSession, old: str, new: str, sidecars: Sequence[tuple[str, str]] = ()
 ) -> RelocateReport:
-    engine = create_engine(db)
-    lock = InstanceLock(engine)
-    try:
-        if not dry_run:  # a dry run rolls back, so it works next to a running server
-            await lock.acquire()
-        try:
-            factory: async_sessionmaker[AsyncSession] = create_session_factory(engine)
-            async with factory() as session:  # first a dry run: show what would happen
-                report = await relocate(session, old, new, force=force)
-                await session.rollback()
-            print(_describe(report))
-            if dry_run:
-                print("(Probelauf, nichts geändert)")
-                return report
-            if confirm:
-                answer = await asyncio.to_thread(input, "Pfade so umschreiben? [j/N] ")
-                if answer.strip().lower() not in {"j", "ja", "y", "yes"}:
-                    sys.exit("abgebrochen")
-            if backups is not None:
-                tools = find_tools(backups)
-                safety = await asyncio.to_thread(
-                    create_backup, tools, db, backups.options().directory
-                )
-                print(f"safety backup of the current state: {safety.path}")
-            async with factory() as session:
-                report = await relocate(session, old, new, force=force)
-                await session.commit()
-            print("umgeschrieben.")
-            return report
-        finally:
-            if not dry_run:
-                await lock.release()
-    finally:
-        await engine.dispose()
+    """Move the stored paths of one image file and of its moved ``sidecars``.
 
-
-def main(argv: list[str] | None = None) -> None:
-    """``yamm-relocate``: move the catalog paths of a folder (server stopped)."""
-    parser = argparse.ArgumentParser(
-        description="Move the paths of a folder in the catalog, keeping all YAMM data."
+    Like :func:`relocate` for a single file (the caller commits): the image keeps its
+    data, takes the new folder and is missing unless its file is at the new place. The
+    sidecars are ``(old, new)`` paths of its XMP and prompt files. Raises
+    :class:`RelocateError` if another catalog image has the new path.
+    """
+    old, new = normalise(old), normalise(new)
+    if await session.scalar(select(func.count()).where(CatalogImage.path == new)):
+        raise RelocateError(f"{new} is a catalog image already")
+    images = await _move(
+        session,
+        CatalogImage,
+        [CatalogImage.path, CatalogImage.source_path, CatalogImage.original_path],
+        old,
+        new,
     )
-    parser.add_argument("old", help="folder as stored in the catalog, e.g. /mnt/d/Bilder")
-    parser.add_argument("new", help="where it is now, e.g. /daten/Bilder")
-    parser.add_argument("-c", "--config", type=Path, default=config_path())
-    add_catalog_argument(parser)
-    parser.add_argument("-n", "--dry-run", action="store_true", help="only show what would move")
-    parser.add_argument(
-        "--force", action="store_true", help="move even if no image is found at the new place"
+    found = await asyncio.to_thread(os.path.isfile, new)
+    await session.execute(
+        update(CatalogImage)
+        .where(CatalogImage.path == new)
+        .values(folder=str(PurePosixPath(new).parent), missing=not found)
+        .execution_options(synchronize_session=False)
     )
-    parser.add_argument("--no-backup", action="store_true", help="skip the safety backup")
-    parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
-    args = parser.parse_args(argv)
-    configure_logging("WARNING")
+    removed = await _move(session, CatalogRemoved, [CatalogRemoved.path], old, new)
+    replaced = await _drop_clashes(session, CatalogRemovedFile, CatalogRemovedFile.path, old, new)
+    removed += await _move(session, CatalogRemovedFile, [CatalogRemovedFile.path], old, new)
 
-    config = load_config(args.config)
-    try:
-        database = catalog_database(config, args.catalog)
-    except CatalogError as exc:
-        sys.exit(str(exc))
-    backups = None if args.no_backup or args.dry_run else BackupSettings.from_config(config)
-    try:
-        asyncio.run(
-            _run(
-                database,
-                backups,
-                args.old,
-                args.new,
-                dry_run=args.dry_run,
-                force=args.force,
-                confirm=not args.yes,
-            )
+    prompts = 0
+    for sidecar_old, sidecar_new in sidecars:
+        sidecar_old, sidecar_new = normalise(sidecar_old), normalise(sidecar_new)
+        replaced += await _drop_clashes(
+            session, Prompt, Prompt.source_path, sidecar_old, sidecar_new
         )
-    except InstanceLockedError as exc:
-        sys.exit(f"relocate refused, stop the server first: {exc}")
-    except RelocateError as exc:
-        sys.exit(f"relocate refused: {exc}")
-    except BackupError as exc:
-        sys.exit(f"safety backup failed, nothing was changed: {exc} (or use --no-backup)")
+        prompts += await _move(session, Prompt, [Prompt.source_path], sidecar_old, sidecar_new)
+        await session.execute(
+            update(Prompt)
+            .where(Prompt.source_path == sidecar_new)
+            .values(folder=str(PurePosixPath(sidecar_new).parent))
+            .execution_options(synchronize_session=False)
+        )
+    if prompts:  # link the image to its prompt in the new folder
+        await link_folder(session, Path(new).parent)
+
+    replaced += await _drop_clashes(session, ImageEmbedding, ImageEmbedding.file_path, old, new)
+    embeddings = await _move(session, ImageEmbedding, [ImageEmbedding.file_path], old, new)
+    replaced += await _drop_clashes(session, UpscaleResult, UpscaleResult.output_path, old, new)
+    upscales = await _move(
+        session, UpscaleResult, [UpscaleResult.source_path, UpscaleResult.output_path], old, new
+    )
+    collections = await move_collections(session, old, new)
+    report = RelocateReport(
+        old=old,
+        new=new,
+        images=images,
+        found=int(found and images > 0),
+        removed=removed,
+        prompts=prompts,
+        embeddings=embeddings,
+        upscales=upscales,
+        collections=collections,
+        replaced=replaced,
+    )
+    log.info("relocate file: %s", report)
+    return report

@@ -10,6 +10,13 @@ All notable changes to YAMM. The format follows
 
 - The server warns at start about every `<Media> Root` that does not exist (e.g. a
   folder not mounted into the container).
+- `yamm-relocate --move SOURCE... TARGET` moves or renames folders and image files on
+  disk (like `mv`; images with their XMP and prompt sidecars) and their paths in the
+  catalog; moved back if the catalog refuses.
+
+### Fixed
+
+- `yamm-relocate` moves watched folders and the list of removed files along.
 
 ## [0.17.0] – 2026-10-25
 
