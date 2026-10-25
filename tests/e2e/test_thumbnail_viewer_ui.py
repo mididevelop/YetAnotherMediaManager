@@ -420,6 +420,24 @@ def test_unreachable_folder_is_named(app: Page, media_root: Path) -> None:
         hidden.rename(folder)
 
 
+def test_remove_all_missing_images(app: Page, media_root: Path) -> None:
+    city = media_root / "b" / "city.png"
+    kept = city.read_bytes()
+    city.unlink()  # deleted outside YAMM
+    try:
+        _admin(app, "🖼 Prüfen & Vorschaubilder")
+        expect(app.get_by_role("button", name="1 Bild fehlt")).to_be_visible()
+        app.get_by_role("button", name="(entfernen …)").click()
+        message = answer(app)
+        assert "1 fehlende Bilder aus dem Katalog entfernen?" in message
+        done = app.get_by_role("status").filter(has_text="aus dem Katalog entfernt")
+        expect(done).to_be_visible()
+        expect(app.get_by_role("button", name="1 Bild fehlt")).to_have_count(0)
+        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    finally:
+        city.write_bytes(kept)
+
+
 def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> None:
     # a folder that never was in Darktable, below the media root
     new = media_root / "neu"

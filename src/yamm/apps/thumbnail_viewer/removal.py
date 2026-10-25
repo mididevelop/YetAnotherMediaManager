@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -77,22 +77,30 @@ async def _remember(session: AsyncSession, images: Iterable[CatalogImage], actio
         await session.execute(insert(CatalogRemoved).on_conflict_do_nothing(), rows)
 
 
-async def remove_images(session: AsyncSession, image_ids: Sequence[int]) -> int:
-    """Remove the images from the catalog without touching files; return the row count."""
-    images = list(
-        await session.scalars(select(CatalogImage).where(CatalogImage.id.in_(list(image_ids))))
-    )
+async def _remove_where(session: AsyncSession, condition: ColumnElement[bool]) -> list[int]:
+    """Remove the images matching ``condition`` from the catalog; return their ids."""
+    images = list(await session.scalars(select(CatalogImage).where(condition)))
     await _remember(session, images, ACTION_REMOVE)
     if images:  # the folder watch must not bring them back
         await session.execute(
             insert(CatalogRemovedFile).on_conflict_do_nothing(),
             [{"path": p} for p in {i.path for i in images}],
         )
-    await session.execute(delete(CatalogImage).where(CatalogImage.id.in_([i.id for i in images])))
+    await session.execute(delete(CatalogImage).where(condition))
     await prune_series(session)
     await session.commit()
     log.info("removed %d images from the catalog", len(images))
-    return len(images)
+    return [i.id for i in images]
+
+
+async def remove_images(session: AsyncSession, image_ids: Sequence[int]) -> int:
+    """Remove the images from the catalog without touching files; return the row count."""
+    return len(await _remove_where(session, CatalogImage.id.in_(list(image_ids))))
+
+
+async def remove_missing(session: AsyncSession) -> list[int]:
+    """Remove every image whose file is missing from the catalog; return their ids."""
+    return await _remove_where(session, CatalogImage.missing.is_(True))
 
 
 async def remove_variants(session: AsyncSession) -> int:

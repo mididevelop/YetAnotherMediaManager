@@ -23,7 +23,12 @@ from yamm.apps.thumbnail_viewer.filters import to_filter
 from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, import_folder
 from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
 from yamm.apps.thumbnail_viewer.models import TEXT_FIELDS, CatalogCollection
-from yamm.apps.thumbnail_viewer.removal import delete_images, plan_deletion, remove_images
+from yamm.apps.thumbnail_viewer.removal import (
+    delete_images,
+    plan_deletion,
+    remove_images,
+    remove_missing,
+)
 from yamm.apps.thumbnail_viewer.saved_filters import (
     CollectionError,
     CollectionExistsError,
@@ -78,6 +83,7 @@ MAINTENANCE_COUNTERS = (
     "thumbnails_removed",
     "dated",
     "variants_removed",
+    "prompts_forgotten",
     "seconds",
 )
 
@@ -379,6 +385,17 @@ async def remove(body: ImageIdsRequest, state: StateDep, session: SessionDep) ->
     removed = await remove_images(session, body.image_ids)
     await _drop_thumbnails(state, body.image_ids)
     return RemoveResultOut(removed=removed)
+
+
+@router.post("/images/remove-missing")
+async def remove_all_missing(state: StateDep, session: SessionDep) -> RemoveResultOut:
+    """Remove every image whose file is missing from the catalog (run the check first).
+
+    Images in folders that cannot be reached count as missing too (see ``stats``).
+    """
+    ids = await remove_missing(session)
+    await _drop_thumbnails(state, ids)
+    return RemoveResultOut(removed=len(ids))
 
 
 async def _drop_thumbnails(state: AppState, image_ids: Sequence[int]) -> None:

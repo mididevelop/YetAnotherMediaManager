@@ -6,12 +6,14 @@ from pathlib import Path
 import httpx2
 import pytest
 from PIL import Image
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.darktable_manager.models import DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.api import create_app, get_session
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
+from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.shared.database import DatabaseSettings
 
@@ -89,6 +91,19 @@ async def test_tags_and_or(client: httpx2.AsyncClient) -> None:
     assert set(both) <= set(either)
     # without sub-tags, "colors" itself is on no image
     assert await names(tags=["colors"], children=False) == []
+
+
+async def test_remove_all_missing_images(client: httpx2.AsyncClient, session: AsyncSession) -> None:
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.folder == "/nowhere").values(missing=True)
+    )
+    removed = (await client.post("/api/catalog/images/remove-missing")).json()
+    assert removed == {"removed": 1}
+    stats = (await client.get("/api/catalog/stats")).json()
+    assert (stats["images"], stats["missing"]) == (2, 0)
+    # a later Darktable import does not bring it back
+    assert await session.scalar(select(CatalogRemoved.darktable_id)) == 3
+    assert (await client.post("/api/catalog/images/remove-missing")).json() == {"removed": 0}
 
 
 async def test_ids_of_all_filtered_images(client: httpx2.AsyncClient) -> None:

@@ -1,4 +1,4 @@
-"""Move prompt sidecars whose image is gone into the trash folder.
+"""Move prompt sidecars whose image is gone into the trash folder; forget vanished ones.
 
 Only sidecars without any image of their name next to them (in an export set: in the
 whole set) go; a sidecar whose image is merely not in the catalog, or whose folder
@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.prompt_manager.importer import UnlinkedReason, explain_unlinked
@@ -39,6 +39,35 @@ class OrphanReport:
     failed: dict[str, str] = field(default_factory=dict)
     #: unlinked prompts kept (image not in the catalog, folder not readable)
     kept: int = 0
+
+
+def _vanished(rows: Sequence[tuple[int, str]]) -> list[int]:
+    """Ids of prompts whose file is gone while its folder is there (blocking)."""
+    folders: dict[Path, bool] = {}
+    gone = []
+    for prompt_id, source in rows:
+        path = Path(source)
+        if path.parent not in folders:
+            folders[path.parent] = path.parent.is_dir()
+        if folders[path.parent] and not path.is_file():
+            gone.append(prompt_id)
+    return gone
+
+
+async def forget_vanished(session: AsyncSession) -> int:
+    """Delete the prompts whose sidecar was deleted on disk; return how many (commits).
+
+    A prompt whose folder cannot be reached (a drive not connected, a folder not
+    mounted) stays: its file is probably fine.
+    """
+    rows = [(i, p) for i, p in await session.execute(select(Prompt.id, Prompt.source_path))]
+    gone = await asyncio.to_thread(_vanished, rows)
+    for start in range(0, len(gone), 10_000):
+        await session.execute(delete(Prompt).where(Prompt.id.in_(gone[start : start + 10_000])))
+    await session.commit()
+    if gone:
+        log.info("forgot %d prompts whose sidecar is gone", len(gone))
+    return len(gone)
 
 
 async def _orphans(

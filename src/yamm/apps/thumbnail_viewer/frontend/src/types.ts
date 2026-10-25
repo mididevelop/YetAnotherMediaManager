@@ -383,6 +383,8 @@ export interface MaintenanceJob {
   dated: number;
   /** PNG/WebP variants of export sets removed from the catalog. */
   variants_removed?: number;
+  /** Prompts whose sidecar was deleted on disk, removed from the database. */
+  prompts_forgotten?: number;
   seconds: number;
 }
 

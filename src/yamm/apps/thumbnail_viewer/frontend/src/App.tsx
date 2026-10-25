@@ -186,7 +186,7 @@ export default function App() {
               {version && <span className="text-xs font-normal text-neutral-500">{version}</span>}
             </h1>
             {catalogs && <CatalogSwitcher state={catalogs} onState={setCatalogs} />}
-            {mode === "catalog" && stats && <CatalogCounts stats={stats} onFilter={updateFilters} />}
+            {mode === "catalog" && stats && <CatalogCounts stats={stats} onFilter={updateFilters} onRemoved={onMaintenanceChanged} />}
             <div className="ml-auto flex items-center gap-2 sm:gap-3">
               {(mode === "catalog" || mode === "folders") && (
                 <TileSizeSlider

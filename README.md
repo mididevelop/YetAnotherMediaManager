@@ -612,6 +612,16 @@ and creates the tile thumbnails in advance, so browsing never waits for Pillow:
 * `uv run yamm-catalog-check [--no-thumbnails] [-w THREADS]` does the same headless;
 * `<ThumbnailViewer> PregenSizes 256` (several sizes allowed) and `MaintenanceWorkers`
   (default: half the CPUs) configure it.
+* it also forgets prompts whose JSON sidecar was deleted on disk; a prompt whose whole
+  folder cannot be reached (drive not connected, folder not mounted) stays.
+
+**Cleaning up after deleting outside YAMM:** missing images keep their data (a drive may
+just be disconnected). "N Bilder fehlen" in the header shows them; "(entfernen …)" next to
+it removes all of them from the catalog after a confirmation that names unreachable
+folders (`POST /api/catalog/images/remove-missing`). Their thumbnails go with them; the
+folder watch does not bring them back. Deleting with "🗑 Löschen" in YAMM is cleaner: the
+file goes into the trash folder with its XMP and prompt sidecars and the catalog follows
+at once.
 
 **Checking image files** before an import (no database needed, files are only read):
 

@@ -239,6 +239,8 @@ export const catalogApi = {
         }),
       (a, b) => ({ removed: a.removed + b.removed }),
     ),
+  /** Remove every image whose file is missing from the catalog; files are not touched. */
+  removeMissing: () => request<{ removed: number }>("/api/catalog/images/remove-missing", { method: "POST" }),
   /** The files deleting these images would move (nothing changes). */
   deletePreview: (imageIds: number[], withOriginals = false) =>
     request<DeletePreview>("/api/catalog/images/delete/preview", {

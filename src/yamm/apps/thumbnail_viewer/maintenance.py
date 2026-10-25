@@ -31,6 +31,7 @@ from PIL import UnidentifiedImageError
 from sqlalchemy import DateTime, String, column, select, update, values
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from yamm.apps.prompt_manager.cleanup import forget_vanished
 from yamm.apps.thumbnail_viewer.catalog import FileDamage, mark_damage, mark_missing
 from yamm.apps.thumbnail_viewer.models import (
     DAMAGE_TRUNCATED,
@@ -87,6 +88,8 @@ class MaintenanceProgress:
     dated: int = 0
     #: PNG/WebP variants of export sets removed from the catalog (their JPEG is in it)
     variants_removed: int = 0
+    #: prompts whose sidecar was deleted on disk, removed from the database
+    prompts_forgotten: int = 0
     seconds: float = 0.0
     current: str | None = None
 
@@ -166,8 +169,9 @@ async def run_maintenance(
 
     ``cache_dir`` is the thumbnail cache, ``database`` names the catalog's folder in it.
     Pass ``sizes=()`` to only check files. Flags are committed after every chunk, so an
-    interrupted run keeps what it found. Afterwards the thumbnails of images no longer in
-    the catalog and of vanished files of the folder view are deleted.
+    interrupted run keeps what it found. Afterwards prompts whose sidecar was deleted are
+    forgotten, and the thumbnails of images no longer in the catalog and of vanished files
+    of the folder view are deleted.
     """
     progress = progress or MaintenanceProgress()
     start = time.perf_counter()
@@ -239,6 +243,8 @@ async def run_maintenance(
                     await session.commit()
             progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None
+    async with session_factory() as session:
+        progress.prompts_forgotten = await forget_vanished(session)
     # the ids as they are now: images imported meanwhile keep their thumbnails
     async with session_factory() as session:
         known = set((await session.scalars(select(CatalogImage.id))).all())
@@ -304,5 +310,6 @@ def main(argv: list[str] | None = None) -> None:
         f"{p.thumbnails_created} Vorschaubilder erzeugt, {p.thumbnail_errors} nicht lesbar, "
         f"{p.truncated} abgeschnitten, "
         f"{p.dated} Bilder mit Dateidatum datiert, "
-        f"{p.thumbnails_removed} alte Vorschaubilder gelöscht"
+        f"{p.thumbnails_removed} alte Vorschaubilder gelöscht, "
+        f"{p.prompts_forgotten} Prompts ohne Datei vergessen"
     )

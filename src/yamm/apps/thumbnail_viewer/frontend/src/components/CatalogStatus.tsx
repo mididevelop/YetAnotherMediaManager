@@ -1,10 +1,49 @@
-import { MISSING_LIST_URL } from "../api";
+import { useState } from "react";
+import { catalogApi, MISSING_LIST_URL } from "../api";
 import type { CatalogStats, Filters } from "../types";
+import { confirmDialog } from "./Dialogs";
 
 const fmt = (n: number) => n.toLocaleString("de-DE");
 
+interface CountsProps {
+  stats: CatalogStats;
+  onFilter: (patch: Partial<Filters>) => void;
+  /** Missing images were removed from the catalog: counts and images changed. */
+  onRemoved: () => void;
+}
+
+/** Ask, then remove every missing image from the catalog; resolves the message to show. */
+async function removeMissing(stats: CatalogStats): Promise<string | null> {
+  const unreachable = stats.unreachable.reduce((sum, u) => sum + u.images, 0);
+  const ok = await confirmDialog(
+    `${fmt(stats.missing)} fehlende Bilder aus dem Katalog entfernen?\n\n` +
+      "Ihre Bewertungen, Tags und Texte gehen verloren; Dateien werden nicht angefasst." +
+      (unreachable > 0
+        ? `\n\nAchtung: ${fmt(unreachable)} davon liegen in nicht erreichbaren Ordnern ` +
+          `(${stats.unreachable.map((u) => u.path).join(", ")}) – ist dort nur das Laufwerk nicht verbunden, ` +
+          "sind die Dateien vermutlich in Ordnung."
+        : ""),
+    { title: "Fehlende Bilder entfernen", confirmLabel: "Entfernen" },
+  );
+  if (!ok) return null;
+  const { removed } = await catalogApi.removeMissing();
+  return `${fmt(removed)} fehlende Bilder aus dem Katalog entfernt.`;
+}
+
 /** Image and tag counts of the catalog; missing and damaged images are a click away. */
-export function CatalogCounts({ stats, onFilter }: { stats: CatalogStats; onFilter: (patch: Partial<Filters>) => void }) {
+export function CatalogCounts({ stats, onFilter, onRemoved }: CountsProps) {
+  const [message, setMessage] = useState<string | null>(null);
+
+  function remove() {
+    removeMissing(stats)
+      .then((done) => {
+        if (done === null) return;
+        setMessage(done);
+        onRemoved();
+      })
+      .catch((e: Error) => setMessage(e.message));
+  }
+
   return (
     <span className="text-sm text-neutral-400">
       {fmt(stats.images)} Bilder · {stats.tags} Tags
@@ -27,8 +66,21 @@ export function CatalogCounts({ stats, onFilter }: { stats: CatalogStats; onFilt
             title="Darktable-Pfade der fehlenden Bilder (zum Entfernen in Darktable)"
           >
             (Liste)
-          </a>
+          </a>{" "}
+          <button
+            type="button"
+            onClick={remove}
+            className="text-xs text-neutral-500 hover:text-red-300"
+            title="Alle fehlenden Bilder aus dem Katalog entfernen (Dateien bleiben unberührt)"
+          >
+            (entfernen …)
+          </button>
         </>
+      )}
+      {message && (
+        <span role="status" className="ml-2 text-xs text-neutral-400">
+          {message}
+        </span>
       )}
       {stats.damaged > 0 && (
         <>

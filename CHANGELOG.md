@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "(entfernen …)" next to "N Bilder fehlen" removes every missing image from the catalog
+  (asks first and names unreachable folders). API `POST /api/catalog/images/remove-missing`.
+- The catalog check forgets prompts whose JSON sidecar was deleted on disk (prompts in
+  folders that cannot be reached stay).
+
 ## [0.18.0] – 2026-10-25
 
 Move folders and images with their catalog paths, a warning for missing media roots.

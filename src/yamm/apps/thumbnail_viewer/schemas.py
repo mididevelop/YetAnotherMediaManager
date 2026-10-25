@@ -370,6 +370,8 @@ class MaintenanceJobOut(BaseModel):
     dated: int = 0
     #: PNG/WebP variants of export sets removed from the catalog
     variants_removed: int = 0
+    #: prompts whose sidecar was deleted on disk, removed from the database
+    prompts_forgotten: int = 0
     seconds: float
 
 

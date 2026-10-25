@@ -86,7 +86,8 @@ export function MaintenanceButton({ refreshKey, onChanged, onStatus }: Props) {
       (job.truncated ? ` · ${fmt(job.truncated)} abgeschnitten` : "") +
       (job.dated ? ` · ${fmt(job.dated)} mit Dateidatum datiert` : "") +
       (job.variants_removed ? ` · ${fmt(job.variants_removed)} PNG/WebP-Varianten aus dem Katalog entfernt` : "") +
-      (job.thumbnails_removed ? ` · ${fmt(job.thumbnails_removed)} alte Vorschaubilder gelöscht` : "");
+      (job.thumbnails_removed ? ` · ${fmt(job.thumbnails_removed)} alte Vorschaubilder gelöscht` : "") +
+      (job.prompts_forgotten ? ` · ${fmt(job.prompts_forgotten)} Prompts ohne Datei vergessen` : "");
 
   return (
     <div className="relative">
