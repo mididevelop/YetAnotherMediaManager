@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] – 2026-10-25
+
+Hotfolder: unpack zips and sort their images into the numbered folders.
+
 ### Added
 
 - Hotfolder (catalog option "📥 Hotfolder", off by default): a watched folder named
@@ -485,7 +489,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.18.0...v0.19.0
