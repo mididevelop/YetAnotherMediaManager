@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] – 2026-10-25
+
+Clean up after deleting outside YAMM: remove all missing images, forget prompts of deleted sidecars.
+
 ### Added
 
 - "(entfernen …)" next to "N Bilder fehlen" removes every missing image from the catalog
@@ -442,7 +446,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.15.0...v0.16.0
