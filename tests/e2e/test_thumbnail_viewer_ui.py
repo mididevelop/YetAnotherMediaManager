@@ -1,6 +1,8 @@
 """Thumbnail viewer in the browser: tag filter, own tags, folder view."""
 
+import os
 import re
+import time
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
@@ -40,6 +42,8 @@ CITY_CAMERA = CameraData("SONY", "ILCE-5000", "E 55-210mm", 0.004, 6.3, 100, 145
 CATALOG_TABLES = (
     "catalog_collections",
     "catalog_removed",
+    "catalog_removed_files",
+    "catalog_watch_folders",
     "prompt_images",
     "prompts",
     "prompt_favorites",
@@ -457,6 +461,42 @@ def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> 
         for file in new.iterdir():
             file.unlink()
         new.rmdir()
+
+
+def test_watch_folder_imports_new_images(app: Page, media_root: Path) -> None:
+    folder = media_root / "wach"
+    folder.mkdir(exist_ok=True)
+
+    def image(name: str) -> None:
+        Image.new("RGB", (30, 20), "orange").save(folder / name)
+        os.utime(folder / name, (time.time() - 3600,) * 2)  # settled: not being written
+
+    image("first.png")
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("button", name="◎ Überwachen").click()
+        answer(app)
+        expect(app.get_by_role("button", name="◉ Überwacht")).to_be_visible()
+
+        # watching imported the folder; a new image comes in with the next check
+        app.get_by_role("tab", name="Katalog").click()
+        expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
+        panel = app.get_by_role("region", name="Überwachte Ordner")
+        expect(panel).to_contain_text("wach")
+        image("second.png")
+        panel.get_by_role("button", name="↻ Jetzt prüfen").click()
+        expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
+
+        panel.get_by_role("button", name=f"{folder} nicht mehr überwachen").click()
+        answer(app)
+        expect(panel).to_have_count(0)
+    finally:
+        for file in folder.iterdir():
+            file.unlink()
+        folder.rmdir()
 
 
 def test_selection_bar_rows_and_export_menu_fit(app: Page) -> None:

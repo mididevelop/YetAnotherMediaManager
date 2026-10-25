@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
-from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved
+from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved, CatalogRemovedFile
 from yamm.apps.thumbnail_viewer.series import prune_series
 from yamm.apps.upscaler.models import UpscaleResult
 from yamm.shared.export_sets import (
@@ -83,6 +83,11 @@ async def remove_images(session: AsyncSession, image_ids: Sequence[int]) -> int:
         await session.scalars(select(CatalogImage).where(CatalogImage.id.in_(list(image_ids))))
     )
     await _remember(session, images, ACTION_REMOVE)
+    if images:  # the folder watch must not bring them back
+        await session.execute(
+            insert(CatalogRemovedFile).on_conflict_do_nothing(),
+            [{"path": p} for p in {i.path for i in images}],
+        )
     await session.execute(delete(CatalogImage).where(CatalogImage.id.in_([i.id for i in images])))
     await prune_series(session)
     await session.commit()

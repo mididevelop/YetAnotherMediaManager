@@ -758,6 +758,26 @@ export interface BackupState {
   persisted: boolean;
 }
 
+/** A folder checked regularly for new images (`/api/catalog/watch`). */
+export interface WatchFolder {
+  id: number;
+  path: string;
+  recursive: boolean;
+  checked_at: string | null;
+  /** New images the last check found (imported right after it). */
+  found: number;
+  /** Why the last check failed (e.g. folder not reachable). */
+  error: string | null;
+}
+
+export interface WatchState {
+  /** Minutes between two checks; 0: only on demand. */
+  interval_minutes: number;
+  folders: WatchFolder[];
+  /** Newest folder import started by the watch. */
+  job: CatalogJob | null;
+}
+
 /** Sub-folders of `path` (folder chooser). */
 export interface BackupDirs {
   path: string;

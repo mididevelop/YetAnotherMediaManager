@@ -435,6 +435,7 @@ reject state, color labels, folder (optionally recursive) and date range.
   color labels, reject and tags from an XMP sidecar if present (so a YAMM export or
   another DAM tool's data comes back), plus the prompt sidecars next to the images (see
   *Prompts*). Known files and the PNG/WebP variants of an export set are skipped.
+  "◎ Überwachen" watches the folder, see *Watched folders*.
 * **Prompts** – search the prompts, see below.
 * **Duplikate** – duplicate scans of catalog images, see *Duplicates*.
 
@@ -569,6 +570,26 @@ a file time, never an EXIF date); `catalog_images.taken_source` records the orig
 the tile's date tooltip shows it. Folder imports, prompt imports and the maintenance job
 (for images still without a date) apply this, so sorting by date and the date filter
 work for generated images too.
+
+### Watched folders
+
+Folders where new images keep arriving (e.g. the output folder of an image generator)
+can be **watched**: "◎ Überwachen" in the *Ordner* tab (with or without sub-folders,
+like the import) imports the folder right away and then checks it regularly for new
+images, which are imported like by "In Katalog aufnehmen" (XMP and prompt sidecars, then
+check + thumbnails and the analyses). The *Katalog* tab lists the watched folders under
+**Überwacht** with the time of their last check, the number of new images and
+unreachable folders; "↻ Jetzt prüfen" checks at once, ✕ stops watching (the images stay).
+
+* `<Watch> IntervalMinutes 10` (default) sets the minutes between two checks, `0` checks
+  only on demand; the first check runs when the server starts or switches the catalog.
+* Files changed in the last minute wait for the next check (still being written); the
+  trash folder is left out.
+* Images removed from the catalog ("Aus Katalog entfernen") are not brought back by the
+  watch (table `catalog_removed_files`); an explicit "In Katalog aufnehmen" does.
+* Watched folders belong to the catalog (table `catalog_watch_folders`); a folder below a
+  watched one with sub-folders is covered by it. API `/api/catalog/watch`
+  (`GET`, `POST {folder, recursive}`, `DELETE /{id}`, `POST /check`).
 
 ### Missing files and thumbnail pre-generation
 

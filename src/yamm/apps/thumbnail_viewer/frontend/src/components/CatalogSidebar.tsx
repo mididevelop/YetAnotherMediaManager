@@ -1,9 +1,11 @@
+import { useWatch } from "../hooks/useWatch";
 import type { CatalogFolder, CatalogJob, Filters, Tag } from "../types";
 import { CollectionsPanel } from "./CollectionsPanel";
 import { FoldHeading, useFolded } from "./Fold";
 import { DarktableImport } from "./ImportControls";
 import { TagMatch } from "./TagMatch";
 import { TagTree } from "./TagTree";
+import { WatchPanel } from "./WatchPanel";
 
 interface Props {
   tags: Tag[];
@@ -45,6 +47,7 @@ export function CatalogSidebar({
   onFiltersChange,
 }: Props) {
   const total = folders.reduce((sum, f) => sum + f.images, 0);
+  const watch = useWatch(onImported);
   const [foldersFolded, toggleFolders] = useFolded("folders");
   const [tagsFolded, toggleTags] = useFolded("tags");
   // a folded section gives its room to the others: with the tags folded, the folders
@@ -81,6 +84,7 @@ export function CatalogSidebar({
           ))}
         </ul>
       </section>
+      <WatchPanel watch={watch} />
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
         <FoldHeading folded={tagsFolded} onToggle={toggleTags}>
           Tags

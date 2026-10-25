@@ -380,6 +380,34 @@ class FolderImportRequest(BaseModel):
     recursive: bool = True
 
 
+class WatchFolderIn(BaseModel):
+    """A folder below the media roots to watch for new images."""
+
+    folder: str
+    recursive: bool = True
+
+
+class WatchFolderOut(BaseModel):
+    """A watched folder and the outcome of its last check."""
+
+    id: int
+    path: str
+    recursive: bool
+    checked_at: datetime | None
+    #: new images the last check found (imported right after it)
+    found: int
+    #: why the last check failed (e.g. folder not reachable)
+    error: str | None
+
+
+class WatchStateOut(BaseModel):
+    """Watched folders, minutes between checks (0: on demand only), newest watch import."""
+
+    interval_minutes: int
+    folders: list[WatchFolderOut]
+    job: JobOut | None
+
+
 class CollectionOut(BaseModel):
     """A saved filter."""
 

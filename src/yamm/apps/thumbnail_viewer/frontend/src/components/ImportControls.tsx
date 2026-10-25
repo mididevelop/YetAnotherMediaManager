@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { catalogApi } from "../api";
 import { useJob } from "../hooks/useJob";
+import { useWatch, watchOf } from "../hooks/useWatch";
 import type { CatalogJob } from "../types";
 import { confirmDialog } from "./Dialogs";
 
@@ -100,8 +101,29 @@ interface FolderProps {
 export function FolderImport({ folder, onImported }: FolderProps) {
   const [recursive, setRecursive] = useState(true);
   const { job, error, start, running } = useJob("folder-import", onImported);
+  const watch = useWatch(onImported);
+  const watched = watchOf(watch.state, folder);
   const progress = job?.progress;
   const result = job?.status === "done" && job.params.folder === folder ? job.result : null;
+
+  async function toggleWatch() {
+    if (watched) {
+      const ok = await confirmDialog(`Ordner nicht mehr überwachen?\n\n${watched.path}\n\nDie Bilder bleiben im Katalog.`, {
+        title: "Überwachung beenden",
+        confirmLabel: "Beenden",
+      });
+      if (ok) void watch.remove(watched.id);
+      return;
+    }
+    const ok = await confirmDialog(
+      `Ordner überwachen?\n\n${folder}${recursive ? " (mit Unterordnern)" : ""}\n\n` +
+        "Neue Bilder darin kommen von selbst in den Katalog" +
+        (watch.state && watch.state.interval_minutes > 0 ? ` (Prüfung alle ${watch.state.interval_minutes} min)` : "") +
+        ". Bilder, die noch nicht im Katalog sind, werden gleich aufgenommen.",
+      { title: "Ordner überwachen", confirmLabel: "Überwachen" },
+    );
+    if (ok) void watch.add(folder, recursive);
+  }
 
   return (
     <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -122,6 +144,21 @@ export function FolderImport({ folder, onImported }: FolderProps) {
       >
         {running ? `Nehme auf … ${fmt(progress?.checked)}/${fmt(progress?.total)}` : "In Katalog aufnehmen"}
       </button>
+      <button
+        type="button"
+        onClick={() => void toggleWatch()}
+        disabled={watch.busy || (watched !== null && watched.path !== folder)}
+        className={`rounded-md border px-3 py-1.5 font-medium disabled:opacity-60 ${watched ? "border-sky-700 text-sky-300 hover:border-red-800 hover:text-red-300" : "border-neutral-700 text-neutral-300 hover:border-neutral-500"}`}
+        title={
+          watched === null
+            ? "Neue Bilder in diesem Ordner von selbst aufnehmen"
+            : watched.path === folder
+              ? "Wird überwacht – klicken zum Beenden"
+              : `Überwacht über ${watched.path}`
+        }
+      >
+        {watched ? "◉ Überwacht" : "◎ Überwachen"}
+      </button>
       {result && (
         <span className="text-neutral-400">
           {fmt(result.imported)} neu · {fmt(result.already_known)} schon im Katalog
@@ -133,6 +170,7 @@ export function FolderImport({ folder, onImported }: FolderProps) {
         </span>
       )}
       {error && <span className="text-red-300">{error}</span>}
+      {watch.error && <span className="text-red-300">{watch.error}</span>}
     </div>
   );
 }

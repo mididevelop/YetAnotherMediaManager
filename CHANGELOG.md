@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Watched folders: "◎ Überwachen" in the Ordner tab imports a folder and then checks it
+  regularly for new images (`<Watch> IntervalMinutes`, default 10, 0 = on demand); the
+  Katalog tab lists them under "Überwacht" with the last check, "↻ Jetzt prüfen" and ✕.
+  Images removed from the catalog stay out; files still being written wait. API
+  `/api/catalog/watch`.
+
 ## [0.16.0] – 2026-10-24
 
 Duplicate scans by file name.

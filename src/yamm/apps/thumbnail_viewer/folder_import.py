@@ -7,7 +7,8 @@ creator, publisher, rights, notes) from an XMP sidecar if one exists, so data ex
 by YAMM or another DAM tool comes back; prompt sidecars (``*.json``) next to the images
 are read and linked afterwards. Files already in the catalog are skipped, which makes a repeated
 import cheap and safe; so are the PNG/WebP variants of an image in a Tornado export set
-(:mod:`yamm.shared.export_sets`).
+(:mod:`yamm.shared.export_sets`). The folder watch (:mod:`.watch`) imports only the new
+files it found (``files``).
 """
 
 import asyncio
@@ -20,7 +21,7 @@ from itertools import batched
 from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -33,6 +34,7 @@ from yamm.apps.thumbnail_viewer.models import (
     TEXT_FIELDS,
     CatalogImage,
     CatalogImageTag,
+    CatalogRemovedFile,
 )
 from yamm.apps.thumbnail_viewer.removal import remove_variants
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
@@ -199,6 +201,7 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
         insert(CatalogImage).values(rows).returning(CatalogImage.path, CatalogImage.id)
     )
     ids = dict(inserted.all())
+    await session.execute(delete(CatalogRemovedFile).where(CatalogRemovedFile.path.in_(list(ids))))
     links = []
     for meta in metas:
         if meta.sidecar and (tags := _valid_tags(meta.sidecar.tags)):
@@ -216,18 +219,27 @@ async def import_folder(
     folder: Path,
     *,
     recursive: bool = True,
+    files: Sequence[Path] | None = None,
     workers: int | None = None,
     progress: FolderImportProgress | None = None,
 ) -> FolderImportProgress:
     """Add all images below ``folder`` that are not in the catalog yet.
 
-    Every chunk is committed on its own, so an interrupted import keeps what it added.
+    With ``files`` only these images are imported (without looking for variants) and
+    only their folders' prompt sidecars are read. Every chunk is committed on its own, so
+    an interrupted import keeps what it added.
     """
     progress = progress or FolderImportProgress()
     start = time.perf_counter()
-    files, variants = await asyncio.to_thread(
-        lambda: drop_variants(iter_images(folder, recursive=recursive))
-    )
+    if files is None:
+        files, variants = await asyncio.to_thread(
+            lambda: drop_variants(iter_images(folder, recursive=recursive))
+        )
+        prompt_roots, prompt_recursive = [folder], recursive
+    else:
+        given = files
+        files, variants = await asyncio.to_thread(lambda: [p for p in given if p.is_file()]), []
+        prompt_roots, prompt_recursive = sorted({p.parent for p in files}), False
     progress.total = len(files)
     progress.variants = len(variants)
     with ThreadPoolExecutor(workers or default_workers(), "yamm-folder-import") as pool:
@@ -265,7 +277,7 @@ async def import_folder(
     async with session_factory() as session:
         progress.variants_removed = await remove_variants(session)
     progress.current = "Prompts"
-    prompts = await import_prompts(session_factory, [folder], recursive=recursive)
+    prompts = await import_prompts(session_factory, prompt_roots, recursive=prompt_recursive)
     progress.prompts = prompts.files - prompts.ignored
     progress.with_prompt = prompts.linked
     progress.seconds = round(time.perf_counter() - start, 1)

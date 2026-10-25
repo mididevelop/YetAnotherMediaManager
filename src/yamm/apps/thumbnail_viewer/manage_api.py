@@ -159,13 +159,33 @@ def _darktable_work(state: AppState, progress: DarktableImportProgress) -> Work:
 
 
 def _folder_work(state: AppState, params: dict, progress: FolderImportProgress) -> Work:
+    files = params.get("files")  # new images found by the folder watch
     return lambda: import_folder(
         state.session_factory,
         Path(params["folder"]),
         recursive=params["recursive"],
+        files=[Path(f) for f in files] if files is not None else None,
         workers=state.settings.maintenance_workers,
         progress=progress,
     )
+
+
+def queue_folder_import(
+    state: AppState, folder: Path, recursive: bool = True, files: list[Path] | None = None
+) -> Job:
+    """Queue importing ``folder`` (only ``files`` if given), then a check + thumbnail run.
+
+    An import of given ``files`` is one of the folder watch (``watch`` in its params).
+    """
+    params: dict[str, object] = {"folder": str(folder), "recursive": recursive}
+    if files is not None:
+        params |= {"files": [str(f) for f in files], "watch": True}
+    progress = FolderImportProgress()
+    job = state.jobs.submit(
+        FOLDER_IMPORT, params, _folder_work(state, params, progress), progress=progress
+    )
+    queue_maintenance(state)
+    return job
 
 
 def _prompt_work(state: AppState, params: dict, progress: PromptImportProgress) -> Work:
@@ -278,13 +298,7 @@ async def start_folder_import(body: FolderImportRequest, state: StateDep) -> Job
     folder = allowed_path(state.settings.media, body.folder)
     if not folder.is_dir():
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no directory: {folder}")
-    params = {"folder": str(folder), "recursive": body.recursive}
-    progress = FolderImportProgress()
-    job = state.jobs.submit(
-        FOLDER_IMPORT, params, _folder_work(state, params, progress), progress=progress
-    )
-    queue_maintenance(state)
-    return job_out(job)
+    return job_out(queue_folder_import(state, folder, body.recursive))
 
 
 @router.post("/import/prompts", status_code=status.HTTP_202_ACCEPTED)

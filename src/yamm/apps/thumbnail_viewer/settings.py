@@ -18,6 +18,7 @@ from yamm.shared.media_api import MediaSettings
 #: defaults, relative to the config base (the project root without a config file)
 DEFAULT_CACHE_DIR = Path("var/cache/thumbnails")
 DEFAULT_TRASH_DIR = Path("var/trash")
+DEFAULT_WATCH_MINUTES = 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +55,9 @@ class ThumbnailViewerSettings:
     search: SearchSettings = field(default_factory=SearchSettings)
     #: image captioner (model, language)
     captions: CaptionSettings = field(default_factory=CaptionSettings)
+    #: minutes between two checks of the watched folders; 0: only on demand (the
+    #: config's default is :data:`DEFAULT_WATCH_MINUTES`)
+    watch_minutes: int = 0
 
     @property
     def media(self) -> MediaSettings:
@@ -73,7 +77,8 @@ class ThumbnailViewerSettings:
         Reads ``<Database>`` (the catalog in use), ``<Darktable>``, ``<Upscaler>``, ``<Backup>``
         ``<Duplicates> AutoAnalyse`` and ``FromThumbnails`` (both default on) and
         ``<Search>`` (see :class:`~yamm.apps.semantic_search.settings.SearchSettings`),
-        ``<Captions>`` (see :class:`~yamm.apps.captioner.settings.CaptionSettings`);
+        ``<Captions>`` (see :class:`~yamm.apps.captioner.settings.CaptionSettings`),
+        ``<Watch> IntervalMinutes`` (folder watch, 0: only on demand);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``User`` and ``Password`` (login, see
         :mod:`~yamm.apps.thumbnail_viewer.auth`), ``TrashDir`` (default: the old
@@ -115,4 +120,7 @@ class ThumbnailViewerSettings:
             ),
             search=SearchSettings.from_config(config),
             captions=CaptionSettings.from_config(config),
+            watch_minutes=int(
+                config.get("Watch", {}).get("IntervalMinutes", DEFAULT_WATCH_MINUTES)
+            ),
         )

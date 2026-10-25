@@ -54,6 +54,7 @@ import type {
   Upscale,
   UpscaleJob,
   UpscaleOptions,
+  WatchState,
 } from "./types";
 
 /** Start of the day after `day` (`YYYY-MM-DD`): the exclusive end of a date range. */
@@ -422,6 +423,15 @@ export const captionApi = {
   jobs: () => request<CaptionJob[]>("/api/captions/jobs"),
   job: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}`),
   cancel: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}/cancel`, { method: "POST" }),
+};
+
+export const watchApi = {
+  state: () => request<WatchState>("/api/catalog/watch"),
+  /** Watch `folder` and check it right away (imports it if it is not in the catalog). */
+  add: (folder: string, recursive: boolean) =>
+    request<WatchState>("/api/catalog/watch", { method: "POST", body: JSON.stringify({ folder, recursive }) }),
+  remove: (id: number) => request<WatchState>(`/api/catalog/watch/${id}`, { method: "DELETE" }),
+  check: () => request<WatchState>("/api/catalog/watch/check", { method: "POST" }),
 };
 
 export const backupApi = {

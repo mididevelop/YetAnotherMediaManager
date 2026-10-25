@@ -8,6 +8,9 @@
   index (tag, image) serve both "tags of an image" and "images with tag X"
 * ``catalog_removed``    Darktable images removed or deleted in YAMM, so a repeated
   Darktable import does not bring them back
+* ``catalog_removed_files`` files removed from the catalog in YAMM, so the folder watch
+  does not add them again (an explicit folder import does)
+* ``catalog_watch_folders`` folders checked regularly for new images (folder watch)
 * ``catalog_collections`` saved filters ("collections" in Darktable), by name
 * ``catalog_series``     series of nearly equal images (burst shots, AI batches): the
   grid shows one stack per series with its cover; the duplicate scan compares covers only
@@ -225,6 +228,30 @@ class CatalogRemoved(Base):
     #: ``remove`` (catalog only) or ``delete`` (file moved to the trash)
     action: Mapped[str] = mapped_column(String(16))
     removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CatalogRemovedFile(Base):
+    """A file removed from the catalog in YAMM; the folder watch leaves it out."""
+
+    __tablename__ = "catalog_removed_files"
+
+    path: Mapped[str] = mapped_column(Text, primary_key=True)
+    removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CatalogWatchFolder(Base):
+    """A folder checked regularly for new images, which are then imported."""
+
+    __tablename__ = "catalog_watch_folders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    path: Mapped[str] = mapped_column(Text, unique=True)
+    recursive: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    #: the last check, the new images it found and why it failed (folder not reachable)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    found: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class CatalogCollection(Base):

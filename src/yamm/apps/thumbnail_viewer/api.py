@@ -41,6 +41,7 @@ from yamm.apps.thumbnail_viewer import (
     manage_api,
     series_api,
     upscale_api,
+    watch_api,
 )
 from yamm.apps.thumbnail_viewer.auth import basic_auth
 from yamm.apps.thumbnail_viewer.catalogs_api import CATALOG_HEADER
@@ -150,6 +151,7 @@ def create_app(
     app.include_router(manage_api.router)
     app.include_router(series_api.router)
     app.include_router(backup_api.router)
+    app.include_router(watch_api.router)
     app.include_router(create_prompt_router(get_session, manage_api.writable_trash_dir))
     app.include_router(create_duplicate_router(get_session, get_duplicates))
     app.include_router(create_search_router(get_session, get_search))
