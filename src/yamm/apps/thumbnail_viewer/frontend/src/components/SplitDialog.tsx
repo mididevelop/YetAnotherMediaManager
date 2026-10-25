@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { filesApi } from "../api";
-import { loadValue, save } from "../storage";
+import { ActiveCatalog } from "../catalog";
 import type { SplitPreview, SplitRequest } from "../types";
 
 const fmt = (n: number) => n.toLocaleString("de-DE");
 const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
-const LIMIT_KEY = "yamm.thumbnails.splitLimit";
 const images = (n: number) => (n === 1 ? "1 Bild" : `${fmt(n)} Bilder`);
 
 interface Props {
@@ -20,7 +19,9 @@ interface Props {
  * preview shows every folder before and after.
  */
 export function SplitDialog({ parent, onStart, onClose }: Props) {
-  const [limitText, setLimitText] = useState(() => String(loadValue(LIMIT_KEY, 2500)));
+  // default: the catalog's images per folder (Kataloge verwalten …)
+  const catalogLimit = useContext(ActiveCatalog)?.folder_limit ?? 2500;
+  const [limitText, setLimitText] = useState(() => String(catalogLimit));
   const [name, setName] = useState("");
   const [hotfolder, setHotfolder] = useState("");
   const [deleteEmpty, setDeleteEmpty] = useState(false);
@@ -71,7 +72,6 @@ export function SplitDialog({ parent, onStart, onClose }: Props) {
   const created = preview?.folders.filter((f) => f.new).length ?? 0;
 
   function start() {
-    save(LIMIT_KEY, body.limit);
     onStart(body);
   }
 

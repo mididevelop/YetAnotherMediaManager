@@ -45,7 +45,15 @@ log = get_logger(__name__)
 VERSION_TABLE = "alembic_version"
 #: name, colour and options of the catalog: kept by every reset
 INFO_TABLE = "catalog_info"
-INFO_COLUMNS = ("name", "color", "protect_files", "folder_split", "created_at")
+INFO_COLUMNS = (
+    "name",
+    "color",
+    "protect_files",
+    "folder_split",
+    "hotfolder",
+    "folder_limit",
+    "created_at",
+)
 
 
 async def _tables(engine: AsyncEngine) -> list[str]:

@@ -33,6 +33,7 @@ function CatalogRow({
   const [name, setName] = useState(catalog.name);
   const [color, setColor] = useState(catalog.color ?? FALLBACK_COLOR);
   const [error, setError] = useState<string | null>(null);
+  const [limit, setLimit] = useState(String(catalog.folder_limit));
   const changed = name.trim() !== catalog.name || color !== (catalog.color ?? FALLBACK_COLOR);
 
   function save(patch: CatalogUpdate) {
@@ -88,6 +89,34 @@ function CatalogRow({
             onChange={(e) => save({ folder_split: e.target.checked })}
           />
           ⇶ Ordner aufteilen
+        </label>
+        <label
+          className="flex items-center gap-1.5"
+          title="Ein überwachter Ordner namens „hotfolder“ entpackt Zips und sortiert die Bilder in die nummerierten Ordner daneben"
+        >
+          <input
+            type="checkbox"
+            checked={catalog.hotfolder}
+            onChange={(e) => save({ hotfolder: e.target.checked })}
+          />
+          📥 Hotfolder
+        </label>
+        <label className="flex items-center gap-1.5" title="Höchstzahl Bilder je nummeriertem Ordner (Hotfolder, Ordner aufteilen)">
+          <input
+            type="number"
+            min={1}
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+            onBlur={() => {
+              const value = Number.parseInt(limit, 10);
+              if (Number.isInteger(value) && value >= 1 && value !== catalog.folder_limit) save({ folder_limit: value });
+              else setLimit(String(catalog.folder_limit));
+            }}
+            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            className="w-16 rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5"
+            aria-label="Bilder je Ordner"
+          />
+          je Ordner
         </label>
         <button type="button" onClick={onTags} className="text-sky-300 hover:underline">
           Tags übernehmen …

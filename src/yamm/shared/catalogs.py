@@ -25,6 +25,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Integer,
     SmallInteger,
     String,
     Text,
@@ -54,6 +55,10 @@ MAX_NAME = 64
 #: colours given to new catalogs in turn (Tailwind 500 shades)
 PALETTE = ("#0ea5e9", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#14b8a6", "#f97316")
 EMBEDDING_BATCH = 500
+#: images per numbered folder unless the catalog says otherwise
+DEFAULT_FOLDER_LIMIT = 2500
+#: options of ``catalog_info`` and their value in a catalog not migrated to them yet
+_OPTIONS = {"folder_split": False, "hotfolder": False, "folder_limit": DEFAULT_FOLDER_LIMIT}
 _UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
 
@@ -70,6 +75,12 @@ class CatalogInfo(Base):
     protect_files: Mapped[bool] = mapped_column(Boolean, default=False)
     #: the folder view may split numbered folders (``NN_name``) at a limit of images
     folder_split: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    #: a watched folder named ``hotfolder`` unpacks archives into its numbered siblings
+    hotfolder: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    #: images per numbered folder (hotfolder, default of "Ordner aufteilen")
+    folder_limit: Mapped[int] = mapped_column(
+        Integer, default=DEFAULT_FOLDER_LIMIT, server_default=str(DEFAULT_FOLDER_LIMIT)
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -89,6 +100,8 @@ class Catalog:
     #: the database of ``<Database> Url``: it cannot be deleted
     default: bool = False
     folder_split: bool = False
+    hotfolder: bool = False
+    folder_limit: int = DEFAULT_FOLDER_LIMIT
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,26 +182,44 @@ async def read_catalog(engine: AsyncEngine, database: str, *, default: bool) -> 
 
     The default catalog is listed even before its migration added ``catalog_info``.
     """
-    row = None
-    # without folder_split: a catalog not migrated to it yet (yamm-initdb adds it)
-    for split in ("folder_split", "false"):
-        try:
-            async with engine.connect() as conn:
-                row = (
+    try:
+        async with engine.connect() as conn:
+            present = set(
+                (
                     await conn.execute(
                         text(
-                            f"SELECT name, color, protect_files, created_at, {split}"
-                            " FROM catalog_info WHERE id = 1"
+                            "SELECT column_name FROM information_schema.columns"
+                            " WHERE table_name = 'catalog_info'"
                         )
                     )
-                ).first()
-            break
-        except DBAPIError:
-            continue  # no catalog_info: not a catalog (or not migrated yet)
+                ).scalars()
+            )
+            # options of later migrations read as their default until yamm-initdb adds them
+            options = [o for o in _OPTIONS if o in present]
+            columns = ", ".join(["name", "color", "protect_files", "created_at", *options])
+            row = (
+                await conn.execute(text(f"SELECT {columns} FROM catalog_info WHERE id = 1"))
+            ).first()
+    except DBAPIError:
+        row = None  # no catalog_info: not a catalog (or not migrated yet)
     if row is None:
         return Catalog(database, DEFAULT_NAME, default=True) if default else None
-    name, color, protect, created, folder_split = row
-    return Catalog(database, name, color, protect, created, default, folder_split)
+    values = dict(row._mapping)
+    return Catalog(
+        database,
+        values["name"],
+        values["color"],
+        values["protect_files"],
+        values["created_at"],
+        default,
+        **{o: values.get(o, fallback) for o, fallback in _OPTIONS.items()},
+    )
+
+
+def _check_limit(limit: int) -> int:
+    if not 1 <= limit <= 1_000_000:
+        raise CatalogError(f"images per folder must be between 1 and 1000000, not {limit}")
+    return limit
 
 
 def _quote(database: str) -> str:
@@ -268,6 +299,8 @@ class CatalogManager:
         color: str | None = None,
         protect_files: bool = False,
         folder_split: bool = False,
+        hotfolder: bool = False,
+        folder_limit: int = DEFAULT_FOLDER_LIMIT,
     ) -> Catalog:
         """Create a catalog: a new database, migrated to ``head``, with its ``catalog_info``."""
         from yamm.initdb import create_schema
@@ -293,6 +326,8 @@ class CatalogManager:
                 color=color,
                 protect_files=protect_files,
                 folder_split=folder_split,
+                hotfolder=hotfolder,
+                folder_limit=_check_limit(folder_limit),
             )
         except BaseException:
             await self._drop(database)
@@ -323,8 +358,10 @@ class CatalogManager:
         color: str | None = None,
         protect_files: bool | None = None,
         folder_split: bool | None = None,
+        hotfolder: bool | None = None,
+        folder_limit: int | None = None,
     ) -> Catalog:
-        """Change name, colour, file protection or folder splitting of a catalog."""
+        """Change name, colour or options (file protection, folders) of a catalog."""
         values: dict[str, object] = {}
         if name is not None:
             name = _check_name(name)
@@ -340,6 +377,10 @@ class CatalogManager:
             values["protect_files"] = protect_files
         if folder_split is not None:
             values["folder_split"] = folder_split
+        if hotfolder is not None:
+            values["hotfolder"] = hotfolder
+        if folder_limit is not None:
+            values["folder_limit"] = _check_limit(folder_limit)
         if values:
             await self._get(database)
             await self._write(database, **values)

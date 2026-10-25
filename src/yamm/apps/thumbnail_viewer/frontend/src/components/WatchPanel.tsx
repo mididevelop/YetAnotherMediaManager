@@ -6,6 +6,7 @@ import { FoldHeading, useFolded } from "./Fold";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 const shortFolder = (folder: string) => folder.split("/").filter(Boolean).slice(-2).join("/");
+const isHotfolder = (folder: WatchFolder) => folder.path.split("/").pop()?.toLowerCase() === "hotfolder";
 const time = (iso: string) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 
 function status(folder: WatchFolder): string {
@@ -21,6 +22,9 @@ export function WatchPanel({ watch }: { watch: ReturnType<typeof useWatch> }) {
   if (!state || state.folders.length === 0) return null;
   const job = state.job;
   const importing = jobActive(job);
+  const hot = state.hotfolder_job;
+  const hotResult = hot?.status === "done" ? hot.result : null;
+  const hotErrors = Array.isArray(hotResult?.errors) ? hotResult.errors : [];
 
   async function stop(folder: WatchFolder) {
     const ok = await confirmDialog(
@@ -69,6 +73,22 @@ export function WatchPanel({ watch }: { watch: ReturnType<typeof useWatch> }) {
                     </span>
                   ) : (
                     <span className="block text-xs text-neutral-500">{status(f)}</span>
+                  )}
+                  {isHotfolder(f) && hot && hot.params.folder === f.path && (
+                    <span className="block text-xs text-neutral-500" aria-label="Hotfolder">
+                      {jobActive(hot)
+                        ? "entpackt und sortiert …"
+                        : hot.status === "failed"
+                          ? <span className="text-red-300" title={hot.error ?? ""}>Hotfolder: {hot.error}</span>
+                          : hotResult &&
+                            `zuletzt ${fmt(hotResult.archives)} Archive · ${fmt(hotResult.images)} Bilder` +
+                              (Number(hotResult.duplicates) > 0 ? ` · ${fmt(hotResult.duplicates)} doppelt` : "")}
+                      {hotErrors.map((e) => (
+                        <span key={e} className="block truncate text-red-300" title={e}>
+                          {e}
+                        </span>
+                      ))}
+                    </span>
                   )}
                 </span>
                 <button

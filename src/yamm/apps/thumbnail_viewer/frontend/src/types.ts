@@ -816,6 +816,8 @@ export interface WatchState {
   folders: WatchFolder[];
   /** Newest folder import started by the watch. */
   job: CatalogJob | null;
+  /** newest hotfolder run (archives unpacked, images sorted, problems) */
+  hotfolder_job: CatalogJob | null;
 }
 
 /** Sub-folders of `path` (folder chooser). */
@@ -834,6 +836,10 @@ export interface CatalogInfo {
   protect_files: boolean;
   /** The folder view may split numbered folders (`NN_name`). */
   folder_split: boolean;
+  /** A watched folder named `hotfolder` unpacks archives into its numbered siblings. */
+  hotfolder: boolean;
+  /** Images per numbered folder (hotfolder, default of "Ordner aufteilen"). */
+  folder_limit: number;
   /** The database of `<Database> Url`: cannot be deleted. */
   default: boolean;
   active: boolean;
@@ -862,6 +868,8 @@ export interface CatalogUpdate {
   color?: string;
   protect_files?: boolean;
   folder_split?: boolean;
+  hotfolder?: boolean;
+  folder_limit?: number;
 }
 
 /** A tag of the source catalog; `exists`: the target has it already. */

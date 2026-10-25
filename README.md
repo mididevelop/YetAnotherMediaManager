@@ -172,6 +172,7 @@ uv run yamm-catalog create Privat [--use] [--protect-files] [--color '#0ea5e9'] 
 uv run yamm-catalog tags Standard Privat [--skip-tag Personen] [--dry-run]
 uv run yamm-catalog set Privat --name Familie --no-protect-files
 uv run yamm-catalog set Privat --folder-split    # allow "Ordner aufteilen" (off by default)
+uv run yamm-catalog set Privat --hotfolder --folder-limit 2500   # see *Hotfolder*
 uv run yamm-catalog use Arbeit                   # tools and the next server start use it
 uv run yamm-catalog delete Test                  # asks for the name, safety backup first
 ```
@@ -629,6 +630,29 @@ unreachable folders; "↻ Jetzt prüfen" checks at once, ✕ stops watching (the
 * Watched folders belong to the catalog (table `catalog_watch_folders`); a folder below a
   watched one with sub-folders is covered by it. API `/api/catalog/watch`
   (`GET`, `POST {folder, recursive}`, `DELETE /{id}`, `POST /check`).
+
+**Hotfolder** (catalog option "📥 Hotfolder" in "Kataloge verwalten …" or
+`yamm-catalog set NAME --hotfolder`, off by default): a watched folder named exactly
+`hotfolder` is not imported where it is. Each check sorts what lies in it into the
+numbered folders `NN_name` of its parent (`to_upscale/hotfolder` →
+`to_upscale/01_general` …): the last folder is filled up to *je Ordner* images (catalog
+option, default 2500, also the default of "Ordner aufteilen"), then new folders count on
+(`27_general`). The placed images are imported like new images of a watched folder.
+Recognised (see `specs/zip.md`):
+
+* a plain zip with images (and their `.json`) at its top level,
+* a media gallery backup: `galleries/general/<name>.jpeg` with `<name>.info.json`,
+* a Tornado archive: `<root>/img/.jpeg/<time>.jpeg` with `<root>/mdata/.json/<time>.json`;
+  only the JPEGs count (PNG/WebP copies and `.txt` stay in the zip),
+* images with their `.json` lying in the hotfolder itself.
+
+An image whose name is in a numbered folder already counts as duplicate and is left out.
+A finished zip goes into `hotfolder/_importiert`, a Tornado archive renamed after its first
+prompt (`Tornado_2026-07-09T14-06-47.zip`); a zip that cannot be read stays and is
+named under the folder in *Überwacht*, together with the last run ("zuletzt 3 Archive ·
+120 Bilder · 4 doppelt"). Zips being copied (changed in the last minute, or not readable
+yet) wait for the next check. Nothing below a hotfolder is imported by another watched
+folder; refused with file protection.
 
 ### Missing files and thumbnail pre-generation
 

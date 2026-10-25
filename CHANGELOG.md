@@ -6,6 +6,18 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Hotfolder (catalog option "📥 Hotfolder", off by default): a watched folder named
+  `hotfolder` unpacks zips (plain, media gallery backup, Tornado archive; see
+  `specs/zip.md`) and moves loose images with their prompts into the numbered folders
+  next to it, filling the last one up to the catalog's images per folder (default 2500)
+  and counting on with new ones. Duplicates by name are left out; finished zips go into
+  `hotfolder/_importiert` (Tornado archives renamed `Tornado_<first prompt>.zip`). The
+  placed images are imported. Run `yamm-initdb` (columns `catalog_info.hotfolder`,
+  `folder_limit`).
+- "Kataloge verwalten …" sets the images per folder; "Ordner aufteilen" starts with it.
+
 ## [0.21.0] – 2026-10-25
 
 Split numbered folders at a limit of images per folder, an option of each catalog.

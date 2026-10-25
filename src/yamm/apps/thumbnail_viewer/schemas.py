@@ -408,6 +408,8 @@ class WatchStateOut(BaseModel):
     interval_minutes: int
     folders: list[WatchFolderOut]
     job: JobOut | None
+    #: newest hotfolder run (archives unpacked, images sorted, problems)
+    hotfolder_job: JobOut | None = None
 
 
 class FolderCreate(BaseModel):
@@ -703,6 +705,10 @@ class CatalogOut(BaseModel):
     protect_files: bool
     #: the folder view may split numbered folders
     folder_split: bool
+    #: a watched folder named ``hotfolder`` unpacks archives into its numbered siblings
+    hotfolder: bool
+    #: images per numbered folder (hotfolder, default of "Ordner aufteilen")
+    folder_limit: int
     default: bool
     active: bool
     created_at: datetime | None
@@ -723,6 +729,8 @@ class CatalogCreateIn(BaseModel):
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
     protect_files: bool = False
     folder_split: bool = False
+    hotfolder: bool = False
+    folder_limit: int = Field(2500, ge=1, le=1_000_000)
     #: database of the catalog whose CNN embeddings are copied
     embeddings_from: str | None = None
     #: database of the catalog whose tag tree is copied (without ``tags_exclude``)
@@ -738,6 +746,8 @@ class CatalogUpdateIn(BaseModel):
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
     protect_files: bool | None = None
     folder_split: bool | None = None
+    hotfolder: bool | None = None
+    folder_limit: int | None = Field(None, ge=1, le=1_000_000)
 
 
 class CatalogSwitchIn(BaseModel):

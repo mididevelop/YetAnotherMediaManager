@@ -6,6 +6,10 @@ images nor originals of upscaled ones, were not removed from the catalog in YAMM
 (``catalog_removed_files``; an explicit folder import brings them back) and have not
 changed for :data:`SETTLE_SECONDS`, so an image still being written waits for the next
 check. Importing them is left to the caller (a folder import job with ``files``).
+
+With the catalog option ``hotfolder`` a watched folder named ``hotfolder`` is checked for
+archives and images to sort instead (:mod:`.hotfolder`), and nothing below a hotfolder
+is imported where it lies.
 """
 
 import asyncio
@@ -17,6 +21,7 @@ from pathlib import Path
 from sqlalchemy import delete, select, union
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from yamm.apps.thumbnail_viewer.hotfolder import in_hotfolder, is_hotfolder, pending
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemovedFile, CatalogWatchFolder
 from yamm.shared.export_sets import drop_variants
 from yamm.shared.files import iter_images
@@ -40,6 +45,8 @@ class FolderCheck:
     recursive: bool
     new: list[Path] = field(default_factory=list)
     error: str | None = None
+    #: a hotfolder: ``new`` are archives and images to sort into the numbered folders
+    hot: bool = False
 
 
 def _covers(parent: CatalogWatchFolder, path: Path) -> bool:
@@ -112,16 +119,20 @@ def new_files(
     recursive: bool = True,
     skip: tuple[Path, ...] = (),
     settle: float = SETTLE_SECONDS,
+    hotfolders: bool = False,
 ) -> list[Path]:
     """Images below ``folder`` not in ``known`` and older than ``settle`` seconds (blocking).
 
-    Files below one of ``skip`` (e.g. the trash folder) are left out.
+    Files below one of ``skip`` (e.g. the trash folder), and with ``hotfolders`` files
+    below a hotfolder, are left out.
     """
     files, _ = drop_variants(iter_images(folder, recursive=recursive))
     limit = time.time() - settle
     found = []
     for path in files:
         if str(path) in known or any(path.is_relative_to(s) for s in skip):
+            continue
+        if hotfolders and in_hotfolder(path):
             continue
         try:
             if path.stat().st_mtime <= limit:
@@ -136,8 +147,12 @@ async def check_folders(
     *,
     skip: tuple[Path, ...] = (),
     settle: float = SETTLE_SECONDS,
+    hotfolders: bool = False,
 ) -> list[FolderCheck]:
-    """Look for new images in every watched folder and note the outcome on each."""
+    """Look for new images in every watched folder and note the outcome on each.
+
+    With ``hotfolders`` a hotfolder is checked for archives and images to sort.
+    """
     checks = []
     async with session_factory() as session:
         for entry in await list_watch_folders(session):
@@ -145,11 +160,21 @@ async def check_folders(
             try:
                 if not await asyncio.to_thread(folder.is_dir):
                     raise FileNotFoundError(f"folder not reachable: {folder}")
-                known = await _known_paths(session, folder)
-                found = await asyncio.to_thread(
-                    new_files, folder, known, recursive=entry.recursive, skip=skip, settle=settle
-                )
-                check = FolderCheck(folder, entry.recursive, found)
+                if hotfolders and is_hotfolder(folder):
+                    ready = await asyncio.to_thread(pending, folder, settle)
+                    check = FolderCheck(folder, entry.recursive, ready, hot=True)
+                else:
+                    known = await _known_paths(session, folder)
+                    found = await asyncio.to_thread(
+                        new_files,
+                        folder,
+                        known,
+                        recursive=entry.recursive,
+                        skip=skip,
+                        settle=settle,
+                        hotfolders=hotfolders,
+                    )
+                    check = FolderCheck(folder, entry.recursive, found)
             except OSError as exc:
                 log.warning("watched folder %s: %s", folder, exc)
                 check = FolderCheck(folder, entry.recursive, error=str(exc))

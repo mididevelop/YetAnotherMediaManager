@@ -1,9 +1,11 @@
 """Thumbnail viewer in the browser: tag filter, own tags, folder view."""
 
+import io
 import os
 import re
 import shutil
 import time
+import zipfile
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
@@ -120,7 +122,9 @@ async def _allow_folder_split(db: DatabaseSettings) -> None:
     engine = create_engine(db)
     try:
         async with engine.begin() as conn:
-            await conn.execute(text("UPDATE catalog_info SET folder_split = true"))
+            await conn.execute(
+                text("UPDATE catalog_info SET folder_split = true, hotfolder = true")
+            )
     finally:
         await engine.dispose()
 
@@ -165,7 +169,7 @@ def server(
             state_file=backups / "backup.json",
         ),
     )
-    # the catalog lets the folder view split numbered folders (read when the server starts)
+    # the catalog splits numbered folders and has a hotfolder (read when the server starts)
     run_async(_allow_folder_split(e2e_database))
     # search texts are encoded by the fake: "red", "green", "blue" (see FakeEncoder)
     # the captioner names the dominant colour of an image (see FakeCaptioner)
@@ -601,6 +605,42 @@ def test_split_numbered_folders(app: Page, media_root: Path) -> None:
         assert [p.name for p in (pile / "03_x").iterdir()] == ["e.png"]
     finally:
         shutil.rmtree(pile, ignore_errors=True)
+
+
+def test_hotfolder_unpacks_a_zip_into_the_numbered_folder(app: Page, media_root: Path) -> None:
+    shelf = media_root / "ablage"
+    (shelf / "01_x").mkdir(parents=True)
+    Image.new("RGB", (30, 20), "navy").save(shelf / "01_x" / "old.png")
+    hot = shelf / "hotfolder"
+    hot.mkdir()
+    with zipfile.ZipFile(hot / "plain.zip", "w") as archive:
+        for name in ("z1.png", "z2.png"):
+            data = io.BytesIO()
+            Image.new("RGB", (30, 20), "teal").save(data, "PNG")
+            archive.writestr(name, data.getvalue())
+    os.utime(hot / "plain.zip", (time.time() - 3600,) * 2)  # settled
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(shelf), exact=True).locator("..").get_by_role(
+            "button", name="Aufklappen"
+        ).click()
+        picker.get_by_title(str(hot), exact=True).click()
+        app.get_by_role("button", name="◎ Überwachen").click()
+        answer(app)
+
+        app.get_by_role("tab", name="Katalog").click()
+        panel = app.get_by_role("region", name="Überwachte Ordner")
+        hot_status = panel.get_by_label("Hotfolder", exact=True)
+        expect(hot_status).to_contain_text("zuletzt 1 Archive · 2 Bilder")
+        expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
+        assert sorted(p.name for p in (shelf / "01_x").iterdir()) == ["old.png", "z1.png", "z2.png"]
+        assert [p.name for p in (hot / "_importiert").iterdir()] == ["plain.zip"]
+        panel.get_by_role("button", name=f"{hot} nicht mehr überwachen").click()
+        answer(app)
+    finally:
+        shutil.rmtree(shelf, ignore_errors=True)
 
 
 def test_selection_bar_rows_and_export_menu_fit(app: Page) -> None:

@@ -36,7 +36,10 @@ class CatalogBusyError(CatalogError):
 async def start_context(state: AppState) -> list[asyncio.Task[None]]:
     """Resume the active catalog's interrupted jobs, start its backup schedule and watch."""
     await state.jobs.restore(
-        manage_api.resumers(state) | backup_api.resumers() | files_api.resumers()
+        manage_api.resumers(state)
+        | backup_api.resumers()
+        | files_api.resumers()
+        | watch_api.resumers()
     )
     await state.upscale_jobs.restore(upscale_api.resumers(state))
     # the semantic search's analysis shares the duplicate finder's queue

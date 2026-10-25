@@ -152,6 +152,17 @@ def test_create_switch_protect_and_delete(
     split.click()  # controlled: ticked once the server saved it
     expect(split).to_be_checked()
     assert run_async(CatalogManager(catalogs).find(DEFAULT_DB)).folder_split
+    row.get_by_label("📥 Hotfolder").click()
+    expect(row.get_by_label("📥 Hotfolder")).to_be_checked()
+    row.get_by_label("Bilder je Ordner").fill("1000")
+    row.get_by_label("Bilder je Ordner").press("Enter")
+    expect(row.get_by_label("Bilder je Ordner")).to_have_value("1000")
+    for _ in range(50):
+        standard = run_async(CatalogManager(catalogs).find(DEFAULT_DB))
+        if standard.folder_limit == 1000:
+            break
+        page.wait_for_timeout(100)
+    assert standard.hotfolder and standard.folder_limit == 1000
     page.keyboard.press("Escape")
 
     try:

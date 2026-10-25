@@ -35,6 +35,12 @@ def _parser() -> argparse.ArgumentParser:
         "--folder-split", action="store_true", help="allow splitting numbered folders"
     )
     create.add_argument(
+        "--hotfolder", action="store_true", help="unpack archives of a watched 'hotfolder'"
+    )
+    create.add_argument(
+        "--folder-limit", type=int, default=2500, metavar="N", help="images per numbered folder"
+    )
+    create.add_argument(
         "--embeddings-from", metavar="NAME", help="copy the CNN embeddings of this catalog"
     )
     create.add_argument("--tags-from", metavar="NAME", help="copy the tag tree of this catalog")
@@ -59,6 +65,12 @@ def _parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         help="allow splitting numbered folders in the folder view",
     )
+    change.add_argument(
+        "--hotfolder",
+        action=argparse.BooleanOptionalAction,
+        help="unpack the archives of a watched folder named 'hotfolder'",
+    )
+    change.add_argument("--folder-limit", type=int, metavar="N", help="images per numbered folder")
 
     use = sub.add_parser("use", help="choose the catalog in use")
     use.add_argument("catalog")
@@ -76,6 +88,7 @@ def _line(catalog: Catalog, active: str) -> str:
         ("Standard", catalog.default),
         ("Dateischutz", catalog.protect_files),
         ("Ordner aufteilen", catalog.folder_split),
+        (f"Hotfolder, {catalog.folder_limit} je Ordner", catalog.hotfolder),
     )
     flags = [f for f, on in options if on]
     extra = f"  ({', '.join(flags)})" if flags else ""
@@ -123,6 +136,8 @@ async def _run(
                 color=args.color,
                 protect_files=args.protect_files,
                 folder_split=args.folder_split,
+                hotfolder=args.hotfolder,
+                folder_limit=args.folder_limit,
             )
             print(f"catalog {catalog.name!r} created (database {catalog.database})")
             if source is not None:
@@ -143,6 +158,8 @@ async def _run(
                 color=args.color,
                 protect_files=args.protect_files,
                 folder_split=args.folder_split,
+                hotfolder=args.hotfolder,
+                folder_limit=args.folder_limit,
             )
             print(_line(catalog, settings.active()))
         case "use":
