@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] – 2026-10-25
+
+Move folders and images with their catalog paths, a warning for missing media roots.
+
 ### Added
 
 - The server warns at start about every `<Media> Root` that does not exist (e.g. a
@@ -431,7 +435,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.14.0...v0.15.0
