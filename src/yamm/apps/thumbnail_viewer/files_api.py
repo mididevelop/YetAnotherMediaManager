@@ -6,6 +6,10 @@ runs as a catalog job, so it waits for imports and checks and they wait for it; 
 refused while upscales run (they write next to the originals). Nothing is overwritten,
 media roots and the trash folder stay where they are, and a catalog with file protection
 refuses all of it. An interrupted move is not resumed (the next try plans afresh).
+
+Splitting numbered folders (:mod:`.splitting`) works the same way: a preview, then a
+catalog job that plans again when it starts. It is an option of each catalog
+(``catalog_info.folder_split``, off by default).
 """
 
 import asyncio
@@ -24,6 +28,17 @@ from yamm.apps.thumbnail_viewer.schemas import (
     MovePreviewItem,
     MovePreviewOut,
     MoveRequest,
+    SplitFolderOut,
+    SplitPreviewOut,
+    SplitRequest,
+)
+from yamm.apps.thumbnail_viewer.splitting import (
+    SplitError,
+    SplitPlan,
+    SplitProgress,
+    numbered_folders,
+    plan_split,
+    run_split,
 )
 from yamm.shared.jobs import ACTIVE, Resumer
 from yamm.shared.media_api import allowed_path
@@ -31,6 +46,7 @@ from yamm.shared.media_api import allowed_path
 router = APIRouter(prefix="/api/files", tags=["file manager"])
 
 FILE_MOVE = "file-move"
+FOLDER_SPLIT = "folder-split"
 
 
 @dataclass(slots=True)
@@ -182,6 +198,76 @@ async def move(body: MoveRequest, state: StateDep) -> JobOut:
     return job_out(state.jobs.submit(FILE_MOVE, params, work, progress=progress))
 
 
+def check_split_allowed(state: AppState) -> None:
+    """Refuse splitting folders unless the catalog in use allows it (and its files)."""
+    check_files_writable(state)
+    if not state.catalog.folder_split:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"catalog {state.catalog.name!r} does not split folders (catalog settings)",
+        )
+
+
+def _split_plan(state: AppState, body: SplitRequest) -> tuple[SplitPlan, list[str]]:
+    """Check the request, plan the split (blocking) and list the numbered folders."""
+    media = state.settings.media
+    parent = allowed_path(media, body.parent)
+    if not parent.is_dir():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no directory: {parent}")
+    hotfolder = allowed_path(media, body.hotfolder) if body.hotfolder else None
+    name = _name(body.name) if body.name else None
+    try:
+        plan = plan_split(parent, body.limit, name, hotfolder)
+    except SplitError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return plan, [str(f[2]) for f in numbered_folders(parent)]
+
+
+@router.post("/split/preview")
+async def split_preview(body: SplitRequest, state: StateDep) -> SplitPreviewOut:
+    """Show how splitting the numbered folders of ``parent`` would leave them."""
+    check_split_allowed(state)
+    plan, numbered = await asyncio.to_thread(_split_plan, state, body)
+    return SplitPreviewOut(
+        name=plan.name,
+        limit=plan.limit,
+        numbered=numbered,
+        folders=[
+            SplitFolderOut(
+                path=str(s.path), before=s.before, after=s.count, new=s.new, others=s.others
+            )
+            for s in plan.slots
+        ],
+        images=plan.images,
+        groups=len(plan.transfers),
+    )
+
+
+@router.post("/split", status_code=status.HTTP_202_ACCEPTED)
+async def split(body: SplitRequest, state: StateDep) -> JobOut:
+    """Split the numbered folders of ``parent`` in the background (see :mod:`.splitting`)."""
+    check_split_allowed(state)
+    _refuse_while_upscaling(state)
+    await asyncio.to_thread(_split_plan, state, body)  # refuse right away what cannot work
+    params = body.model_dump()
+    progress = SplitProgress()
+
+    async def work() -> SplitProgress:
+        if _upscaling(state):
+            raise MoveError("upscales are running: move files when they are done")
+        try:
+            plan, _ = await asyncio.to_thread(
+                _split_plan, state, SplitRequest.model_validate(params)
+            )
+        except HTTPException as exc:
+            raise SplitError(str(exc.detail)) from exc
+        return await run_split(
+            state.session_factory, plan, delete_empty=params["delete_empty"], progress=progress
+        )
+
+    return job_out(state.jobs.submit(FOLDER_SPLIT, params, work, progress=progress))
+
+
 def resumers() -> dict[str, Resumer]:
     """Fail interrupted moves instead of repeating them (the user looks and tries again)."""
-    return {FILE_MOVE: lambda job: None}
+    return {FILE_MOVE: lambda job: None, FOLDER_SPLIT: lambda job: None}

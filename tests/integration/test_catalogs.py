@@ -130,6 +130,18 @@ async def test_create_list_find_change(settings: CatalogSettings) -> None:
 
     changed = await manager.update(PRIVAT_DB, name="Familie", color="#ABCDEF", protect_files=True)
     assert (changed.name, changed.color, changed.protect_files) == ("Familie", "#abcdef", True)
+    assert not changed.folder_split
+    assert (await manager.update(PRIVAT_DB, folder_split=True)).folder_split
+    # a catalog not migrated to folder_split yet is still read (option off)
+    await _add(
+        settings.settings_for(PRIVAT_DB), text("ALTER TABLE catalog_info DROP COLUMN folder_split")
+    )
+    old = await manager.find(PRIVAT_DB)
+    assert (old.name, old.folder_split) == ("Familie", False)
+    await _add(
+        settings.settings_for(PRIVAT_DB),
+        text("ALTER TABLE catalog_info ADD COLUMN folder_split boolean NOT NULL DEFAULT false"),
+    )
     with pytest.raises(CatalogError, match="colour"):
         await manager.update(PRIVAT_DB, color="blau")
     with pytest.raises(CatalogError, match="exists already"):
@@ -204,12 +216,15 @@ def test_command_line(settings: CatalogSettings, conf: Path, capsys: pytest.Capt
 
 
 def test_reset_keeps_name_and_options(settings: CatalogSettings, conf: Path) -> None:
-    privat = run_async(CatalogManager(settings).create("Privat", protect_files=True))
+    privat = run_async(
+        CatalogManager(settings).create("Privat", protect_files=True, folder_split=True)
+    )
     db = settings.settings_for(privat.database)
     run_async(_add(db, _embedding("/pics/a.jpg")))
     reset_main(["-c", str(conf), "--catalog", "Privat", "-y", "--no-backup", "--embeddings"])
     again = run_async(CatalogManager(settings).find("Privat"))
     assert (again.name, again.color, again.protect_files) == ("Privat", privat.color, True)
+    assert again.folder_split
     assert run_async(_count(db, ImageEmbedding)) == 0
 
 

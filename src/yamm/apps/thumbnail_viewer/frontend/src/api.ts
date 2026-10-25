@@ -57,6 +57,8 @@ import type {
   WatchState,
   MoveTarget,
   MovePreview,
+  SplitPreview,
+  SplitRequest,
 } from "./types";
 
 /** Start of the day after `day` (`YYYY-MM-DD`): the exclusive end of a date range. */
@@ -449,6 +451,12 @@ export const filesApi = {
   /** Move (or rename) in the background: a catalog job of kind `file-move`. */
   move: (sources: string[], to: MoveTarget) =>
     request<CatalogJob>("/api/files/move", { method: "POST", body: JSON.stringify({ sources, ...to }) }),
+  /** How splitting the numbered folders of `parent` would leave them (nothing changes). */
+  splitPreview: (body: SplitRequest) =>
+    request<SplitPreview>("/api/files/split/preview", { method: "POST", body: JSON.stringify(body) }),
+  /** Split in the background: a catalog job of kind `folder-split`. */
+  split: (body: SplitRequest) =>
+    request<CatalogJob>("/api/files/split", { method: "POST", body: JSON.stringify(body) }),
 };
 
 export const backupApi = {

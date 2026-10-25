@@ -420,6 +420,27 @@ export interface MovePreview {
   }[];
 }
 
+/** Split the numbered folders (`NN_name`) of `parent` at `limit` images each. */
+export interface SplitRequest {
+  parent: string;
+  limit: number;
+  /** name part of new folders (`null`: the most common one) */
+  name: string | null;
+  /** numbered folder left out (new images arrive there) */
+  hotfolder: string | null;
+  delete_empty: boolean;
+}
+
+export interface SplitPreview {
+  name: string;
+  limit: number;
+  /** every numbered folder (choices for the hotfolder) */
+  numbered: string[];
+  folders: { path: string; before: number; after: number; new: boolean; others: number }[];
+  images: number;
+  groups: number;
+}
+
 export interface ImageMeta extends TextFields {
   rating: number;
   rejected: boolean;
@@ -811,6 +832,8 @@ export interface CatalogInfo {
   color: string | null;
   /** No XMP export and no deleting into the trash (the files belong to other catalogs too). */
   protect_files: boolean;
+  /** The folder view may split numbered folders (`NN_name`). */
+  folder_split: boolean;
   /** The database of `<Database> Url`: cannot be deleted. */
   default: boolean;
   active: boolean;
@@ -838,6 +861,7 @@ export interface CatalogUpdate {
   name?: string;
   color?: string;
   protect_files?: boolean;
+  folder_split?: boolean;
 }
 
 /** A tag of the source catalog; `exists`: the target has it already. */

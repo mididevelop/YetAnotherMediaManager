@@ -116,6 +116,15 @@ async def _reset_catalog(db: DatabaseSettings, data: DarktableData) -> None:
         await engine.dispose()
 
 
+async def _allow_folder_split(db: DatabaseSettings) -> None:
+    engine = create_engine(db)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("UPDATE catalog_info SET folder_split = true"))
+    finally:
+        await engine.dispose()
+
+
 @pytest.fixture(scope="module")
 def media_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("media")
@@ -156,6 +165,8 @@ def server(
             state_file=backups / "backup.json",
         ),
     )
+    # the catalog lets the folder view split numbered folders (read when the server starts)
+    run_async(_allow_folder_split(e2e_database))
     # search texts are encoded by the fake: "red", "green", "blue" (see FakeEncoder)
     # the captioner names the dominant colour of an image (see FakeCaptioner)
     return live_server(
@@ -565,6 +576,31 @@ def test_file_manager_renames_creates_and_moves(app: Page, media_root: Path) -> 
     finally:
         shutil.rmtree(folder, ignore_errors=True)
         shutil.rmtree(renamed, ignore_errors=True)
+
+
+def test_split_numbered_folders(app: Page, media_root: Path) -> None:
+    pile = media_root / "stapel"
+    for rel in ("01_x/a.png", "01_x/b.png", "01_x/c.png", "02_x/d.png", "03_x/e.png"):
+        (pile / rel).parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (30, 20), "olive").save(pile / rel)
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(pile), exact=True).click()
+        app.get_by_role("button", name="⇶ Ordner aufteilen …").click()
+        dialog = app.get_by_role("dialog", name="Ordner aufteilen")
+        dialog.get_by_label("Bilder je Ordner").fill("2")
+        dialog.get_by_label("Hotfolder").select_option(label="03_x")
+        preview = dialog.get_by_role("table", name="Vorschau")
+        expect(preview).to_contain_text("Hotfolder")
+        expect(dialog.get_by_text(re.compile(r"^1 Bild wird verschoben"))).to_be_visible()
+        dialog.get_by_role("button", name="Aufteilen").click()
+        expect(app.get_by_text("Aufgeteilt: 1 Bild verschoben")).to_be_visible()
+        assert sorted(p.name for p in (pile / "02_x").iterdir()) == ["c.png", "d.png"]
+        assert [p.name for p in (pile / "03_x").iterdir()] == ["e.png"]
+    finally:
+        shutil.rmtree(pile, ignore_errors=True)
 
 
 def test_selection_bar_rows_and_export_menu_fit(app: Page) -> None:

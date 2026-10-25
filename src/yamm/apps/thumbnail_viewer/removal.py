@@ -49,7 +49,7 @@ log = get_logger(__name__)
 ACTION_REMOVE = "remove"
 ACTION_DELETE = "delete"
 #: sidecars named after the image stem (``a.xmp``) rather than the full name
-_STEM_SIDECARS = (".xmp", ".json", ".info.json")
+STEM_SIDECARS = (".xmp", ".json", ".info.json")
 
 
 @dataclass(slots=True)
@@ -150,7 +150,7 @@ def sidecars_of(image: Path, staying: set[Path], listing: _Listing | None = None
     files = _listing(image.parent) if listing is None else listing
     names = [f"{image.name}{suffix}" for suffix in (".xmp", ".json")]
     if not _shares_name(image, staying):
-        names += [f"{image.stem}{suffix}" for suffix in _STEM_SIDECARS]
+        names += [f"{image.stem}{suffix}" for suffix in STEM_SIDECARS]
     found = [files[n.casefold()] for n in names if n.casefold() in files]
     return list(dict.fromkeys(found))
 

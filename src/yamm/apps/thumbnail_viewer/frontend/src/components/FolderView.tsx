@@ -9,12 +9,14 @@ import {
 } from "@yamm/ui";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { filesApi } from "../api";
+import { useFolderSplit } from "../catalog";
 import { gridColumns } from "../grid";
 import { useJob } from "../hooks/useJob";
-import type { CatalogJob, MoveTarget } from "../types";
+import type { CatalogJob, MoveTarget, SplitRequest } from "../types";
 import { promptDialog } from "./Dialogs";
 import { FolderImport } from "./ImportControls";
 import { MoveDialog } from "./MoveDialog";
+import { SplitDialog } from "./SplitDialog";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
@@ -56,6 +58,9 @@ export function FolderView({ folder, tileSize, onImported, onChanged }: Props) {
   const [moving, setMoving] = useState<string[] | null>(null);
   const [roots, setRoots] = useState<string[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
+  // the folder holds numbered folders (NN_name): it can be split
+  const [numbered, setNumbered] = useState(false);
+  const [splitting, setSplitting] = useState(false);
 
   const onMoveDone = useCallback(
     (job: CatalogJob) => {
@@ -66,6 +71,15 @@ export function FolderView({ folder, tileSize, onImported, onChanged }: Props) {
     [folder, onChanged],
   );
   const move = useJob("file-move", onMoveDone);
+  const onSplitDone = useCallback(
+    (job: CatalogJob) => {
+      setReloadKey((k) => k + 1);
+      if (job.status === "done" && folder) onChanged(folder);
+    },
+    [folder, onChanged],
+  );
+  const split = useJob("folder-split", onSplitDone);
+  const canSplit = useFolderSplit();
 
   useEffect(() => {
     mediaApi
@@ -89,13 +103,31 @@ export function FolderView({ folder, tileSize, onImported, onChanged }: Props) {
     };
   }, [folder, reloadKey]);
 
+  useEffect(() => {
+    if (!folder) return;
+    let cancelled = false;
+    setNumbered(false);
+    mediaApi
+      .dirs(folder)
+      .then((dirs) => !cancelled && setNumbered(dirs.some((d) => /^\d+_./.test(d.name))))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [folder, reloadKey]);
+
   useEffect(() => setSelected(new Set()), [folder]);
 
   if (!folder) return <p className="py-16 text-center text-neutral-500">← Links einen Ordner auswählen.</p>;
   const current = folder;
   const totalBytes = images?.reduce((sum, f) => sum + f.size, 0) ?? 0;
   const isRoot = roots.includes(current);
-  const busy = move.running;
+  const busy = move.running || split.running;
+
+  function startSplit(body: SplitRequest) {
+    setSplitting(false);
+    split.start(() => filesApi.split(body));
+  }
 
   function start(sources: string[], to: MoveTarget) {
     setMoving(null);
@@ -171,6 +203,17 @@ export function FolderView({ folder, tileSize, onImported, onChanged }: Props) {
         >
           ➜ Ordner verschieben …
         </button>
+        {numbered && canSplit && (
+          <button
+            type="button"
+            onClick={() => setSplitting(true)}
+            disabled={busy}
+            className={action}
+            title="Nummerierte Unterordner (NN_name) auf eine Höchstzahl Bilder je Ordner bringen"
+          >
+            ⇶ Ordner aufteilen …
+          </button>
+        )}
         {images && images.length > 0 && (
           <span className="flex items-center gap-2 border-l border-neutral-800 pl-2 text-xs text-neutral-400">
             {selected.size > 0 ? (
@@ -208,6 +251,22 @@ export function FolderView({ folder, tileSize, onImported, onChanged }: Props) {
             </span>
           )}
           {move.error && <span className="text-red-300">{move.error}</span>}
+          {split.job?.status === "queued" && <span className="text-amber-300/80">Wartet, bis die laufende Aufgabe fertig ist …</span>}
+          {split.job?.status === "running" && (
+            <span className="text-sky-300">
+              Teile auf … {fmt(split.job.progress?.done)}/{fmt(split.job.progress?.total)}
+            </span>
+          )}
+          {split.job?.status === "done" && split.job.params.parent === current && split.job.result && (
+            <span className="text-neutral-400">
+              Aufgeteilt: {Number(split.job.result.images) === 1 ? "1 Bild" : `${fmt(split.job.result.images)} Bilder`}{" "}
+              verschoben
+              {Array.isArray(split.job.result.deleted) &&
+                split.job.result.deleted.length > 0 &&
+                ` · ${fmt(split.job.result.deleted.length)} leere Ordner gelöscht`}
+            </span>
+          )}
+          {split.error && <span className="text-red-300">{split.error}</span>}
         </span>
       </div>
       {error && (
@@ -274,6 +333,7 @@ export function FolderView({ folder, tileSize, onImported, onChanged }: Props) {
           onClose={() => setMoving(null)}
         />
       )}
+      {splitting && <SplitDialog parent={current} onStart={startSplit} onClose={() => setSplitting(false)} />}
     </>
   );
 }

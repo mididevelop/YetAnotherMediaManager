@@ -26,7 +26,18 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from sqlalchemy import ColumnElement, String, case, delete, func, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    String,
+    case,
+    column,
+    delete,
+    func,
+    or_,
+    select,
+    update,
+    values,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
 
@@ -335,3 +346,85 @@ async def relocate_file(
     )
     log.info("relocate file: %s", report)
     return report
+
+
+@dataclass(frozen=True, slots=True)
+class FilesReport:
+    """Rows whose paths :func:`relocate_files` moved."""
+
+    images: int
+    prompts: int
+
+
+def _pairs(pairs: Sequence[tuple[str, str]]) -> Any:
+    """``(old, new, new folder)`` rows as a ``VALUES`` list named ``m``."""
+    rows = [(old, new, str(PurePosixPath(new).parent)) for old, new in pairs]
+    return values(
+        column("old", String), column("new", String), column("folder", String), name="m"
+    ).data(rows)
+
+
+async def _move_exact(session: AsyncSession, key: Column, pairs: Any, **extra: Any) -> int:
+    """Set ``key`` from ``m.old`` to ``m.new`` (plus ``extra`` columns); rows changed."""
+    result = await session.execute(
+        update(key.class_)
+        .where(key == pairs.c.old)
+        .values({key.key: pairs.c.new, **extra})
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount or 0
+
+
+async def _drop_exact(session: AsyncSession, key: Column, pairs: Any) -> None:
+    """Delete rows at ``m.old`` whose ``m.new`` is taken already (unique ``key``)."""
+    other = aliased(key.class_)
+    taken = select(getattr(other, key.key)).where(getattr(other, key.key) == pairs.c.new)
+    await session.execute(
+        delete(key.class_)
+        .where(key == pairs.c.old, taken.exists())
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def relocate_files(
+    session: AsyncSession,
+    files: Sequence[tuple[str, str]],
+    sidecars: Sequence[tuple[str, str]] = (),
+) -> FilesReport:
+    """Move the stored paths of many moved image files and sidecars at once.
+
+    Like :func:`relocate_file` for exact file paths (the caller commits), but set based:
+    one statement per table for all ``(old, new)`` pairs, so splitting folders with
+    thousands of images stays fast. The files are expected at the new place (``missing``
+    is cleared); prompt links stay (they belong to the ids). Raises
+    :class:`RelocateError` if another catalog image has one of the new paths.
+    """
+    if not files and not sidecars:
+        return FilesReport(0, 0)
+    olds = [old for old, _ in files]
+    news = [new for _, new in files]
+    clash = await session.scalar(
+        select(CatalogImage.path).where(CatalogImage.path.in_(news), CatalogImage.path.not_in(olds))
+    )
+    if clash is not None:
+        raise RelocateError(f"{clash} is a catalog image already")
+    images = 0
+    if files:
+        m = _pairs(files)
+        images = await _move_exact(session, CatalogImage.path, m, folder=m.c.folder, missing=False)
+        await _move_exact(session, CatalogImage.source_path, _pairs(files))
+        await _move_exact(session, CatalogImage.original_path, _pairs(files))
+        await _move_exact(session, CatalogRemoved.path, _pairs(files))
+        await _drop_exact(session, CatalogRemovedFile.path, _pairs(files))
+        await _move_exact(session, CatalogRemovedFile.path, _pairs(files))
+        await _drop_exact(session, ImageEmbedding.file_path, _pairs(files))
+        await _move_exact(session, ImageEmbedding.file_path, _pairs(files))
+        await _drop_exact(session, UpscaleResult.output_path, _pairs(files))
+        await _move_exact(session, UpscaleResult.output_path, _pairs(files))
+        await _move_exact(session, UpscaleResult.source_path, _pairs(files))
+    prompts = 0
+    if sidecars:
+        await _drop_exact(session, Prompt.source_path, _pairs(sidecars))
+        m = _pairs(sidecars)
+        prompts = await _move_exact(session, Prompt.source_path, m, folder=m.c.folder)
+    return FilesReport(images, prompts)

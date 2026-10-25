@@ -28,6 +28,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    false,
     func,
     make_url,
     text,
@@ -67,6 +68,8 @@ class CatalogInfo(Base):
     color: Mapped[str | None] = mapped_column(String(16))
     #: no XMP export and no deleting into the trash: the files belong to other catalogs too
     protect_files: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: the folder view may split numbered folders (``NN_name``) at a limit of images
+    folder_split: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -85,6 +88,7 @@ class Catalog:
     created_at: datetime | None = None
     #: the database of ``<Database> Url``: it cannot be deleted
     default: bool = False
+    folder_split: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,22 +169,26 @@ async def read_catalog(engine: AsyncEngine, database: str, *, default: bool) -> 
 
     The default catalog is listed even before its migration added ``catalog_info``.
     """
-    try:
-        async with engine.connect() as conn:
-            row = (
-                await conn.execute(
-                    text(
-                        "SELECT name, color, protect_files, created_at"
-                        " FROM catalog_info WHERE id = 1"
+    row = None
+    # without folder_split: a catalog not migrated to it yet (yamm-initdb adds it)
+    for split in ("folder_split", "false"):
+        try:
+            async with engine.connect() as conn:
+                row = (
+                    await conn.execute(
+                        text(
+                            f"SELECT name, color, protect_files, created_at, {split}"
+                            " FROM catalog_info WHERE id = 1"
+                        )
                     )
-                )
-            ).first()
-    except DBAPIError:
-        row = None  # no catalog_info: not a catalog (or not migrated yet)
+                ).first()
+            break
+        except DBAPIError:
+            continue  # no catalog_info: not a catalog (or not migrated yet)
     if row is None:
         return Catalog(database, DEFAULT_NAME, default=True) if default else None
-    name, color, protect, created = row
-    return Catalog(database, name, color, protect, created, default)
+    name, color, protect, created, folder_split = row
+    return Catalog(database, name, color, protect, created, default, folder_split)
 
 
 def _quote(database: str) -> str:
@@ -254,7 +262,12 @@ class CatalogManager:
             await engine.dispose()
 
     async def create(
-        self, name: str, *, color: str | None = None, protect_files: bool = False
+        self,
+        name: str,
+        *,
+        color: str | None = None,
+        protect_files: bool = False,
+        folder_split: bool = False,
     ) -> Catalog:
         """Create a catalog: a new database, migrated to ``head``, with its ``catalog_info``."""
         from yamm.initdb import create_schema
@@ -274,7 +287,13 @@ class CatalogManager:
         await self.create_database(database)
         try:
             await create_schema(self.settings.settings_for(database))
-            await self._write(database, name=name, color=color, protect_files=protect_files)
+            await self._write(
+                database,
+                name=name,
+                color=color,
+                protect_files=protect_files,
+                folder_split=folder_split,
+            )
         except BaseException:
             await self._drop(database)
             raise
@@ -303,8 +322,9 @@ class CatalogManager:
         name: str | None = None,
         color: str | None = None,
         protect_files: bool | None = None,
+        folder_split: bool | None = None,
     ) -> Catalog:
-        """Change name, colour or file protection of a catalog."""
+        """Change name, colour, file protection or folder splitting of a catalog."""
         values: dict[str, object] = {}
         if name is not None:
             name = _check_name(name)
@@ -318,6 +338,8 @@ class CatalogManager:
             values["color"] = color.lower()
         if protect_files is not None:
             values["protect_files"] = protect_files
+        if folder_split is not None:
+            values["folder_split"] = folder_split
         if values:
             await self._get(database)
             await self._write(database, **values)

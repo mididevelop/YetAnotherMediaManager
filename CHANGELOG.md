@@ -6,6 +6,17 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "⇶ Ordner aufteilen …" in the folder view: numbered folders (`NN_name`) get at most a
+  number of images each (default 2500). Full folders give their last images by name, the
+  gaps fill with them and with images from the last folders, new folders count on
+  (`27_<name>`); a hotfolder can be left out, emptied folders can be deleted. Images move
+  with their sidecars and same-name variants; the dialog previews every folder. An option
+  of each catalog, off by default: "⇶ Ordner aufteilen" in "Kataloge verwalten …" or
+  `yamm-catalog set NAME --folder-split` (column `catalog_info.folder_split`, run
+  `yamm-initdb`).
+
 ## [0.20.0] – 2026-10-25
 
 File manager in the folder view: create, rename and move folders and images.

@@ -49,6 +49,12 @@ export function useProtectedFiles(): boolean {
   return useContext(ActiveCatalog)?.protect_files ?? false;
 }
 
+/** Whether the catalog in use lets the folder view split numbered folders. */
+export function useFolderSplit(): boolean {
+  const catalog = useContext(ActiveCatalog);
+  return (catalog?.folder_split ?? false) && !catalog?.protect_files;
+}
+
 /** Tooltip for actions blocked by the file protection. */
 export const PROTECTED_HINT =
   "Dieser Katalog schützt seine Dateien (Dateischutz): kein Löschen, kein XMP-Export – nur „Entfernen“";

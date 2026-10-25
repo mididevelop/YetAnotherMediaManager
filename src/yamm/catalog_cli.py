@@ -32,6 +32,9 @@ def _parser() -> argparse.ArgumentParser:
         "--protect-files", action="store_true", help="no XMP export, no deleting files"
     )
     create.add_argument(
+        "--folder-split", action="store_true", help="allow splitting numbered folders"
+    )
+    create.add_argument(
         "--embeddings-from", metavar="NAME", help="copy the CNN embeddings of this catalog"
     )
     create.add_argument("--tags-from", metavar="NAME", help="copy the tag tree of this catalog")
@@ -44,12 +47,17 @@ def _parser() -> argparse.ArgumentParser:
     tags.add_argument("--skip-tag", action="append", default=[], metavar="PATH", help=SKIP_HELP)
     tags.add_argument("--dry-run", action="store_true", help="only list what would be created")
 
-    change = sub.add_parser("set", help="change name, colour or file protection")
+    change = sub.add_parser("set", help="change name, colour, file protection, folder split")
     change.add_argument("catalog")
     change.add_argument("--name")
     change.add_argument("--color")
     change.add_argument(
         "--protect-files", action=argparse.BooleanOptionalAction, help="protect the files"
+    )
+    change.add_argument(
+        "--folder-split",
+        action=argparse.BooleanOptionalAction,
+        help="allow splitting numbered folders in the folder view",
     )
 
     use = sub.add_parser("use", help="choose the catalog in use")
@@ -64,9 +72,12 @@ def _parser() -> argparse.ArgumentParser:
 
 def _line(catalog: Catalog, active: str) -> str:
     marker = "*" if catalog.database == active else " "
-    flags = [
-        f for f, on in (("Standard", catalog.default), ("Dateischutz", catalog.protect_files)) if on
-    ]
+    options = (
+        ("Standard", catalog.default),
+        ("Dateischutz", catalog.protect_files),
+        ("Ordner aufteilen", catalog.folder_split),
+    )
+    flags = [f for f, on in options if on]
     extra = f"  ({', '.join(flags)})" if flags else ""
     return f"{marker} {catalog.name:<24} {catalog.database:<32} {catalog.color or '-':<8}{extra}"
 
@@ -108,7 +119,10 @@ async def _run(
         case "create":
             source = await manager.find(args.embeddings_from) if args.embeddings_from else None
             catalog = await manager.create(
-                args.name, color=args.color, protect_files=args.protect_files
+                args.name,
+                color=args.color,
+                protect_files=args.protect_files,
+                folder_split=args.folder_split,
             )
             print(f"catalog {catalog.name!r} created (database {catalog.database})")
             if source is not None:
@@ -128,6 +142,7 @@ async def _run(
                 name=args.name,
                 color=args.color,
                 protect_files=args.protect_files,
+                folder_split=args.folder_split,
             )
             print(_line(catalog, settings.active()))
         case "use":

@@ -44,6 +44,7 @@ def _out(catalog: Catalog, state: AppState) -> CatalogOut:
         name=catalog.name,
         color=catalog.color,
         protect_files=catalog.protect_files,
+        folder_split=catalog.folder_split,
         default=catalog.default,
         active=catalog.database == state.catalog.database,
         created_at=catalog.created_at,
@@ -77,7 +78,10 @@ async def create_catalog(body: CatalogCreateIn, state: StateDep) -> CatalogsOut:
         source = await manager.find(body.embeddings_from) if body.embeddings_from else None
         tags = await manager.find(body.tags_from) if body.tags_from else None
         catalog = await manager.create(
-            body.name, color=body.color, protect_files=body.protect_files
+            body.name,
+            color=body.color,
+            protect_files=body.protect_files,
+            folder_split=body.folder_split,
         )
     except CatalogError as exc:
         raise _error(exc) from exc
@@ -92,11 +96,15 @@ async def create_catalog(body: CatalogCreateIn, state: StateDep) -> CatalogsOut:
 
 @router.patch("/{database}")
 async def update_catalog(database: str, body: CatalogUpdateIn, state: StateDep) -> CatalogsOut:
-    """Change name, colour or file protection of a catalog."""
+    """Change name, colour, file protection or folder splitting of a catalog."""
     manager = _manager(state)
     try:
         catalog = await manager.update(
-            database, name=body.name, color=body.color, protect_files=body.protect_files
+            database,
+            name=body.name,
+            color=body.color,
+            protect_files=body.protect_files,
+            folder_split=body.folder_split,
         )
     except CatalogError as exc:
         raise _error(exc) from exc

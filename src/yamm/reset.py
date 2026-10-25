@@ -45,7 +45,7 @@ log = get_logger(__name__)
 VERSION_TABLE = "alembic_version"
 #: name, colour and options of the catalog: kept by every reset
 INFO_TABLE = "catalog_info"
-INFO_COLUMNS = ("name", "color", "protect_files", "created_at")
+INFO_COLUMNS = ("name", "color", "protect_files", "folder_split", "created_at")
 
 
 async def _tables(engine: AsyncEngine) -> list[str]:
@@ -81,9 +81,19 @@ async def read_info(engine: AsyncEngine) -> dict[str, object] | None:
     if INFO_TABLE not in await _tables(engine):
         return None
     async with engine.connect() as conn:
-        row = (
-            await conn.execute(text(f"SELECT {', '.join(INFO_COLUMNS)} FROM {INFO_TABLE}"))
-        ).first()
+        present = set(
+            (
+                await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns WHERE table_name = :t"
+                    ),
+                    {"t": INFO_TABLE},
+                )
+            ).scalars()
+        )
+        # columns of later migrations may be missing in a catalog not migrated yet
+        columns = [c for c in INFO_COLUMNS if c in present]
+        row = (await conn.execute(text(f"SELECT {', '.join(columns)} FROM {INFO_TABLE}"))).first()
     return dict(row._mapping) if row else None
 
 

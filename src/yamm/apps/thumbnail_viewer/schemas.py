@@ -450,6 +450,44 @@ class MovePreviewOut(BaseModel):
     moves: list[MovePreviewItem]
 
 
+class SplitRequest(BaseModel):
+    """Split the numbered folders (``NN_name``) of ``parent`` at ``limit`` images each."""
+
+    parent: str
+    limit: int = Field(default=2500, ge=1, le=1_000_000)
+    #: name part of new folders (default: the most common one)
+    name: str | None = Field(default=None, max_length=200)
+    #: numbered folder left out (new images arrive there)
+    hotfolder: str | None = None
+    #: delete the folders left without images (if nothing else is in them)
+    delete_empty: bool = False
+
+
+class SplitFolderOut(BaseModel):
+    """A numbered folder before and after the split."""
+
+    path: str
+    before: int
+    after: int
+    #: created by the split
+    new: bool
+    #: other files that stay in it (keep an emptied folder from being deleted)
+    others: int
+
+
+class SplitPreviewOut(BaseModel):
+    """What a split would do; nothing changes."""
+
+    name: str
+    limit: int
+    #: every numbered folder (choices for the hotfolder)
+    numbered: list[str]
+    folders: list[SplitFolderOut]
+    #: image files and groups (an image with its variants and sidecars) moved
+    images: int
+    groups: int
+
+
 class CollectionOut(BaseModel):
     """A saved filter."""
 
@@ -663,6 +701,8 @@ class CatalogOut(BaseModel):
     name: str
     color: str | None
     protect_files: bool
+    #: the folder view may split numbered folders
+    folder_split: bool
     default: bool
     active: bool
     created_at: datetime | None
@@ -682,6 +722,7 @@ class CatalogCreateIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
     protect_files: bool = False
+    folder_split: bool = False
     #: database of the catalog whose CNN embeddings are copied
     embeddings_from: str | None = None
     #: database of the catalog whose tag tree is copied (without ``tags_exclude``)
@@ -696,6 +737,7 @@ class CatalogUpdateIn(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=64)
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
     protect_files: bool | None = None
+    folder_split: bool | None = None
 
 
 class CatalogSwitchIn(BaseModel):

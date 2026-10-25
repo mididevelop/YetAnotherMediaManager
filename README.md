@@ -159,7 +159,7 @@ Several separate catalogs (e.g. private, work, a test catalog) are separate Post
 databases on the same server: the database of `<Database> Url` is the catalog
 "Standard", further ones are named after it (`yamm_privat`, `yamm_arbeit`). Names ending
 in `_test`/`_e2e` belong to the test suite, so a catalog "Test" gets `yamm_test_cat`.
-Each catalog keeps its name, colour and file protection in its table `catalog_info`
+Each catalog keeps its name, colour, file protection and folder splitting in its table `catalog_info`
 (part of its backups); the catalog in use is stored in `var/catalog.json`
 (`<Database> CatalogStateFile`). Tags, metadata, collections, prompts, jobs and CNN
 embeddings belong to one catalog, and so does its folder in the thumbnail cache; trash
@@ -171,6 +171,7 @@ uv run yamm-catalog create Privat [--use] [--protect-files] [--color '#0ea5e9'] 
                            [--embeddings-from Standard] [--tags-from Standard [--skip-tag P]]
 uv run yamm-catalog tags Standard Privat [--skip-tag Personen] [--dry-run]
 uv run yamm-catalog set Privat --name Familie --no-protect-files
+uv run yamm-catalog set Privat --folder-split    # allow "Ordner aufteilen" (off by default)
 uv run yamm-catalog use Arbeit                   # tools and the next server start use it
 uv run yamm-catalog delete Test                  # asks for the name, safety backup first
 ```
@@ -181,7 +182,10 @@ The server and all tools (`yamm-backup`, `yamm-restore`, `yamm-reset`,
 picks another one. `yamm-initdb` migrates all catalogs. A catalog in use by a server
 cannot be deleted. "File protection" is meant for test catalogs whose images belong to
 other catalogs too: no XMP export and no deleting into the trash (removing images from
-the catalog still works).
+the catalog still works). "Folder splitting" ("⇶ Ordner aufteilen" in the folder view,
+see *Ordner*) is off by default and switched on per catalog in "Kataloge verwalten …" or
+with `--folder-split`; it is unavailable with file protection. Catalogs not migrated yet
+(`yamm-initdb`) read as off.
 
 **Copying tags** between catalogs copies the tag tree only (no image assignments; images
 travel with their tags via XMP export and folder import). Tags are matched by their
@@ -449,7 +453,22 @@ reject state, color labels, folder (optionally recursive) and date range.
   runs as a catalog job (after a running import or check), is refused while upscales run,
   in a catalog with file protection, for a `<Media> Root` itself and for the trash folder.
   Unlike the command it writes no safety backup: each folder or image is moved back if the
-  catalog refuses. Rating, color labels, reject, tags, upscaling, similar images and prompts work
+  catalog refuses.
+  "⇶ Ordner aufteilen …" (when the catalog allows it, see *Catalogs*; shown for a folder
+  holding numbered folders `NN_name`, e.g.
+  `to_upscale/01_general` … `26_general`) brings them to at most *Bilder je Ordner* images
+  each (default 2500): a folder above it keeps its first images by name and gives the rest
+  away; the folders are filled in ascending order, empty and half-full ones alike, first
+  with that overflow, then with images taken from the last folders (their last names
+  first), which empty out; overflow left over goes into new folders numbered on from the
+  highest number (`27_<Name neuer Ordner>`, default the most common name part). A
+  *Hotfolder* (e.g. the folder new images arrive in) can be left out. An image moves with
+  its XMP and prompt sidecars and with the images of the same name (format variants,
+  `_x2` upscales), counted together, so a folder may end slightly below the limit; other
+  files and sub-folders stay. The dialog shows every folder before → after; "Leer
+  gewordene Ordner löschen" removes the emptied folders unless other files are left in
+  them. Runs as a catalog job like moving (`POST /api/files/split`, preview
+  `/api/files/split/preview`). Rating, color labels, reject, tags, upscaling, similar images and prompts work
   on catalog images only: "In Katalog aufnehmen" adds a folder (optionally with
   sub-folders) to the catalog first: size and capture date (EXIF) from the file, rating,
   color labels, reject and tags from an XMP sidecar if present (so a YAMM export or

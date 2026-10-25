@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { catalogsApi } from "../api";
-import type { CatalogInfo, CatalogsState } from "../types";
+import type { CatalogInfo, CatalogsState, CatalogUpdate } from "../types";
 import { TagTransferDialog } from "./TagTransferDialog";
 import { promptDialog } from "./Dialogs";
 
@@ -16,7 +16,7 @@ interface Props {
 
 const FALLBACK_COLOR = "#64748b";
 
-/** One catalog: name, colour, file protection; tags, switching and deleting. */
+/** One catalog: name, colour, file protection, folder split; tags, switching and deleting. */
 function CatalogRow({
   catalog,
   onSaved,
@@ -35,7 +35,7 @@ function CatalogRow({
   const [error, setError] = useState<string | null>(null);
   const changed = name.trim() !== catalog.name || color !== (catalog.color ?? FALLBACK_COLOR);
 
-  function save(patch: { name?: string; color?: string; protect_files?: boolean }) {
+  function save(patch: CatalogUpdate) {
     setError(null);
     catalogsApi
       .update(catalog.database, patch)
@@ -77,6 +77,17 @@ function CatalogRow({
             onChange={(e) => save({ protect_files: e.target.checked })}
           />
           🔒 Dateischutz
+        </label>
+        <label
+          className="flex items-center gap-1.5"
+          title="In der Ordneransicht nummerierte Ordner (NN_name) auf eine Höchstzahl Bilder je Ordner aufteilen"
+        >
+          <input
+            type="checkbox"
+            checked={catalog.folder_split}
+            onChange={(e) => save({ folder_split: e.target.checked })}
+          />
+          ⇶ Ordner aufteilen
         </label>
         <button type="button" onClick={onTags} className="text-sky-300 hover:underline">
           Tags übernehmen …

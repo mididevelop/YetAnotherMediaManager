@@ -20,7 +20,7 @@ from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.tagging import ensure_tags
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.backup import BackupError, BackupOptions, BackupSettings, find_tools
-from yamm.shared.catalogs import CatalogSettings
+from yamm.shared.catalogs import CatalogManager, CatalogSettings
 from yamm.shared.database import DatabaseSettings, create_engine
 
 DEFAULT_DB = "yamm_cat_e2e"
@@ -141,6 +141,18 @@ def test_create_switch_protect_and_delete(
     other.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(other.get_by_role("button", name="Katalog wechseln")).to_contain_text("Standard")
     other.close()
+
+    # folder splitting is an option of each catalog
+    switcher.click()
+    page.get_by_role("menuitem", name="Kataloge verwalten …").click()
+    dialog = page.get_by_role("dialog", name="Kataloge")
+    row = dialog.get_by_role("listitem", name="Katalog Standard")
+    split = row.get_by_label("⇶ Ordner aufteilen")
+    expect(split).not_to_be_checked()
+    split.click()  # controlled: ticked once the server saved it
+    expect(split).to_be_checked()
+    assert run_async(CatalogManager(catalogs).find(DEFAULT_DB)).folder_split
+    page.keyboard.press("Escape")
 
     try:
         find_tools(BackupSettings())
