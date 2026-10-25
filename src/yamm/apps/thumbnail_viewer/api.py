@@ -2,6 +2,7 @@
 
 * ``/api/dirs|images|thumbnail|image``: file system browsing below ``<Media> Root``
 * ``/api/upscale``: queue catalog images or files for Upscayl (one image at a time)
+* ``/api/files/...``: the file manager of the folder view (create, rename, move)
 * ``/api/prompts/...``: the prompt manager's router (prompt sidecars of catalog images)
 * ``/api/duplicates/...``: the duplicate finder's router (CNN scans of catalog images)
 * ``/api/search/...``: the semantic search's router (analysis of catalog images)
@@ -38,6 +39,7 @@ from yamm.apps.thumbnail_viewer import (
     backup_api,
     catalog_api,
     catalogs_api,
+    files_api,
     manage_api,
     series_api,
     upscale_api,
@@ -152,6 +154,7 @@ def create_app(
     app.include_router(series_api.router)
     app.include_router(backup_api.router)
     app.include_router(watch_api.router)
+    app.include_router(files_api.router)
     app.include_router(create_prompt_router(get_session, manage_api.writable_trash_dir))
     app.include_router(create_duplicate_router(get_session, get_duplicates))
     app.include_router(create_search_router(get_session, get_search))

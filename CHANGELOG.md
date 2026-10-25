@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- File manager in the folder view: create folders, rename or move the folder shown and
+  move ticked images (with their XMP and prompt sidecars) into a folder picked in a tree;
+  the catalog paths follow like with `yamm-relocate --move`, a preview names what moves
+  along and clashes first. Runs as a catalog job; refused while upscales run and with file
+  protection. API `POST /api/files/folder`, `/api/files/move/preview`, `/api/files/move`.
+
 ## [0.19.0] – 2026-10-25
 
 Clean up after deleting outside YAMM: remove all missing images, forget prompts of deleted sidecars.

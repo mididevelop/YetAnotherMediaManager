@@ -404,6 +404,22 @@ export interface CatalogJob {
   result: Record<string, number | string | null | string[]> | null;
 }
 
+/** Into the folder `target`, or rename a single folder to `name`. */
+export type MoveTarget = { target: string } | { name: string };
+
+export interface MovePreview {
+  moves: {
+    source: string;
+    target: string;
+    /** an image file (moves with its sidecars) rather than a folder */
+    file: boolean;
+    sidecars: string[];
+    /** catalog images and prompts whose paths move */
+    images: number;
+    prompts: number;
+  }[];
+}
+
 export interface ImageMeta extends TextFields {
   rating: number;
   rejected: boolean;

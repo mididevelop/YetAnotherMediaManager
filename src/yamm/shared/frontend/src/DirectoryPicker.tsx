@@ -7,6 +7,8 @@ interface Props {
   selected: string | null;
   onSelect: (path: string) => void;
   title?: string;
+  /** Change it to load the tree again (e.g. after folders were moved). */
+  reloadKey?: number;
 }
 
 /** Ancestors of `path` below `root`, including both, e.g. /r, /r/a, /r/a/b. */
@@ -25,7 +27,7 @@ function shortRoot(path: string): string {
 }
 
 /** Lazy-loading folder tree over the configured media roots (`/api/dirs`). */
-export function DirectoryPicker({ selected, onSelect, title = "Ordner" }: Props) {
+export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKey = 0 }: Props) {
   const [roots, setRoots] = useState<DirEntry[] | null>(null);
   const [children, setChildren] = useState<Record<string, DirEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -76,7 +78,7 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner" }: Props)
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, reloadKey]);
 
   async function toggle(entry: DirEntry) {
     const open = expanded.has(entry.path);

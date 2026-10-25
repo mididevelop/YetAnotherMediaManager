@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 import time
 from collections.abc import Callable, Iterator
 from datetime import datetime
@@ -515,6 +516,55 @@ def test_watch_folder_imports_new_images(app: Page, media_root: Path) -> None:
         for file in folder.iterdir():
             file.unlink()
         folder.rmdir()
+
+
+def test_file_manager_renames_creates_and_moves(app: Page, media_root: Path) -> None:
+    folder = media_root / "sortieren"
+    folder.mkdir(exist_ok=True)
+    Image.new("RGB", (30, 20), "teal").save(folder / "move-me.png")
+    renamed = media_root / "sortiert"
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("1 neu · 0 schon im Katalog")).to_be_visible()
+
+        # rename: the view follows the folder
+        app.get_by_role("button", name="✎ Umbenennen").click()
+        answer(app, "sortiert")
+        main = app.get_by_role("main")
+        expect(main.get_by_title(str(renamed), exact=True).first).to_be_visible()
+        assert (renamed / "move-me.png").is_file() and not folder.exists()
+
+        # a new folder is shown right away; back to the renamed one
+        app.get_by_role("button", name="+ Neuer Ordner").click()
+        answer(app, "ziel")
+        expect(app.get_by_text("Keine Bilder in diesem Ordner.")).to_be_visible()
+        picker.get_by_title(str(renamed), exact=True).click()
+
+        # move the selected image into it
+        app.get_by_role("button", name="Alle auswählen").click()
+        app.get_by_role("button", name="➜ Bilder verschieben …").click()
+        dialog = app.get_by_role("dialog", name="Verschieben")
+        tree = dialog.get_by_role("navigation", name="Ziel")
+        tree.get_by_title(str(renamed), exact=True).locator("..").get_by_role(
+            "button", name="Aufklappen"
+        ).click()
+        tree.get_by_title(str(renamed / "ziel"), exact=True).click()
+        expect(dialog.get_by_text(re.compile(r"Mit: 1 Katalogbild\b"))).to_be_visible()
+        dialog.get_by_role("button", name="Verschieben").click()
+        expect(app.get_by_text("Keine Bilder in diesem Ordner.")).to_be_visible()
+        assert (renamed / "ziel" / "move-me.png").is_file()
+
+        # the catalog image went along
+        app.get_by_role("tab", name="Katalog").click()
+        expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
+        expect(app.get_by_role("img", name="move-me.png")).to_be_visible()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(renamed, ignore_errors=True)
 
 
 def test_selection_bar_rows_and_export_menu_fit(app: Page) -> None:

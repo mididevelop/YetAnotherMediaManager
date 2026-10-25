@@ -7,25 +7,72 @@ import {
   thumbnailUrl,
   type FileInfo,
 } from "@yamm/ui";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { filesApi } from "../api";
 import { gridColumns } from "../grid";
-import type { CatalogJob } from "../types";
+import { useJob } from "../hooks/useJob";
+import type { CatalogJob, MoveTarget } from "../types";
+import { promptDialog } from "./Dialogs";
 import { FolderImport } from "./ImportControls";
+import { MoveDialog } from "./MoveDialog";
+
+const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
+const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
+const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
+
+/** Where `path` is after the move of a finished `file-move` job (unchanged if not moved). */
+function movedPath(path: string, params: CatalogJob["params"]): string {
+  const sources = (params.sources as string[] | undefined) ?? [];
+  for (const source of sources) {
+    if (path !== source && !path.startsWith(`${source}/`)) continue;
+    const to =
+      typeof params.name === "string"
+        ? `${parentOf(source)}/${params.name.trim()}`
+        : `${params.target as string}/${baseName(source)}`;
+    return to + path.slice(source.length);
+  }
+  return path;
+}
 
 interface Props {
   folder: string | null;
   tileSize: number;
   onImported: (job: CatalogJob) => void;
+  /** folders or files changed: show `folder` (where the shown one went, or a new one) */
+  onChanged: (folder: string) => void;
 }
 
 /**
- * Read-only file system view of one folder (shared media API). Editing, upscaling and
- * the other catalog features need the folder in the catalog ("In Katalog aufnehmen").
+ * File system view of one folder (shared media API) with a small file manager: new
+ * folder, rename or move the folder, move selected images (with their sidecars). The
+ * catalog follows every change. Editing, upscaling and the other catalog features need
+ * the folder in the catalog ("In Katalog aufnehmen").
  */
-export function FolderView({ folder, tileSize, onImported }: Props) {
+export function FolderView({ folder, tileSize, onImported, onChanged }: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [moving, setMoving] = useState<string[] | null>(null);
+  const [roots, setRoots] = useState<string[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const onMoveDone = useCallback(
+    (job: CatalogJob) => {
+      setSelected(new Set());
+      setReloadKey((k) => k + 1);
+      if (job.status === "done" && folder) onChanged(movedPath(folder, job.params));
+    },
+    [folder, onChanged],
+  );
+  const move = useJob("file-move", onMoveDone);
+
+  useEffect(() => {
+    mediaApi
+      .roots()
+      .then((entries) => setRoots(entries.map((e) => e.path)))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (!folder) return;
@@ -40,23 +87,127 @@ export function FolderView({ folder, tileSize, onImported }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [folder]);
+  }, [folder, reloadKey]);
+
+  useEffect(() => setSelected(new Set()), [folder]);
 
   if (!folder) return <p className="py-16 text-center text-neutral-500">← Links einen Ordner auswählen.</p>;
+  const current = folder;
   const totalBytes = images?.reduce((sum, f) => sum + f.size, 0) ?? 0;
+  const isRoot = roots.includes(current);
+  const busy = move.running;
 
+  function start(sources: string[], to: MoveTarget) {
+    setMoving(null);
+    move.start(() => filesApi.move(sources, to));
+  }
+
+  async function newFolder() {
+    const name = await promptDialog(`Neuer Ordner in\n${current}`, { title: "Neuer Ordner", confirmLabel: "Anlegen" });
+    if (!name) return;
+    try {
+      const created = await filesApi.createFolder(current, name);
+      onChanged(created.path);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function rename() {
+    const name = await promptDialog(
+      `Ordner umbenennen:\n${current}\n\nDie Katalogbilder darin behalten Tags, Bewertungen und Prompts.`,
+      { title: "Umbenennen", confirmLabel: "Umbenennen", defaultValue: baseName(current) },
+    );
+    if (name && name !== baseName(current)) start([current], { name });
+  }
+
+  function toggle(path: string) {
+    setSelected((s) => {
+      const next = new Set(s);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  function clickTile(event: MouseEvent, path: string, index: number) {
+    if (event.ctrlKey || event.metaKey || selected.size > 0) toggle(path);
+    else setLightbox(index);
+  }
+
+  const action =
+    "rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-50";
+  const progress = move.job?.progress;
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="min-w-0 truncate text-sm text-neutral-400" title={folder}>
-          <span className="font-mono">{folder}</span>
+        <p className="min-w-0 truncate text-sm text-neutral-400" title={current}>
+          <span className="font-mono">{current}</span>
           {images && ` · ${images.length} Bilder · ${formatBytes(totalBytes)}`}
         </p>
         <span className="ml-auto flex items-center gap-3">
-          <span className="text-xs text-neutral-500">
-            Nur Ansicht – Bewerten, Taggen und Hochskalieren im Katalog
+          <FolderImport folder={current} onImported={onImported} />
+        </span>
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Dateien verwalten">
+        <button type="button" onClick={() => void newFolder()} disabled={busy} className={action}>
+          + Neuer Ordner
+        </button>
+        <button
+          type="button"
+          onClick={() => void rename()}
+          disabled={busy || isRoot}
+          className={action}
+          title={isRoot ? "Medienordner (<Media> Root) bleiben, wie sie sind" : undefined}
+        >
+          ✎ Umbenennen
+        </button>
+        <button
+          type="button"
+          onClick={() => setMoving([current])}
+          disabled={busy || isRoot}
+          className={action}
+          title={isRoot ? "Medienordner (<Media> Root) bleiben, wie sie sind" : "Ordner mit allem darin verschieben"}
+        >
+          ➜ Ordner verschieben …
+        </button>
+        {images && images.length > 0 && (
+          <span className="flex items-center gap-2 border-l border-neutral-800 pl-2 text-xs text-neutral-400">
+            {selected.size > 0 ? (
+              <>
+                <span>{fmt(selected.size)} ausgewählt</span>
+                <button
+                  type="button"
+                  onClick={() => setMoving([...selected])}
+                  disabled={busy}
+                  className="rounded-md bg-sky-700 px-2.5 py-1 font-medium text-white hover:bg-sky-600 disabled:bg-neutral-700"
+                >
+                  ➜ Bilder verschieben …
+                </button>
+                <button type="button" onClick={() => setSelected(new Set())} className="hover:text-neutral-200">
+                  Auswahl aufheben
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSelected(new Set(images.map((f) => f.path)))}
+                className="hover:text-neutral-200"
+                title="Strg+Klick wählt einzelne Bilder"
+              >
+                Alle auswählen
+              </button>
+            )}
           </span>
-          <FolderImport folder={folder} onImported={onImported} />
+        )}
+        <span className="text-xs" role="status">
+          {move.job?.status === "queued" && <span className="text-amber-300/80">Wartet, bis die laufende Aufgabe fertig ist …</span>}
+          {move.job?.status === "running" && (
+            <span className="text-sky-300">
+              Verschiebe … {fmt(progress?.done)}/{fmt(progress?.total)}
+            </span>
+          )}
+          {move.error && <span className="text-red-300">{move.error}</span>}
         </span>
       </div>
       {error && (
@@ -66,39 +217,62 @@ export function FolderView({ folder, tileSize, onImported }: Props) {
       {images?.length === 0 && <p className="py-16 text-center text-neutral-500">Keine Bilder in diesem Ordner.</p>}
       {images && images.length > 0 && (
         <ul className="grid gap-3" style={{ gridTemplateColumns: gridColumns(tileSize) }}>
-          {images.map((file, i) => (
-            <li key={file.path}>
-              <button
-                type="button"
-                onClick={() => setLightbox(i)}
-                className="flex w-full flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 text-left hover:border-neutral-600"
-                title={file.path}
-              >
-                <span
-                  className="flex aspect-square w-full items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
-                  style={{ maxHeight: tileSize }}
+          {images.map((file, i) => {
+            const chosen = selected.has(file.path);
+            return (
+              <li key={file.path} className="group relative">
+                <button
+                  type="button"
+                  onClick={(e) => clickTile(e, file.path, i)}
+                  className={`flex w-full flex-col overflow-hidden rounded-lg border bg-neutral-900 text-left ${
+                    chosen ? "border-sky-500 ring-1 ring-sky-500" : "border-neutral-800 hover:border-neutral-600"
+                  }`}
+                  title={file.path}
+                  aria-pressed={selected.size > 0 ? chosen : undefined}
                 >
-                  <img
-                    src={thumbnailUrl(file.path, tileSize <= 256 ? 256 : 512)}
-                    alt={file.name}
-                    loading="lazy"
-                    className="max-h-full max-w-full object-contain"
-                  />
-                </span>
-                <span className="flex flex-col gap-0.5 p-2 text-xs">
-                  <span className="truncate text-neutral-100">{file.name}</span>
-                  <span className="flex justify-between text-neutral-500">
-                    <span>{formatDimensions(file.width, file.height)}</span>
-                    <span>{formatBytes(file.size)}</span>
+                  <span
+                    className="flex aspect-square w-full items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
+                    style={{ maxHeight: tileSize }}
+                  >
+                    <img
+                      src={thumbnailUrl(file.path, tileSize <= 256 ? 256 : 512)}
+                      alt={file.name}
+                      loading="lazy"
+                      className="max-h-full max-w-full object-contain"
+                    />
                   </span>
-                </span>
-              </button>
-            </li>
-          ))}
+                  <span className="flex flex-col gap-0.5 p-2 text-xs">
+                    <span className="truncate text-neutral-100">{file.name}</span>
+                    <span className="flex justify-between text-neutral-500">
+                      <span>{formatDimensions(file.width, file.height)}</span>
+                      <span>{formatBytes(file.size)}</span>
+                    </span>
+                  </span>
+                </button>
+                <input
+                  type="checkbox"
+                  checked={chosen}
+                  onChange={() => toggle(file.path)}
+                  className={`absolute top-2 left-2 size-4 accent-sky-500 ${
+                    chosen || selected.size > 0 ? "" : "opacity-0 group-hover:opacity-100 focus:opacity-100"
+                  }`}
+                  aria-label={`${file.name} auswählen`}
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
       {lightbox !== null && images && (
         <Lightbox items={fileItems(images)} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />
+      )}
+      {moving && (
+        <MoveDialog
+          sources={moving}
+          start={moving.length === 1 && moving[0] === current ? parentOf(current) : current}
+          onMove={(target) => start(moving, { target })}
+          onClose={() => setMoving(null)}
+        />
       )}
     </>
   );

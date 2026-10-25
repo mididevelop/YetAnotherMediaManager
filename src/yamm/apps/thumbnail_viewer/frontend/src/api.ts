@@ -55,6 +55,8 @@ import type {
   UpscaleJob,
   UpscaleOptions,
   WatchState,
+  MoveTarget,
+  MovePreview,
 } from "./types";
 
 /** Start of the day after `day` (`YYYY-MM-DD`): the exclusive end of a date range. */
@@ -435,6 +437,18 @@ export const watchApi = {
     request<WatchState>("/api/catalog/watch", { method: "POST", body: JSON.stringify({ folder, recursive }) }),
   remove: (id: number) => request<WatchState>(`/api/catalog/watch/${id}`, { method: "DELETE" }),
   check: () => request<WatchState>("/api/catalog/watch/check", { method: "POST" }),
+};
+
+/** File manager of the folder view: the catalog paths follow every change. */
+export const filesApi = {
+  createFolder: (parent: string, name: string) =>
+    request<{ path: string }>("/api/files/folder", { method: "POST", body: JSON.stringify({ parent, name }) }),
+  /** Where each source would go and what the catalog takes along (nothing changes). */
+  movePreview: (sources: string[], to: MoveTarget) =>
+    request<MovePreview>("/api/files/move/preview", { method: "POST", body: JSON.stringify({ sources, ...to }) }),
+  /** Move (or rename) in the background: a catalog job of kind `file-move`. */
+  move: (sources: string[], to: MoveTarget) =>
+    request<CatalogJob>("/api/files/move", { method: "POST", body: JSON.stringify({ sources, ...to }) }),
 };
 
 export const backupApi = {

@@ -100,6 +100,20 @@ export default function App() {
     setPromptKey((k) => k + 1);
   }, [reloadMeta, reloadImages]);
 
+  // the file manager of the folder view moved or created folders: the tree, the shown
+  // folder and the catalog's folders follow
+  const [treeKey, setTreeKey] = useState(0);
+  const onFilesChanged = useCallback(
+    (path: string) => {
+      setFolder(path);
+      save("yamm.thumbnails.folder", path);
+      setTreeKey((k) => k + 1);
+      reloadMeta();
+      reloadImages();
+    },
+    [reloadMeta, reloadImages],
+  );
+
   const onPromptsImported = useCallback(() => {
     reloadImages();
     setPromptKey((k) => k + 1);
@@ -165,7 +179,7 @@ export default function App() {
           onFiltersChange={updateFilters}
         />
       ) : (
-        <DirectoryPicker selected={folder} onSelect={chooseFolder} />
+        <DirectoryPicker selected={folder} onSelect={chooseFolder} reloadKey={treeKey} />
       )}
     </>
   );
@@ -309,7 +323,7 @@ export default function App() {
               onCatalogChanged={onMaintenanceChanged}
             />
           ) : mode === "prompts" ? null : (
-            <FolderView folder={folder} tileSize={tileSize} onImported={onImported} />
+            <FolderView folder={folder} tileSize={tileSize} onImported={onImported} onChanged={onFilesChanged} />
           )}
           {view.promptsOpened && (
             <div hidden={mode !== "prompts"}>

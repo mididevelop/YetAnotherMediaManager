@@ -410,6 +410,46 @@ class WatchStateOut(BaseModel):
     job: JobOut | None
 
 
+class FolderCreate(BaseModel):
+    """A new folder ``name`` inside ``parent`` (file manager of the folder view)."""
+
+    parent: str
+    name: str = Field(min_length=1, max_length=255)
+
+
+class CreatedFolderOut(BaseModel):
+    """A folder created by the file manager."""
+
+    path: str
+
+
+class MoveRequest(BaseModel):
+    """Move ``sources`` into the folder ``target``, or rename one folder to ``name``."""
+
+    sources: list[str] = Field(max_length=10_000)
+    target: str | None = None
+    name: str | None = Field(default=None, max_length=255)
+
+
+class MovePreviewItem(BaseModel):
+    """Where one source goes and what the catalog takes along."""
+
+    source: str
+    target: str
+    #: an image file (moves with its ``sidecars``) rather than a folder
+    file: bool
+    sidecars: list[str]
+    #: catalog images and prompts whose paths move
+    images: int
+    prompts: int
+
+
+class MovePreviewOut(BaseModel):
+    """The moves a request would make."""
+
+    moves: list[MovePreviewItem]
+
+
 class CollectionOut(BaseModel):
     """A saved filter."""
 

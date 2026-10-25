@@ -13,7 +13,7 @@ from pathlib import Path
 from sqlalchemy import make_url
 from sqlalchemy.exc import DBAPIError
 
-from yamm.apps.thumbnail_viewer import backup_api, manage_api, upscale_api, watch_api
+from yamm.apps.thumbnail_viewer import backup_api, files_api, manage_api, upscale_api, watch_api
 from yamm.apps.thumbnail_viewer.catalog import unreachable_folders
 from yamm.apps.thumbnail_viewer.deps import AppState
 from yamm.apps.thumbnail_viewer.thumbnail_cache import prune_catalogs
@@ -35,7 +35,9 @@ class CatalogBusyError(CatalogError):
 
 async def start_context(state: AppState) -> list[asyncio.Task[None]]:
     """Resume the active catalog's interrupted jobs, start its backup schedule and watch."""
-    await state.jobs.restore(manage_api.resumers(state) | backup_api.resumers())
+    await state.jobs.restore(
+        manage_api.resumers(state) | backup_api.resumers() | files_api.resumers()
+    )
     await state.upscale_jobs.restore(upscale_api.resumers(state))
     # the semantic search's analysis shares the duplicate finder's queue
     await state.duplicates.jobs.restore(state.duplicates.resumers() | state.search.resumers())

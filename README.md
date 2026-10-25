@@ -438,8 +438,18 @@ reject state, color labels, folder (optionally recursive) and date range.
   entry matching the current filter is highlighted. "Zuletzt verwendet" lists the last
   eight filters that stayed unchanged for a moment (kept per browser). A similarity
   search or a duplicate group is never saved.
-* **Ordner** – read-only file system browsing below `<Media> Root` (tiles and full-size
-  view). Rating, color labels, reject, tags, upscaling, similar images and prompts work
+* **Ordner** – file system browsing below `<Media> Root` (tiles and full-size view) with
+  a small file manager: "+ Neuer Ordner", "✎ Umbenennen" and "➜ Ordner verschieben …" for
+  the folder shown, and "➜ Bilder verschieben …" for the images ticked (checkbox, Ctrl+click,
+  "Alle auswählen"). The target is picked in a folder tree (a new folder can be created
+  there); before anything moves the dialog shows what the catalog takes along (images,
+  prompts, XMP/JSON sidecars) or why it cannot work. Moving works like `yamm-relocate
+  --move` (see *Maintenance*): files and catalog paths together, every tag and rating
+  stays, images keep their name and move with their sidecars, nothing is overwritten. It
+  runs as a catalog job (after a running import or check), is refused while upscales run,
+  in a catalog with file protection, for a `<Media> Root` itself and for the trash folder.
+  Unlike the command it writes no safety backup: each folder or image is moved back if the
+  catalog refuses. Rating, color labels, reject, tags, upscaling, similar images and prompts work
   on catalog images only: "In Katalog aufnehmen" adds a folder (optionally with
   sub-folders) to the catalog first: size and capture date (EXIF) from the file, rating,
   color labels, reject and tags from an XMP sidecar if present (so a YAMM export or
@@ -962,6 +972,7 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
   (shown first, `--dry-run`, asks, safety backup, server stopped); refused in a catalog
   with file protection. Moving a folder that is or holds a `<Media> Root` prints a reminder
   to change `Root` and the mount. Folders on another drive are copied, which takes a while.
+  The folder view does the same with the server running (*Ordner*).
 * `<Backup>` in the config sets the defaults, `Container` (empty: local
   `pg_dump`) and `Docker`.
 
