@@ -715,6 +715,9 @@ Run `yamm-initdb` for the two columns.
 * Not for videos: upscaling (refused by name), titles by the image model (skipped), the
   image check, folder splitting and the hotfolder (they handle images only). The
   duplicate scan and the search by content work on the poster frames.
+* Pitfall: once PyAV has decoded a video, a process forked by uvloop (uvicorn's loop, i.e.
+  `asyncio.create_subprocess_exec`) hangs before `exec`. Start external programs in the server
+  with `asyncio.to_thread(subprocess.run, ...)` as `run_upscale_async` does.
 
 ### Thumbnail cache
 

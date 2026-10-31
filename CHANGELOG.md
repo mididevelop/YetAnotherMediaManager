@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Upscaling from the server could hang once a video had been decoded in the same process:
+  uvloop (uvicorn's loop) starts subprocesses with `fork()`, and the child blocks when
+  PyAV's libraries are loaded. The upscaler now starts its process from a worker thread.
+  Start subprocesses in the server the same way (`asyncio.to_thread(subprocess.run, ...)`),
+  not with `asyncio.create_subprocess_exec`.
+
 ## [0.23.0] – 2026-10-31
 
 Videos as catalog entries: poster thumbnails, player in the lightbox, filter by kind
