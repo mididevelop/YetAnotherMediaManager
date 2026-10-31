@@ -61,6 +61,7 @@ async def client(
         yield c
     await app.state.yamm.jobs.wait_idle()
     await app.state.yamm.gifjoin_jobs.wait_idle()
+    await app.state.yamm.context.engine.dispose()
 
 
 async def _wait(client: httpx2.AsyncClient, job: dict) -> dict:
