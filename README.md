@@ -714,7 +714,7 @@ Run `yamm-initdb` for the two columns.
   `…/playback/file`) makes a playable copy in the background on a queue of its own, with a
   progress bar: when the codecs fit MP4 (H.264/VP9/AV1 with AAC/MP3/Opus) the streams are
   repacked in seconds, otherwise the video is encoded as H.264 (crf 23, `veryfast`) with
-  AAC. The copy is `<CacheDir>/<database>/<id // 1000>/<id>_play.mp4` beside the thumbnails
+  AAC. The copy is `<CacheDir>/thumbnails/<database>/<id // 1000>/<id>_play.mp4` beside the thumbnails
   and valid while its modification time equals the original's; it goes away with the image
   (remove, delete, catalog reset). The original is never touched. The queue is not stored:
   a restart drops a running conversion.
