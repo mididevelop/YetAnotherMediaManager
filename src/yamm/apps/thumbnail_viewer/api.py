@@ -41,6 +41,7 @@ from yamm.apps.thumbnail_viewer import (
     catalogs_api,
     files_api,
     manage_api,
+    playback,
     series_api,
     upscale_api,
     watch_api,
@@ -159,6 +160,7 @@ def create_app(
     app.include_router(create_duplicate_router(get_session, get_duplicates))
     app.include_router(create_search_router(get_session, get_search))
     app.include_router(create_caption_router(get_captioner))
+    app.include_router(playback.router)
     app.include_router(upscale_api.router)
     app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():

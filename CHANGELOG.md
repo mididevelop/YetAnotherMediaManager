@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Playable copies of videos: where the browser cannot play a video (avi, wmv, flv, mpg,
+  most mkv), the lightbox has the button "▶ In Browser-Format umwandeln". A background job
+  repacks the streams when they fit MP4 (seconds) or encodes H.264 + AAC, with a progress
+  bar and a cancel button; the copy lies in the thumbnail cache and goes away with the
+  image. The original stays untouched. API: `/api/catalog/images/{id}/playback`.
+
 ### Fixed
 
 - Upscaling from the server could hang once a video had been decoded in the same process:

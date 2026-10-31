@@ -707,9 +707,17 @@ Run `yamm-initdb` for the two columns.
   has "Bilder + Videos / nur Bilder / nur Videos" (`media=image|video`).
 * The lightbox plays the file in the browser (`/api/catalog/images/{id}/file` answers range
   requests, so seeking works). Browsers play mp4/webm (H.264, VP8/VP9, AV1) and sometimes
-  mkv or mov; for avi, wmv, flv and mpg the lightbox shows the poster, a note and a
-  download link. There is no transcoding. While a video has the focus, ← → seek instead of
-  paging; click beside it to page again.
+  mkv or mov; for avi, wmv, flv and mpg the lightbox shows the poster, a note, a download
+  link and the button "▶ In Browser-Format umwandeln". While a video has the focus, ← → seek
+  instead of paging; click beside it to page again.
+* The button (`POST /api/catalog/images/{id}/playback`, state with `GET`, `…/cancel`, copy at
+  `…/playback/file`) makes a playable copy in the background on a queue of its own, with a
+  progress bar: when the codecs fit MP4 (H.264/VP9/AV1 with AAC/MP3/Opus) the streams are
+  repacked in seconds, otherwise the video is encoded as H.264 (crf 23, `veryfast`) with
+  AAC. The copy is `<CacheDir>/<database>/<id // 1000>/<id>_play.mp4` beside the thumbnails
+  and valid while its modification time equals the original's; it goes away with the image
+  (remove, delete, catalog reset). The original is never touched. The queue is not stored:
+  a restart drops a running conversion.
 * Needs `uv sync --extra video` (in the Docker image). Without it videos are left out of
   the import with a warning, `GET /api/catalog/stats` shows `video: false`.
 * Not for videos: upscaling (refused by name), titles by the image model (skipped), the

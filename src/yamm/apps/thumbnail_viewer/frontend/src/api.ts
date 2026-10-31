@@ -1,5 +1,6 @@
 import { request } from "@yamm/ui";
 import type {
+  Playback,
   CatalogFolder,
   CatalogImage,
   CatalogJob,
@@ -219,6 +220,10 @@ export const catalogApi = {
       method: "POST",
       body: JSON.stringify({ folder, recursive }),
     }),
+  playback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback`),
+  /** Make a browser-playable copy of a video (a background job). */
+  startPlayback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback`, { method: "POST" }),
+  cancelPlayback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback/cancel`, { method: "POST" }),
   job: (id: string) => request<CatalogJob>(`/api/catalog/jobs/${id}`),
   jobs: (kind: string) => request<CatalogJob[]>(`/api/catalog/jobs?kind=${encodeURIComponent(kind)}`),
   editImages: (imageIds: number[], edit: ImageEdit) =>

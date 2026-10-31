@@ -9,7 +9,14 @@ from tests.video import VIDEO_FORMATS, make_video
 from yamm.shared.files import is_image, is_media, is_video, iter_media
 from yamm.shared.media import file_info
 from yamm.shared.thumbnails import ensure_thumbnail
-from yamm.shared.video import VideoError, poster_frame, probe
+from yamm.shared.video import (
+    PlaybackPlan,
+    VideoError,
+    convert_for_playback,
+    playback_plan,
+    poster_frame,
+    probe,
+)
 
 
 def test_suffixes() -> None:
@@ -69,3 +76,57 @@ def test_unreadable_video_has_no_thumbnail(tmp_path: Path) -> None:
 def test_file_info_of_a_video(tmp_path: Path) -> None:
     info = file_info(make_video(tmp_path / "clip.webm", size=(64, 48)))
     assert (info.width, info.height) == (64, 48)
+
+
+def _frames(path: Path) -> tuple[list[str], int]:
+    import av
+
+    with av.open(str(path)) as container:
+        codecs = [s.codec_context.name for s in container.streams]
+        return codecs, sum(1 for _ in container.decode(video=0))
+
+
+@pytest.mark.parametrize(
+    ("suffix", "codec", "plan"),
+    [
+        (".mp4", None, PlaybackPlan.NATIVE),
+        (".webm", None, PlaybackPlan.NATIVE),
+        (".mkv", "libx264", PlaybackPlan.REMUX),
+        (".mkv", None, PlaybackPlan.TRANSCODE),
+        (".avi", None, PlaybackPlan.TRANSCODE),
+        (".flv", None, PlaybackPlan.TRANSCODE),
+        (".wmv", None, PlaybackPlan.TRANSCODE),
+        (".mpg", None, PlaybackPlan.TRANSCODE),
+    ],
+)
+def test_playback_plan(tmp_path: Path, suffix: str, codec: str | None, plan: PlaybackPlan) -> None:
+    assert playback_plan(make_video(tmp_path / f"v{suffix}", codec=codec)) is plan
+
+
+@pytest.mark.parametrize(("suffix", "codec"), [(".mkv", "libx264"), (".avi", None), (".wmv", None)])
+def test_convert_for_playback_keeps_every_frame(
+    tmp_path: Path, suffix: str, codec: str | None
+) -> None:
+    source = make_video(tmp_path / f"v{suffix}", seconds=2, codec=codec)
+    target = tmp_path / "out.mp4"
+    shares: list[float] = []
+    convert_for_playback(source, target, playback_plan(source), shares.append)
+    assert _frames(target) == (["h264"], _frames(source)[1])
+    assert playback_plan(target) is PlaybackPlan.NATIVE
+    assert shares and shares == sorted(shares) and 0.9 <= shares[-1] <= 1.0
+
+
+def test_convert_can_be_stopped(tmp_path: Path) -> None:
+    source = make_video(tmp_path / "v.avi", seconds=2)
+
+    def stop() -> None:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        convert_for_playback(source, tmp_path / "out.mp4", PlaybackPlan.TRANSCODE, check=stop)
+
+
+def test_a_native_video_needs_no_conversion(tmp_path: Path) -> None:
+    source = make_video(tmp_path / "v.mp4")
+    with pytest.raises(ValueError, match="no conversion"):
+        convert_for_playback(source, tmp_path / "out.mp4", PlaybackPlan.NATIVE)

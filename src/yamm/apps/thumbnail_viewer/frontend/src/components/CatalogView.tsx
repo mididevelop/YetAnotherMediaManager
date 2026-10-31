@@ -24,6 +24,7 @@ import type {
 import { CatalogTile } from "./CatalogTile";
 import { CompareView } from "./CompareView";
 import { describeCopied } from "./CopyPasteControls";
+import { PlaybackFallback } from "./PlaybackFallback";
 import { ImageInfoPanel } from "./ImageInfoPanel";
 import { MetadataDialog } from "./MetadataDialog";
 import { SelectionBar } from "./SelectionBar";
@@ -595,6 +596,7 @@ export function CatalogView({
         src: catalogFileUrl(img.id, img.filename),
         video: img.media_type === "video",
         poster: img.media_type === "video" ? catalogThumbnailUrl(img.id, 512, img.filename) : undefined,
+        unplayable: img.media_type === "video" ? <PlaybackFallback image={img} /> : undefined,
         title: img.path,
         details: `${formatDimensions(img.width, img.height)}${img.duration != null ? ` · ${formatClock(img.duration)}` : ""}`,
         keys: "0–5 Sterne · R ablehnen · F1–F5 Farben",

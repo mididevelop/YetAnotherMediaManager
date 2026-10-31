@@ -20,7 +20,7 @@ log = get_logger(__name__)
 
 #: images per sub-folder (keeps folders small: 1000 ids × a few sizes)
 BUCKET = 1000
-_NAME = re.compile(r"(?P<id>\d+)_\d+\.webp")
+_NAME = re.compile(r"(?P<id>\d+)_(?:\d+\.webp|play\.mp4)")
 #: database names of catalogs (``yamm``, ``yamm_privat``)
 _DATABASE = re.compile(r"[a-z0-9_]+")
 
@@ -49,9 +49,10 @@ def drop_thumbnails(cache_dir: Path, database: str, image_ids: Iterable[int]) ->
     removed = 0
     for image_id in set(image_ids):
         folder = catalog_dir(cache_dir, database) / str(image_id // BUCKET)
-        for thumb in folder.glob(f"{image_id}_*.webp"):
-            thumb.unlink(missing_ok=True)
-            removed += 1
+        for thumb in [*folder.glob(f"{image_id}_*.webp"), folder / f"{image_id}_play.mp4"]:
+            if thumb.exists():
+                thumb.unlink(missing_ok=True)
+                removed += 1
     return removed
 
 

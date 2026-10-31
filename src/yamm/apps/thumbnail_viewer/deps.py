@@ -80,6 +80,8 @@ class CatalogContext:
         self.jobs = JobRunner(store=store)
         #: separate queue so a long upscale run never delays the catalog jobs
         self.upscale_jobs = JobRunner(store=store)
+        #: browser-playable video copies; a transcode takes minutes (not stored: lost on restart)
+        self.playback_jobs = JobRunner()
         #: duplicate scans, also with their own queue
         self.duplicates = DuplicateFinder(
             self.session_factory, JobRunner(store=store), cnn_factory, thumbnails
@@ -107,7 +109,13 @@ class CatalogContext:
     @property
     def runners(self) -> tuple[JobRunner, ...]:
         """Return the job queues of this catalog."""
-        return self.jobs, self.upscale_jobs, self.duplicates.jobs, self.captions.jobs
+        return (
+            self.jobs,
+            self.upscale_jobs,
+            self.playback_jobs,
+            self.duplicates.jobs,
+            self.captions.jobs,
+        )
 
     def active_jobs(self) -> list[Job]:
         """Return the queued or running jobs of all queues."""
@@ -195,6 +203,11 @@ class AppState:
     def upscale_jobs(self) -> JobRunner:
         """Return the upscale queue."""
         return self.context.upscale_jobs
+
+    @property
+    def playback_jobs(self) -> JobRunner:
+        """Return the queue of playable video copies."""
+        return self.context.playback_jobs
 
     @property
     def duplicates(self) -> DuplicateFinder:

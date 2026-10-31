@@ -1,11 +1,18 @@
 """Video files: metadata and poster frames (PyAV, optional extra ``video``)."""
 
 import importlib.util
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
+from fractions import Fraction
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PIL import Image
+
+if TYPE_CHECKING:
+    import av
 
 VIDEO_MISSING = "video dependencies missing, run: uv sync --extra video"
 
@@ -96,3 +103,193 @@ def poster_frame(path: Path) -> Image.Image:
     except av.error.FFmpegError as exc:
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc
     raise VideoError(f"no frame to decode: {path.name}")
+
+
+class PlaybackPlan(StrEnum):
+    """What a browser needs for a video file."""
+
+    NATIVE = "native"  # plays as it is
+    REMUX = "remux"  # codecs fit, only the container is wrong: repack, no re-encoding
+    TRANSCODE = "transcode"  # codecs a browser cannot play: encode H.264 + AAC
+
+
+#: containers browsers open (the codecs inside still decide)
+_NATIVE_SUFFIXES = {".mp4": "mp4", ".m4v": "mp4", ".mov": "mp4", ".webm": "webm"}
+#: codecs allowed in an MP4 that every current browser plays
+_MP4_VIDEO = {"h264", "vp9", "av1"}
+_MP4_AUDIO = {"aac", "mp3", "opus"}
+_WEBM_VIDEO = {"vp8", "vp9", "av1"}
+_WEBM_AUDIO = {"vorbis", "opus"}
+
+#: video encoder settings of the transcode (``veryfast``: speed over file size)
+_CRF = "23"
+_PRESET = "veryfast"
+_AUDIO_RATE = 48000
+
+type ProgressFn = Callable[[float], None]
+type CheckFn = Callable[[], None]
+
+
+def playback_plan(path: Path) -> PlaybackPlan:
+    """Decide how ``path`` gets playable in a browser (blocking)."""
+    if not video_installed():
+        raise VideoError(VIDEO_MISSING)
+    import av  # noqa: PLC0415 - optional extra
+
+    try:
+        with av.open(str(path)) as container:
+            video = next((s for s in container.streams if s.type == "video"), None)
+            if video is None:
+                raise VideoError(f"no video stream: {path.name}")
+            vcodec = video.codec_context.name
+            acodecs = {s.codec_context.name for s in container.streams if s.type == "audio"}
+            # 10 bit or 4:4:4 H.264 is not played by browsers
+            plain = video.codec_context.pix_fmt in {"yuv420p", "yuvj420p", None, ""}
+    except av.error.FFmpegError as exc:
+        raise VideoError(f"{type(exc).__name__}: {exc}") from exc
+    kind = _NATIVE_SUFFIXES.get(path.suffix.lower())
+    if kind == "webm" and vcodec in _WEBM_VIDEO and acodecs <= _WEBM_AUDIO:
+        return PlaybackPlan.NATIVE
+    if plain and vcodec in _MP4_VIDEO and acodecs <= _MP4_AUDIO:
+        return PlaybackPlan.NATIVE if kind == "mp4" else PlaybackPlan.REMUX
+    return PlaybackPlan.TRANSCODE
+
+
+def convert_for_playback(
+    source: Path,
+    target: Path,
+    plan: PlaybackPlan,
+    on_progress: ProgressFn = lambda _fraction: None,
+    check: CheckFn = lambda: None,
+) -> None:
+    """Write an MP4 browsers play to ``target`` (blocking; call it in a worker thread).
+
+    ``plan`` ``REMUX`` repacks the streams, ``TRANSCODE`` encodes H.264 and AAC.
+    ``on_progress`` gets the converted share (0..1); ``check`` may raise to stop.
+    """
+    if plan is PlaybackPlan.NATIVE:
+        raise ValueError("a native video needs no conversion")
+    if not video_installed():
+        raise VideoError(VIDEO_MISSING)
+    import av  # noqa: PLC0415 - optional extra
+
+    def run(mode: PlaybackPlan) -> None:
+        with av.open(str(source)) as src, av.open(str(target), "w", format="mp4") as out:
+            (_remux if mode is PlaybackPlan.REMUX else _transcode)(src, out, on_progress, check)
+
+    try:
+        try:
+            run(plan)
+        except VideoError, av.error.FFmpegError:
+            if plan is not PlaybackPlan.REMUX:
+                raise
+            run(PlaybackPlan.TRANSCODE)  # repacking was not possible: encode instead
+    except av.error.FFmpegError as exc:
+        raise VideoError(f"{type(exc).__name__}: {exc}") from exc
+
+
+def _first(container: av.container.InputContainer, kind: str) -> av.stream.Stream | None:
+    return next((s for s in container.streams if s.type == kind), None)
+
+
+def _share(container: av.container.InputContainer, seconds: float | None) -> float:
+    total = container.duration / 1_000_000 if container.duration else 0.0
+    return min(1.0, seconds / total) if total and seconds is not None else 0.0
+
+
+def _remux(
+    src: av.container.InputContainer,
+    out: av.container.OutputContainer,
+    on_progress: ProgressFn,
+    check: CheckFn,
+) -> None:
+    video, audio = _first(src, "video"), _first(src, "audio")
+    assert video is not None
+    mapping = {video.index: out.add_stream_from_template(video)}
+    if audio is not None:
+        mapping[audio.index] = out.add_stream_from_template(audio)
+    # Matroska packets come without decode times until the demuxer knows the reorder depth:
+    # hold them back and count backwards from the first known time
+    pending: dict[int, list[av.Packet]] = {index: [] for index in mapping}
+    for packet in src.demux(*[s for s in (video, audio) if s is not None]):
+        check()
+        if packet.size == 0:  # the flush packet at the end
+            continue
+        index = packet.stream.index
+        if packet.dts is None:
+            pending[index].append(packet)
+            continue
+        step = max(1, packet.duration or _frame_step(packet.stream))
+        held_packets = pending[index]
+        for number, held in enumerate(held_packets):
+            held.dts = packet.dts - (len(held_packets) - number) * step
+            _mux_remuxed(held, mapping, out, src, on_progress)
+        pending[index].clear()
+        _mux_remuxed(packet, mapping, out, src, on_progress)
+    if any(pending.values()):
+        raise VideoError("packets without decode times")
+
+
+def _frame_step(stream: av.stream.Stream) -> int:
+    """Return the length of a video frame (or 1) in the stream's time base units."""
+    rate = getattr(stream, "average_rate", None)
+    return round(1 / (rate * stream.time_base)) if rate and stream.time_base else 1
+
+
+def _mux_remuxed(
+    packet: av.Packet,
+    mapping: dict[int, av.stream.Stream],
+    out: av.container.OutputContainer,
+    src: av.container.InputContainer,
+    on_progress: ProgressFn,
+) -> None:
+    seconds = float(packet.dts * packet.time_base) if packet.dts is not None else None
+    kind = packet.stream.type
+    packet.stream = mapping[packet.stream.index]
+    out.mux(packet)
+    if kind == "video":
+        on_progress(_share(src, seconds))
+
+
+def _transcode(
+    src: av.container.InputContainer,
+    out: av.container.OutputContainer,
+    on_progress: ProgressFn,
+    check: CheckFn,
+) -> None:
+    import av  # noqa: PLC0415 - optional extra
+
+    video, audio = _first(src, "video"), _first(src, "audio")
+    assert video is not None
+    rate = video.average_rate or Fraction(25)
+    vout = out.add_stream("libx264", rate=rate)
+    vout.width, vout.height = (
+        video.codec_context.width // 2 * 2,
+        video.codec_context.height // 2 * 2,
+    )
+    vout.pix_fmt = "yuv420p"
+    vout.options = {"crf": _CRF, "preset": _PRESET}
+    aout = resampler = None
+    if audio is not None:
+        aout = out.add_stream("aac", rate=_AUDIO_RATE)
+        aout.layout = "stereo"
+        resampler = av.AudioResampler(format="fltp", layout="stereo", rate=_AUDIO_RATE)
+    last_pts = -1
+    for packet in src.demux(*[s for s in (video, audio) if s is not None]):
+        check()
+        for frame in packet.decode():
+            if packet.stream.type == "video":
+                last_pts = max(last_pts + 1, round(float(frame.time or 0) * float(rate)))
+                scaled = frame.reformat(width=vout.width, height=vout.height, format="yuv420p")
+                scaled.pts, scaled.time_base = last_pts, 1 / rate
+                out.mux(vout.encode(scaled))
+                on_progress(_share(src, frame.time))
+            elif resampler is not None and aout is not None:
+                frame.pts = None  # the resampler numbers the output itself
+                for resampled in resampler.resample(frame):
+                    out.mux(aout.encode(resampled))
+    out.mux(vout.encode(None))
+    if aout is not None and resampler is not None:
+        for resampled in resampler.resample(None):
+            out.mux(aout.encode(resampled))
+        out.mux(aout.encode(None))

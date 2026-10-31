@@ -19,11 +19,20 @@ VIDEO_FORMATS = {
 
 
 def make_video(
-    path: Path, *, seconds: float = 1.0, size: tuple[int, int] = (64, 48), fps: int = 25
+    path: Path,
+    *,
+    seconds: float = 1.0,
+    size: tuple[int, int] = (64, 48),
+    fps: int = 25,
+    codec: str | None = None,
 ) -> Path:
-    """Write a short video whose frames fade from black to red; the format follows the suffix."""
+    """Write a short video whose frames fade from black to red; the format follows the suffix.
+
+    ``codec`` replaces the suffix's default encoder (e.g. H.264 in a ``.mkv``).
+    """
     av = pytest.importorskip("av")
-    container_format, codec = VIDEO_FORMATS[path.suffix.lower()]
+    container_format, default_codec = VIDEO_FORMATS[path.suffix.lower()]
+    codec = codec or default_codec
     width, height = size
     frames = max(2, round(seconds * fps))
     with av.open(str(path), "w", format=container_format) as container:

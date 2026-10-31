@@ -897,3 +897,15 @@ export interface TagTransferResult {
   existing: number;
   excluded: number;
 }
+
+/** The browser-playable copy of a video (`state` ready: `url` plays). */
+export interface Playback {
+  state: "none" | "queued" | "running" | "ready" | "failed";
+  /** `native`: the file itself suits browsers, so the browser lacks the codec */
+  plan: "native" | "remux" | "transcode" | null;
+  /** 0..1 while running */
+  progress: number;
+  error: string | null;
+  job_id: string | null;
+  url: string | null;
+}

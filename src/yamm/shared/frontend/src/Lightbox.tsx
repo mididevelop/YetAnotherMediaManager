@@ -17,6 +17,8 @@ export interface LightboxItem {
   /** A video: `src` is played, `poster` (a thumbnail) shows until it starts. */
   video?: boolean;
   poster?: string;
+  /** Shown instead of the default notice when the browser cannot play the video. */
+  unplayable?: ReactNode;
   title: string;
   details?: string;
   links?: LightboxLink[];
@@ -41,6 +43,7 @@ export function fileItems(files: FileInfo[]): LightboxItem[] {
 /** Plays a video; browsers cannot play every container/codec (avi, wmv, ...): then the poster and a download link show. */
 function VideoPlayer({ item }: { item: LightboxItem }) {
   const [failed, setFailed] = useState(false);
+  if (failed && item.unplayable) return <>{item.unplayable}</>;
   if (failed) {
     return (
       <div className="flex max-h-full max-w-full flex-col items-center gap-3 text-center" onClick={(e) => e.stopPropagation()}>
