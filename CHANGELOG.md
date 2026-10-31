@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] – 2026-10-31
+
+Playable copies of videos on demand (repack or H.264/AAC), upscale hang fix
+
 ### Added
 
 - Playable copies of videos: where the browser cannot play a video (avi, wmv, flv, mpg,
@@ -520,7 +524,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.20.0...v0.21.0
