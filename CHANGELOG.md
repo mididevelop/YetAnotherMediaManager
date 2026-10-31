@@ -6,6 +6,17 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Videos in the catalog (`.mp4 .m4v .mov .avi .mkv .webm .flv .wmv .mpg .mpeg`, new `video`
+  extra with PyAV): the folder import and the watch take them like images; tiles show a
+  poster frame with "▶ m:ss", the lightbox plays what the browser can (mp4, webm, often
+  mkv/mov; otherwise poster and download link), the filter bar has "nur Videos / nur
+  Bilder". Tags, rating, labels, moving and deleting work as for images; upscaling and
+  titles by the image model skip videos, folder splitting and the hotfolder leave them
+  alone. Run `yamm-initdb` (columns `catalog_images.media_type`, `duration`). Duplicate
+  scan and search by content use the poster frames.
+
 ## [0.22.0] – 2026-10-25
 
 Hotfolder: unpack zips and sort their images into the numbered folders.

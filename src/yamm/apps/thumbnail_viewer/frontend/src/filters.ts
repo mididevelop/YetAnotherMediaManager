@@ -64,6 +64,7 @@ export function describe(filters: Partial<Filters>): string {
   else if (f.rejected) parts.push("inkl. abgelehnte");
   if (f.missing !== "hide") parts.push(f.missing === "only" ? "nur fehlende" : "inkl. fehlende");
   if (f.damaged) parts.push("nur beschädigte");
+  if (f.media !== "all") parts.push(f.media === "video" ? "nur Videos" : "nur Bilder");
   if (!f.stackSeries) parts.push("Serien einzeln");
   return parts.join(" · ") || "Alle Bilder";
 }

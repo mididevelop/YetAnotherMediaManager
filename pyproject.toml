@@ -48,6 +48,10 @@ clip = [
     "torchvision>=0.29",
     "transformers>=5.20.1",
 ]
+# Videos in the catalog: metadata and poster frames (PyAV bundles ffmpeg).
+video = [
+    "av>=19",
+]
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]

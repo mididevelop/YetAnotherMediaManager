@@ -64,9 +64,15 @@ SOURCE_USER = "user"
 TAKEN_EXIF = "exif"
 TAKEN_DARKTABLE = "darktable"
 TAKEN_PROMPT = "prompt"
+TAKEN_VIDEO = "video"
 TAKEN_FILE = "file"
 #: sources a prompt's creation date may replace
 TAKEN_REPLACEABLE = (TAKEN_FILE,)
+
+#: ``catalog_images.media_type``: what the file is (videos show a poster frame as thumbnail)
+MEDIA_IMAGE = "image"
+MEDIA_VIDEO = "video"
+MEDIA_TYPES = (MEDIA_IMAGE, MEDIA_VIDEO)
 
 #: ``catalog_series.kind``: how a series came about
 SERIES_CAMERA = "camera"  # burst shots: same camera and folder, seconds apart
@@ -116,6 +122,11 @@ class CatalogImage(Base):
     version: Mapped[int] = mapped_column(SmallInteger, default=0)
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
+    media_type: Mapped[str] = mapped_column(
+        String(8), default=MEDIA_IMAGE, server_default=MEDIA_IMAGE
+    )
+    #: length of a video in seconds
+    duration: Mapped[float | None] = mapped_column(Float)
     taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
     #: origin of ``taken_at`` (``TAKEN_*``); ``NULL`` while there is no date
     taken_source: Mapped[str | None] = mapped_column(String(16))

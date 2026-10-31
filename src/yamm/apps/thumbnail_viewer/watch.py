@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from yamm.apps.thumbnail_viewer.hotfolder import in_hotfolder, is_hotfolder, pending
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemovedFile, CatalogWatchFolder
 from yamm.shared.export_sets import drop_variants
-from yamm.shared.files import iter_images
+from yamm.shared.files import iter_media
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -126,7 +126,7 @@ def new_files(
     Files below one of ``skip`` (e.g. the trash folder), and with ``hotfolders`` files
     below a hotfolder, are left out.
     """
-    files, _ = drop_variants(iter_images(folder, recursive=recursive))
+    files, _ = drop_variants(iter_media(folder, recursive=recursive))
     limit = time.time() - settle
     found = []
     for path in files:

@@ -27,6 +27,7 @@ tests/
 uv sync
 uv sync --extra ml        # imagededup + CPU-only torch (duplicate scans)
 uv sync --extra ml --extra clip   # + transformers (semantic search, SigLIP 2)
+uv sync --extra video     # PyAV: videos in the catalog (poster frames, length)
 uv run yamm-setup linux   # or windows-wsl: config/yamm.json, .env, docker-compose.override.yml
 uv run pytest
 uv run ruff format . && uv run ruff check .
@@ -249,8 +250,8 @@ docker compose logs -f yamm
   (`docker login ghcr.io`, token with `read:packages`) and runs
   `docker compose --profile app pull yamm` instead of building.
 * The image (`docker/yamm/Dockerfile`) builds the frontend, installs the `ml` extra (CPU
-  torch for duplicate scans), the `clip` extra (transformers for the semantic search) and
-  `pg_dump` 18; at start it runs `yamm-initdb`, then
+  torch for duplicate scans), the `clip` extra (transformers for the semantic search), the
+  `video` extra (PyAV with its own ffmpeg, no system package) and `pg_dump` 18; at start it runs `yamm-initdb`, then
   `yamm-thumbnails`. imagededup's C++ extension is compiled for any x86-64 CPU with
   SSE4.2 (`docker/yamm/portable-cc` replaces its `-march=native`), so an image built on
   one computer (or by GitHub) runs on every other. The image holds no Python bytecode
@@ -690,6 +691,30 @@ decoded in a worker process: a file that crashes the decoder or exhausts the mem
 reported as `Absturz` instead of ending the check. `-n` skips sub-folders, `-l` prints
 only the paths of broken files (e.g. to move them away), `-v` lists good files too; the
 exit code is 1 when a file is broken.
+
+### Videos
+
+Videos (`.mp4 .m4v .mov .avi .mkv .webm .flv .wmv .mpg .mpeg`) are catalog entries like
+images: the folder import and the folder watch take them with their XMP and prompt
+sidecars (`clip.mp4.xmp`, `clip.json`), they can be tagged, rated, labelled, collected,
+moved and deleted (trash folder with sidecars). `catalog_images.media_type` is `video`
+and `duration` the length in seconds; width and height come from the video stream, the
+date from the container's `creation_time` (`taken_source` `video`, else the file's time).
+Run `yamm-initdb` for the two columns.
+
+* The thumbnail is a poster frame about a tenth into the video (the first frame is often
+  black), cached like every thumbnail. Tiles show "▶ m:ss"; the filter bar's "Filter ▾"
+  has "Bilder + Videos / nur Bilder / nur Videos" (`media=image|video`).
+* The lightbox plays the file in the browser (`/api/catalog/images/{id}/file` answers range
+  requests, so seeking works). Browsers play mp4/webm (H.264, VP8/VP9, AV1) and sometimes
+  mkv or mov; for avi, wmv, flv and mpg the lightbox shows the poster, a note and a
+  download link. There is no transcoding. While a video has the focus, ← → seek instead of
+  paging; click beside it to page again.
+* Needs `uv sync --extra video` (in the Docker image). Without it videos are left out of
+  the import with a warning, `GET /api/catalog/stats` shows `video: false`.
+* Not for videos: upscaling (refused by name), titles by the image model (skipped), the
+  image check, folder splitting and the hotfolder (they handle images only). The
+  duplicate scan and the search by content work on the poster frames.
 
 ### Thumbnail cache
 

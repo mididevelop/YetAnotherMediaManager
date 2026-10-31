@@ -10,7 +10,8 @@ from typing import Any
 from PIL import Image, UnidentifiedImageError
 
 from yamm.shared.config import as_list, resolve_path
-from yamm.shared.files import ensure_dir, is_image
+from yamm.shared.files import ensure_dir, is_media, is_video
+from yamm.shared.video import probe
 
 
 class PathNotAllowedError(PermissionError):
@@ -26,9 +27,9 @@ def resolve_allowed(raw: str | Path, roots: tuple[Path, ...]) -> Path:
 
 
 def resolve_image(raw: str | Path, roots: tuple[Path, ...]) -> Path:
-    """Like :func:`resolve_allowed`, additionally requiring an existing image file."""
+    """Like :func:`resolve_allowed`, additionally requiring an existing image or video file."""
     path = resolve_allowed(raw, roots)
-    if not path.is_file() or not is_image(path):
+    if not path.is_file() or not is_media(path):
         raise FileNotFoundError(f"no image file: {path}")
     return path
 
@@ -52,11 +53,20 @@ class FileInfo:
 def file_info(path: Path) -> FileInfo:
     """Read size, modification time and (header-only) image dimensions."""
     stat = path.stat()
-    try:
-        with Image.open(path) as img:
-            width, height = img.size
-    except UnidentifiedImageError, OSError:
-        width = height = None
+    width = height = None
+    if is_video(path):
+        try:
+            meta = probe(path)
+        except OSError:
+            pass
+        else:
+            width, height = meta.width, meta.height
+    else:
+        try:
+            with Image.open(path) as img:
+                width, height = img.size
+        except UnidentifiedImageError, OSError:
+            pass
     return FileInfo(path, stat.st_size, width, height, datetime.fromtimestamp(stat.st_mtime))
 
 
@@ -139,7 +149,7 @@ def describe_dir(path: Path, name: str | None = None) -> DirEntry:
                 continue
             if entry.is_dir():
                 has_children = True
-            elif is_image(entry):
+            elif is_media(entry):
                 image_count += 1
     except OSError:
         pass
@@ -154,7 +164,7 @@ def list_dirs(path: Path) -> list[DirEntry]:
 def list_images(path: Path) -> list[Path]:
     """Return image files directly inside ``path`` sorted by name."""
     try:
-        files = [p for p in path.iterdir() if p.is_file() and is_image(p)]
+        files = [p for p in path.iterdir() if p.is_file() and is_media(p)]
     except OSError:
         return []
     return sorted(files, key=lambda p: p.name.casefold())

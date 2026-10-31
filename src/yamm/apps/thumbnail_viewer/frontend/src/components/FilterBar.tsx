@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Cameras, Filters, MissingMode, PromptPresence, RatingOp, SortOrder } from "../types";
+import type { Cameras, Filters, MediaFilter, MissingMode, PromptPresence, RatingOp, SortOrder } from "../types";
 import { cameraName } from "../camera";
 import { loadValue, save } from "../storage";
 import { COLOR_LABELS } from "./labels";
@@ -114,6 +114,13 @@ function moreChips(filters: Filters): Chip[] {
       key: "missing",
       label: MISSING.find((m) => m.value === filters.missing)!.label,
       clear: { missing: "hide" },
+    });
+  }
+  if (filters.media !== "all") {
+    chips.push({
+      key: "media",
+      label: filters.media === "video" ? "▶ nur Videos" : "nur Bilder",
+      clear: { media: "all" },
     });
   }
   if (filters.damaged) chips.push({ key: "damaged", label: "⚠ nur beschädigte", clear: { damaged: false } });
@@ -339,6 +346,18 @@ export function FilterBar({
                 {m.label}
               </option>
             ))}
+          </select>
+
+          <select
+            value={filters.media}
+            onChange={(e) => onChange({ media: e.target.value as MediaFilter })}
+            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.media !== "all" ? "border-violet-600 text-violet-200" : "border-neutral-700"}`}
+            aria-label="Art der Dateien"
+            title="Bilder und Videos oder nur eines von beiden"
+          >
+            <option value="all">Bilder + Videos</option>
+            <option value="image">nur Bilder</option>
+            <option value="video">nur Videos</option>
           </select>
 
           <select

@@ -20,6 +20,7 @@ from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
 from tests.e2e.dialogs import answer
 from tests.fakes import FakeCaptioner, FakeEncoder, write_fake_upscayl
+from tests.video import make_video
 from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import complete_hierarchy
@@ -495,6 +496,44 @@ def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> 
         for file in new.iterdir():
             file.unlink()
         new.rmdir()
+
+
+def test_videos_get_a_poster_a_filter_and_a_player(app: Page, media_root: Path) -> None:
+    clips = media_root / "clips"
+    clips.mkdir(exist_ok=True)
+    make_video(clips / "clip.webm", seconds=2)  # Chromium plays VP8
+    make_video(clips / "clip.wmv", seconds=2)  # no browser does
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(clips), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("2 neu · 0 schon im Katalog")).to_be_visible()
+
+        app.get_by_role("tab", name="Katalog").click()
+        expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
+        _more_filters(app)
+        app.get_by_label("Art der Dateien").select_option("video")
+        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+        expect(app.get_by_title("Video – Klick öffnet den Player").first).to_contain_text("0:02")
+
+        app.get_by_role("img", name="clip.webm").click()
+        dialog = app.get_by_role("dialog")
+        expect(dialog.locator("video")).to_be_visible()
+        app.keyboard.press("Escape")
+
+        app.get_by_role("img", name="clip.wmv").click()
+        expect(dialog).to_contain_text("Dieses Video kann der Browser nicht abspielen")
+        expect(dialog.get_by_role("link", name="⬇ Datei herunterladen")).to_be_visible()
+        app.keyboard.press("Escape")
+
+        app.get_by_label("Art der Dateien").select_option("image")
+        expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    finally:
+        for file in clips.iterdir():
+            file.unlink()
+        clips.rmdir()
 
 
 def test_watch_folder_imports_new_images(app: Page, media_root: Path) -> None:

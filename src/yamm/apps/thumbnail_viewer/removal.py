@@ -40,7 +40,7 @@ from yamm.shared.export_sets import (
     meta_dirs,
     superseded,
 )
-from yamm.shared.files import is_image
+from yamm.shared.files import is_media
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
 
@@ -167,7 +167,7 @@ def _alone(
     if (set_dir := image_set(image)) is None:
         return True
     for folder in image_dirs(set_dir):
-        others = (p for p in listing(folder).values() if is_image(p) and p not in deleted)
+        others = (p for p in listing(folder).values() if is_media(p) and p not in deleted)
         if _shares_name(image, others):
             return False
     return True
@@ -187,7 +187,7 @@ def set_sidecars(image: Path, listing: Callable[[Path], _Listing] = _listing) ->
 
 
 def _staying_images(listing: _Listing, deleted: set[Path]) -> set[Path]:
-    return {p for p in listing.values() if is_image(p) and p not in deleted}
+    return {p for p in listing.values() if is_media(p) and p not in deleted}
 
 
 async def _prompt_files(session: AsyncSession, row_ids: set[int]) -> dict[str, set[Path]]:

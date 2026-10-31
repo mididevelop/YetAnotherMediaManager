@@ -1,6 +1,6 @@
 import { formatDimensions } from "@yamm/ui";
 import { useEffect, useState } from "react";
-import { catalogFileUrl } from "../api";
+import { catalogFileUrl, catalogThumbnailUrl } from "../api";
 import { editForKey, isTyping } from "../keys";
 import type { CatalogImage, ImageEdit } from "../types";
 import { COLOR_LABELS } from "./labels";
@@ -79,7 +79,7 @@ export function CompareView({ images, onEdit, onClose }: Props) {
               <div className="flex min-h-0 flex-1 items-center justify-center p-1">
                 {/* filling the cell makes small images comparable too */}
                 <img
-                  src={catalogFileUrl(img.id)}
+                  src={img.media_type === "video" ? catalogThumbnailUrl(img.id, 512) : catalogFileUrl(img.id)}
                   alt={img.filename}
                   className={`h-full w-full object-contain ${img.rejected ? "opacity-40" : ""}`}
                 />

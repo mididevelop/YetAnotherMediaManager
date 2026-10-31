@@ -28,7 +28,7 @@ from yamm.apps.thumbnail_viewer.watch import (
     list_watch_folders,
     remove_watch_folder,
 )
-from yamm.shared.files import is_image
+from yamm.shared.files import is_media
 from yamm.shared.jobs import ACTIVE, Job, Resumer
 from yamm.shared.logging import get_logger
 from yamm.shared.media_api import allowed_path
@@ -74,8 +74,8 @@ def queue_hotfolder(state: AppState, folder: Path, settle: float = SETTLE_SECOND
                 moved = [(str(a), str(b)) for a, b in report.moved]
                 await relocate_files(
                     session,
-                    [m for m in moved if is_image(Path(m[0]))],
-                    [m for m in moved if not is_image(Path(m[0]))],
+                    [m for m in moved if is_media(Path(m[0]))],
+                    [m for m in moved if not is_media(Path(m[0]))],
                 )
                 await session.commit()
         progress.archives = len(report.archives)
@@ -84,7 +84,7 @@ def queue_hotfolder(state: AppState, folder: Path, settle: float = SETTLE_SECOND
         progress.errors = report.errors
         progress.folders = [str(f) for f in report.placed]
         for target, files in report.placed.items():
-            images = [f for f in files if is_image(f)]
+            images = [f for f in files if is_media(f)]
             if images:
                 queue_folder_import(state, target, recursive=False, files=images)
         return progress

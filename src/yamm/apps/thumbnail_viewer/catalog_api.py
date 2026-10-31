@@ -98,6 +98,7 @@ from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_
 from yamm.shared.export_sets import variants_of
 from yamm.shared.logging import get_logger
 from yamm.shared.media import in_container
+from yamm.shared.video import video_installed
 
 log = get_logger(__name__)
 
@@ -122,6 +123,8 @@ def _image_out(
         height=image.height,
         taken_at=image.taken_at,
         taken_source=image.taken_source,
+        media_type=image.media_type,
+        duration=image.duration,
         rating=image.rating,
         rejected=image.rejected,
         color_labels=list(image.color_labels),
@@ -157,6 +160,7 @@ def image_filter_query(
     taken_to: datetime | None = None,
     missing: MissingMode = MissingMode.HIDE,
     damaged: bool = False,
+    media: Annotated[str | None, Query(pattern="^(image|video)$")] = None,
     prompt: str | None = None,
     prompt_hash: str | None = None,
     has_prompt: bool | None = None,
@@ -184,6 +188,7 @@ def image_filter_query(
         taken_to=taken_to,
         missing=missing,
         damaged_only=damaged,
+        media_type=media,
         prompt_text=prompt,
         prompt_hash=prompt_hash,
         has_prompt=has_prompt,
@@ -475,6 +480,7 @@ async def stats(state: StateDep, session: SessionDep) -> CatalogStatsOut:
         unreachable=[UnreachableFolderOut(path=u.path, images=u.images) for u in unreachable],
         in_container=in_container(),
         semantic_search=state.search.available,
+        video=video_installed(),
     )
 
 

@@ -1,6 +1,6 @@
-import { formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
+import { formatClock, formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { captionApi, catalogApi, catalogFileUrl, seriesApi } from "../api";
+import { captionApi, catalogApi, catalogFileUrl, catalogThumbnailUrl, seriesApi } from "../api";
 import { confirmDelete, describeFiles } from "../deletion";
 import { gridColumns } from "../grid";
 import { useGridKeys } from "../hooks/useGridKeys";
@@ -593,8 +593,10 @@ export function CatalogView({
       images.map((img) => ({
         key: String(img.id),
         src: catalogFileUrl(img.id, img.filename),
+        video: img.media_type === "video",
+        poster: img.media_type === "video" ? catalogThumbnailUrl(img.id, 512, img.filename) : undefined,
         title: img.path,
-        details: formatDimensions(img.width, img.height),
+        details: `${formatDimensions(img.width, img.height)}${img.duration != null ? ` · ${formatClock(img.duration)}` : ""}`,
         keys: "0–5 Sterne · R ablehnen · F1–F5 Farben",
         links: img.upscales.map((u) => ({
           label: `⤢ ${u.scale}× ${u.name}`,

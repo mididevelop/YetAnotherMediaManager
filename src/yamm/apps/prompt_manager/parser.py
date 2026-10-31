@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from yamm.shared.files import IMAGE_SUFFIXES
+from yamm.shared.files import MEDIA_SUFFIXES
 
 FORMAT_LEGACY = "legacy"
 FORMAT_CANONICAL = "canonical"
@@ -149,7 +149,7 @@ def _image_key(name: Any) -> str | None:
     if not isinstance(name, str) or not name.strip():
         return None
     path = Path(name.strip())
-    return path.stem if path.suffix.lower() in IMAGE_SUFFIXES else path.name
+    return path.stem if path.suffix.lower() in MEDIA_SUFFIXES else path.name
 
 
 def _split_seed(prompt: str) -> tuple[str, int | None]:

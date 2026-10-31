@@ -1,6 +1,6 @@
-import { useEffect, type ReactNode } from "react";
-import { imageUrl } from "./api";
-import { formatBytes, formatDimensions } from "./format";
+import { useEffect, useState, type ReactNode } from "react";
+import { imageUrl, thumbnailUrl } from "./api";
+import { formatBytes, formatDimensions, isVideoName } from "./format";
 import type { FileInfo } from "./types";
 
 /** A link shown in the lightbox info bar (opens in a new tab). */
@@ -14,6 +14,9 @@ export interface LightboxLink {
 export interface LightboxItem {
   key: string;
   src: string;
+  /** A video: `src` is played, `poster` (a thumbnail) shows until it starts. */
+  video?: boolean;
+  poster?: string;
   title: string;
   details?: string;
   links?: LightboxLink[];
@@ -28,9 +31,38 @@ export function fileItems(files: FileInfo[]): LightboxItem[] {
   return files.map((f) => ({
     key: f.path,
     src: imageUrl(f.path),
+    video: isVideoName(f.path),
+    poster: isVideoName(f.path) ? thumbnailUrl(f.path) : undefined,
     title: f.path,
     details: `${formatDimensions(f.width, f.height)} · ${formatBytes(f.size)}`,
   }));
+}
+
+/** Plays a video; browsers cannot play every container/codec (avi, wmv, ...): then the poster and a download link show. */
+function VideoPlayer({ item }: { item: LightboxItem }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <div className="flex max-h-full max-w-full flex-col items-center gap-3 text-center" onClick={(e) => e.stopPropagation()}>
+        {item.poster && <img src={item.poster} alt={item.title} className="max-h-[60vh] max-w-full object-contain opacity-60" />}
+        <p className="text-sm text-amber-200">Dieses Video kann der Browser nicht abspielen.</p>
+        <a href={item.src} download className="rounded bg-violet-900/60 px-3 py-1 text-sm text-violet-100 hover:bg-violet-700">
+          ⬇ Datei herunterladen
+        </a>
+      </div>
+    );
+  }
+  return (
+    <video
+      src={item.src}
+      poster={item.poster}
+      controls
+      autoPlay
+      onError={() => setFailed(true)}
+      className="max-h-full max-w-full"
+      onClick={(e) => e.stopPropagation()}
+    />
+  );
 }
 
 interface Props {
@@ -49,6 +81,8 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
       // keys typed into a field (e.g. a dialog above the lightbox) are not for us
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
       if (event.key === "Escape") onClose();
+      // a focused video uses the arrows to seek
+      if (target instanceof HTMLVideoElement) return;
       if (event.key === "ArrowRight") onIndex((index + 1) % items.length);
       if (event.key === "ArrowLeft") onIndex((index - 1 + items.length) % items.length);
     }
@@ -97,12 +131,16 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* a click beside the image closes, like before */}
         <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4" onClick={onClose}>
-          <img
-            src={item.src}
-            alt={item.title}
-            className="max-h-full max-w-full object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
+          {item.video ? (
+            <VideoPlayer key={item.key} item={item} />
+          ) : (
+            <img
+              src={item.src}
+              alt={item.title}
+              className="max-h-full max-w-full object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          )}
           {items.length > 1 && (
             <>
               <button

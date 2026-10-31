@@ -79,6 +79,10 @@ class CatalogImageOut(TextFields, CameraFields):
     taken_at: datetime | None
     #: origin of ``taken_at``: exif, darktable, prompt or file (modification time)
     taken_source: str | None = None
+    #: ``image`` or ``video`` (videos show a poster frame and have a ``duration``)
+    media_type: str = "image"
+    #: length of a video in seconds
+    duration: float | None = None
     rating: int
     rejected: bool
     color_labels: list[int]
@@ -203,6 +207,8 @@ class CatalogStatsOut(BaseModel):
     in_container: bool = False
     #: the semantic search can encode search texts (the ``clip`` extra is installed)
     semantic_search: bool = False
+    #: videos can be imported (the ``video`` extra is installed)
+    video: bool = False
 
 
 class JobOut(BaseModel):
@@ -603,6 +609,8 @@ class FilterIn(BaseModel):
     missing: Literal["hide", "show", "only"] = "hide"
     #: only images whose file is truncated or unreadable
     damaged: bool = False
+    #: only images or only videos
+    media: Literal["image", "video"] | None = None
     prompt: str | None = None
     prompt_hash: str | None = None
     has_prompt: bool | None = None

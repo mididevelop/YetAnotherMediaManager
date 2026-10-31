@@ -37,7 +37,7 @@ ENV UV_LINK_MODE=copy \
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv cache clean imagededup \
-    && uv sync --frozen --no-default-groups --extra ml --extra clip --no-install-project \
+    && uv sync --frozen --no-default-groups --extra ml --extra clip --extra video --no-install-project \
         --reinstall-package imagededup
 COPY src ./src
 # the build context has no .git, so hatch-vcs gets the version from the build argument;
@@ -46,7 +46,7 @@ COPY src ./src
 ARG YAMM_VERSION=""
 RUN --mount=type=cache,target=/root/.cache/uv \
     SETUPTOOLS_SCM_PRETEND_VERSION="${YAMM_VERSION:-0+unknown}" \
-    uv sync --frozen --no-default-groups --extra ml --extra clip --reinstall-package yamm
+    uv sync --frozen --no-default-groups --extra ml --extra clip --extra video --reinstall-package yamm
 
 # --- 3. runtime ------------------------------------------------------------------------------
 FROM python:3.14-slim-bookworm

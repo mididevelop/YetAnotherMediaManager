@@ -51,7 +51,7 @@ from yamm.apps.prompt_manager.parser import (
 from yamm.apps.prompt_manager.queries import UnlinkedPrompt
 from yamm.apps.thumbnail_viewer.models import TAKEN_PROMPT, TAKEN_REPLACEABLE, CatalogImage
 from yamm.shared.export_sets import IMAGE_DIR, META_DIR, export_set, image_dirs, set_dirs
-from yamm.shared.files import is_image
+from yamm.shared.files import is_media
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -248,7 +248,7 @@ def _image_names(folder: Path) -> dict[str, str] | None:
         try:
             with os.scandir(path) as entries:
                 for e in entries:
-                    if is_image(Path(e.name)):
+                    if is_media(Path(e.name)):
                         names.setdefault(_stem(e.name), e.name)
             readable = True
         except OSError:

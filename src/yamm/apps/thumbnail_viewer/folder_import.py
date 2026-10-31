@@ -28,9 +28,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from yamm.apps.prompt_manager.importer import import_prompts
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
 from yamm.apps.thumbnail_viewer.models import (
+    MEDIA_IMAGE,
+    MEDIA_VIDEO,
     SOURCE_USER,
     TAKEN_EXIF,
     TAKEN_FILE,
+    TAKEN_VIDEO,
     TEXT_FIELDS,
     CatalogImage,
     CatalogImageTag,
@@ -40,8 +43,9 @@ from yamm.apps.thumbnail_viewer.removal import remove_variants
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.shared.export_sets import drop_variants
-from yamm.shared.files import iter_images
+from yamm.shared.files import is_video, iter_media
 from yamm.shared.logging import get_logger
+from yamm.shared.video import VIDEO_MISSING, probe, video_installed
 
 log = get_logger(__name__)
 
@@ -87,6 +91,8 @@ class _FileMeta:
     height: int | None = None
     taken_at: datetime | None = None
     taken_source: str | None = None
+    media_type: str = MEDIA_IMAGE
+    duration: float | None = None
     sidecar: XmpMetadata | None = None
     error: str | None = None
     camera: dict[str, object] = field(default_factory=dict)
@@ -137,11 +143,34 @@ def _exif_date(img: Image.Image) -> datetime | None:
         return None
 
 
+def _read_video_meta(path: Path) -> _FileMeta:
+    """Read size, length, creation date and sidecar metadata of one video (blocking)."""
+    try:
+        meta = probe(path)
+        taken, source = meta.created_at, TAKEN_VIDEO
+        if taken is None:
+            taken, source = file_date(path), TAKEN_FILE
+    except OSError as exc:
+        return _FileMeta(path, error=f"{type(exc).__name__}: {exc}")
+    return _FileMeta(
+        path,
+        meta.width,
+        meta.height,
+        taken,
+        source,
+        MEDIA_VIDEO,
+        meta.duration,
+        read_sidecar(path),
+    )
+
+
 def read_file_meta(path: Path) -> _FileMeta:
-    """Read size, capture date and sidecar metadata of one image (blocking).
+    """Read size, capture date and sidecar metadata of one image or video (blocking).
 
     Without an EXIF date the file's modification time is used.
     """
+    if is_video(path):
+        return _read_video_meta(path)
     try:
         with Image.open(path) as img:
             width, height = img.size
@@ -152,7 +181,7 @@ def read_file_meta(path: Path) -> _FileMeta:
             taken, source = file_date(path), TAKEN_FILE
     except (UnidentifiedImageError, OSError) as exc:
         return _FileMeta(path, error=f"{type(exc).__name__}: {exc}")
-    return _FileMeta(path, width, height, taken, source, read_sidecar(path), camera=camera)
+    return _FileMeta(path, width, height, taken, source, sidecar=read_sidecar(path), camera=camera)
 
 
 def file_date(path: Path) -> datetime:
@@ -189,6 +218,8 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
                 "height": meta.height,
                 "taken_at": meta.taken_at,
                 "taken_source": meta.taken_source,
+                "media_type": meta.media_type,
+                "duration": meta.duration,
                 "imported_at": now,
                 "rating": side.rating,
                 "rejected": side.rejected,
@@ -233,13 +264,16 @@ async def import_folder(
     start = time.perf_counter()
     if files is None:
         files, variants = await asyncio.to_thread(
-            lambda: drop_variants(iter_images(folder, recursive=recursive))
+            lambda: drop_variants(iter_media(folder, recursive=recursive))
         )
         prompt_roots, prompt_recursive = [folder], recursive
     else:
         given = files
         files, variants = await asyncio.to_thread(lambda: [p for p in given if p.is_file()]), []
         prompt_roots, prompt_recursive = sorted({p.parent for p in files}), False
+    if not video_installed() and any(is_video(p) for p in files):
+        log.warning("videos are not imported: %s", VIDEO_MISSING)
+        files = [p for p in files if not is_video(p)]
     progress.total = len(files)
     progress.variants = len(variants)
     with ThreadPoolExecutor(workers or default_workers(), "yamm-folder-import") as pool:

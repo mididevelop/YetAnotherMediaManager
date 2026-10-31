@@ -21,7 +21,7 @@ from yamm.apps.thumbnail_viewer.deps import (
     SessionDep,
     StateDep,
 )
-from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
+from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, MEDIA_VIDEO, CatalogImage
 from yamm.apps.thumbnail_viewer.schemas import (
     OriginalOut,
     UpscaleItemOut,
@@ -271,13 +271,19 @@ async def _upscale_inputs(
                     func.coalesce(CatalogImage.original_path, CatalogImage.path),
                     CatalogImage.filename,
                     CatalogImage.file_damage,
+                    CatalogImage.media_type,
                 ).where(CatalogImage.id.in_(body.image_ids))
             )
         ).all()
-        by_id = {image_id: Path(path) for image_id, path, _, _ in rows}
+        by_id = {image_id: Path(path) for image_id, path, _, _, _ in rows}
         if missing := sorted(set(body.image_ids) - set(by_id)):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown images: {missing}")
-        if unreadable := sorted(name for _, _, name, d in rows if d == DAMAGE_UNREADABLE):
+        if videos := sorted(name for _, _, name, _, kind in rows if kind == MEDIA_VIDEO):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Videos lassen sich nicht hochskalieren, bitte abwählen: {', '.join(videos)}",
+            )
+        if unreadable := sorted(name for _, _, name, d, _ in rows if d == DAMAGE_UNREADABLE):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 f"Datei nicht lesbar, bitte abwählen: {', '.join(unreadable)}",

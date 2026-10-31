@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from PIL import UnidentifiedImageError
 from pydantic import BaseModel
 
-from yamm.shared.files import is_image
+from yamm.shared.files import is_media
 from yamm.shared.media import (
     FileInfo,
     PathNotAllowedError,
@@ -85,7 +85,7 @@ def allowed_path(media: MediaSettings, raw: str, *, image: bool = False) -> Path
         candidate = Path(raw)
         # exact folder match on the unresolved path: "..", "~" or relative paths never match
         if image and candidate.is_absolute() and str(candidate.parent) in media.file_dirs:
-            if candidate.is_file() and is_image(candidate):
+            if candidate.is_file() and is_media(candidate):
                 return candidate
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no image file: {raw}") from exc
         raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc

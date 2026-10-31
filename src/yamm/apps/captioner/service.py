@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from yamm.apps.captioner.model import Caption, Captioner
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.thumbnail_viewer.editing import MAX_TEXT, ImageEdit, edit_images
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
 from yamm.shared.thumbnails import tolerant_decoding
@@ -139,7 +139,7 @@ async def caption_images(
                 for f in options.fields
                 if image is not None and (options.overwrite or not getattr(image, f))
             ]
-            if image is None or image.missing or not wanted:
+            if image is None or image.missing or image.media_type == MEDIA_VIDEO or not wanted:
                 progress.skipped += 1
             else:
                 if captioner is None:

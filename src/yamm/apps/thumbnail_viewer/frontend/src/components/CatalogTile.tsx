@@ -1,4 +1,4 @@
-import { formatDimensions } from "@yamm/ui";
+import { formatClock, formatDimensions } from "@yamm/ui";
 import { useState, type MouseEvent } from "react";
 import { catalogThumbnailUrl } from "../api";
 import { DAMAGE_HINT, describeDamage } from "../damage";
@@ -111,6 +111,14 @@ export function CatalogTile({
             className="max-h-full max-w-full object-contain"
           />
         )}
+        {image.media_type === "video" && (
+          <span
+            className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white"
+            title="Video – Klick öffnet den Player"
+          >
+            ▶{image.duration != null ? ` ${formatClock(image.duration)}` : ""}
+          </span>
+        )}
         {image.file_damage === "truncated" && (
           <span
             className="absolute bottom-2 left-2 rounded-md bg-amber-700/90 px-1.5 py-0.5 text-xs font-medium text-white"
@@ -121,7 +129,7 @@ export function CatalogTile({
         )}
         {image.distance != null && (
           <span
-            className="absolute right-2 bottom-2 rounded-md bg-emerald-800/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            className={`absolute right-2 ${image.media_type === "video" ? "bottom-8" : "bottom-2"} rounded-md bg-emerald-800/90 px-1.5 py-0.5 text-xs font-medium text-white`}
             title={`Kosinus-Abstand ${image.distance.toFixed(4)}`}
           >
             ≈ {Math.round((1 - image.distance) * 100)} %

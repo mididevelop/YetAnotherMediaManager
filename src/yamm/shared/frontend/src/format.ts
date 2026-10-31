@@ -26,3 +26,19 @@ export function formatDuration(ms: number): string {
   const s = seconds % 60;
   return m > 0 ? `${m} min ${s.toString().padStart(2, "0")} s` : `${s} s`;
 }
+
+/** Video file suffixes the catalog knows (as the server's `VIDEO_SUFFIXES`). */
+const VIDEO_SUFFIX = /\.(mp4|m4v|mov|avi|mkv|webm|flv|wmv|mpg|mpeg)$/i;
+
+export function isVideoName(name: string): boolean {
+  return VIDEO_SUFFIX.test(name);
+}
+
+/** A video's length as `m:ss` (or `h:mm:ss`). */
+export function formatClock(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = (total % 60).toString().padStart(2, "0");
+  return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${s}` : `${m}:${s}`;
+}

@@ -95,21 +95,10 @@ def run_upscale(command: UpscaleCommand, timeout: float | None = None) -> Upscal
 
 
 async def run_upscale_async(command: UpscaleCommand, timeout: float | None = None) -> UpscaleResult:
-    """Run ``command`` without blocking the event loop (e.g. from FastAPI)."""
-    args = _prepare(command)
-    proc = await asyncio.create_subprocess_exec(
-        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
-    try:
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
-    except TimeoutError as exc:
-        proc.kill()
-        await proc.wait()
-        raise UpscaleError(f"upscaler timed out after {timeout}s") from exc
-    assert proc.returncode is not None
-    return _finish(
-        command,
-        proc.returncode,
-        stdout.decode(errors="replace"),
-        stderr.decode(errors="replace"),
-    )
+    """Run ``command`` without blocking the event loop (e.g. from FastAPI).
+
+    The process is started by :func:`run_upscale` in a worker thread, not by the loop:
+    uvloop (uvicorn's loop) forks via libuv, and that child hangs once PyAV's libraries
+    are loaded.
+    """
+    return await asyncio.to_thread(run_upscale, command, timeout)

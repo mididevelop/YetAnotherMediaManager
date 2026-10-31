@@ -90,6 +90,8 @@ class ImageFilter:
     missing: MissingMode = MissingMode.HIDE
     #: only images whose file is damaged (truncated or unreadable)
     damaged_only: bool = False
+    #: only images (``image``) or only videos (``video``)
+    media_type: str | None = None
     #: leave out images whose file cannot be read at all (for jobs that decode the files)
     skip_unreadable: bool = False
     #: full-text search in the image's prompt (web search syntax)
@@ -184,6 +186,8 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.missing.is_(True))
     if f.damaged_only:
         stmt = stmt.where(CatalogImage.file_damage.is_not(None))
+    if f.media_type:
+        stmt = stmt.where(CatalogImage.media_type == f.media_type)
     if f.skip_unreadable:
         stmt = stmt.where(CatalogImage.file_damage.is_distinct_from(DAMAGE_UNREADABLE))
     if f.only_rejected:

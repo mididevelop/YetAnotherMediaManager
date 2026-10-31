@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.thumbnail_viewer.relocate import RelocateReport, relocate, relocate_file
 from yamm.apps.thumbnail_viewer.removal import sidecars_of
-from yamm.shared.files import is_image
+from yamm.shared.files import is_media
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -56,14 +56,14 @@ def _absolute(path: Path) -> Path:
 
 
 def _image_move(source: Path, target: Path) -> Move:
-    if not is_image(source):
+    if not is_media(source):
         raise MoveError(f"{source}: only folders and image files can be moved")
     if target.name != source.name:
         raise MoveError(
             f"{source}: image files keep their name (sidecars and prompts are found by name); "
             "rename its folder or move it into another one"
         )
-    staying = {p for p in source.parent.iterdir() if p.is_file() and is_image(p) and p != source}
+    staying = {p for p in source.parent.iterdir() if p.is_file() and is_media(p) and p != source}
     sidecars = tuple((s, target.parent / s.name) for s in sidecars_of(source, staying))
     for _, taken in sidecars:
         if taken.exists():

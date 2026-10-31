@@ -42,6 +42,9 @@ export interface CatalogImage extends TextFields, CameraFields {
   taken_at: string | null;
   /** Origin of `taken_at`: exif, darktable, prompt or file (modification time). */
   taken_source: string | null;
+  /** `video`: the thumbnail is a poster frame, `duration` is its length in seconds. */
+  media_type: "image" | "video";
+  duration: number | null;
   rating: number;
   rejected: boolean;
   color_labels: number[];
@@ -355,6 +358,8 @@ export interface CatalogStats {
   in_container: boolean;
   /** the search by content can encode texts (the server has the clip extra) */
   semantic_search: boolean;
+  /** videos can be imported (the server has the video extra) */
+  video: boolean;
 }
 
 export interface MaintenanceJob {
@@ -513,6 +518,9 @@ export interface UpscaleJob {
   items: UpscaleItem[];
 }
 
+/** Which files the catalog shows: all, only images or only videos. */
+export type MediaFilter = "all" | "image" | "video";
+
 export type SortOrder = "taken_desc" | "taken" | "rating" | "name";
 
 export type RatingOp = "ge" | "eq" | "le";
@@ -542,6 +550,8 @@ export interface Filters {
   missing: MissingMode;
   /** Only images whose file is truncated or unreadable. */
   damaged: boolean;
+  /** Only images or only videos. */
+  media: MediaFilter;
   /** Full-text search in the prompts. */
   prompt: string;
   /** Images whose prompt has exactly this text (see `promptLabel`). */
@@ -677,6 +687,7 @@ export const DEFAULT_FILTERS: Filters = {
   order: "taken_desc",
   missing: "hide",
   damaged: false,
+  media: "all",
   prompt: "",
   promptHash: null,
   promptLabel: null,

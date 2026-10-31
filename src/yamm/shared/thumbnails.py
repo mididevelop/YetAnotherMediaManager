@@ -24,6 +24,9 @@ from pathlib import Path
 
 from PIL import Image, ImageFile
 
+from yamm.shared.files import is_video
+from yamm.shared.video import poster_frame
+
 DEFAULT_SIZE = (256, 256)
 #: folder of the thumbnails of arbitrary files (folder view) inside the cache
 FILES_DIR = "_folders"
@@ -92,6 +95,11 @@ def is_truncated_error(exc: BaseException) -> bool:
 
 
 def _write(image: Path, tmp: Path, size: tuple[int, int]) -> None:
+    if is_video(image):
+        with poster_frame(image) as poster:
+            poster.thumbnail(size)
+            poster.save(tmp, "WEBP")
+        return
     with Image.open(image) as img:
         img.thumbnail(size)
         img.save(tmp, "WEBP")

@@ -1,0 +1,71 @@
+"""Video files: suffixes, metadata and poster frames."""
+
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from tests.video import VIDEO_FORMATS, make_video
+from yamm.shared.files import is_image, is_media, is_video, iter_media
+from yamm.shared.media import file_info
+from yamm.shared.thumbnails import ensure_thumbnail
+from yamm.shared.video import VideoError, poster_frame, probe
+
+
+def test_suffixes() -> None:
+    assert is_video(Path("a.MKV")) and not is_image(Path("a.MKV"))
+    assert is_media(Path("a.mp4")) and is_media(Path("a.png"))
+    assert not is_media(Path("a.json")) and not is_video(Path("a.gif"))
+
+
+def test_iter_media_lists_images_and_videos(tmp_path: Path) -> None:
+    for name in ("a.png", "b.mp4", "c.json"):
+        (tmp_path / name).write_bytes(b"x")
+    assert [p.name for p in iter_media(tmp_path)] == ["a.png", "b.mp4"]
+
+
+@pytest.mark.parametrize("suffix", sorted(VIDEO_FORMATS))
+def test_probe_and_poster(tmp_path: Path, suffix: str) -> None:
+    video = make_video(tmp_path / f"clip{suffix}", seconds=2, size=(64, 48))
+    meta = probe(video)
+    assert (meta.width, meta.height) == (64, 48)
+    assert meta.duration == pytest.approx(2, abs=1)  # MPEG-PS only estimates its length
+    poster = poster_frame(video)
+    assert poster.size == (64, 48)
+
+
+def test_unreadable_video(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"not a video at all")
+    with pytest.raises(VideoError):
+        probe(broken)
+    with pytest.raises(VideoError):
+        poster_frame(broken)
+
+
+def test_poster_is_taken_after_the_black_first_frame(tmp_path: Path) -> None:
+    video = make_video(tmp_path / "clip.mp4", seconds=4)
+    assert poster_frame(video).getpixel((0, 0))[0] > 0
+
+
+def test_video_thumbnail_is_a_poster_webp(tmp_path: Path) -> None:
+    video = make_video(tmp_path / "clip.avi", size=(160, 90))
+    thumb = ensure_thumbnail(video, tmp_path / "cache" / "clip_32.webp", (32, 32))
+    assert thumb.created and not thumb.truncated
+    with Image.open(thumb.path) as img:
+        assert img.format == "WEBP" and max(img.size) == 32
+    assert not ensure_thumbnail(video, thumb.path, (32, 32)).created
+
+
+def test_unreadable_video_has_no_thumbnail(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.mkv"
+    broken.write_bytes(b"\x00" * 64)
+    target = tmp_path / "cache" / "broken_32.webp"
+    with pytest.raises(OSError):
+        ensure_thumbnail(broken, target, (32, 32))
+    assert not target.exists()
+
+
+def test_file_info_of_a_video(tmp_path: Path) -> None:
+    info = file_info(make_video(tmp_path / "clip.webm", size=(64, 48)))
+    assert (info.width, info.height) == (64, 48)
