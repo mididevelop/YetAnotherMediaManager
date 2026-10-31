@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] – 2026-10-31
+
+Videos as catalog entries: poster thumbnails, player in the lightbox, filter by kind
+
 ### Added
 
 - Videos in the catalog (`.mp4 .m4v .mov .avi .mkv .webm .flv .wmv .mpg .mpeg`, new `video`
@@ -500,7 +504,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.19.0...v0.20.0
