@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] – 2026-10-31
+
+Join GIF snippets into one GIF, order proposed from the first and last frames
+
 ### Added
 
 - Join GIF snippets: select GIFs of the same size, "⋯ Mehr" → "GIFs zusammenführen" proposes
@@ -540,7 +544,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.22.0...v0.23.0
