@@ -571,7 +571,7 @@ def test_gif_snippets_are_joined_in_the_proposed_order(app: Page, media_root: Pa
         for which in ("Erstes", "Letztes"):
             frame = dialog.get_by_role("img", name=f"{which} Bild von part1.gif")
             expect(frame).to_be_visible()
-            assert frame.evaluate("img => img.naturalWidth > 0")
+            assert frame.evaluate("img => img.decode().then(() => img.naturalWidth)") > 0
             assert frame.bounding_box()["width"] >= 150
 
         # the order can be changed by hand
