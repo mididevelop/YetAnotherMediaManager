@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Join GIF snippets: select GIFs of the same size, "⋯ Mehr" → "GIFs zusammenführen" proposes
+  the order from their first and last frames (marking unsure seams), the order can be changed
+  by hand, and a new GIF (`<first>_merged.gif`) is written and added to the catalog with the
+  data of the first snippet; the snippets stay (`/api/catalog/gifjoin`).
+
 ## [0.25.0] – 2026-10-31
 
 Running time and file size of videos in the info panel, filter by file extension

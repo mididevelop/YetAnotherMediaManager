@@ -20,6 +20,7 @@ from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
 from tests.e2e.dialogs import answer
 from tests.fakes import FakeCaptioner, FakeEncoder, write_fake_upscayl
+from tests.gifs import cut_gifs
 from tests.video import make_video
 from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.settings import DarktableSettings
@@ -539,6 +540,52 @@ def test_videos_get_a_poster_a_filter_and_a_player(app: Page, media_root: Path) 
         for file in clips.iterdir():
             file.unlink()
         clips.rmdir()
+
+
+def test_gif_snippets_are_joined_in_the_proposed_order(app: Page, media_root: Path) -> None:
+    folder = media_root / "gifs"
+    folder.mkdir(exist_ok=True)
+    cut_gifs(folder, [20, 40])
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("3 neu · 0 schon im Katalog")).to_be_visible()
+        app.get_by_role("tab", name="Katalog").click()
+        expect(_count(app)).to_have_text(re.compile(r"^6 Bilder"))
+
+        # selected out of order; one image alone does not offer the join
+        for name in ("part2.gif", "part0.gif", "part1.gif"):
+            app.get_by_role("checkbox", name=f"{name} auswählen").click()
+        _more_actions(app)
+        app.get_by_role("button", name="⧉ GIFs zusammenführen").click()
+        dialog = app.get_by_role("dialog", name="GIFs zusammenführen")
+        order = dialog.get_by_role("list", name="Reihenfolge").get_by_role("listitem")
+        expect(order).to_have_count(3)
+        for index, name in enumerate(("part0.gif", "part1.gif", "part2.gif")):
+            expect(order.nth(index)).to_contain_text(name)
+        expect(dialog.get_by_text("passt gut")).to_have_count(2)
+
+        # the order can be changed by hand
+        dialog.get_by_role("button", name="part2.gif nach oben").click()
+        expect(order.first).to_contain_text("part0.gif")
+        expect(order.nth(1)).to_contain_text("part2.gif")
+        expect(dialog.get_by_text("von Hand sortiert").first).to_be_visible()
+        dialog.get_by_role("button", name="Neu vorschlagen").click()
+        expect(order.nth(1)).to_contain_text("part1.gif")
+
+        dialog.get_by_role("button", name="Zusammenführen").click()
+        expect(dialog).to_contain_text("Fertig: part0_merged.gif", timeout=20_000)
+        dialog.get_by_role("button", name="Schließen").click()
+        expect(app.get_by_role("status")).to_contain_text("part0_merged.gif wurde angelegt.")
+        expect(_count(app)).to_have_text(re.compile(r"^7 Bilder"))
+        with Image.open(folder / "part0_merged.gif") as merged:
+            assert merged.n_frames == 60
+        assert (folder / "part1.gif").exists()  # the snippets stay
+    finally:
+        shutil.rmtree(folder)
 
 
 def test_watch_folder_imports_new_images(app: Page, media_root: Path) -> None:

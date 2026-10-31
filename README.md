@@ -727,6 +727,30 @@ Run `yamm-initdb` for the two columns.
   `asyncio.create_subprocess_exec`) hangs before `exec`. Start external programs in the server
   with `asyncio.to_thread(subprocess.run, ...)` as `run_upscale_async` does.
 
+### Joining GIF snippets
+
+Some animated GIFs are snippets of a longer one. Select two or more GIFs of the same pixel
+size and choose "⋯ Mehr" → "⧉ GIFs zusammenführen". The dialog shows a **proposed order**,
+which can be changed with ▲▼ ("Neu vorschlagen" starts over), then writes a new GIF.
+
+* The order is found from the edges (`yamm.shared.gifjoin`, Pillow only): the last frame
+  of one snippet is compared with the first frame of the next, on 48×48 grey thumbnails,
+  as such (a cut at a frame boundary) and carried on by one step of the motion, measured
+  in units of the usual change between frames. The order with the lowest total is
+  proposed (all orders up to 8 snippets, greedy with 2-opt above); each seam is marked
+  "passt gut" or "unsicher". It is a proposal only: on test cuts of 24 GIFs the right
+  order was found in 82–88 % of the cases (4 snippets from one GIF, 0–3 frames missing at
+  the cuts), real snippets with different encodings will do worse. Check the seams.
+* `POST /api/catalog/gifjoin/propose` (`image_ids`) returns the order and seams;
+  `POST /api/catalog/gifjoin` (`image_ids` in the confirmed order, optional `name`) starts
+  the job (`GET /{job_id}`, `POST /{job_id}/cancel`). The snippets must be animated GIFs of
+  the same size (422 otherwise); nothing is scaled.
+* The result is `<first>_merged.gif` (or the given name; a number is added when taken)
+  next to the first snippet, below the upscaler's output folder when the catalog protects
+  its files. It becomes a catalog image with the rating, colour labels, texts and tags of
+  the first snippet. The snippets stay as they are. Frame durations and the loop count of
+  the first snippet are kept. The queue is not stored: a restart drops a running join.
+
 ### Thumbnail cache
 
 `<CacheDir>/thumbnails/` holds one folder per catalog, the files named by image id and

@@ -27,6 +27,8 @@ import type {
   CaptionStatus,
   CaptionOptions,
   CaptionJob,
+  GifMergeJob,
+  GifProposal,
   SemanticPage,
   SimilarPage,
   BackupDirs,
@@ -439,6 +441,23 @@ export const captionApi = {
   jobs: () => request<CaptionJob[]>("/api/captions/jobs"),
   job: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}`),
   cancel: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}/cancel`, { method: "POST" }),
+};
+
+export const gifJoinApi = {
+  /** Propose the order in which the GIFs continue each other. */
+  propose: (imageIds: number[]) =>
+    request<GifProposal>("/api/catalog/gifjoin/propose", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
+  /** Join the GIFs in this order into a new catalog image (background job). */
+  start: (imageIds: number[], name?: string) =>
+    request<GifMergeJob>("/api/catalog/gifjoin", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, name: name?.trim() || null }),
+    }),
+  job: (id: string) => request<GifMergeJob>(`/api/catalog/gifjoin/${id}`),
+  cancel: (id: string) => request<GifMergeJob>(`/api/catalog/gifjoin/${id}/cancel`, { method: "POST" }),
 };
 
 export const watchApi = {

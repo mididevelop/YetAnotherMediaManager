@@ -914,3 +914,37 @@ export interface Playback {
   job_id: string | null;
   url: string | null;
 }
+
+/** One GIF of a join proposal. */
+export interface GifPiece {
+  id: number;
+  filename: string;
+  frames: number;
+  /** running time in milliseconds */
+  duration: number;
+  width: number;
+  height: number;
+}
+
+/** How well the second GIF continues the first (`sure`: a clear match). */
+export interface GifSeam {
+  first_id: number;
+  second_id: number;
+  cost: number;
+  sure: boolean;
+}
+
+export interface GifProposal {
+  pieces: GifPiece[];
+  seams: GifSeam[];
+}
+
+export interface GifMergeJob {
+  id: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  progress: number;
+  error: string | null;
+  /** The new catalog image once the job is done. */
+  image_id: number | null;
+  filename: string | null;
+}

@@ -58,6 +58,8 @@ interface Props {
   onSuggestTags?: () => void;
   /** Let the image model write titles and descriptions (absent: no captioner). */
   onDescribe?: () => void;
+  /** Join the selected GIF snippets into one GIF. */
+  onJoinGifs: () => void;
 }
 
 /** Bottom bar for the selected catalog images: reject, rating, labels, tags and the bulk actions. */
@@ -93,6 +95,7 @@ export function SelectionBar({
   onSetCover,
   onSuggestTags,
   onDescribe,
+  onJoinGifs,
 }: Props) {
   const protectedFiles = useProtectedFiles();
   // deleting and upscaling go file by file: not for huge selections
@@ -195,6 +198,17 @@ export function SelectionBar({
               className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
             >
               ✎ Beschreiben (KI)
+            </button>
+          )}
+          {ids.length > 1 && selected.length === ids.length && selected.every((img) => /\.gif$/i.test(img.filename)) && (
+            <button
+              type="button"
+              disabled={busy || ids.length > 200}
+              onClick={onJoinGifs}
+              title="Die animierten GIFs in der passenden Reihenfolge zu einem GIF verbinden (Vorschlag aus den Randbildern, zum Prüfen)"
+              className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
+            >
+              ⧉ GIFs zusammenführen
             </button>
           )}
           {!tooMany && <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />}

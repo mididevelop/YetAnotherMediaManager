@@ -35,6 +35,7 @@ import { SeriesBanner } from "./SeriesBanner";
 import { confirmDialog, promptDialog } from "./Dialogs";
 import { TagReviewDialog } from "./TagReviewDialog";
 import { CaptionDialog } from "./CaptionDialog";
+import { GifJoinDialog } from "./GifJoinDialog";
 import { CaptionBanner } from "./CaptionBanner";
 
 const PAGE_SIZE = 120;
@@ -164,6 +165,8 @@ export function CatalogView({
   const [captions, setCaptions] = useState<CaptionStatus | null>(null);
   const [captionIds, setCaptionIds] = useState<number[] | null>(null);
   const [captionJob, setCaptionJob] = useState<CaptionJob | null>(null);
+  // GIF snippets being joined
+  const [gifJoinIds, setGifJoinIds] = useState<number[] | null>(null);
 
   async function load(offset: number) {
     const id = ++requestId.current;
@@ -765,6 +768,7 @@ export function CatalogView({
           onSetCover={filters.series ? () => void setCover() : undefined}
           onSuggestTags={onSimilarContent ? () => setReviewIds([...selected]) : undefined}
           onDescribe={captions?.available ? () => setCaptionIds([...selected]) : undefined}
+          onJoinGifs={() => setGifJoinIds([...selected])}
         />
       )}
       {fieldIds !== null && (
@@ -793,6 +797,17 @@ export function CatalogView({
           onClose={(job) => {
             setCaptionIds(null);
             if (job) setCaptionJob(job);
+          }}
+        />
+      )}
+      {gifJoinIds !== null && (
+        <GifJoinDialog
+          ids={gifJoinIds}
+          onClose={(job) => {
+            setGifJoinIds(null);
+            if (!job) return;
+            setNotice(`${job.filename} wurde angelegt.`);
+            void load(0);
           }}
         />
       )}
