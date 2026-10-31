@@ -1,4 +1,4 @@
-import { formatDimensions } from "@yamm/ui";
+import { formatBytes, formatClock, formatDimensions } from "@yamm/ui";
 import { useState, type FormEvent } from "react";
 import { cameraLine } from "../camera";
 import { DAMAGE_HINT, describeDamage } from "../damage";
@@ -148,6 +148,22 @@ export function ImageInfoPanel({
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-neutral-500">Größe</dt>
         <dd className="text-neutral-200">{formatDimensions(image.width, image.height)}</dd>
+        {image.media_type === "video" && (
+          <>
+            {image.duration != null && (
+              <>
+                <dt className="text-neutral-500">Laufzeit</dt>
+                <dd className="text-neutral-200">{formatClock(image.duration)}</dd>
+              </>
+            )}
+            {image.file_size != null && (
+              <>
+                <dt className="text-neutral-500">Dateigröße</dt>
+                <dd className="text-neutral-200">{formatBytes(image.file_size)}</dd>
+              </>
+            )}
+          </>
+        )}
         {image.taken_at && (
           <>
             <dt className="text-neutral-500">Datum</dt>

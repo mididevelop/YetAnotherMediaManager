@@ -704,7 +704,7 @@ Run `yamm-initdb` for the two columns.
 
 * The thumbnail is a poster frame about a tenth into the video (the first frame is often
   black), cached like every thumbnail. Tiles show "▶ m:ss"; the filter bar's "Filter ▾"
-  has "Bilder + Videos / nur Bilder / nur Videos" (`media=image|video`).
+  has "Bilder + Videos / nur Bilder / nur Videos" (`media=image|video`). A second filter selects a file extension (`extension=mkv`, case-insensitive).
 * The lightbox plays the file in the browser (`/api/catalog/images/{id}/file` answers range
   requests, so seeking works). Browsers play mp4/webm (H.264, VP8/VP9, AV1) and sometimes
   mkv or mov; for avi, wmv, flv and mpg the lightbox shows the poster, a note, a download

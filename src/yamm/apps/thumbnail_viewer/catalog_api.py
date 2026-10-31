@@ -105,6 +105,16 @@ log = get_logger(__name__)
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
 
+def _file_size(image: CatalogImage) -> int | None:
+    """Size of a video file (images are not statted, a page holds many of them)."""
+    if image.media_type != "video":
+        return None
+    try:
+        return Path(image.path).stat().st_size
+    except OSError:
+        return None
+
+
 def _image_out(
     image: CatalogImage,
     tags: ImageTags,
@@ -125,6 +135,7 @@ def _image_out(
         taken_source=image.taken_source,
         media_type=image.media_type,
         duration=image.duration,
+        file_size=_file_size(image),
         rating=image.rating,
         rejected=image.rejected,
         color_labels=list(image.color_labels),
@@ -161,6 +172,7 @@ def image_filter_query(
     missing: MissingMode = MissingMode.HIDE,
     damaged: bool = False,
     media: Annotated[str | None, Query(pattern="^(image|video)$")] = None,
+    extension: Annotated[str | None, Query(pattern="^[A-Za-z0-9]{1,8}$")] = None,
     prompt: str | None = None,
     prompt_hash: str | None = None,
     has_prompt: bool | None = None,
@@ -189,6 +201,7 @@ def image_filter_query(
         missing=missing,
         damaged_only=damaged,
         media_type=media,
+        extension=extension,
         prompt_text=prompt,
         prompt_hash=prompt_hash,
         has_prompt=has_prompt,

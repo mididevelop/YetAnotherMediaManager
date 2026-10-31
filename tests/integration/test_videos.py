@@ -114,6 +114,30 @@ async def test_media_filter(client: httpx2.AsyncClient) -> None:
     assert (await client.get("/api/catalog/images", params={"media": "audio"})).status_code == 422
 
 
+async def test_extension_filter(client: httpx2.AsyncClient) -> None:
+    await _import(client)
+
+    async def names(**params: object) -> set[str]:
+        page = (await client.get("/api/catalog/images", params=params)).json()
+        return {i["filename"] for i in page["images"]}
+
+    assert await names(extension="mkv") == {"clip.mkv"}
+    assert await names(extension="MKV") == {"clip.mkv"}
+    assert await names(extension="png") == {"photo.png"}
+    assert await names(extension="mkv", media="image") == set()
+    ids = (await client.get("/api/catalog/images/ids", params={"extension": "avi"})).json()["ids"]
+    assert len(ids) == 1
+    assert (await client.get("/api/catalog/images", params={"extension": "a/b"})).status_code == 422
+
+
+async def test_a_video_reports_its_file_size(client: httpx2.AsyncClient) -> None:
+    images = await _import(client)
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    assert images["clip.mp4"]["file_size"] == (folder / "clip.mp4").stat().st_size
+    assert images["clip.mp4"]["duration"] > 0
+    assert images["photo.png"]["file_size"] is None
+
+
 async def test_thumbnail_is_a_poster_and_file_supports_ranges(client: httpx2.AsyncClient) -> None:
     video = (await _import(client))["clip.mp4"]
     thumb = await client.get(f"/api/catalog/images/{video['id']}/thumbnail", params={"size": 256})

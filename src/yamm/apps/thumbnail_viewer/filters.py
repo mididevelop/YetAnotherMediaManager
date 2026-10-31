@@ -35,6 +35,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         missing=MissingMode(f.missing),
         damaged_only=f.damaged,
         media_type=f.media,
+        extension=f.extension,
         prompt_text=f.prompt,
         prompt_hash=f.prompt_hash,
         has_prompt=f.has_prompt,
@@ -94,6 +95,8 @@ def describe_filter(f: FilterIn) -> str:
         parts.append("nur beschädigte")
     if f.media:
         parts.append("nur Videos" if f.media == "video" else "nur Bilder")
+    if f.extension:
+        parts.append(f"Endung .{f.extension}")
     if f.series_id is not None:
         parts.append("eine Serie")
     elif f.stack:

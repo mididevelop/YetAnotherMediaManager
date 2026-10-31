@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The image info shows the running time and file size of videos.
+- Filter by file extension (`extension=mkv`; a drop-down with the video formats).
+
 ## [0.24.0] – 2026-10-31
 
 Playable copies of videos on demand (repack or H.264/AAC), upscale hang fix

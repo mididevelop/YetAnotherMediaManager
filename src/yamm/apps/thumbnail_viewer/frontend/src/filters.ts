@@ -65,6 +65,7 @@ export function describe(filters: Partial<Filters>): string {
   if (f.missing !== "hide") parts.push(f.missing === "only" ? "nur fehlende" : "inkl. fehlende");
   if (f.damaged) parts.push("nur beschädigte");
   if (f.media !== "all") parts.push(f.media === "video" ? "nur Videos" : "nur Bilder");
+  if (f.extension) parts.push(`Endung .${f.extension}`);
   if (!f.stackSeries) parts.push("Serien einzeln");
   return parts.join(" · ") || "Alle Bilder";
 }

@@ -83,6 +83,8 @@ class CatalogImageOut(TextFields, CameraFields):
     media_type: str = "image"
     #: length of a video in seconds
     duration: float | None = None
+    #: size of a video file in bytes (read from the file system)
+    file_size: int | None = None
     rating: int
     rejected: bool
     color_labels: list[int]
@@ -611,6 +613,8 @@ class FilterIn(BaseModel):
     damaged: bool = False
     #: only images or only videos
     media: Literal["image", "video"] | None = None
+    #: only files with this extension (``mkv``, without the dot)
+    extension: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,8}$")
     prompt: str | None = None
     prompt_hash: str | None = None
     has_prompt: bool | None = None

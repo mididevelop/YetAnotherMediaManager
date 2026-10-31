@@ -92,6 +92,8 @@ class ImageFilter:
     damaged_only: bool = False
     #: only images (``image``) or only videos (``video``)
     media_type: str | None = None
+    #: file name extension without the dot (``mkv``), case-insensitive
+    extension: str | None = None
     #: leave out images whose file cannot be read at all (for jobs that decode the files)
     skip_unreadable: bool = False
     #: full-text search in the image's prompt (web search syntax)
@@ -188,6 +190,9 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.file_damage.is_not(None))
     if f.media_type:
         stmt = stmt.where(CatalogImage.media_type == f.media_type)
+    if f.extension:
+        suffix = "." + f.extension.lower().lstrip(".")
+        stmt = stmt.where(func.lower(CatalogImage.filename).like(f"%{suffix}"))
     if f.skip_unreadable:
         stmt = stmt.where(CatalogImage.file_damage.is_distinct_from(DAMAGE_UNREADABLE))
     if f.only_rejected:

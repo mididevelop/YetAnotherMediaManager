@@ -45,6 +45,8 @@ export interface CatalogImage extends TextFields, CameraFields {
   /** `video`: the thumbnail is a poster frame, `duration` is its length in seconds. */
   media_type: "image" | "video";
   duration: number | null;
+  /** Size of a video file in bytes. */
+  file_size: number | null;
   rating: number;
   rejected: boolean;
   color_labels: number[];
@@ -552,6 +554,8 @@ export interface Filters {
   damaged: boolean;
   /** Only images or only videos. */
   media: MediaFilter;
+  /** Only files with this extension (`mkv`, without the dot); empty = all. */
+  extension: string;
   /** Full-text search in the prompts. */
   prompt: string;
   /** Images whose prompt has exactly this text (see `promptLabel`). */
@@ -688,6 +692,7 @@ export const DEFAULT_FILTERS: Filters = {
   missing: "hide",
   damaged: false,
   media: "all",
+  extension: "",
   prompt: "",
   promptHash: null,
   promptLabel: null,

@@ -26,6 +26,9 @@ const ORDERS: { value: SortOrder; label: string }[] = [
   { value: "name", label: "Ordner / Name" },
 ];
 
+/** File name extensions of the supported video formats. */
+const VIDEO_EXTENSIONS = ["avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "webm", "wmv"];
+
 const MISSING: { value: MissingMode; label: string }[] = [
   { value: "hide", label: "fehlende ausblenden" },
   { value: "show", label: "fehlende zeigen" },
@@ -122,6 +125,9 @@ function moreChips(filters: Filters): Chip[] {
       label: filters.media === "video" ? "▶ nur Videos" : "nur Bilder",
       clear: { media: "all" },
     });
+  }
+  if (filters.extension) {
+    chips.push({ key: "extension", label: `.${filters.extension}`, clear: { extension: "" } });
   }
   if (filters.damaged) chips.push({ key: "damaged", label: "⚠ nur beschädigte", clear: { damaged: false } });
   if (filters.takenFrom || filters.takenTo) {
@@ -358,6 +364,21 @@ export function FilterBar({
             <option value="all">Bilder + Videos</option>
             <option value="image">nur Bilder</option>
             <option value="video">nur Videos</option>
+          </select>
+
+          <select
+            value={filters.extension}
+            onChange={(e) => onChange({ extension: e.target.value })}
+            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.extension ? "border-violet-600 text-violet-200" : "border-neutral-700"}`}
+            aria-label="Dateiendung"
+            title="Nur Dateien mit dieser Endung, z. B. Videos als mkv"
+          >
+            <option value="">Alle Endungen</option>
+            {VIDEO_EXTENSIONS.map((ext) => (
+              <option key={ext} value={ext}>
+                .{ext}
+              </option>
+            ))}
           </select>
 
           <select
