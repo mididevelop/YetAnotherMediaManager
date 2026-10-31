@@ -567,6 +567,12 @@ def test_gif_snippets_are_joined_in_the_proposed_order(app: Page, media_root: Pa
         for index, name in enumerate(("part0.gif", "part1.gif", "part2.gif")):
             expect(order.nth(index)).to_contain_text(name)
         expect(dialog.get_by_text("passt gut")).to_have_count(2)
+        # first and last frame of every snippet are shown, large enough to tell them apart
+        for which in ("Erstes", "Letztes"):
+            frame = dialog.get_by_role("img", name=f"{which} Bild von part1.gif")
+            expect(frame).to_be_visible()
+            assert frame.evaluate("img => img.naturalWidth > 0")
+            assert frame.bounding_box()["width"] >= 150
 
         # the order can be changed by hand
         dialog.get_by_role("button", name="part2.gif nach oben").click()

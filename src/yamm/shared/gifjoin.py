@@ -10,6 +10,7 @@ is unsure of. The result is only a proposal; :func:`merge_gifs` writes the confi
 Pillow only, no further dependency.
 """
 
+import io
 import itertools
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -122,6 +123,24 @@ def read_edges(path: Path) -> Edges:
         raise
     except (OSError, ValueError, EOFError) as exc:
         raise GifJoinError(f"{path.name}: {exc}") from exc
+
+
+def edge_frame(path: Path, *, last: bool, size: int) -> bytes:
+    """Return the first or last frame of a GIF as WebP bytes, at most ``size`` pixels wide/high."""
+    try:
+        with Image.open(path) as image:
+            if image.format != "GIF":
+                raise GifJoinError(f"{path.name}: kein GIF")
+            image.seek(getattr(image, "n_frames", 1) - 1 if last else 0)
+            frame = image.convert("RGB")
+    except GifJoinError:
+        raise
+    except (OSError, ValueError, EOFError) as exc:
+        raise GifJoinError(f"{path.name}: {exc}") from exc
+    frame.thumbnail((size, size))
+    out = io.BytesIO()
+    frame.save(out, format="WEBP", quality=85)
+    return out.getvalue()
 
 
 def boundary_cost(first: Edges, second: Edges) -> float:

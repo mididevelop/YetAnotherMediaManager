@@ -1,6 +1,7 @@
 """Joining GIF snippets in the catalog: proposal, job, new catalog image, locked cases."""
 
 import asyncio
+import io
 import random
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -191,3 +192,17 @@ async def test_unsuitable_selections_are_refused(client: httpx2.AsyncClient) -> 
         "/api/catalog/gifjoin", json={"image_ids": [images["big.gif"]["id"]] * 2}
     )
     assert twice.status_code == 422
+
+
+async def test_first_and_last_frame_are_served(client: httpx2.AsyncClient) -> None:
+    paths, images = await _snippets(client)
+    image_id = images[paths[0].name]["id"]
+    url = f"/api/catalog/gifjoin/{image_id}/frame"
+    first = await client.get(url, params={"which": "first", "size": 64})
+    last = await client.get(url, params={"which": "last", "size": 64})
+    assert first.status_code == last.status_code == 200
+    assert first.headers["content-type"] == "image/webp" and first.content != last.content
+    with Image.open(io.BytesIO(first.content)) as small:
+        assert max(small.size) == 64
+    assert (await client.get(url, params={"which": "middle"})).status_code == 422
+    assert (await client.get("/api/catalog/gifjoin/999999/frame")).status_code == 404

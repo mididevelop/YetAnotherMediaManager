@@ -1,6 +1,6 @@
 import { formatClock } from "@yamm/ui";
 import { useEffect, useRef, useState } from "react";
-import { catalogThumbnailUrl, gifJoinApi } from "../api";
+import { gifFrameUrl, gifJoinApi } from "../api";
 import type { GifMergeJob, GifPiece, GifSeam } from "../types";
 
 interface Props {
@@ -105,7 +105,7 @@ export function GifJoinDialog({ ids, onClose }: Props) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-xl flex-col gap-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col gap-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
       >
         <h2 className="text-base font-semibold">{ids.length} GIFs zusammenführen</h2>
         <p className="text-neutral-400">
@@ -123,11 +123,19 @@ export function GifJoinDialog({ ids, onClose }: Props) {
                 <li key={piece.id} className="flex flex-col">
                   <div className="flex items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950 p-2">
                     <span className="w-5 text-right text-neutral-500">{index + 1}</span>
-                    <img
-                      src={catalogThumbnailUrl(piece.id, 128)}
-                      alt=""
-                      className="h-12 w-16 rounded object-cover"
-                    />
+                    {(["first", "last"] as const).map((which) => (
+                      <figure key={which} className="flex flex-col items-center gap-0.5">
+                        <img
+                          src={gifFrameUrl(piece.id, which)}
+                          alt={`${which === "first" ? "Erstes" : "Letztes"} Bild von ${piece.filename}`}
+                          loading="lazy"
+                          className="h-36 w-48 rounded bg-black object-contain"
+                        />
+                        <figcaption className="text-[10px] text-neutral-500">
+                          {which === "first" ? "erstes Bild" : "letztes Bild"}
+                        </figcaption>
+                      </figure>
+                    ))}
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium text-neutral-100" title={piece.filename}>
                         {piece.filename}
@@ -157,7 +165,7 @@ export function GifJoinDialog({ ids, onClose }: Props) {
                   </div>
                   {next && (
                     <p
-                      className={`py-0.5 pl-12 text-xs ${seam ? (seam.sure ? "text-emerald-300" : "text-amber-300") : "text-neutral-500"}`}
+                      className={`py-0.5 pl-12 text-sm ${seam ? (seam.sure ? "text-emerald-300" : "text-amber-300") : "text-neutral-500"}`}
                       title={seam ? `Abstand ${seam.cost.toLocaleString("de-DE")} (0 = nahtlos)` : undefined}
                     >
                       {seam ? (seam.sure ? "↓ passt gut" : "↓ unsicher") : "↓ von Hand sortiert"}

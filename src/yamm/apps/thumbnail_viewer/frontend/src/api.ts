@@ -443,6 +443,10 @@ export const captionApi = {
   cancel: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}/cancel`, { method: "POST" }),
 };
 
+/** First or last frame of a GIF in the join dialog. */
+export const gifFrameUrl = (id: number, which: "first" | "last", size = 320) =>
+  `/api/catalog/gifjoin/${id}/frame?which=${which}&size=${size}`;
+
 export const gifJoinApi = {
   /** Propose the order in which the GIFs continue each other. */
   propose: (imageIds: number[]) =>

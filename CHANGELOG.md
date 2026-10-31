@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The GIF join dialog shows the first and last frame of every snippet, larger, to judge the seams.
+
 ## [0.26.0] – 2026-10-31
 
 Join GIF snippets into one GIF, order proposed from the first and last frames

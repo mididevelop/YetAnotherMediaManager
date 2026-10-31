@@ -731,7 +731,9 @@ Run `yamm-initdb` for the two columns.
 
 Some animated GIFs are snippets of a longer one. Select two or more GIFs of the same pixel
 size and choose "⋯ Mehr" → "⧉ GIFs zusammenführen". The dialog shows a **proposed order**,
-which can be changed with ▲▼ ("Neu vorschlagen" starts over), then writes a new GIF.
+which can be changed with ▲▼ ("Neu vorschlagen" starts over), then writes a new GIF. Every
+snippet shows its first and last frame (`GET /api/catalog/gifjoin/{id}/frame?which=first|last`),
+so a seam can be judged by eye.
 
 * The order is found from the edges (`yamm.shared.gifjoin`, Pillow only): the last frame
   of one snippet is compared with the first frame of the next, on 48×48 grey thumbnails,

@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -27,7 +27,14 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogImage,
     CatalogImageTag,
 )
-from yamm.shared.gifjoin import Edges, GifJoinError, merge_gifs, order_snippets, read_edges
+from yamm.shared.gifjoin import (
+    Edges,
+    GifJoinError,
+    edge_frame,
+    merge_gifs,
+    order_snippets,
+    read_edges,
+)
 from yamm.shared.jobs import CancelToken, Job, JobStatus
 
 router = APIRouter(prefix="/api/catalog/gifjoin", tags=["gifjoin"])
@@ -197,6 +204,24 @@ async def propose(body: GifProposeIn, session: SessionDep) -> GifProposalOut:
             for s in proposal.seams
         ],
     )
+
+
+@router.get("/{image_id}/frame")
+async def frame(
+    image_id: int,
+    session: SessionDep,
+    which: Annotated[str, Query(pattern="^(first|last)$")] = "first",
+    size: Annotated[int, Query(ge=32, le=1024)] = 320,
+) -> Response:
+    """Return the first or last frame of a GIF (to judge how two snippets fit together)."""
+    (image,) = await _gifs(session, [image_id])
+    try:
+        data = await asyncio.to_thread(
+            edge_frame, Path(image.path), last=which == "last", size=size
+        )
+    except GifJoinError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return Response(data, media_type="image/webp", headers={"Cache-Control": "max-age=3600"})
 
 
 def _target(state: AppState, first: Path, name: str | None) -> Path:
