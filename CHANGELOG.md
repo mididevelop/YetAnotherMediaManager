@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] – 2026-11-01
+
+Backup verification, status page and catalog audit
+
 ### Added
 
 - Backups are verified: every new archive is read back with `pg_restore --list` right after the dump
@@ -574,7 +578,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.26.2...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.26.2...v0.27.0
 [0.26.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.25.0...v0.26.0
