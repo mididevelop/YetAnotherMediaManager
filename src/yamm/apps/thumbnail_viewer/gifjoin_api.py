@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -37,7 +37,22 @@ from yamm.shared.gifjoin import (
 )
 from yamm.shared.jobs import CancelToken, Job, JobStatus
 
+
+def _require_enabled(state: StateDep) -> None:
+    """Answer 404 while the experimental feature is switched off (``<GifJoin> Enabled``)."""
+    if not state.settings.gifjoin:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "GIF joining is switched off")
+
+
 router = APIRouter(prefix="/api/catalog/gifjoin", tags=["gifjoin"])
+enabled = [Depends(_require_enabled)]
+
+
+@router.get("/status")
+async def gifjoin_status(state: StateDep) -> dict[str, bool]:
+    """Tell whether the experimental GIF joining is switched on."""
+    return {"enabled": state.settings.gifjoin}
+
 
 #: job kind of joining GIFs
 GIFJOIN = "gifjoin"
@@ -173,7 +188,7 @@ def _same_size(images: list[CatalogImage], edges: list[Edges]) -> None:
         )
 
 
-@router.post("/propose")
+@router.post("/propose", dependencies=enabled)
 async def propose(body: GifProposeIn, session: SessionDep) -> GifProposalOut:
     """Propose the order in which the chosen GIFs continue each other."""
     images = await _gifs(session, body.image_ids)
@@ -206,7 +221,7 @@ async def propose(body: GifProposeIn, session: SessionDep) -> GifProposalOut:
     )
 
 
-@router.get("/{image_id}/frame")
+@router.get("/{image_id}/frame", dependencies=enabled)
 async def frame(
     image_id: int,
     session: SessionDep,
@@ -307,7 +322,7 @@ def _find(state: AppState, job_id: str) -> Job:
     return job
 
 
-@router.post("", status_code=status.HTTP_202_ACCEPTED)
+@router.post("", status_code=status.HTTP_202_ACCEPTED, dependencies=enabled)
 async def start_merge(body: GifMergeIn, state: StateDep, session: SessionDep) -> GifMergeJobOut:
     """Join the chosen GIFs, in this order, into a new catalog image (background job)."""
     images = await _gifs(session, body.image_ids)
@@ -329,13 +344,13 @@ async def start_merge(body: GifMergeIn, state: StateDep, session: SessionDep) ->
     return _job_out(job)
 
 
-@router.get("/{job_id}")
+@router.get("/{job_id}", dependencies=enabled)
 async def get_merge(job_id: str, state: StateDep) -> GifMergeJobOut:
     """Return the state of a join."""
     return _job_out(_find(state, job_id))
 
 
-@router.post("/{job_id}/cancel")
+@router.post("/{job_id}/cancel", dependencies=enabled)
 async def cancel_merge(job_id: str, state: StateDep) -> GifMergeJobOut:
     """Stop a join."""
     job = _find(state, job_id)

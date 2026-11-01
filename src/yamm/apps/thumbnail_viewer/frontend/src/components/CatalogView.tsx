@@ -1,6 +1,6 @@
 import { formatClock, formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { captionApi, catalogApi, catalogFileUrl, catalogThumbnailUrl, seriesApi } from "../api";
+import { captionApi, catalogApi, catalogFileUrl, catalogThumbnailUrl, gifJoinApi, seriesApi } from "../api";
 import { confirmDelete, describeFiles } from "../deletion";
 import { gridColumns } from "../grid";
 import { useGridKeys } from "../hooks/useGridKeys";
@@ -167,6 +167,8 @@ export function CatalogView({
   const [captionJob, setCaptionJob] = useState<CaptionJob | null>(null);
   // GIF snippets being joined
   const [gifJoinIds, setGifJoinIds] = useState<number[] | null>(null);
+  // experimental, off unless `<GifJoin> Enabled`
+  const [gifJoinEnabled, setGifJoinEnabled] = useState(false);
 
   async function load(offset: number) {
     const id = ++requestId.current;
@@ -223,6 +225,13 @@ export function CatalogView({
     // `load` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, reloadKey, analysedKey]);
+
+  useEffect(() => {
+    gifJoinApi
+      .status()
+      .then((s) => setGifJoinEnabled(s.enabled))
+      .catch(() => undefined);
+  }, []);
 
   // whether images can be described, and a run still going (e.g. after a reload)
   useEffect(() => {
@@ -768,7 +777,7 @@ export function CatalogView({
           onSetCover={filters.series ? () => void setCover() : undefined}
           onSuggestTags={onSimilarContent ? () => setReviewIds([...selected]) : undefined}
           onDescribe={captions?.available ? () => setCaptionIds([...selected]) : undefined}
-          onJoinGifs={() => setGifJoinIds([...selected])}
+          onJoinGifs={gifJoinEnabled ? () => setGifJoinIds([...selected]) : undefined}
         />
       )}
       {fieldIds !== null && (

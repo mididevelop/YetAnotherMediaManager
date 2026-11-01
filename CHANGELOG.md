@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Joining GIF snippets is marked experimental and off by default: `<GifJoin> Enabled` (config) switches
+  it on; while off the button is hidden and `/api/catalog/gifjoin` answers 404.
+
 ## [0.26.1] – 2026-10-31
 
 GIF join dialog shows the first and last frame of every snippet, larger

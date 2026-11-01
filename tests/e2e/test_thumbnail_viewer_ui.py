@@ -155,6 +155,7 @@ def server(
         cache_dir=tmp_path_factory.mktemp("thumbs"),
         trash_dir=tmp_path_factory.mktemp("trash"),
         database=e2e_database,
+        gifjoin=True,
         # never the real Darktable library (the import below is cancelled anyway)
         darktable=DarktableSettings(
             library=tools / "darktable" / "library-privat.db",

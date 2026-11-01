@@ -55,6 +55,8 @@ class ThumbnailViewerSettings:
     search: SearchSettings = field(default_factory=SearchSettings)
     #: image captioner (model, language)
     captions: CaptionSettings = field(default_factory=CaptionSettings)
+    #: experimental: joining GIF snippets (``<GifJoin> Enabled``, off by default)
+    gifjoin: bool = False
     #: minutes between two checks of the watched folders; 0: only on demand (the
     #: config's default is :data:`DEFAULT_WATCH_MINUTES`)
     watch_minutes: int = 0
@@ -78,6 +80,7 @@ class ThumbnailViewerSettings:
         ``<Duplicates> AutoAnalyse`` and ``FromThumbnails`` (both default on) and
         ``<Search>`` (see :class:`~yamm.apps.semantic_search.settings.SearchSettings`),
         ``<Captions>`` (see :class:`~yamm.apps.captioner.settings.CaptionSettings`),
+        ``<GifJoin> Enabled`` (experimental, default off),
         ``<Watch> IntervalMinutes`` (folder watch, 0: only on demand);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``User`` and ``Password`` (login, see
@@ -120,6 +123,7 @@ class ThumbnailViewerSettings:
             ),
             search=SearchSettings.from_config(config),
             captions=CaptionSettings.from_config(config),
+            gifjoin=as_bool(config.get("GifJoin", {}).get("Enabled"), default=False),
             watch_minutes=int(
                 config.get("Watch", {}).get("IntervalMinutes", DEFAULT_WATCH_MINUTES)
             ),

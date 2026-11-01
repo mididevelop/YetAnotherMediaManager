@@ -45,6 +45,7 @@ async def client(
             cache_dir=tmp_path / "cache",
             trash_dir=tmp_path / "trash",
             upscaler=UpscalerSettings(output_dir=tmp_path / "up"),
+            gifjoin=True,
         )
     )
 
@@ -207,3 +208,16 @@ async def test_first_and_last_frame_are_served(client: httpx2.AsyncClient) -> No
         assert max(small.size) == 64
     assert (await client.get(url, params={"which": "middle"})).status_code == 422
     assert (await client.get("/api/catalog/gifjoin/999999/frame")).status_code == 404
+
+
+def test_gifjoin_is_off_unless_the_config_enables_it() -> None:
+    assert ThumbnailViewerSettings.from_config({}).gifjoin is False
+    assert ThumbnailViewerSettings.from_config({"GifJoin": {"Enabled": True}}).gifjoin is True
+
+
+async def test_switched_off_the_endpoints_answer_404(client: httpx2.AsyncClient) -> None:
+    assert (await client.get("/api/catalog/gifjoin/status")).json() == {"enabled": True}
+    client.state.settings = replace(client.state.settings, gifjoin=False)  # type: ignore[attr-defined]
+    assert (await client.get("/api/catalog/gifjoin/status")).json() == {"enabled": False}
+    response = await client.post("/api/catalog/gifjoin/propose", json={"image_ids": [1, 2]})
+    assert response.status_code == 404

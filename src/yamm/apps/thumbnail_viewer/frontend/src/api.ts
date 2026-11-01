@@ -448,6 +448,8 @@ export const gifFrameUrl = (id: number, which: "first" | "last", size = 320) =>
   `/api/catalog/gifjoin/${id}/frame?which=${which}&size=${size}`;
 
 export const gifJoinApi = {
+  /** Whether the experimental feature is switched on (`<GifJoin> Enabled`). */
+  status: () => request<{ enabled: boolean }>("/api/catalog/gifjoin/status"),
   /** Propose the order in which the GIFs continue each other. */
   propose: (imageIds: number[]) =>
     request<GifProposal>("/api/catalog/gifjoin/propose", {

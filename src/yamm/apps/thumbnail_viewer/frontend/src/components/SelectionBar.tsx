@@ -59,7 +59,7 @@ interface Props {
   /** Let the image model write titles and descriptions (absent: no captioner). */
   onDescribe?: () => void;
   /** Join the selected GIF snippets into one GIF. */
-  onJoinGifs: () => void;
+  onJoinGifs?: () => void;
 }
 
 /** Bottom bar for the selected catalog images: reject, rating, labels, tags and the bulk actions. */
@@ -200,12 +200,12 @@ export function SelectionBar({
               ✎ Beschreiben (KI)
             </button>
           )}
-          {ids.length > 1 && selected.length === ids.length && selected.every((img) => /\.gif$/i.test(img.filename)) && (
+          {onJoinGifs && ids.length > 1 && selected.length === ids.length && selected.every((img) => /\.gif$/i.test(img.filename)) && (
             <button
               type="button"
               disabled={busy || ids.length > 200}
               onClick={onJoinGifs}
-              title="Die animierten GIFs in der passenden Reihenfolge zu einem GIF verbinden (Vorschlag aus den Randbildern, zum Prüfen)"
+              title="Experimentell: die animierten GIFs in der passenden Reihenfolge zu einem GIF verbinden (Vorschlag aus den Randbildern, zum Prüfen)"
               className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
             >
               ⧉ GIFs zusammenführen

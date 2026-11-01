@@ -727,7 +727,12 @@ Run `yamm-initdb` for the two columns.
   `asyncio.create_subprocess_exec`) hangs before `exec`. Start external programs in the server
   with `asyncio.to_thread(subprocess.run, ...)` as `run_upscale_async` does.
 
-### Joining GIF snippets
+### Joining GIF snippets (experimental)
+
+> **Experimental, off by default.** The detection of the order does not work reliably yet.
+> Switch it on with `"GifJoin": {"Enabled": true}` in the config (`<GifJoin> Enabled On` in the
+> Apache style); without it the button is hidden and `/api/catalog/gifjoin` answers 404
+> (only `GET /api/catalog/gifjoin/status` is available).
 
 Some animated GIFs are snippets of a longer one. Select two or more GIFs of the same pixel
 size and choose "⋯ Mehr" → "⧉ GIFs zusammenführen". The dialog shows a **proposed order**,
