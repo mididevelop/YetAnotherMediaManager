@@ -803,6 +803,9 @@ export interface BackupFile {
   /** This YAMM can restore it (false: written by a newer YAMM). */
   restorable: boolean;
   restore_note: string;
+  /** "list": readable when written; "restore": restored for a test; null: unknown. */
+  verified: "list" | "restore" | null;
+  verified_at: string | null;
 }
 
 export interface BackupState {
@@ -812,6 +815,26 @@ export interface BackupState {
   job: CatalogJob | null;
   /** False: options cannot be saved (no state file configured). */
   persisted: boolean;
+  /** Newest test restore. */
+  verify_job: CatalogJob | null;
+}
+
+/** One check of the status page (`/api/status`). */
+export interface StatusCheck {
+  key: string;
+  label: string;
+  /** "off": not configured. */
+  level: "ok" | "warn" | "error" | "off";
+  detail: string;
+}
+
+export interface Status {
+  version: string;
+  catalog: string;
+  /** The worst level among the checks. */
+  level: "ok" | "warn" | "error";
+  checked_at: string;
+  checks: StatusCheck[];
 }
 
 /** A folder checked regularly for new images (`/api/catalog/watch`). */

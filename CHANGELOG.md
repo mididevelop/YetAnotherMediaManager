@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Backups are verified: every new archive is read back with `pg_restore --list` right after the dump
+  (an unreadable one is deleted and the backup fails), the dialog marks it ✓; "Prüfen" /
+  `yamm-restore --verify` restores it into a scratch database, compares the schema revision and
+  counts the images (✓✓). The result is stored in the archive's `….dump.json`.
+- Status page ("🩺 Status …" in the ⚙ menu, `/api/status`): database, newest backup, upscale agent,
+  background jobs, watched folders, missing/damaged files and the free space of cache, trash and
+  backup folder; the ⚙ button shows a hint or an error.
+- `yamm-catalog-audit`: read-only consistency check of a catalog against its folders (unlisted
+  files, orphaned XMP sidecars, missing originals of upscaled images) and of the database
+  (duplicate rows, broken series, tags without hierarchy entry).
+
 ## [0.26.2] – 2026-11-01
 
 GIF joining is experimental and off by default

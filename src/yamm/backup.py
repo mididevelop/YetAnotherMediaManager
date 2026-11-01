@@ -11,6 +11,12 @@ Next to each archive a small JSON file (``….dump.json``) names the YAMM versio
 it and the schema revision (Alembic) it holds, so ``yamm-restore`` refuses a backup made
 by a newer YAMM (whose schema this version does not know) and migrates an older one.
 
+A backup counts only if it can be read back: each new archive is listed with
+``pg_restore --list`` right after the dump (unreadable ones are deleted and the backup
+fails), and :func:`verify_restore` restores one into a scratch database, compares the
+schema revision and counts the images (``yamm-restore --verify``, the "Prüfen" button of
+the UI). The result is stored next to the archive.
+
 The thumbnail viewer runs them on a schedule; the folder, the number kept, the interval
 and whether the embeddings (CNN, semantic search) are included can be changed in its UI
 (stored in a small JSON state file, so restoring an old backup does not change them).
@@ -25,7 +31,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Self
 
@@ -50,6 +56,12 @@ EMBEDDINGS_TABLE = "image_embeddings"
 #: tables whose data ``--no-embeddings`` leaves out (recomputable, but slow on a CPU):
 #: the CNN embeddings and the semantic search's SigLIP embeddings
 EMBEDDING_TABLES = (EMBEDDINGS_TABLE, "image_clip_embeddings")
+#: appended to the catalog's database for the scratch database of :func:`verify_restore`
+#: (``_test`` keeps it out of the list of catalogs)
+VERIFY_SUFFIX = "_verify_test"
+#: ``BackupInfo.verified``: the archive is readable / was restored into a scratch database
+VERIFIED_LIST = "list"
+VERIFIED_RESTORE = "restore"
 #: docker CLIs tried in this order (``docker.exe``: Docker Desktop from WSL)
 DOCKER_CANDIDATES = ("docker", "docker.exe")
 
@@ -142,6 +154,20 @@ class BackupInfo:
     revision: str | None
     database: str
     embeddings: bool = True
+    #: how far the archive was checked (:data:`VERIFIED_LIST`, :data:`VERIFIED_RESTORE`)
+    verified: str | None = None
+    #: when (ISO 8601, UTC)
+    verified_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class VerifyResult:
+    """What a test restore found."""
+
+    #: the schema revision of the restored copy
+    revision: str | None
+    #: rows of ``catalog_images`` in it
+    images: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +195,8 @@ def read_info(archive: Path) -> BackupInfo | None:
             revision=data.get("revision"),
             database=str(data["database"]),
             embeddings=bool(data.get("embeddings", True)),
+            verified=data.get("verified"),
+            verified_at=data.get("verified_at"),
         )
     except OSError, ValueError, KeyError, TypeError:
         return None
@@ -333,7 +361,22 @@ def create_backup(
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
-    write_info(target, BackupInfo(__version__, revision, database_of(db), embeddings))
+    try:
+        verify_listing(tools, db, target)
+    except BackupError as exc:
+        target.unlink(missing_ok=True)
+        raise BackupError(f"the new backup is not readable and was deleted: {exc}") from exc
+    write_info(
+        target,
+        BackupInfo(
+            __version__,
+            revision,
+            database_of(db),
+            embeddings,
+            verified=VERIFIED_LIST,
+            verified_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        ),
+    )
     backup = _file(target)
     log.info("backup written: %s (%d bytes)", target, backup.size)
     return backup
@@ -356,6 +399,64 @@ def list_archive(tools: PgTools, db: DatabaseSettings, archive: Path) -> str:
     if done.returncode != 0:
         raise BackupError(done.stderr.decode(errors="replace").strip())
     return done.stdout.decode(errors="replace")
+
+
+def verify_listing(tools: PgTools, db: DatabaseSettings, archive: Path) -> None:
+    """Check that ``pg_restore`` can read ``archive`` and that it holds the catalog tables."""
+    contents = list_archive(tools, db, archive)
+    if "TABLE public catalog_images" not in contents:
+        raise BackupError(f"{archive.name} holds no catalog (table catalog_images missing)")
+
+
+def _sql(
+    tools: PgTools, db: DatabaseSettings, database: str, sql: str, *, scalar: bool = False
+) -> str:
+    """Run ``sql`` in ``database`` with ``psql``; return its output."""
+    flags = ["-v", "ON_ERROR_STOP=1", "-qtA" if scalar else "-q", "-c", sql]
+    cmd, env = tools.command("psql", db, *flags, database=database)
+    done = subprocess.run(cmd, capture_output=True, env=env, check=False)
+    if done.returncode != 0:
+        raise BackupError(f"psql failed: {done.stderr.decode(errors='replace').strip()}")
+    return done.stdout.decode(errors="replace").strip()
+
+
+def verify_restore(
+    tools: PgTools, db: DatabaseSettings, archive: Path, info: BackupInfo | None = None
+) -> VerifyResult:
+    """Restore ``archive`` into a scratch database, check it and drop the database again.
+
+    The catalog itself is not touched. Fails with :class:`BackupError` if the restore
+    fails, the restored schema revision differs from the one noted in ``info`` or the copy
+    holds no ``catalog_images`` table. The scratch database is ``<database>_verify_test``
+    and needs the same rights as a restore (``CREATE DATABASE``, the ``vector`` extension).
+    """
+    scratch = f"{database_of(db)}{VERIFY_SUFFIX}"
+    quoted = f'"{scratch}"'
+    copy = replace(db, url=make_url(db.url).set(database=scratch).render_as_string(False))
+    _sql(tools, db, "postgres", f"DROP DATABASE IF EXISTS {quoted} WITH (FORCE)")
+    _sql(tools, db, "postgres", f"CREATE DATABASE {quoted}")
+    try:
+        restore_backup(tools, db, archive, database=scratch)
+        revision = schema_revision(tools, copy)
+        if info and info.revision and revision != info.revision:
+            raise BackupError(f"restored schema {revision}, the backup says {info.revision}")
+        images = int(_sql(tools, db, scratch, "SELECT count(*) FROM catalog_images", scalar=True))
+    finally:
+        _sql(tools, db, "postgres", f"DROP DATABASE IF EXISTS {quoted} WITH (FORCE)")
+    return VerifyResult(revision, images)
+
+
+def record_verification(archive: Path, info: BackupInfo | None) -> BackupInfo | None:
+    """Note in the archive's JSON file that it was restored for a test (needs ``info``)."""
+    if info is None:
+        return None
+    done = replace(
+        info,
+        verified=VERIFIED_RESTORE,
+        verified_at=datetime.now(UTC).isoformat(timespec="seconds"),
+    )
+    write_info(archive, done)
+    return done
 
 
 def restorable(info: BackupInfo | None) -> tuple[bool, str]:
@@ -467,6 +568,11 @@ def restore_main(argv: list[str] | None = None) -> None:
         "--catalog", metavar="NAME", help="restore into this catalog (default: the archive's)"
     )
     parser.add_argument("--list", action="store_true", help="only show the archive's contents")
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="test-restore into a scratch database, the catalog is not touched",
+    )
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     parser.add_argument("--force", action="store_true", help="even if a server uses the database")
     parser.add_argument(
@@ -495,6 +601,12 @@ def restore_main(argv: list[str] | None = None) -> None:
         tools = find_tools(settings)
         if args.list:
             print(list_archive(tools, db, args.archive))
+            return
+        if args.verify:
+            info = read_info(args.archive)
+            result = verify_restore(tools, db, args.archive, info)
+            record_verification(args.archive, info)
+            print(f"restorable: schema {result.revision}, {result.images} images")
             return
         if not ok and not args.ignore_version:
             sys.exit("refused: update YAMM first (or --ignore-version)")

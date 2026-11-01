@@ -47,16 +47,26 @@ export function BackupButton({ onStatus, onOpened }: Props) {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  const running = state?.job?.status === "queued" || state?.job?.status === "running";
+  const active = (job: BackupState["job"] | undefined) => job?.status === "queued" || job?.status === "running";
+  const running = active(state?.job);
+  // a test restore keeps the polling going, but is no backup in progress
+  const polling = running || active(state?.verify_job);
   useEffect(() => {
-    if (!running) return;
+    if (!polling) return;
     const timer = setTimeout(refresh, POLL_MS);
     return () => clearTimeout(timer);
-  }, [running, state, refresh]);
+  }, [polling, state, refresh]);
 
   function start() {
     backupApi
       .start()
+      .then(refresh)
+      .catch((e: Error) => setError(e.message));
+  }
+
+  function verify(name: string) {
+    backupApi
+      .verify(name)
       .then(refresh)
       .catch((e: Error) => setError(e.message));
   }
@@ -96,7 +106,13 @@ export function BackupButton({ onStatus, onOpened }: Props) {
       {open &&
         state &&
         createPortal(
-          <BackupDialog state={state} onState={setState} onStart={start} onClose={() => setOpen(false)} />,
+          <BackupDialog
+            state={state}
+            onState={setState}
+            onStart={start}
+            onVerify={verify}
+            onClose={() => setOpen(false)}
+          />,
           document.body,
         )}
     </>

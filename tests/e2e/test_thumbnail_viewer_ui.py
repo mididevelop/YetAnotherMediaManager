@@ -1406,6 +1406,23 @@ def test_camera_data_and_descriptive_fields(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
 
 
+def test_status_dialog_lists_the_checks(app: Page) -> None:
+    app.get_by_role("button", name="Verwaltung").click()
+    app.get_by_role("menuitem", name=re.compile("^🩺 Status")).click()
+    dialog = app.get_by_role("dialog", name="Status")
+    rows = dialog.get_by_role("listitem")
+    expect(rows).to_have_count(9)
+    database = rows.filter(has_text="Datenbank").first
+    expect(database).to_have_attribute("data-level", "ok")
+    agent = rows.filter(has_text="Upscale-Agent")
+    expect(agent).to_have_attribute("data-level", "off")
+    expect(agent).to_contain_text("Nicht eingerichtet")
+    dialog.get_by_role("button", name="Neu prüfen").click()
+    expect(dialog.get_by_role("button", name="Neu prüfen")).to_be_enabled()
+    app.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+
+
 def test_backup_dialog_chooses_folder_and_backs_up(app: Page, tmp_path: Path) -> None:
     try:
         find_tools(BackupSettings())
@@ -1438,6 +1455,12 @@ def test_backup_dialog_chooses_folder_and_backs_up(app: Page, tmp_path: Path) ->
     expect(menu.locator("span")).to_have_count(0)  # the badge is gone
     (archive,) = target.glob("yamm_e2e-*.dump")
     assert archive.stat().st_size > 0
+
+    # a new backup was read back; a test restore into a scratch database proves it
+    expect(dialog.get_by_label("Prüfstand")).to_have_text("✓")
+    dialog.get_by_role("button", name="Prüfen", exact=True).click()
+    expect(dialog.get_by_text("lässt sich einspielen")).to_be_visible(timeout=60_000)
+    expect(dialog.get_by_label("Prüfstand")).to_have_text("✓✓")
 
     # the choice is kept by the server
     app.reload()

@@ -8,6 +8,7 @@
 * ``/api/search/...``: the semantic search's router (analysis of catalog images)
 * ``/api/captions/...``: the captioner's router (titles and descriptions by a VLM)
 * ``/api/backup``: database backups (``pg_dump``), also on a schedule
+* ``/api/status``: health of the installation (database, backup, agent, jobs, disks)
 * ``/api/catalogs``: list, create, change, delete and switch catalogs (one database each)
 * ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync) plus YAMM's
   own tags (create/rename/delete, assign/remove); catalog images are served by id, so
@@ -44,6 +45,7 @@ from yamm.apps.thumbnail_viewer import (
     manage_api,
     playback,
     series_api,
+    status_api,
     upscale_api,
     watch_api,
 )
@@ -155,6 +157,7 @@ def create_app(
     app.include_router(manage_api.router)
     app.include_router(series_api.router)
     app.include_router(backup_api.router)
+    app.include_router(status_api.router)
     app.include_router(watch_api.router)
     app.include_router(files_api.router)
     app.include_router(create_prompt_router(get_session, manage_api.writable_trash_dir))

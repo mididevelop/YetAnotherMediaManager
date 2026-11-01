@@ -8,6 +8,8 @@ interface Props {
   /** The backup state changed (options saved, backup started). */
   onState: (state: BackupState) => void;
   onStart: () => void;
+  /** Test-restore the backup of this name into a scratch database. */
+  onVerify: (name: string) => void;
   onClose: () => void;
 }
 
@@ -91,7 +93,7 @@ function FolderBrowser({ start, onChoose }: { start: string; onChoose: (path: st
  * Backup settings and history: target folder (chosen on the server), number kept,
  * schedule, embeddings; "Jetzt sichern" and the list of existing backups.
  */
-export function BackupDialog({ state, onState, onStart, onClose }: Props) {
+export function BackupDialog({ state, onState, onStart, onVerify, onClose }: Props) {
   const [options, setOptions] = useState<BackupOptions>(state.options);
   const [browsing, setBrowsing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -108,6 +110,8 @@ export function BackupDialog({ state, onState, onStart, onClose }: Props) {
   const changed = JSON.stringify(options) !== JSON.stringify(state.options);
   const job = state.job;
   const running = job?.status === "queued" || job?.status === "running";
+  const verifyJob = state.verify_job;
+  const verifying = verifyJob?.status === "queued" || verifyJob?.status === "running";
 
   async function save() {
     setSaving(true);
@@ -273,14 +277,47 @@ export function BackupDialog({ state, onState, onStart, onClose }: Props) {
                     {b.yamm_version ? `v${b.yamm_version}` : "–"}
                     {!b.restorable && " ⚠"}
                   </span>
+                  <span
+                    className={`shrink-0 ${b.verified === "restore" ? "text-emerald-400" : "text-neutral-500"}`}
+                    title={
+                      b.verified === "restore"
+                        ? `Testweise wiederhergestellt ${b.verified_at ? dateTime(b.verified_at) : ""}`
+                        : b.verified === "list"
+                          ? "Beim Sichern gelesen – noch nicht testweise wiederhergestellt"
+                          : "Nicht geprüft"
+                    }
+                    aria-label="Prüfstand"
+                  >
+                    {b.verified === "restore" ? "✓✓" : b.verified === "list" ? "✓" : "?"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onVerify(b.name)}
+                    disabled={verifying}
+                    title="Testweise in eine Hilfsdatenbank einspielen (der Katalog bleibt unverändert)"
+                    className="shrink-0 rounded border border-neutral-700 px-1.5 text-neutral-300 hover:bg-neutral-800 disabled:opacity-40"
+                  >
+                    Prüfen
+                  </button>
                   <span className="shrink-0 text-neutral-500">{dateTime(b.created)}</span>
                   <span className="w-20 shrink-0 text-right text-neutral-500">{formatBytes(b.size)}</span>
                 </li>
               ))}
             </ul>
           )}
+          {verifying && <p className="text-xs text-sky-300">Testwiederherstellung läuft …</p>}
+          {verifyJob?.status === "failed" && (
+            <p className="text-xs text-red-300" role="alert">
+              Testwiederherstellung fehlgeschlagen: {verifyJob.error}
+            </p>
+          )}
+          {verifyJob?.status === "done" && verifyJob.result && (
+            <p className="text-xs text-emerald-300">
+              {String(verifyJob.result.file)} lässt sich einspielen ({String(verifyJob.result.images)} Bilder).
+            </p>
+          )}
           <p className="mt-1 text-xs text-neutral-500">
-            Wiederherstellen: Server stoppen, dann <code>uv run yamm-restore &lt;Datei&gt;</code> – vorher wird der aktuelle
+            ✓ = beim Sichern gelesen, ✓✓ = testweise wiederhergestellt. Wiederherstellen: Server stoppen, dann <code>uv run yamm-restore &lt;Datei&gt;</code> – vorher wird der aktuelle
             Stand automatisch gesichert. Ältere Sicherungen werden danach auf den aktuellen Stand migriert; ⚠
             markiert Sicherungen einer neueren YAMM-Version, die erst nach einem Update eingespielt werden können.
           </p>

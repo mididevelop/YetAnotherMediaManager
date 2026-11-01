@@ -3,7 +3,9 @@
 A backup is a catalog job (kind ``backup``): :func:`yamm.backup.create_backup` writes a
 ``pg_dump`` archive into the folder chosen in the UI, then old archives are pruned. The
 scheduler checks every few minutes whether the newest backup is older than the interval.
-Restoring stays a command (``yamm-restore``), as it replaces the database the server uses.
+Restoring stays a command (``yamm-restore``), as it replaces the database the server uses;
+a test restore into a scratch database (job kind ``backup_verify``) is safe and offered in
+the UI.
 """
 
 import asyncio
@@ -25,6 +27,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     JobOut,
 )
 from yamm.backup import (
+    ARCHIVE_RE,
     BackupFile,
     BackupOptions,
     create_backup,
@@ -32,7 +35,10 @@ from yamm.backup import (
     find_tools,
     list_backups,
     prune,
+    read_info,
+    record_verification,
     restorable,
+    verify_restore,
 )
 from yamm.shared.jobs import ACTIVE, Job, Resumer
 from yamm.shared.logging import get_logger
@@ -42,6 +48,7 @@ log = get_logger(__name__)
 router = APIRouter(prefix="/api/backup", tags=["backup"])
 
 BACKUP = "backup"
+BACKUP_VERIFY = "backup_verify"
 #: seconds between two checks of the schedule
 CHECK_SECONDS = 600
 #: a failed backup is retried after this long at the earliest
@@ -78,13 +85,32 @@ def submit_backup(state: AppState) -> Job:
     return state.jobs.submit(BACKUP, params, lambda: _run_backup(state))
 
 
+async def _run_verify(state: AppState, archive: Path) -> dict[str, object]:
+    """Work of a verify job: restore the archive into a scratch database and check it."""
+    tools = await asyncio.to_thread(find_tools, state.settings.backup)
+    info = read_info(archive)
+    result = await asyncio.to_thread(verify_restore, tools, state.database, archive, info)
+    await asyncio.to_thread(record_verification, archive, info)
+    return {"file": archive.name, "revision": result.revision, "images": result.images}
+
+
+def submit_verify(state: AppState, archive: Path) -> Job:
+    """Queue a test restore of ``archive`` unless one is already queued or running."""
+    if (job := state.pending(BACKUP_VERIFY)) is not None:
+        return job
+    return state.jobs.submit(
+        BACKUP_VERIFY, {"file": archive.name}, lambda: _run_verify(state, archive)
+    )
+
+
 def resumers() -> dict[str, Resumer]:
     """Fail interrupted backups instead of resuming them: the schedule makes a new one."""
-    return {BACKUP: lambda job: None}
+    return {BACKUP: lambda job: None, BACKUP_VERIFY: lambda job: None}
 
 
-def _last_job(state: AppState) -> Job | None:
-    return next((j for j in state.jobs.list() if j.kind == BACKUP), None)
+def last_job(state: AppState, kind: str = BACKUP) -> Job | None:
+    """Return the newest job of ``kind`` (the backup job by default)."""
+    return next((j for j in state.jobs.list() if j.kind == kind), None)
 
 
 def backup_due(
@@ -105,7 +131,7 @@ async def run_scheduler(state: AppState, check_seconds: float = CHECK_SECONDS) -
             options = state.settings.backup.options()
             database = database_of(state.database)
             backups = await asyncio.to_thread(list_backups, options.directory, database)
-            if backup_due(options, backups, _last_job(state), datetime.now(UTC)):
+            if backup_due(options, backups, last_job(state), datetime.now(UTC)):
                 log.info("scheduled backup into %s", options.directory)
                 submit_backup(state)
         except Exception:
@@ -122,13 +148,20 @@ def _backup_out(backup: BackupFile) -> BackupFileOut:
         yamm_version=backup.info.yamm_version if backup.info else None,
         restorable=ok,
         restore_note=note,
+        verified=backup.info.verified if backup.info else None,
+        verified_at=(
+            datetime.fromisoformat(backup.info.verified_at)
+            if backup.info and backup.info.verified_at
+            else None
+        ),
     )
 
 
 def _state_out(state: AppState) -> BackupStateOut:
     options = state.settings.backup.options()
     backups = list_backups(options.directory, database_of(state.database))
-    last = _last_job(state)
+    last = last_job(state)
+    verify = last_job(state, BACKUP_VERIFY)
     return BackupStateOut(
         options=BackupOptionsOut(
             directory=str(options.directory),
@@ -139,6 +172,7 @@ def _state_out(state: AppState) -> BackupStateOut:
         backups=[_backup_out(b) for b in backups],
         job=job_out(last) if last else None,
         persisted=state.settings.backup.state_file is not None,
+        verify_job=job_out(verify) if verify else None,
     )
 
 
@@ -152,6 +186,17 @@ async def backup_state(state: StateDep) -> BackupStateOut:
 async def start_backup(state: StateDep) -> JobOut:
     """Back up the database now."""
     return job_out(submit_backup(state))
+
+
+@router.post("/verify", status_code=status.HTTP_202_ACCEPTED)
+async def verify_backup(state: StateDep, name: str = Query(...)) -> JobOut:
+    """Test-restore the backup ``name`` into a scratch database (the catalog stays as it is)."""
+    database = database_of(state.database)
+    match = ARCHIVE_RE.fullmatch(name)
+    archive = state.settings.backup.options().directory / name
+    if not match or match["database"] != database or not archive.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no backup {name!r} of this catalog")
+    return job_out(submit_verify(state, archive))
 
 
 def _writable_dir(raw: str) -> Path:

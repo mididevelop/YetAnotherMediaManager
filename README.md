@@ -180,7 +180,7 @@ uv run yamm-catalog delete Test                  # asks for the name, safety bac
 
 The server and all tools (`yamm-backup`, `yamm-restore`, `yamm-reset`,
 `yamm-darktable-import`, `yamm-prompts-import`, `yamm-catalog-check`,
-`yamm-catalog-export`, `yamm-analyse`, `yamm-upscale`) work on the catalog in use; `--catalog NAME`
+`yamm-catalog-audit`, `yamm-catalog-export`, `yamm-analyse`, `yamm-upscale`) work on the catalog in use; `--catalog NAME`
 picks another one. `yamm-initdb` migrates all catalogs. A catalog in use by a server
 cannot be deleted. "File protection" is meant for test catalogs whose images belong to
 other catalogs too: no XMP export and no deleting into the trash (removing images from
@@ -669,6 +669,23 @@ and creates the tile thumbnails in advance, so browsing never waits for Pillow:
 * it also forgets prompts whose JSON sidecar was deleted on disk; a prompt whose whole
   folder cannot be reached (drive not connected, folder not mounted) stays.
 
+**Consistency check (`yamm-catalog-audit`):** the maintenance job keeps the *files* of the
+catalog in order; `uv run yamm-catalog-audit [--no-files] [--limit N] [--json]` compares the
+catalog with its folders and looks for inconsistencies inside the database. It only
+reads and reports (exit status 1 when it found something):
+
+* media files in a folder of the catalog that are not in it (not counted: files removed
+  from the catalog on purpose and PNG/WebP variants of an export set whose JPEG is
+  catalogued);
+* `*.xmp` sidecars whose image is gone;
+* images flagged missing or damaged by the file check;
+* upscaled images whose original file is gone (restoring is impossible);
+* several catalog rows for one file (other than Darktable versions);
+* series with fewer than two images or with a cover from outside, tags without their
+  entry in the hierarchy index.
+
+Only the folders that hold catalog images are scanned, not recursively.
+
 **Cleaning up after deleting outside YAMM:** missing images keep their data (a drive may
 just be disconnected). "N Bilder fehlen" in the header shows them; "(entfernen …)" next to
 it removes all of them from the catalog after a confirmation that names unreachable
@@ -1012,6 +1029,24 @@ model look at each selected image and write a short **title** and one or two sen
   `overwrite`, `use_prompt`), `/api/captions/jobs[/{id}]`, `POST
   /api/captions/jobs/{id}/cancel`.
 
+### Status page
+
+**"🩺 Status …"** in the ⚙ menu (`GET /api/status`; `/api/health` stays the plain liveness
+probe of the container) lists what YAMM depends on, each with a level (ok, hint, error;
+"not set up" for the upscale agent or watched folders you do not use):
+
+* the database (answer time, schema revision, newer than this YAMM is an error),
+* the newest backup (age against the schedule, failed last backup, tested or not),
+* the upscale agent (`<Upscaler> AgentUrl`: reachable and ready),
+* background jobs (running now, failed within 24 h),
+* watched folders whose last check failed,
+* catalog files missing or damaged according to the last file check,
+* free space of the thumbnail cache, the trash and the backup folder (a hint below 5 GB or
+  5 %, an error below 1 GB).
+
+The ⚙ button gets an amber dot for a hint and a red one for an error; the page is checked
+again every five minutes and by "Neu prüfen".
+
 ### Backups
 
 Since YAMM owns all catalog data, the thumbnail viewer backs up the database itself:
@@ -1035,6 +1070,13 @@ Since YAMM owns all catalog data, the thumbnail viewer backs up the database its
   10 minutes.
 * `uv run yamm-backup [--catalog C | --all] [--dir D] [--no-embeddings]` does the same
   from the command line.
+* **Is the backup usable?** Every new archive is read back with `pg_restore --list` right
+  after the dump; one that cannot be read is deleted and the backup fails. The list in the
+  dialog marks it **✓** (read). **"Prüfen"** (or `uv run yamm-restore --verify FILE`)
+  goes further: it restores the archive into a scratch database
+  (`<database>_verify_test`, dropped again), compares the schema revision with the one
+  noted for the backup and counts the images; the catalog itself is not touched. A tested
+  backup is marked **✓✓** (with the time in the tooltip).
 * **Restore:** stop the server (native or container; `yamm-restore` checks the instance
   lock and names a running one), then `uv run yamm-restore var/backups/yamm-….dump`
   (`--list` shows the contents). It names the YAMM version and schema of the backup and

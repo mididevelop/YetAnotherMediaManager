@@ -6,6 +6,7 @@ go into a separate throw-away database, never into ``yamm_test`` or ``yamm``.
 """
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 import httpx2
@@ -26,7 +27,11 @@ from yamm.backup import (
     create_backup,
     find_tools,
     list_archive,
+    read_info,
+    record_verification,
     restore_backup,
+    verify_listing,
+    verify_restore,
 )
 from yamm.shared.database import DatabaseSettings, create_engine
 
@@ -78,6 +83,8 @@ async def test_dump_and_restore_into_another_database(
     assert backup.info is not None
     assert (backup.info.yamm_version, backup.info.database) == (__version__, "yamm_test")
     assert backup.info.revision == await _revision(test_database)
+    # a new archive was read back right after the dump
+    assert backup.info.verified == "list" and backup.info.verified_at
     assert not list(tmp_path.glob("*.part"))
     contents = await asyncio.to_thread(list_archive, tools, test_database, backup.path)
     assert "TABLE DATA public catalog_collections" in contents
@@ -104,6 +111,45 @@ async def test_dump_and_restore_into_another_database(
         )
     finally:
         await _admin(test_database, f'DROP DATABASE IF EXISTS "{RESTORE_DB}" WITH (FORCE)')
+
+
+async def test_verify_restore_uses_a_scratch_database(
+    tools: PgTools, test_database: DatabaseSettings, tmp_path: Path
+) -> None:
+    backup = await asyncio.to_thread(create_backup, tools, test_database, tmp_path)
+    result = await asyncio.to_thread(verify_restore, tools, test_database, backup.path, backup.info)
+    assert result.revision == await _revision(test_database) and result.images >= 0
+    done = record_verification(backup.path, backup.info)
+    assert done is not None and done.verified == "restore"
+    info = read_info(backup.path)
+    assert info is not None and info.verified == "restore" and info.verified_at
+    # the scratch database is gone again
+    scratch = f"{make_url(test_database.url).database}_verify_test"
+    admin = create_async_engine(
+        make_url(test_database.url).set(database="postgres"), isolation_level="AUTOCOMMIT"
+    )
+    try:
+        async with admin.connect() as conn:
+            left = await conn.scalar(
+                text("SELECT count(*) FROM pg_database WHERE datname = :n"), {"n": scratch}
+            )
+    finally:
+        await admin.dispose()
+    assert left == 0
+
+    # a revision other than the noted one is an error, and still cleans up
+    wrong = replace(backup.info, revision="0000") if backup.info else None
+    with pytest.raises(BackupError, match="restored schema"):
+        await asyncio.to_thread(verify_restore, tools, test_database, backup.path, wrong)
+
+
+async def test_an_unreadable_archive_is_refused(
+    tools: PgTools, test_database: DatabaseSettings, tmp_path: Path
+) -> None:
+    broken = tmp_path / "yamm_test-2026-01-01_000000.dump"
+    broken.write_bytes(b"this is not a dump")
+    with pytest.raises(BackupError):
+        await asyncio.to_thread(verify_listing, tools, test_database, broken)
 
 
 async def test_backup_api(tools: PgTools, test_database: DatabaseSettings, tmp_path: Path) -> None:
@@ -153,4 +199,20 @@ async def test_backup_api(tools: PgTools, test_database: DatabaseSettings, tmp_p
         missing = str(target / "neu" / "tiefer")
         dirs = (await client.get("/api/backup/dirs", params={"path": missing})).json()
         assert dirs["path"] == str(target)  # nearest existing parent
+        await app.state.yamm.jobs.wait_idle()
+
+        # test restore of the backup: a job, noted in the list afterwards
+        refused = await client.post("/api/backup/verify", params={"name": "../etc/passwd"})
+        assert refused.status_code == 404
+        job = (await client.post("/api/backup/verify", params={"name": listed["name"]})).json()
+        for _ in range(1500):
+            job = (await client.get(f"/api/catalog/jobs/{job['id']}")).json()
+            if job["status"] in {"done", "failed"}:
+                break
+            await asyncio.sleep(0.02)
+        assert job["status"] == "done", job["error"]
+        assert job["result"]["file"] == listed["name"]
+        state = (await client.get("/api/backup")).json()
+        assert state["backups"][0]["verified"] == "restore"
+        assert state["verify_job"]["id"] == job["id"]
         await app.state.yamm.jobs.wait_idle()

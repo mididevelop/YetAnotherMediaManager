@@ -686,6 +686,9 @@ class BackupFileOut(BaseModel):
     restorable: bool = True
     #: why (or why not), e.g. "older schema, migrated to this YAMM (0.3.0)"
     restore_note: str = ""
+    #: "list": readable (checked when written); "restore": restored for a test; ``None``: unknown
+    verified: str | None = None
+    verified_at: datetime | None = None
 
 
 class BackupStateOut(BaseModel):
@@ -698,6 +701,29 @@ class BackupStateOut(BaseModel):
     backups: list[BackupFileOut]
     job: JobOut | None
     persisted: bool
+    #: newest test restore (kind ``backup_verify``)
+    verify_job: JobOut | None = None
+
+
+class CheckOut(BaseModel):
+    """One check of the status page."""
+
+    key: str
+    label: str
+    #: ``ok``, ``warn``, ``error`` or ``off`` (not configured)
+    level: str
+    detail: str
+
+
+class StatusOut(BaseModel):
+    """Health of the installation (``/api/status``)."""
+
+    version: str
+    catalog: str
+    #: the worst level among the checks
+    level: str
+    checked_at: datetime
+    checks: list[CheckOut]
 
 
 class BackupDirsOut(BaseModel):

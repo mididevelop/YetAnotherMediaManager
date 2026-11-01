@@ -34,6 +34,7 @@ import type {
   BackupDirs,
   BackupOptions,
   BackupState,
+  Status,
   CatalogCreate,
   CatalogsState,
   CatalogUpdate,
@@ -493,9 +494,15 @@ export const filesApi = {
     request<CatalogJob>("/api/files/split", { method: "POST", body: JSON.stringify(body) }),
 };
 
+export const statusApi = {
+  get: () => request<Status>("/api/status"),
+};
+
 export const backupApi = {
   state: () => request<BackupState>("/api/backup"),
   start: () => request<CatalogJob>("/api/backup", { method: "POST" }),
+  verify: (name: string) =>
+    request<CatalogJob>(`/api/backup/verify?name=${encodeURIComponent(name)}`, { method: "POST" }),
   saveOptions: (options: BackupOptions) =>
     request<BackupState>("/api/backup/options", { method: "PUT", body: JSON.stringify(options) }),
   dirs: (path?: string) =>

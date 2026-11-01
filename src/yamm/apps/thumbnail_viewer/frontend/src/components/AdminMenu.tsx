@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BackupButton } from "./BackupButton";
 import { MaintenanceButton } from "./MaintenanceButton";
+import { StatusButton } from "./StatusButton";
 
 /** What a menu entry reports for the badge on the ⚙ button. */
 export type AdminStatus = "ok" | "stale" | "running" | "failed";
@@ -17,7 +18,7 @@ interface Props {
 const BADGE: Record<Exclude<AdminStatus, "ok">, { className: string; title: string }> = {
   failed: { className: "bg-red-500", title: "Fehler – Menü öffnen" },
   running: { className: "animate-pulse bg-sky-400", title: "Läuft gerade" },
-  stale: { className: "bg-amber-400", title: "Letzte Sicherung ist alt" },
+  stale: { className: "bg-amber-400", title: "Hinweis – Menü öffnen" },
 };
 
 /** The worst of several states: failed > running > stale > ok. */
@@ -27,8 +28,8 @@ function worst(...states: AdminStatus[]): AdminStatus {
 }
 
 /**
- * ⚙ menu for catalog-wide jobs: database backup and the file check with thumbnails,
- * below entries of the current view (the catalog's export).
+ * ⚙ menu for catalog-wide jobs: database backup, the file check with thumbnails and the
+ * status page, below entries of the current view (the catalog's export).
  * The entries stay mounted while the menu is closed, so their dialogs and polling go on;
  * a dot on the button shows a failed, running or overdue job.
  */
@@ -36,8 +37,9 @@ export function AdminMenu({ maintenanceKey, onMaintenanceChanged, view }: Props)
   const [open, setOpen] = useState(false);
   const [backup, setBackup] = useState<AdminStatus>("ok");
   const [check, setCheck] = useState<AdminStatus>("ok");
+  const [health, setHealth] = useState<AdminStatus>("ok");
   const ref = useRef<HTMLDivElement>(null);
-  const status = worst(backup, check);
+  const status = worst(backup, check, health);
 
   useEffect(() => {
     if (!open) return;
@@ -87,6 +89,7 @@ export function AdminMenu({ maintenanceKey, onMaintenanceChanged, view }: Props)
           onChanged={onMaintenanceChanged}
           onStatus={setCheck}
         />
+        <StatusButton onStatus={setHealth} onOpened={() => setOpen(false)} />
       </div>
     </div>
   );
