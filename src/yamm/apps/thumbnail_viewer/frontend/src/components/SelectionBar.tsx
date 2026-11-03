@@ -54,6 +54,14 @@ interface Props {
   onLeaveSeries: () => void;
   /** Make the one selected image the cover of its series (only while a series is open). */
   onSetCover?: () => void;
+  /** Put the other selected images (and whole stacks) into the series of the first (absent: nothing to join). */
+  join?: { name: string; merged: number; onJoin: () => void };
+  /** Split the opened series before the one selected image. */
+  onSplit?: () => void;
+  /** Change the order of the opened series: whether the selection can move that way, and move it. */
+  order?: { can: (way: MoveWay) => boolean; onMove: (way: MoveWay) => void };
+  /** Selected stacks stand for all their images (absent: no stack selected). */
+  wholeStacks?: { on: boolean; images: number; onChange: (on: boolean) => void };
   /** Review tag suggestions for each selected image (absent: no search by content). */
   onSuggestTags?: () => void;
   /** Let the image model write titles and descriptions (absent: no captioner). */
@@ -61,6 +69,18 @@ interface Props {
   /** Join the selected GIF snippets into one GIF. */
   onJoinGifs?: () => void;
 }
+
+type MoveWay = "first" | "left" | "right" | "last";
+
+const MOVES: [MoveWay, string, string][] = [
+  ["first", "⇤", "An den Anfang der Serie"],
+  ["left", "←", "Eine Stelle nach vorn"],
+  ["right", "→", "Eine Stelle nach hinten"],
+  ["last", "⇥", "Ans Ende der Serie"],
+];
+
+const SERIES_BUTTON =
+  "rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50";
 
 /** Bottom bar for the selected catalog images: reject, rating, labels, tags and the bulk actions. */
 export function SelectionBar({
@@ -93,6 +113,10 @@ export function SelectionBar({
   onMakeSeries,
   onLeaveSeries,
   onSetCover,
+  join,
+  onSplit,
+  order,
+  wholeStacks,
   onSuggestTags,
   onDescribe,
   onJoinGifs,
@@ -234,6 +258,61 @@ export function SelectionBar({
             >
               Aus Serie lösen{inSeries > 1 ? ` (${inSeries})` : ""}
             </button>
+          )}
+          {wholeStacks && (
+            <label
+              className="flex items-center gap-1 text-xs text-teal-100"
+              title="An: Bewertung, Farben, Tags, Ablehnen, Entfernen und Löschen gelten für alle Bilder der ausgewählten Stapel. Aus: nur für die sichtbaren Titelbilder."
+            >
+              <input
+                type="checkbox"
+                checked={wholeStacks.on}
+                onChange={(e) => wholeStacks.onChange(e.target.checked)}
+              />
+              Ganze Stapel{wholeStacks.on ? ` (${wholeStacks.images} Bilder)` : ""}
+            </label>
+          )}
+          {join && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={join.onJoin}
+              title={
+                join.merged > 0
+                  ? `Die Serien und Bilder der Auswahl in die Serie „${join.name}“ zusammenführen; die anderen Serien lösen sich auf`
+                  : `Die Bilder der Auswahl ans Ende der Serie „${join.name}“ setzen`
+              }
+              className={SERIES_BUTTON}
+            >
+              {join.merged > 0 ? `▤ Serien zusammenführen (${join.merged + 1})` : "▤ Zur Serie hinzufügen"}
+            </button>
+          )}
+          {onSplit && single && (single.series?.position ?? 0) > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onSplit}
+              title="Dieses Bild und alle folgenden zu einer neuen Serie machen"
+              className={SERIES_BUTTON}
+            >
+              ✂ Ab hier teilen
+            </button>
+          )}
+          {order && (
+            <span className="flex gap-1" role="group" aria-label="Reihenfolge in der Serie">
+              {MOVES.map(([way, label, hint]) => (
+                <button
+                  key={way}
+                  type="button"
+                  disabled={busy || !order.can(way)}
+                  onClick={() => order.onMove(way)}
+                  title={`${hint} (oder Bild auf ein anderes ziehen)`}
+                  className={SERIES_BUTTON}
+                >
+                  {label}
+                </button>
+              ))}
+            </span>
           )}
           {canBeCover && (
             <button

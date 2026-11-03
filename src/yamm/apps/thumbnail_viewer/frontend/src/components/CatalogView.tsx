@@ -31,6 +31,7 @@ import { SelectionBar } from "./SelectionBar";
 import { LoadMore } from "./LoadMore";
 import { SimilarBanner } from "./SimilarBanner";
 import { ContentBanner } from "./ContentBanner";
+import { moveBlock, moveTarget } from "../series";
 import { SeriesBanner } from "./SeriesBanner";
 import { confirmDialog, promptDialog } from "./Dialogs";
 import { TagReviewDialog } from "./TagReviewDialog";
@@ -50,6 +51,8 @@ interface TileActions {
   reject: (image: CatalogImage) => void;
   removeTag: (image: CatalogImage, path: string) => void;
   openSeries: (image: CatalogImage) => void;
+  dragStart: (image: CatalogImage) => void;
+  dropOn: (image: CatalogImage) => void;
 }
 
 interface GridTileProps {
@@ -80,6 +83,8 @@ const GridTile = memo(function GridTile({ image, index, actions, ...props }: Gri
       onReject={() => actions.reject(image)}
       onRemoveTag={(path) => actions.removeTag(image, path)}
       onOpenSeries={() => actions.openSeries(image)}
+      onDragStart={() => actions.dragStart(image)}
+      onDropOn={() => actions.dropOn(image)}
     />
   );
 });
@@ -159,6 +164,10 @@ export function CatalogView({
   const requestId = useRef(0);
   // the opened series (`filters.series`) with its size and cover
   const [series, setSeries] = useState<SeriesInfo | null>(null);
+  // actions on a stack (rating, tags, reject, remove, delete) reach all its images
+  const [wholeStacks, setWholeStacks] = useState(true);
+  // image being dragged to another place in the opened series
+  const dragged = useRef<number | null>(null);
   // images whose tag suggestions are reviewed one by one
   const [reviewIds, setReviewIds] = useState<number[] | null>(null);
   // the captioner (null: not asked yet), the images of its dialog and its latest run
@@ -439,9 +448,36 @@ export function CatalogView({
     }
   }
 
+  /** Stacks are shown and "ganze Stapel" is on: a selected stack stands for all its images. */
+  const stackActive = wholeStacks && filters.stackSeries && !filters.similarTo && filters.series === null;
+
+  /** The selection with all images of the series in it, where stacks stand for series. */
+  async function wholeIds(ids: number[]): Promise<number[]> {
+    if (!stackActive) return ids;
+    const loaded = new Map(images.map((img) => [img.id, img]));
+    // images not loaded (select all filtered) may be stacks
+    if (!ids.some((id) => (loaded.has(id) ? loaded.get(id)!.series : true))) return ids;
+    return seriesApi.stacks(ids);
+  }
+
+  /** Run `run` with the selected ids, stacks expanded to all their images. */
+  async function onSelection(run: (ids: number[]) => Promise<unknown>) {
+    try {
+      await run(await wholeIds([...selected]));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   /** Give the selection a tag, then clear it: the next images get selected anew. */
   async function tagSelection(path: string) {
-    const ids = [...selected];
+    let ids: number[];
+    try {
+      ids = await wholeIds([...selected]);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
     if (!(await tagging(ids, [path], []))) return; // keep the selection to try again
     setSelected(new Set());
     setNotice(`Tag „${path.replaceAll("|", " › ")}“ an ${ids.length} Bild(er) vergeben.`);
@@ -455,10 +491,22 @@ export function CatalogView({
     onCatalogChanged();
   }
 
+  /** `[...selected]` with whole stacks; null (and an error shown) when that fails. */
+  async function selectionIds(): Promise<number[] | null> {
+    try {
+      return await wholeIds([...selected]);
+    } catch (e) {
+      setError((e as Error).message);
+      return null;
+    }
+  }
+
   async function removeSelected() {
-    const ids = [...selected];
+    const ids = await selectionIds();
+    if (!ids) return;
+    const stacks = ids.length > selected.size ? ` (${selected.size} ausgewählt, dazu alle Bilder ihrer Serien)` : "";
     const ok = await confirmDialog(
-      `${ids.length} Bild(er) aus dem Katalog entfernen?\n\nDie Dateien und ihre JSON-/XMP-Dateien bleiben ` +
+      `${ids.length} Bild(er)${stacks} aus dem Katalog entfernen?\n\nDie Dateien und ihre JSON-/XMP-Dateien bleiben ` +
         "erhalten. Ein späterer Ordnerimport nimmt sie wieder auf, der Darktable-Import nicht.",
       { title: "Aus dem Katalog entfernen", confirmLabel: "Entfernen", danger: true },
     );
@@ -469,6 +517,7 @@ export function CatalogView({
       const result = await catalogApi.removeImages(ids);
       setNotice(`${result.removed} Bild(er) aus dem Katalog entfernt.`);
       dropImages(new Set(ids));
+      if (ids.length > selected.size) void load(0); // stacks: the pages change
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -477,7 +526,9 @@ export function CatalogView({
   }
 
   async function deleteSelected() {
-    const ids = [...selected];
+    const ids = await selectionIds();
+    if (!ids) return;
+    const stacked = ids.length > selected.size;
     setBusy(true);
     setError(null);
     try {
@@ -493,6 +544,7 @@ export function CatalogView({
         images.filter((img) => ids.includes(img.id) && !failedPaths.has(img.path)).map((img) => img.path),
       );
       dropImages(new Set(images.filter((img) => deletedPaths.has(img.path)).map((img) => img.id)));
+      if (stacked) void load(0); // stacks: the pages change
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -583,6 +635,80 @@ export function CatalogView({
     }
   }
 
+  const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
+
+  /**
+   * What "zur Serie hinzufügen" does with the selection: the series of the first selected
+   * image receives the other selected images; whole stacks (series) are merged into it.
+   */
+  const joinPlan = useMemo(() => {
+    if (selected.size !== selectedImages.length || filters.series !== null) return null;
+    const target = selectedImages.find((img) => img.series)?.series;
+    if (!target) return null;
+    const mergeIds: number[] = [];
+    const imageIds: number[] = [];
+    for (const img of selectedImages) {
+      if (img.series?.id === target.id) continue;
+      if (img.series && stackActive) {
+        if (!mergeIds.includes(img.series.id)) mergeIds.push(img.series.id);
+      } else {
+        imageIds.push(img.id);
+      }
+    }
+    return mergeIds.length + imageIds.length === 0 ? null : { target, mergeIds, imageIds };
+  }, [selected.size, selectedImages, filters.series, stackActive]);
+
+  async function joinSeries() {
+    if (!joinPlan) return;
+    const { target, mergeIds, imageIds } = joinPlan;
+    await changeSeries(
+      () => seriesApi.add(target.id, { imageIds, mergeIds }),
+      (info) => `Serie „${info.name}“ hat jetzt ${info.size} Bilder.`,
+    );
+  }
+
+  async function splitSeries() {
+    const image = selectedImages[0];
+    if (!series || !image) return;
+    const name = await promptDialog(
+      `Die Serie „${series.name}“ ab ${image.filename} teilen: dieses Bild und alle folgenden bilden eine neue Serie. Name der neuen Serie:`,
+      { title: "Serie teilen", defaultValue: `${series.name} (2)`, confirmLabel: "Teilen" },
+    );
+    if (!name) return;
+    await changeSeries(
+      () => seriesApi.split(series.id, image.id, name),
+      (created) => `Neue Serie „${created.name}“ mit ${created.size} Bildern abgetrennt.`,
+    );
+  }
+
+  /** Move `ids` of the opened series before `beforeId` (`null`: to the end), keeping the selection. */
+  async function moveInSeries(ids: Set<number>, beforeId: number | null) {
+    if (!series) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await seriesApi.move(series.id, [...ids], beforeId);
+      if (images.length === total) {
+        setImages((current) => moveBlock(current, ids, beforeId));
+      } else {
+        void load(0);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** The images are loaded completely (their order can be changed here). */
+  const fullyLoaded = total !== null && images.length === total;
+
+  function moveSelected(way: "first" | "left" | "right" | "last") {
+    const before = moveTarget(images, selected, way);
+    if (before === undefined || (way === "right" && before === null && !fullyLoaded)) return;
+    void moveInSeries(selected, before);
+  }
+
   const tagIds = useMemo(() => new Map(tags.map((t) => [t.path, t.id])), [tags]);
   const tileActions: TileActions = useStableActions({
     hover: (index: number) => setCursor(index),
@@ -596,8 +722,17 @@ export function CatalogView({
       if (tagId !== undefined) void tagging([image.id], [], [tagId]);
     },
     openSeries: (image: CatalogImage) => image.series && onOpenSeries({ id: image.series.id, name: image.series.name }),
+    dragStart: (image: CatalogImage) => {
+      dragged.current = image.id;
+    },
+    dropOn: (image: CatalogImage) => {
+      const id = dragged.current;
+      dragged.current = null;
+      if (id === null || id === image.id || !series) return;
+      const moved = selected.has(id) ? new Set(selected) : new Set([id]);
+      if (!moved.has(image.id)) void moveInSeries(moved, image.id);
+    },
   });
-  const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
   const selectedIds = useMemo(() => [...selected], [selected]);
   const allFiltered = filterSelection !== null && selected.size === filterSelection;
 
@@ -753,14 +888,14 @@ export function CatalogView({
           copied={copied}
           pasteOptions={pasteOptions}
           onAddTag={(path) => void tagSelection(path)}
-          onRemoveTag={(tagId) => void tagging([...selected], [], [tagId])}
+          onRemoveTag={(tagId) => void onSelection((ids) => tagging(ids, [], [tagId]))}
           onClear={() => setSelected(new Set())}
           onSelectPage={() => {
             setFilterSelection(null);
             setSelected(new Set(images.map((img) => img.id)));
           }}
           onSelectAll={() => void selectAllFiltered()}
-          onEdit={(change) => void editImages([...selected], change)}
+          onEdit={(change) => void onSelection((ids) => editImages(ids, change))}
           onCompare={() => setCompareIds(selectedImages.map((img) => img.id))}
           onSimilar={onSimilar}
           onSimilarContent={onSimilarContent}
@@ -775,6 +910,28 @@ export function CatalogView({
           onMakeSeries={() => void makeSeries()}
           onLeaveSeries={() => void leaveSeries()}
           onSetCover={filters.series ? () => void setCover() : undefined}
+          join={joinPlan ? { name: joinPlan.target.name, merged: joinPlan.mergeIds.length, onJoin: () => void joinSeries() } : undefined}
+          onSplit={filters.series && series ? () => void splitSeries() : undefined}
+          order={
+            filters.series && fullyLoaded
+              ? {
+                  can: (way) => {
+                    const before = moveTarget(images, selected, way);
+                    return before !== undefined && !(way === "right" && before === null && !fullyLoaded);
+                  },
+                  onMove: moveSelected,
+                }
+              : undefined
+          }
+          wholeStacks={
+            filters.stackSeries && !filters.similarTo && filters.series === null && selectedImages.some((img) => img.series)
+              ? {
+                  on: wholeStacks,
+                  images: selectedImages.reduce((sum, img) => sum + (img.series ? img.series.size - 1 : 0), selectedImages.length),
+                  onChange: setWholeStacks,
+                }
+              : undefined
+          }
           onSuggestTags={onSimilarContent ? () => setReviewIds([...selected]) : undefined}
           onDescribe={captions?.available ? () => setCaptionIds([...selected]) : undefined}
           onJoinGifs={gifJoinEnabled ? () => setGifJoinIds([...selected]) : undefined}

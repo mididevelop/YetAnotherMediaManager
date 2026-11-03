@@ -33,6 +33,10 @@ interface Props {
   onOpenSeries?: () => void;
   /** Series are stacked: the image stands for its series (drawn as a stack). */
   stacked?: boolean;
+  /** Dragging starts on this tile (only while a series is open: change its order). */
+  onDragStart?: () => void;
+  /** Another image is dropped on this tile: it is put before it. */
+  onDropOn?: () => void;
 }
 
 const rateTitle = (n: number, active: boolean) => (active ? "Bewertung entfernen" : `${n} Sterne vergeben`);
@@ -62,15 +66,37 @@ export function CatalogTile({
   seriesView = false,
   onOpenSeries,
   stacked = false,
+  onDragStart,
+  onDropOn,
 }: Props) {
   // the thumbnail request failed (e.g. a damaged file not checked yet)
   const [broken, setBroken] = useState(false);
   const series = image.series ?? null;
   const variants = image.variants ?? [];
   const stack = series !== null && !seriesView;
+  const sortable = seriesView && onDragStart !== undefined;
   return (
     <figure
       onMouseEnter={onHover}
+      draggable={sortable || undefined}
+      onDragStart={
+        sortable
+          ? (e) => {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", image.filename);
+              onDragStart();
+            }
+          : undefined
+      }
+      onDragOver={sortable ? (e) => e.preventDefault() : undefined}
+      onDrop={
+        sortable
+          ? (e) => {
+              e.preventDefault();
+              onDropOn?.();
+            }
+          : undefined
+      }
       aria-current={current || undefined}
       className={`group relative flex flex-col overflow-hidden rounded-lg border bg-neutral-900 ${stack && stacked ? "shadow-[3px_3px_0_-1px_#3f3f46,6px_6px_0_-2px_#27272a] " : ""}${current ? "outline-2 outline-offset-2 outline-amber-400/80 " : ""}${
         selected

@@ -18,10 +18,15 @@ from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogSeries
 from yamm.apps.thumbnail_viewer.removal import remove_images
 from yamm.apps.thumbnail_viewer.series import (
     DetectOptions,
+    SeriesError,
+    add_to_series,
     apply_proposals,
     create_series,
     detect_series,
+    expand_stacks,
     leave_series,
+    move_in_series,
+    split_series,
 )
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.shared.database import DatabaseSettings
@@ -228,3 +233,109 @@ async def test_detect_and_apply_api(client: httpx2.AsyncClient, ids: dict[int, i
     assert left.json() == {"count": 2}  # image 2 alone: the series is gone
     page = (await client.get("/api/catalog/images", params={"stack": True})).json()
     assert page["total"] == 4
+
+
+async def _order(session: AsyncSession, series_id: int) -> list[int]:
+    session.expire_all()
+    rows = await session.scalars(
+        select(CatalogImage.id)
+        .where(CatalogImage.series_id == series_id)
+        .order_by(CatalogImage.series_pos)
+    )
+    return list(rows)
+
+
+async def test_add_to_series_keeps_name_and_cover(
+    session: AsyncSession, ids: dict[int, int]
+) -> None:
+    sid = (await create_series(session, [ids[1], ids[2]], name="Alt", cover_id=ids[2])).id
+    await create_series(session, [ids[3], ids[4]])
+    info = await add_to_series(session, sid, [ids[3]])
+    assert (info.name, info.cover_id, info.size) == ("Alt", ids[2], 3)
+    assert await _order(session, sid) == [ids[1], ids[2], ids[3]]
+    # image 4 stayed alone in its old series: that is dissolved
+    assert (await session.get(CatalogImage, ids[4])).series_id is None  # type: ignore[union-attr]
+    before = await add_to_series(session, sid, [ids[5]], before_id=ids[2])
+    assert before.size == 4
+    assert await _order(session, sid) == [ids[1], ids[5], ids[2], ids[3]]
+    with pytest.raises(SeriesError):
+        await add_to_series(session, sid, [ids[4]], before_id=ids[4])
+
+
+async def test_merge_series_dissolves_the_absorbed(
+    session: AsyncSession, ids: dict[int, int]
+) -> None:
+    target = (await create_series(session, [ids[1], ids[2]])).id
+    other = (await create_series(session, [ids[3], ids[4], ids[5]])).id
+    info = await add_to_series(session, target, merge_ids=[other, other, target])
+    assert info.size == 5
+    assert await _order(session, target) == [ids[1], ids[2], ids[3], ids[4], ids[5]]
+    assert await session.get(CatalogSeries, other) is None
+    with pytest.raises(SeriesError, match="unknown"):
+        await add_to_series(session, target, merge_ids=[999_999])
+
+
+async def test_move_in_series(session: AsyncSession, ids: dict[int, int]) -> None:
+    sid = (await create_series(session, [ids[1], ids[2], ids[3], ids[4]], ordered=True)).id
+    await move_in_series(session, sid, [ids[4], ids[2]], before_id=ids[1])
+    assert await _order(session, sid) == [ids[2], ids[4], ids[1], ids[3]]
+    await move_in_series(session, sid, [ids[2]])
+    assert await _order(session, sid) == [ids[4], ids[1], ids[3], ids[2]]
+    with pytest.raises(SeriesError):
+        await move_in_series(session, sid, [ids[5]])
+    with pytest.raises(SeriesError):
+        await move_in_series(session, sid, [ids[1]], before_id=ids[1])
+
+
+async def test_split_series(session: AsyncSession, ids: dict[int, int]) -> None:
+    sid = (
+        await create_series(
+            session, [ids[1], ids[2], ids[3], ids[4]], ordered=True, cover_id=ids[3]
+        )
+    ).id
+    new = await split_series(session, sid, ids[3], "Zweite Hälfte")
+    assert (new.name, new.size, new.kind, new.cover_id) == ("Zweite Hälfte", 2, "manual", ids[3])
+    assert await _order(session, sid) == [ids[1], ids[2]]
+    assert (await session.get(CatalogSeries, sid)).cover_id in (ids[1], ids[2])  # type: ignore[union-attr]
+    with pytest.raises(SeriesError):
+        await split_series(session, sid, ids[1])  # the first image
+    with pytest.raises(SeriesError):
+        await split_series(session, sid, ids[4])  # not a member any more
+
+
+async def test_expand_stacks(session: AsyncSession, ids: dict[int, int]) -> None:
+    await create_series(session, [ids[1], ids[2], ids[3]], ordered=True)
+    found = await expand_stacks(session, [ids[2], ids[5]])
+    assert found[:2] == [ids[2], ids[5]]
+    assert sorted(found) == sorted(
+        [ids[1], ids[2], ids[3], ids[4], ids[5]]
+    )  # 4 and 5: Darktable group
+
+
+async def test_series_edit_api(client: httpx2.AsyncClient, ids: dict[int, int]) -> None:
+    series = (
+        await client.post("/api/catalog/series", json={"image_ids": [ids[1], ids[2]], "name": "A"})
+    ).json()
+    added = await client.post(
+        f"/api/catalog/series/{series['id']}/add", json={"image_ids": [ids[3]]}
+    )
+    assert (added.status_code, added.json()["size"]) == (200, 3)
+    moved = await client.post(
+        f"/api/catalog/series/{series['id']}/move",
+        json={"image_ids": [ids[3]], "before_id": ids[1]},
+    )
+    assert moved.status_code == 200
+    members = (await client.get("/api/catalog/images", params={"series": series["id"]})).json()
+    assert [i["id"] for i in members["images"]] == [ids[3], ids[1], ids[2]]
+    split = await client.post(
+        f"/api/catalog/series/{series['id']}/split", json={"first_id": ids[1], "name": "B"}
+    )
+    assert (split.status_code, split.json()["name"], split.json()["size"]) == (201, "B", 2)
+    stacks = await client.post("/api/catalog/series/stacks", json={"image_ids": [ids[2]]})
+    assert sorted(stacks.json()["image_ids"]) == sorted([ids[1], ids[2]])
+    missing = await client.post("/api/catalog/series/999999/add", json={"image_ids": [ids[1]]})
+    assert missing.status_code == 404
+    bad = await client.post(
+        f"/api/catalog/series/{split.json()['id']}/move", json={"image_ids": [ids[3]]}
+    )
+    assert bad.status_code == 422

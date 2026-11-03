@@ -9,27 +9,36 @@ from fastapi import APIRouter, HTTPException, status
 from yamm.apps.thumbnail_viewer.deps import SessionDep
 from yamm.apps.thumbnail_viewer.filters import to_filter
 from yamm.apps.thumbnail_viewer.schemas import (
+    SeriesAdd,
     SeriesApply,
     SeriesChange,
     SeriesCountOut,
     SeriesCreate,
     SeriesDetectionOut,
     SeriesDetectRequest,
+    SeriesImagesOut,
     SeriesLeave,
+    SeriesMove,
     SeriesOut,
     SeriesProposalIn,
+    SeriesSplit,
+    SeriesStacks,
 )
 from yamm.apps.thumbnail_viewer.series import (
     DetectOptions,
     Proposal,
     SeriesError,
+    add_to_series,
     apply_proposals,
     change_series,
     create_series,
     detect_series,
     dissolve_series,
+    expand_stacks,
     get_series,
     leave_series,
+    move_in_series,
+    split_series,
 )
 
 router = APIRouter(prefix="/api/catalog/series", tags=["series"])
@@ -117,3 +126,35 @@ async def dissolve(series_id: int, session: SessionDep) -> SeriesCountOut:
     """Dissolve a series; its images stay in the catalog."""
     with _series_errors():
         return SeriesCountOut(count=await dissolve_series(session, series_id))
+
+
+@router.post("/stacks")
+async def stacks(body: SeriesStacks, session: SessionDep) -> SeriesImagesOut:
+    """Return the images and every other image of the series they belong to."""
+    return SeriesImagesOut(image_ids=await expand_stacks(session, body.image_ids))
+
+
+@router.post("/{series_id}/add")
+async def add(series_id: int, body: SeriesAdd, session: SessionDep) -> SeriesOut:
+    """Put images and whole series into a series (they leave their old ones)."""
+    with _series_errors():
+        await add_to_series(
+            session, series_id, body.image_ids, merge_ids=body.merge_ids, before_id=body.before_id
+        )
+    return await _out(session, series_id)
+
+
+@router.post("/{series_id}/move")
+async def move(series_id: int, body: SeriesMove, session: SessionDep) -> SeriesOut:
+    """Move members of a series to another place in it."""
+    with _series_errors():
+        await move_in_series(session, series_id, body.image_ids, body.before_id)
+    return await _out(session, series_id)
+
+
+@router.post("/{series_id}/split", status_code=status.HTTP_201_CREATED)
+async def split(series_id: int, body: SeriesSplit, session: SessionDep) -> SeriesOut:
+    """Split a series before a member; the new series is returned."""
+    with _series_errors():
+        info = await split_series(session, series_id, body.first_id, body.name)
+    return SeriesOut(**asdict(info))

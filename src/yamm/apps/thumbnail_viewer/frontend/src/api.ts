@@ -326,6 +326,37 @@ export const seriesApi = {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds }),
     }),
+  /** Put images and whole series into a series (they leave their old ones); `beforeId`: place before this member. */
+  add: (id: number, add: { imageIds?: number[]; mergeIds?: number[]; beforeId?: number | null }) =>
+    request<SeriesInfo>(`/api/catalog/series/${id}/add`, {
+      method: "POST",
+      body: JSON.stringify({ image_ids: add.imageIds ?? [], merge_ids: add.mergeIds ?? [], before_id: add.beforeId ?? null }),
+    }),
+  /** Move members of a series before another member (`null`: to the end). */
+  move: (id: number, imageIds: number[], beforeId: number | null) =>
+    request<SeriesInfo>(`/api/catalog/series/${id}/move`, {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, before_id: beforeId }),
+    }),
+  /** Split a series before a member: it and all after it become a new series. */
+  split: (id: number, firstId: number, name: string | null) =>
+    request<SeriesInfo>(`/api/catalog/series/${id}/split`, {
+      method: "POST",
+      body: JSON.stringify({ first_id: firstId, name }),
+    }),
+  /** The images and every other image of the series they belong to. */
+  stacks: async (imageIds: number[]): Promise<number[]> => {
+    const found = await inChunks(
+      imageIds,
+      (chunk) =>
+        request<{ image_ids: number[] }>("/api/catalog/series/stacks", {
+          method: "POST",
+          body: JSON.stringify({ image_ids: chunk }),
+        }),
+      (a, b) => ({ image_ids: [...a.image_ids, ...b.image_ids] }),
+    );
+    return [...new Set(found.image_ids)];
+  },
   /** Propose series among the filtered images that are in none (changes nothing). */
   detect: (filters: Filters, options: SeriesDetectOptions) =>
     request<SeriesDetection>("/api/catalog/series/detect", {

@@ -832,6 +832,42 @@ class SeriesChange(BaseModel):
     cover_id: int | None = None
 
 
+class SeriesAdd(BaseModel):
+    """Images and whole series to put into a series (they leave their old series)."""
+
+    image_ids: list[int] = Field(default_factory=list, max_length=10_000)
+    #: series absorbed completely; they dissolve
+    merge_ids: list[int] = Field(default_factory=list, max_length=1000)
+    #: put them before this member (default: at the end)
+    before_id: int | None = None
+
+
+class SeriesMove(BaseModel):
+    """Members of a series to move before another member (default: to the end)."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=10_000)
+    before_id: int | None = None
+
+
+class SeriesSplit(BaseModel):
+    """The member that starts the new series, and its name."""
+
+    first_id: int
+    name: str | None = Field(None, max_length=200)
+
+
+class SeriesStacks(BaseModel):
+    """Images whose whole series are wanted."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=10_000)
+
+
+class SeriesImagesOut(BaseModel):
+    """Image ids."""
+
+    image_ids: list[int]
+
+
 class SeriesLeave(BaseModel):
     """Images to take out of their series."""
 

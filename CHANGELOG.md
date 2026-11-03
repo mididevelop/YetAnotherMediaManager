@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Series management: "▤ Zur Serie hinzufügen" puts the selected images (or whole stacks) into the series
+  of the first selected image; with several stacks selected it becomes "▤ Serien zusammenführen"
+  (name and cover of the target stay, the others dissolve). "✂ Ab hier teilen" splits an opened series
+  at the selected image. The order of an opened series changes with the arrow buttons or by dragging
+  an image onto another one. "Ganze Stapel" (on by default) makes rating, colour labels, tags, reject,
+  remove and delete work on all images of a selected stack. API: `POST /api/catalog/series/{id}/add`,
+  `/move`, `/split`, `/stacks`.
+
 ## [0.27.0] – 2026-11-01
 
 Backup verification, status page and catalog audit

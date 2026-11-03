@@ -24,7 +24,7 @@ export function SeriesBanner({ series, busy, onBack, onRename, onDissolve }: Pro
       <span className="min-w-0">
         <strong className="block truncate">{series.name}</strong>
         <span className="text-xs text-neutral-400">
-          {SERIES_KINDS[series.kind]} · {series.size} Bilder in Reihenfolge der Serie · ★ markiert das Titelbild
+          {SERIES_KINDS[series.kind]} · {series.size} Bilder in Reihenfolge der Serie · Bilder ziehen ändert die Reihenfolge · ★ markiert das Titelbild
         </span>
       </span>
       <span className="ml-auto flex flex-wrap gap-2">
