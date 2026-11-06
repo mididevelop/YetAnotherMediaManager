@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] – 2026-11-06
+
+Series overview: a Serien tab to search, sort, merge and dissolve series
+
 ### Added
 
 - Series overview: the new "Serien" tab lists all series with cover, name, size, kind and time span
@@ -600,7 +604,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.26.2...v0.27.0
 [0.26.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.26.1...v0.26.2
