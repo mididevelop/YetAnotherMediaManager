@@ -1,4 +1,4 @@
-import type { SeriesKind } from "./types";
+import type { SeriesIssue, SeriesKind } from "./types";
 
 /** How a series came about, in words. */
 export const SERIES_KINDS: Record<SeriesKind, string> = {
@@ -43,3 +43,11 @@ export function moveTarget(
       return null;
   }
 }
+
+/** The peculiarities of a series: label on the card and explanation. */
+export const SERIES_ISSUES: Record<SeriesIssue, { label: string; hint: string; repairable: boolean }> = {
+  pair: { label: "nur 2 Bilder", hint: "Eine Serie aus nur zwei Bildern ist oft Zufall.", repairable: false },
+  folders: { label: "mehrere Ordner", hint: "Die Bilder der Serie liegen in verschiedenen Ordnern.", repairable: false },
+  cover: { label: "Titelbild fehlt", hint: "Das Titelbild fehlt oder gehört nicht zur Serie.", repairable: true },
+  gaps: { label: "Lücken", hint: "Die Reihenfolge der Bilder hat Lücken oder doppelte Plätze.", repairable: true },
+};

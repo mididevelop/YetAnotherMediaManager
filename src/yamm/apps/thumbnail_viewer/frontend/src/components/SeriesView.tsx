@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { catalogThumbnailUrl, seriesApi } from "../api";
-import { SERIES_KINDS } from "../series";
-import type { SeriesQuery, SeriesSummary } from "../types";
+import { SERIES_ISSUES, SERIES_KINDS } from "../series";
+import type { SeriesIssueCounts, SeriesQuery, SeriesSummary } from "../types";
 import { confirmDialog } from "./Dialogs";
 import { LoadMore } from "./LoadMore";
 
@@ -12,6 +12,8 @@ interface Props {
   reloadKey: number;
   /** the loaded total changed (search, deleting) */
   onTotal: (total: number | null) => void;
+  /** series per peculiarity (after every load) */
+  onIssues: (counts: SeriesIssueCounts) => void;
   /** open the series in the catalog */
   onOpen: (series: { id: number; name: string }) => void;
   /** series changed: images and counts elsewhere must reload */
@@ -31,7 +33,7 @@ const buttonClass =
   "rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50";
 
 /** Overview of all series: cover, name, size and time span; merge and dissolve several at once. */
-export function SeriesView({ query, reloadKey, onTotal, onOpen, onChanged }: Props) {
+export function SeriesView({ query, reloadKey, onTotal, onIssues, onOpen, onChanged }: Props) {
   const [items, setItems] = useState<SeriesSummary[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -48,8 +50,12 @@ export function SeriesView({ query, reloadKey, onTotal, onOpen, onChanged }: Pro
       setLoading(true);
       setError(null);
       try {
-        const page = await seriesApi.list(query, offset, PAGE_SIZE);
+        const [page, counts] = await Promise.all([
+          seriesApi.list(query, offset, PAGE_SIZE),
+          offset === 0 ? seriesApi.issues() : Promise.resolve(null),
+        ]);
         if (mine !== generation.current) return;
+        if (counts) onIssues(counts);
         setItems((current) => (offset === 0 ? page.items : [...current, ...page.items]));
         setTotal(page.total);
         onTotal(page.total);
@@ -59,7 +65,7 @@ export function SeriesView({ query, reloadKey, onTotal, onOpen, onChanged }: Pro
         if (mine === generation.current) setLoading(false);
       }
     },
-    [query, onTotal],
+    [query, onTotal, onIssues],
   );
 
   // a new query or a change elsewhere starts again at the top
@@ -113,6 +119,15 @@ export function SeriesView({ query, reloadKey, onTotal, onOpen, onChanged }: Pro
     });
   }
 
+  /** Renumber and give covers to the selected series (none selected: every series that needs it). */
+  async function repair() {
+    const ids = selected.size > 0 ? [...selected] : null;
+    await change(async () => {
+      const { count } = await seriesApi.repair(ids);
+      return count === 0 ? "Nichts zu reparieren." : `${count} ${count === 1 ? "Serie" : "Serien"} repariert.`;
+    });
+  }
+
   async function dissolve() {
     const chosen = items.filter((s) => selected.has(s.id));
     if (chosen.length === 0) return;
@@ -147,6 +162,15 @@ export function SeriesView({ query, reloadKey, onTotal, onOpen, onChanged }: Pro
             onClick={() => void merge()}
           >
             ▤ Zusammenführen
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={busy}
+            title="Titelbild neu setzen und die Reihenfolge ohne Lücken nummerieren (ausgewählte Serien, sonst alle betroffenen)"
+            onClick={() => void repair()}
+          >
+            ⚒ Reparieren
           </button>
           <button
             type="button"
@@ -200,7 +224,19 @@ export function SeriesView({ query, reloadKey, onTotal, onOpen, onChanged }: Pro
                   {series.size} Bilder · {SERIES_KINDS[series.kind]}
                 </span>
                 {time && <span>{time}</span>}
-                {series.folders > 1 && <span className="text-amber-300">in {series.folders} Ordnern</span>}
+                {series.issues.length > 0 && (
+                  <span className="mt-0.5 flex flex-wrap gap-1">
+                    {series.issues.map((issue) => (
+                      <span
+                        key={issue}
+                        title={SERIES_ISSUES[issue].hint}
+                        className="rounded bg-amber-950/60 px-1.5 py-0.5 text-[11px] text-amber-300"
+                      >
+                        {issue === "folders" ? `in ${series.folders} Ordnern` : SERIES_ISSUES[issue].label}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </div>
             </li>
           );

@@ -308,6 +308,16 @@ def test_series_overview_opens_and_dissolves(app: Page) -> None:
     expect(app.get_by_text("Keine Serie passt zur Suche.")).to_be_visible()
     app.get_by_placeholder("Name …").fill("stra")
 
+    # a series of two images is flagged and found by the peculiarities filter
+    expect(app.get_by_text("nur 2 Bilder", exact=True)).to_be_visible()
+    app.get_by_label("Auffälligkeiten").select_option("pair")
+    expect(app.get_by_role("button", name="„Strand“ im Katalog öffnen")).to_be_visible()
+    app.get_by_label("Auffälligkeiten").select_option("gaps")
+    expect(app.get_by_text("Keine Serie passt zur Suche.")).to_be_visible()
+    app.get_by_label("Auffälligkeiten").select_option("")
+    app.get_by_role("button", name="⚒ Reparieren").click()
+    expect(app.get_by_text("Nichts zu reparieren.")).to_be_visible()
+
     # a click on the cover shows the series' images in the catalog
     app.get_by_role("button", name="„Strand“ im Katalog öffnen").click()
     expect(app.get_by_role("status", name="Serie")).to_contain_text("Strand")

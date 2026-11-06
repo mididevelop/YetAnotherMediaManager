@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.darktable_manager.models import CameraData, DtImage
@@ -29,6 +29,8 @@ from yamm.apps.thumbnail_viewer.series import (
     list_series,
     merge_series,
     move_in_series,
+    repair_series,
+    series_issue_counts,
     split_series,
 )
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -402,3 +404,57 @@ async def test_series_overview_api(client: httpx2.AsyncClient, ids: dict[int, in
     gone = await client.post("/api/catalog/series/dissolve", json={"series_ids": [a["id"]]})
     assert gone.json() == {"count": 1}
     assert (await client.get("/api/catalog/series")).json()["total"] == 0
+
+
+async def test_series_issues_are_found_and_repaired(
+    session: AsyncSession, ids: dict[int, int]
+) -> None:
+    pair = (await create_series(session, [ids[1], ids[2]], name="Paar")).id
+    trio = (await create_series(session, [ids[3], ids[4], ids[5]], name="Trio")).id
+    # the Darktable group (images 4, 5) was replaced: only "Paar" and "Trio" are left
+    page = await list_series(session, sort="name")
+    assert {s.name: s.issues for s in page.items} == {"Paar": ["pair"], "Trio": []}
+    assert await series_issue_counts(session) == {"pair": 1, "folders": 0, "cover": 0, "gaps": 0}
+
+    # a gap in the positions, a cover that is not a member
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.id == ids[5]).values(series_pos=7)
+    )
+    await session.execute(
+        update(CatalogSeries).where(CatalogSeries.id == pair).values(cover_id=ids[3])
+    )
+    broken = {s.name: s.issues for s in (await list_series(session, sort="name")).items}
+    assert broken == {"Paar": ["pair", "cover"], "Trio": ["gaps"]}
+    assert [s.name for s in (await list_series(session, issue="gaps")).items] == ["Trio"]
+    assert (await list_series(session, issue="any")).total == 2
+    with pytest.raises(SeriesError, match="invalid issue"):
+        await list_series(session, issue="x")
+
+    assert await repair_series(session, [trio]) == 1  # renumbers only the chosen one ...
+    counts = await series_issue_counts(session)
+    assert (counts["gaps"], counts["cover"]) == (0, 0)  # ... covers are checked catalog-wide
+    fixed = {s.name: s.issues for s in (await list_series(session, sort="name")).items}
+    assert fixed == {"Paar": ["pair"], "Trio": []}
+    assert await _order(session, trio) == [ids[3], ids[4], ids[5]]
+    assert await repair_series(session) == 0
+
+
+async def test_series_in_several_folders_are_flagged(
+    session: AsyncSession, ids: dict[int, int]
+) -> None:
+    await create_series(session, [ids[1], ids[2], ids[3]])
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.id == ids[3]).values(folder="/pics/other")
+    )
+    (flagged,) = (await list_series(session, issue="folders")).items
+    assert flagged.folders == 2 and flagged.issues == ["folders"]
+
+
+async def test_series_issues_api(client: httpx2.AsyncClient, ids: dict[int, int]) -> None:
+    await client.post("/api/catalog/series", json={"image_ids": [ids[1], ids[2]], "name": "A"})
+    counts = (await client.get("/api/catalog/series/issues")).json()
+    assert counts == {"pair": 2, "folders": 0, "cover": 0, "gaps": 0}  # "A" and the Darktable group
+    listed = (await client.get("/api/catalog/series", params={"issue": "pair"})).json()
+    assert {i["name"]: i["issues"] for i in listed["items"]}["A"] == ["pair"]
+    assert (await client.get("/api/catalog/series", params={"issue": "x"})).status_code == 422
+    assert (await client.post("/api/catalog/series/repair", json={})).json() == {"count": 0}

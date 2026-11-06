@@ -54,6 +54,7 @@ import type {
   SeriesDetection,
   SeriesDetectOptions,
   SeriesInfo,
+  SeriesIssueCounts,
   SeriesPage,
   SeriesQuery,
   SeriesProposal,
@@ -324,8 +325,17 @@ export const seriesApi = {
     });
     if (query.q.trim()) params.set("q", query.q.trim());
     if (query.kind) params.set("kind", query.kind);
+    if (query.issue) params.set("issue", query.issue);
     return request<SeriesPage>(`/api/catalog/series?${params}`);
   },
+  /** How many series show each peculiarity. */
+  issues: () => request<SeriesIssueCounts>("/api/catalog/series/issues"),
+  /** Renumber series with gaps and give series without a valid cover one (`null`: all that need it). */
+  repair: (seriesIds: number[] | null) =>
+    request<{ count: number }>("/api/catalog/series/repair", {
+      method: "POST",
+      body: JSON.stringify({ series_ids: seriesIds }),
+    }),
   /** Absorb series into the target (its name and cover stay). */
   merge: (targetId: number, seriesIds: number[]) =>
     request<SeriesInfo>("/api/catalog/series/merge", {

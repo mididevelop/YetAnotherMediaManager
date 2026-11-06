@@ -99,7 +99,13 @@ export interface SeriesSummary {
   last_taken: string | null;
   /** Number of different folders its images lie in. */
   folders: number;
+  issues: SeriesIssue[];
 }
+
+/** Peculiarities of a series: only two images, several folders, no valid cover, gaps in the order. */
+export type SeriesIssue = "pair" | "folders" | "cover" | "gaps";
+
+export type SeriesIssueCounts = Record<SeriesIssue, number>;
 
 export interface SeriesPage {
   total: number;
@@ -112,11 +118,13 @@ export type SeriesSort = "name" | "size" | "date" | "created";
 export interface SeriesQuery {
   q: string;
   kind: SeriesKind | "";
+  /** only series with this peculiarity ("any": with at least one) */
+  issue: SeriesIssue | "any" | "";
   sort: SeriesSort;
   descending: boolean;
 }
 
-export const DEFAULT_SERIES_QUERY: SeriesQuery = { q: "", kind: "", sort: "date", descending: true };
+export const DEFAULT_SERIES_QUERY: SeriesQuery = { q: "", kind: "", issue: "", sort: "date", descending: true };
 
 /** A series proposed by the detection, images in series order. */
 export interface SeriesProposal {

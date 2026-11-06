@@ -33,6 +33,7 @@ import {
   DEFAULT_SERIES_QUERY,
   type Filters,
   type PromptQuery,
+  type SeriesIssueCounts,
   type SeriesQuery,
   type UpscaleOptions,
 } from "./types";
@@ -88,6 +89,7 @@ export default function App() {
   const [seriesQuery, setSeriesQuery] = useState<SeriesQuery>(() => load("yamm.thumbnails.series", DEFAULT_SERIES_QUERY));
   const [seriesTotal, setSeriesTotal] = useState<number | null>(null);
   const [seriesKey, setSeriesKey] = useState(0);
+  const [seriesIssues, setSeriesIssues] = useState<SeriesIssueCounts | null>(null);
   const [folder, setFolder] = useState<string | null>(() => loadValue<string | null>("yamm.thumbnails.folder", null));
   const [tileSize, setTileSize] = useState(() => loadValue("yamm.thumbnails.size", 200));
   const [upscaleOptions, setUpscaleOptions] = useState<UpscaleOptions | null>(null);
@@ -187,7 +189,10 @@ export default function App() {
       ) : mode === "prompts" ? (
         <PromptSidebar onImported={onPromptsImported} />
       ) : mode === "series" ? (
-        <SeriesSidebar query={seriesQuery} onChange={updateSeriesQuery} total={seriesTotal} onDetect={() => setDetectOpen(true)} />
+        <SeriesSidebar query={seriesQuery} onChange={updateSeriesQuery} total={seriesTotal}
+          issues={seriesIssues}
+          onDetect={() => setDetectOpen(true)}
+        />
       ) : mode === "catalog" ? (
         <CatalogSidebar
           tags={tags}
@@ -355,6 +360,7 @@ export default function App() {
               query={seriesQuery}
               reloadKey={seriesKey}
               onTotal={setSeriesTotal}
+              onIssues={setSeriesIssues}
               onOpen={openSeriesImages}
               onChanged={onMaintenanceChanged}
             />

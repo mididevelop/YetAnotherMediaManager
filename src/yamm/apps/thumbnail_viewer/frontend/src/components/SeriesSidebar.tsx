@@ -1,5 +1,5 @@
-import { SERIES_KINDS } from "../series";
-import type { SeriesKind, SeriesQuery, SeriesSort } from "../types";
+import { SERIES_ISSUES, SERIES_KINDS } from "../series";
+import type { SeriesIssue, SeriesIssueCounts, SeriesKind, SeriesQuery, SeriesSort } from "../types";
 
 interface Props {
   query: SeriesQuery;
@@ -7,6 +7,8 @@ interface Props {
   /** series matching the search, `null` while loading */
   total: number | null;
   onDetect: () => void;
+  /** series per peculiarity, `null` while unknown */
+  issues: SeriesIssueCounts | null;
 }
 
 const SORTS: [SeriesSort, string][] = [
@@ -20,7 +22,7 @@ const fieldClass =
   "w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm text-neutral-100 focus:border-sky-600 focus:outline-none";
 
 /** Search, sort and kind filter of the series overview. */
-export function SeriesSidebar({ query, onChange, total, onDetect }: Props) {
+export function SeriesSidebar({ query, onChange, total, onDetect, issues }: Props) {
   return (
     <div className="flex flex-col gap-4 overflow-y-auto p-4 text-sm">
       <label className="flex flex-col gap-1 text-xs uppercase tracking-wide text-neutral-400">
@@ -44,6 +46,23 @@ export function SeriesSidebar({ query, onChange, total, onDetect }: Props) {
           {Object.entries(SERIES_KINDS).map(([kind, label]) => (
             <option key={kind} value={kind}>
               {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-xs uppercase tracking-wide text-neutral-400">
+        Auffälligkeiten
+        <select
+          value={query.issue}
+          onChange={(e) => onChange({ issue: e.target.value as SeriesQuery["issue"] })}
+          className={`${fieldClass} normal-case tracking-normal`}
+        >
+          <option value="">Alle Serien</option>
+          <option value="any">Alle Auffälligen</option>
+          {(Object.keys(SERIES_ISSUES) as SeriesIssue[]).map((issue) => (
+            <option key={issue} value={issue}>
+              {SERIES_ISSUES[issue].label}
+              {issues ? ` (${issues[issue].toLocaleString("de-DE")})` : ""}
             </option>
           ))}
         </select>

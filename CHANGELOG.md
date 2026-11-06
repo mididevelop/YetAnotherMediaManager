@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Series overview: peculiarities. Cards flag series of only two images, series whose images lie in
+  several folders, series without a valid cover image and series with gaps in their order; the
+  sidebar filters by them (with counts). "⚒ Reparieren" gives covers and renumbers the order of
+  the selected series (none selected: all that need it). API: `GET /api/catalog/series/issues`,
+  `POST /api/catalog/series/repair`, `issue=` on `GET /api/catalog/series`.
+
 ## [0.29.0] – 2026-11-06
 
 Series overview: a Serien tab to search, sort, merge and dissolve series

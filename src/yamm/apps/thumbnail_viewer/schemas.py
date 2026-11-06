@@ -934,6 +934,8 @@ class SeriesSummaryOut(BaseModel):
     last_taken: datetime | None
     #: number of different folders its images lie in
     folders: int
+    #: peculiarities: pair, folders, cover, gaps
+    issues: list[str] = Field(default_factory=list)
 
 
 class SeriesListOut(BaseModel):
@@ -955,3 +957,18 @@ class SeriesDissolveMany(BaseModel):
     """Series to dissolve; their images stay."""
 
     series_ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class SeriesIssuesOut(BaseModel):
+    """How many series show each peculiarity."""
+
+    pair: int
+    folders: int
+    cover: int
+    gaps: int
+
+
+class SeriesRepair(BaseModel):
+    """Series to repair (renumber, new cover); omitted: all that need it."""
+
+    series_ids: list[int] | None = Field(None, max_length=1000)

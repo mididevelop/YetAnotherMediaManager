@@ -19,12 +19,14 @@ from yamm.apps.thumbnail_viewer.schemas import (
     SeriesDetectRequest,
     SeriesDissolveMany,
     SeriesImagesOut,
+    SeriesIssuesOut,
     SeriesLeave,
     SeriesListOut,
     SeriesMerge,
     SeriesMove,
     SeriesOut,
     SeriesProposalIn,
+    SeriesRepair,
     SeriesSplit,
     SeriesStacks,
     SeriesSummaryOut,
@@ -46,6 +48,8 @@ from yamm.apps.thumbnail_viewer.series import (
     list_series,
     merge_series,
     move_in_series,
+    repair_series,
+    series_issue_counts,
     split_series,
 )
 
@@ -77,17 +81,19 @@ async def overview(
     session: SessionDep,
     q: Annotated[str | None, Query(max_length=200)] = None,
     kind: Annotated[str | None, Query(max_length=16)] = None,
+    issue: Annotated[str | None, Query(max_length=16)] = None,
     sort: Annotated[str, Query(max_length=16)] = "date",
     descending: bool = True,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SeriesListOut:
-    """List all series with size and time span (search, sort, paging)."""
+    """List all series with size, time span and peculiarities (search, filter, sort, paging)."""
     with _series_errors():
         page = await list_series(
             session,
             query=q,
             kind=kind,
+            issue=issue,
             sort=sort,
             descending=descending,
             limit=limit,
@@ -139,6 +145,18 @@ async def apply(body: SeriesApply, session: SessionDep) -> SeriesCountOut:
 async def leave(body: SeriesLeave, session: SessionDep) -> SeriesCountOut:
     """Take images out of their series (a series left with one image is dissolved)."""
     return SeriesCountOut(count=await leave_series(session, body.image_ids))
+
+
+@router.get("/issues")
+async def issues(session: SessionDep) -> SeriesIssuesOut:
+    """Count the series with each peculiarity (pair, folders, cover, gaps)."""
+    return SeriesIssuesOut(**await series_issue_counts(session))
+
+
+@router.post("/repair")
+async def repair(body: SeriesRepair, session: SessionDep) -> SeriesCountOut:
+    """Renumber series with gaps and give series without a valid cover one."""
+    return SeriesCountOut(count=await repair_series(session, body.series_ids))
 
 
 @router.post("/merge")
