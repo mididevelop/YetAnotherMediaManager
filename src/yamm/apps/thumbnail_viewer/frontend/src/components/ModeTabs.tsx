@@ -4,6 +4,7 @@ const TABS: [Mode, string][] = [
   ["catalog", "Katalog"],
   ["folders", "Ordner"],
   ["prompts", "Prompts"],
+  ["series", "Serien"],
   ["duplicates", "Duplikate"],
 ];
 

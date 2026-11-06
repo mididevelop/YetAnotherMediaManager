@@ -88,6 +88,36 @@ export interface SeriesInfo {
   position?: number | null;
 }
 
+/** A series of the overview with its time span. */
+export interface SeriesSummary {
+  id: number;
+  name: string;
+  kind: SeriesKind;
+  size: number;
+  cover_id: number | null;
+  first_taken: string | null;
+  last_taken: string | null;
+  /** Number of different folders its images lie in. */
+  folders: number;
+}
+
+export interface SeriesPage {
+  total: number;
+  items: SeriesSummary[];
+}
+
+export type SeriesSort = "name" | "size" | "date" | "created";
+
+/** Search, sort and kind filter of the series overview. */
+export interface SeriesQuery {
+  q: string;
+  kind: SeriesKind | "";
+  sort: SeriesSort;
+  descending: boolean;
+}
+
+export const DEFAULT_SERIES_QUERY: SeriesQuery = { q: "", kind: "", sort: "date", descending: true };
+
 /** A series proposed by the detection, images in series order. */
 export interface SeriesProposal {
   kind: SeriesKind;

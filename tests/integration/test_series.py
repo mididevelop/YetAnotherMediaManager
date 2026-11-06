@@ -23,8 +23,11 @@ from yamm.apps.thumbnail_viewer.series import (
     apply_proposals,
     create_series,
     detect_series,
+    dissolve_many,
     expand_stacks,
     leave_series,
+    list_series,
+    merge_series,
     move_in_series,
     split_series,
 )
@@ -339,3 +342,63 @@ async def test_series_edit_api(client: httpx2.AsyncClient, ids: dict[int, int]) 
         f"/api/catalog/series/{split.json()['id']}/move", json={"image_ids": [ids[3]]}
     )
     assert bad.status_code == 422
+
+
+async def test_list_series_sorts_searches_and_pages(
+    session: AsyncSession, ids: dict[int, int]
+) -> None:
+    sprung = (await create_series(session, [ids[1], ids[2], ids[3]], name="Sprung")).id
+    page = await list_series(session)
+    assert page.total == 2  # the Darktable group and "Sprung"
+    assert page.items[-1].id == sprung  # newest capture time first: the group (+60 s) leads
+    item = next(s for s in page.items if s.id == sprung)
+    assert (item.name, item.size, item.folders, item.cover_id) == ("Sprung", 3, 1, ids[1])
+    assert item.first_taken == START and item.last_taken == START + timedelta(seconds=1)
+    by_size = await list_series(session, sort="size", descending=False)
+    assert [s.size for s in by_size.items] == [2, 3]
+    assert [s.name for s in (await list_series(session, query="sPRu")).items] == ["Sprung"]
+    assert (await list_series(session, query="100%")).total == 0  # % is no wildcard
+    assert (await list_series(session, kind="darktable")).total == 1
+    tail = await list_series(session, limit=1, offset=1)
+    assert (tail.total, len(tail.items)) == (2, 1)
+    with pytest.raises(SeriesError, match="invalid sort"):
+        await list_series(session, sort="colour")
+    with pytest.raises(SeriesError, match="invalid kind"):
+        await list_series(session, kind="nope")
+
+
+async def test_merge_and_dissolve_many(session: AsyncSession, ids: dict[int, int]) -> None:
+    target = (await create_series(session, [ids[1], ids[2]])).id
+    other = (await create_series(session, [ids[3], ids[4]])).id
+    with pytest.raises(SeriesError, match="at least one"):
+        await merge_series(session, target, [target])
+    assert (await merge_series(session, target, [other])).size == 4
+    assert await dissolve_many(session, [target, target, 999_999]) == 1
+    session.expire_all()
+    assert (await session.get(CatalogImage, ids[1])).series_id is None  # type: ignore[union-attr]
+    assert await dissolve_many(session, []) == 0
+
+
+async def test_series_overview_api(client: httpx2.AsyncClient, ids: dict[int, int]) -> None:
+    a = (
+        await client.post("/api/catalog/series", json={"image_ids": [ids[1], ids[2]], "name": "A"})
+    ).json()
+    b = (
+        await client.post("/api/catalog/series", json={"image_ids": [ids[3], ids[4]], "name": "B"})
+    ).json()
+    listed = (await client.get("/api/catalog/series", params={"sort": "name"})).json()
+    assert listed["total"] == 2 and [i["name"] for i in listed["items"]] == ["B", "A"]
+    assert (await client.get("/api/catalog/series", params={"sort": "x"})).status_code == 422
+    assert (await client.get("/api/catalog/series", params={"limit": 0})).status_code == 422
+
+    merged = await client.post(
+        "/api/catalog/series/merge", json={"target_id": a["id"], "series_ids": [b["id"]]}
+    )
+    assert (merged.json()["name"], merged.json()["size"]) == ("A", 4)
+    bad = await client.post(
+        "/api/catalog/series/merge", json={"target_id": a["id"], "series_ids": [999_999]}
+    )
+    assert bad.status_code == 404
+    gone = await client.post("/api/catalog/series/dissolve", json={"series_ids": [a["id"]]})
+    assert gone.json() == {"count": 1}
+    assert (await client.get("/api/catalog/series")).json()["total"] == 0

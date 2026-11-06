@@ -17,6 +17,8 @@ import { ModeTabs } from "./components/ModeTabs";
 import { PromptSidebar } from "./components/PromptSidebar";
 import { PromptView } from "./components/PromptView";
 import { SeriesDetectDialog } from "./components/SeriesDetectDialog";
+import { SeriesSidebar } from "./components/SeriesSidebar";
+import { SeriesView } from "./components/SeriesView";
 import { TileSizeSlider } from "./components/TileSizeSlider";
 import { UpscaleQueue } from "./components/UpscaleQueue";
 import { restore } from "./filters";
@@ -26,7 +28,14 @@ import { DEFAULT_SCOPE, useDuplicateScope } from "./hooks/useDuplicateScope";
 import { useCatalogs, useVersion } from "./hooks/useServerInfo";
 import { type Mode, useViewMode } from "./hooks/useViewMode";
 import { load, loadValue, save } from "./storage";
-import { DEFAULT_FILTERS, type Filters, type PromptQuery, type UpscaleOptions } from "./types";
+import {
+  DEFAULT_FILTERS,
+  DEFAULT_SERIES_QUERY,
+  type Filters,
+  type PromptQuery,
+  type SeriesQuery,
+  type UpscaleOptions,
+} from "./types";
 
 const DEFAULT_PROMPT_QUERY: PromptQuery = { q: "", favorites: false, linkedOnly: false, order: "newest" };
 
@@ -76,6 +85,9 @@ export default function App() {
     load("yamm.thumbnails.prompts", DEFAULT_PROMPT_QUERY),
   );
   const [promptKey, setPromptKey] = useState(0);
+  const [seriesQuery, setSeriesQuery] = useState<SeriesQuery>(() => load("yamm.thumbnails.series", DEFAULT_SERIES_QUERY));
+  const [seriesTotal, setSeriesTotal] = useState<number | null>(null);
+  const [seriesKey, setSeriesKey] = useState(0);
   const [folder, setFolder] = useState<string | null>(() => loadValue<string | null>("yamm.thumbnails.folder", null));
   const [tileSize, setTileSize] = useState(() => loadValue("yamm.thumbnails.size", 200));
   const [upscaleOptions, setUpscaleOptions] = useState<UpscaleOptions | null>(null);
@@ -132,6 +144,20 @@ export default function App() {
     });
   }, []);
 
+  const updateSeriesQuery = useCallback((patch: Partial<SeriesQuery>) => {
+    setSeriesQuery((current) => {
+      const next = { ...current, ...patch };
+      save("yamm.thumbnails.series", next);
+      return next;
+    });
+  }, []);
+
+  /** Show the images of a series in the catalog. */
+  function openSeriesImages(series: { id: number; name: string }) {
+    catalog.openSeries(series);
+    changeMode("catalog");
+  }
+
   /** Open the duplicate scan with this filter (from the catalog). */
   function scanDuplicates(patch: Partial<Filters>) {
     duplicates.fromFilter(patch);
@@ -160,6 +186,8 @@ export default function App() {
         <DuplicateSidebar folders={meta.folders} tags={tags} scope={duplicates.scope} onChange={duplicates.change} />
       ) : mode === "prompts" ? (
         <PromptSidebar onImported={onPromptsImported} />
+      ) : mode === "series" ? (
+        <SeriesSidebar query={seriesQuery} onChange={updateSeriesQuery} total={seriesTotal} onDetect={() => setDetectOpen(true)} />
       ) : mode === "catalog" ? (
         <CatalogSidebar
           tags={tags}
@@ -322,6 +350,14 @@ export default function App() {
               onSimilar={catalog.showSimilarFile}
               onCatalogChanged={onMaintenanceChanged}
             />
+          ) : mode === "series" ? (
+            <SeriesView
+              query={seriesQuery}
+              reloadKey={seriesKey}
+              onTotal={setSeriesTotal}
+              onOpen={openSeriesImages}
+              onChanged={onMaintenanceChanged}
+            />
           ) : mode === "prompts" ? null : (
             <FolderView folder={folder} tileSize={tileSize} onImported={onImported} onChanged={onFilesChanged} />
           )}
@@ -338,7 +374,14 @@ export default function App() {
         </main>
       </SidebarLayout>
       {detectOpen && (
-        <SeriesDetectDialog filters={filters} onClose={() => setDetectOpen(false)} onApplied={reloadImages} />
+        <SeriesDetectDialog
+          filters={mode === "series" ? DEFAULT_FILTERS : filters}
+          onClose={() => setDetectOpen(false)}
+          onApplied={() => {
+            reloadImages();
+            setSeriesKey((k) => k + 1);
+          }}
+        />
       )}
       <DialogHost />
     </ActiveCatalog.Provider>

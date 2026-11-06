@@ -54,6 +54,8 @@ import type {
   SeriesDetection,
   SeriesDetectOptions,
   SeriesInfo,
+  SeriesPage,
+  SeriesQuery,
   SeriesProposal,
   Upscale,
   UpscaleJob,
@@ -312,6 +314,30 @@ export const catalogApi = {
 };
 
 export const seriesApi = {
+  /** A page of all series (search, sort, kind filter). */
+  list: (query: SeriesQuery, offset: number, limit: number) => {
+    const params = new URLSearchParams({
+      sort: query.sort,
+      descending: String(query.descending),
+      offset: String(offset),
+      limit: String(limit),
+    });
+    if (query.q.trim()) params.set("q", query.q.trim());
+    if (query.kind) params.set("kind", query.kind);
+    return request<SeriesPage>(`/api/catalog/series?${params}`);
+  },
+  /** Absorb series into the target (its name and cover stay). */
+  merge: (targetId: number, seriesIds: number[]) =>
+    request<SeriesInfo>("/api/catalog/series/merge", {
+      method: "POST",
+      body: JSON.stringify({ target_id: targetId, series_ids: seriesIds }),
+    }),
+  /** Dissolve several series; the images stay. */
+  dissolveMany: (seriesIds: number[]) =>
+    request<{ count: number }>("/api/catalog/series/dissolve", {
+      method: "POST",
+      body: JSON.stringify({ series_ids: seriesIds }),
+    }),
   get: (id: number) => request<SeriesInfo>(`/api/catalog/series/${id}`),
   /** Make a series of the images (by capture time); they leave their old series. */
   create: (imageIds: number[], name: string | null = null) =>

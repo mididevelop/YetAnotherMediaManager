@@ -294,6 +294,31 @@ def test_series_stack_cover_and_dissolve(app: Page) -> None:
     expect(app.get_by_role("button", name=re.compile("^Serie .* öffnen$"))).to_have_count(0)
 
 
+def test_series_overview_opens_and_dissolves(app: Page) -> None:
+    for name in ("beach1.png", "beach2.png"):
+        app.get_by_role("checkbox", name=f"{name} auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="▤ Als Serie").click()
+    answer(app, "Strand")
+
+    app.get_by_role("tab", name="Serien").click()
+    expect(app.get_by_text("1 Serie", exact=True)).to_be_visible()
+    expect(app.get_by_text("2 Bilder · Serie")).to_be_visible()
+    app.get_by_placeholder("Name …").fill("zzz")
+    expect(app.get_by_text("Keine Serie passt zur Suche.")).to_be_visible()
+    app.get_by_placeholder("Name …").fill("stra")
+
+    # a click on the cover shows the series' images in the catalog
+    app.get_by_role("button", name="„Strand“ im Katalog öffnen").click()
+    expect(app.get_by_role("status", name="Serie")).to_contain_text("Strand")
+    app.get_by_role("tab", name="Serien").click()
+
+    app.get_by_role("checkbox", name="„Strand“ auswählen").click()
+    app.get_by_role("button", name="Auflösen", exact=True).click()
+    assert "Die 2 Bilder bleiben im Katalog." in answer(app)
+    expect(app.get_by_text("1 Serie aufgelöst.")).to_be_visible()
+
+
 def test_imported_tags_can_be_removed(app: Page) -> None:
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
     app.get_by_role("button", name="Caribbean von der Auswahl entfernen").click()

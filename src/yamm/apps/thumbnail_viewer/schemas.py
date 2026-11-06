@@ -920,3 +920,38 @@ class SeriesCountOut(BaseModel):
     """How many series or images a change affected."""
 
     count: int
+
+
+class SeriesSummaryOut(BaseModel):
+    """A series of the overview with its time span."""
+
+    id: int
+    name: str
+    kind: str
+    size: int
+    cover_id: int | None
+    first_taken: datetime | None
+    last_taken: datetime | None
+    #: number of different folders its images lie in
+    folders: int
+
+
+class SeriesListOut(BaseModel):
+    """A page of the series overview."""
+
+    #: all series that match the search
+    total: int
+    items: list[SeriesSummaryOut]
+
+
+class SeriesMerge(BaseModel):
+    """Series to absorb into the target series (name and cover of the target stay)."""
+
+    target_id: int
+    series_ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class SeriesDissolveMany(BaseModel):
+    """Series to dissolve; their images stay."""
+
+    series_ids: list[int] = Field(min_length=1, max_length=1000)

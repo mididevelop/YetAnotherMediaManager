@@ -33,6 +33,7 @@ from yamm.apps.thumbnail_viewer.models import (
     SERIES_AI_BATCH,
     SERIES_AI_VARIATION,
     SERIES_CAMERA,
+    SERIES_KINDS,
     SERIES_MANUAL,
     SERIES_SIMILAR,
     CatalogImage,
@@ -115,6 +116,28 @@ class SeriesInfo:
     size: int
     cover_id: int | None
     position: int | None = None
+
+
+@dataclass(slots=True)
+class SeriesSummary:
+    """One series of the overview: size, time span and number of folders."""
+
+    id: int
+    name: str
+    kind: str
+    size: int
+    cover_id: int | None
+    first_taken: datetime | None
+    last_taken: datetime | None
+    folders: int
+
+
+@dataclass(slots=True)
+class SeriesPage:
+    """A page of the series overview and the number of series that match."""
+
+    total: int
+    items: list[SeriesSummary]
 
 
 @dataclass(slots=True)
@@ -720,3 +743,97 @@ async def get_series(session: AsyncSession, series_id: int) -> SeriesInfo | None
         return None
     count = await session.scalar(select(func.count()).where(CatalogImage.series_id == series_id))
     return SeriesInfo(series.id, series.name, series.kind, count or 0, series.cover_id)
+
+
+#: sort orders of :func:`list_series`
+SERIES_SORTS = ("name", "size", "date", "created")
+
+
+async def list_series(
+    session: AsyncSession,
+    *,
+    query: str | None = None,
+    kind: str | None = None,
+    sort: str = "date",
+    descending: bool = True,
+    limit: int = 100,
+    offset: int = 0,
+) -> SeriesPage:
+    """Return a page of all series with their size and time span.
+
+    ``query`` matches the name (case-insensitive substring), ``kind`` is one of the
+    ``SERIES_*`` kinds, ``sort`` one of :data:`SERIES_SORTS` (ties by id). Raises
+    :class:`SeriesError` for an unknown ``sort`` or ``kind``.
+    """
+    if sort not in SERIES_SORTS:
+        raise SeriesError(f"invalid sort {sort!r}")
+    if kind is not None and kind not in SERIES_KINDS:
+        raise SeriesError(f"invalid kind {kind!r}")
+    size = func.count(CatalogImage.id)
+    first = func.min(CatalogImage.taken_at)
+    last = func.max(CatalogImage.taken_at)
+    order = {
+        "name": func.lower(CatalogSeries.name),
+        "size": size,
+        "date": first,
+        "created": CatalogSeries.created_at,
+    }[sort]
+    where = []
+    if query and query.strip():
+        needle = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        where.append(CatalogSeries.name.ilike(f"%{needle}%", escape="\\"))
+    if kind is not None:
+        where.append(CatalogSeries.kind == kind)
+    total = await session.scalar(select(func.count()).select_from(CatalogSeries).where(*where))
+    direction = order.desc().nulls_last() if descending else order.asc().nulls_last()
+    rows = await session.execute(
+        select(
+            CatalogSeries.id,
+            CatalogSeries.name,
+            CatalogSeries.kind,
+            size,
+            CatalogSeries.cover_id,
+            first,
+            last,
+            func.count(func.distinct(CatalogImage.folder)),
+        )
+        .outerjoin(CatalogImage, CatalogImage.series_id == CatalogSeries.id)
+        .where(*where)
+        .group_by(CatalogSeries.id)
+        .order_by(direction, CatalogSeries.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return SeriesPage(total or 0, [SeriesSummary(*row) for row in rows])
+
+
+async def dissolve_many(session: AsyncSession, series_ids: Sequence[int]) -> int:
+    """Dissolve several series (their images stay); return the number of series dissolved.
+
+    Unknown ids are skipped.
+    """
+    ids = list(dict.fromkeys(series_ids))
+    if not ids:
+        return 0
+    known = list(await session.scalars(select(CatalogSeries.id).where(CatalogSeries.id.in_(ids))))
+    await session.execute(
+        update(CatalogImage)
+        .where(CatalogImage.series_id.in_(known))
+        .values(series_id=None, series_pos=None)
+    )
+    await session.execute(delete(CatalogSeries).where(CatalogSeries.id.in_(known)))
+    await session.flush()
+    return len(known)
+
+
+async def merge_series(
+    session: AsyncSession, target_id: int, series_ids: Sequence[int]
+) -> SeriesInfo:
+    """Absorb the series ``series_ids`` into ``target_id`` (name and cover of the target stay).
+
+    Raises :class:`SeriesError` for an unknown series or when nothing but the target is given.
+    """
+    others = [i for i in dict.fromkeys(series_ids) if i != target_id]
+    if not others:
+        raise SeriesError("give at least one other series to merge")
+    return await add_to_series(session, target_id, merge_ids=others)

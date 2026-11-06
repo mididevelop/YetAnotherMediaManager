@@ -1,7 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { loadValue, save } from "../storage";
 
-export type Mode = "catalog" | "folders" | "prompts" | "duplicates";
+export type Mode = "catalog" | "folders" | "prompts" | "duplicates" | "series";
 
 const MODE_KEY = "yamm.thumbnails.mode";
 

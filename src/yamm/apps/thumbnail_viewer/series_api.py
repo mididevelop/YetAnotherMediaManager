@@ -3,8 +3,9 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 
 from yamm.apps.thumbnail_viewer.deps import SessionDep
 from yamm.apps.thumbnail_viewer.filters import to_filter
@@ -16,13 +17,17 @@ from yamm.apps.thumbnail_viewer.schemas import (
     SeriesCreate,
     SeriesDetectionOut,
     SeriesDetectRequest,
+    SeriesDissolveMany,
     SeriesImagesOut,
     SeriesLeave,
+    SeriesListOut,
+    SeriesMerge,
     SeriesMove,
     SeriesOut,
     SeriesProposalIn,
     SeriesSplit,
     SeriesStacks,
+    SeriesSummaryOut,
 )
 from yamm.apps.thumbnail_viewer.series import (
     DetectOptions,
@@ -33,10 +38,13 @@ from yamm.apps.thumbnail_viewer.series import (
     change_series,
     create_series,
     detect_series,
+    dissolve_many,
     dissolve_series,
     expand_stacks,
     get_series,
     leave_series,
+    list_series,
+    merge_series,
     move_in_series,
     split_series,
 )
@@ -62,6 +70,32 @@ async def _out(session: SessionDep, series_id: int) -> SeriesOut:
     if info is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown series {series_id}")
     return SeriesOut(**asdict(info))
+
+
+@router.get("")
+async def overview(
+    session: SessionDep,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    kind: Annotated[str | None, Query(max_length=16)] = None,
+    sort: Annotated[str, Query(max_length=16)] = "date",
+    descending: bool = True,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> SeriesListOut:
+    """List all series with size and time span (search, sort, paging)."""
+    with _series_errors():
+        page = await list_series(
+            session,
+            query=q,
+            kind=kind,
+            sort=sort,
+            descending=descending,
+            limit=limit,
+            offset=offset,
+        )
+    return SeriesListOut(
+        total=page.total, items=[SeriesSummaryOut(**asdict(item)) for item in page.items]
+    )
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -105,6 +139,20 @@ async def apply(body: SeriesApply, session: SessionDep) -> SeriesCountOut:
 async def leave(body: SeriesLeave, session: SessionDep) -> SeriesCountOut:
     """Take images out of their series (a series left with one image is dissolved)."""
     return SeriesCountOut(count=await leave_series(session, body.image_ids))
+
+
+@router.post("/merge")
+async def merge(body: SeriesMerge, session: SessionDep) -> SeriesOut:
+    """Absorb series into the target series (its name and cover stay)."""
+    with _series_errors():
+        await merge_series(session, body.target_id, body.series_ids)
+    return await _out(session, body.target_id)
+
+
+@router.post("/dissolve")
+async def dissolve_many_series(body: SeriesDissolveMany, session: SessionDep) -> SeriesCountOut:
+    """Dissolve several series at once; their images stay in the catalog."""
+    return SeriesCountOut(count=await dissolve_many(session, body.series_ids))
 
 
 @router.get("/{series_id}")

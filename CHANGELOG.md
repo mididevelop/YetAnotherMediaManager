@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Series overview: the new "Serien" tab lists all series with cover, name, size, kind and time span
+  (search in the name, kind filter, sort by date/name/size/creation, paging). Selected series can be
+  merged (the first one stays) or dissolved at once; a click on the cover opens the series in the
+  catalog; "Serien erkennen" is available there too. API: `GET /api/catalog/series`,
+  `POST /api/catalog/series/merge`, `POST /api/catalog/series/dissolve`.
+
 ## [0.28.0] – 2026-11-03
 
 Series management: add, merge, split, reorder and edit whole stacks
