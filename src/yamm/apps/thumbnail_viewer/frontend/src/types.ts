@@ -239,6 +239,8 @@ export interface TagSuggestion {
   similar: number | null;
   /** how clearly the tag name matches the image content (z-score, from 2 on) */
   content: number | null;
+  /** the vision-language model chose the tag */
+  vlm: boolean;
 }
 
 export interface TagSuggestions {
@@ -1041,4 +1043,36 @@ export interface GifMergeJob {
   /** The new catalog image once the job is done. */
   image_id: number | null;
   filename: string | null;
+}
+
+/** An unrated image and the probability that you like it. */
+export interface TasteImage {
+  id: number;
+  path: string;
+  probability: number;
+}
+
+/** What the taste profile (learnt from ratings and rejects) finds among unrated images. */
+export interface Taste {
+  ready: boolean;
+  liked: number;
+  rejected: number;
+  /** examples of each kind needed */
+  needed: number;
+  unrated: number;
+  /** quality on held-out examples */
+  accuracy: number | null;
+  auc: number | null;
+  rejects: TasteImage[];
+  favorites: TasteImage[];
+  rejects_total: number;
+  favorites_total: number;
+}
+
+/** Images of a series that look unlike the rest of it. */
+export interface SeriesOutliers {
+  /** images of the series with a vector (at least 4 are needed) */
+  analysed: number;
+  images: number;
+  outliers: { id: number; path: string; distance: number }[];
 }

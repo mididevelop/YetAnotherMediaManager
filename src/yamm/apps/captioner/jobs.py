@@ -24,11 +24,14 @@ from yamm.apps.captioner.service import (
     caption_images,
 )
 from yamm.apps.captioner.settings import CaptionSettings
+from yamm.apps.captioner.tagging import TagProposalOptions, propose_tags
 from yamm.apps.prompt_manager.convert import Target
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, Resumer, Work
 
 #: job kind of captioning catalog images
 CAPTIONS = "captions"
+#: job kind of proposing tags for catalog images
+TAG_PROPOSALS = "tag_proposals"
 #: job kind of converting the prompt of one image for other generators
 PROMPT_CONVERSIONS = "prompt_conversions"
 CAPTIONS_MISSING = "captioner dependencies missing, run: uv sync --extra clip"
@@ -78,6 +81,20 @@ class ImageCaptioner:
             CAPTIONS,
             params,
             self._work(options, progress, token),
+            progress=progress,
+            cancel_token=token,
+        )
+
+    def submit_tag_proposals(self, image_ids: Sequence[int], overwrite: bool = True) -> Job:
+        """Queue proposing tags for ``image_ids`` (duplicates dropped, order kept)."""
+        progress = CaptionProgress(image_ids=list(dict.fromkeys(image_ids)))
+        token = CancelToken()
+        options = TagProposalOptions(overwrite, self.settings.language)
+        params = {"images": progress.total, "overwrite": overwrite}
+        return self.jobs.submit(
+            TAG_PROPOSALS,
+            params,
+            self._tagging_work(options, progress, token),
             progress=progress,
             cancel_token=token,
         )
@@ -140,6 +157,23 @@ class ImageCaptioner:
             return self._work(options, progress, token)
 
         return {CAPTIONS: resume}
+
+    def _tagging_work(
+        self, options: TagProposalOptions, progress: CaptionProgress, token: CancelToken
+    ) -> Work:
+        async def run() -> CaptionResult:
+            loaded: list[Captioner] = []
+
+            async def load() -> Captioner:
+                if not loaded:
+                    loaded.append(await asyncio.to_thread(self._factory, self.settings))
+                return loaded[0]
+
+            return await propose_tags(
+                self.session_factory, load, self.settings.image_size, options, progress, token
+            )
+
+        return run
 
     def _work(self, options: CaptionOptions, progress: CaptionProgress, token: CancelToken) -> Work:
         async def run() -> CaptionResult:

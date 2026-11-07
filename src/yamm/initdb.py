@@ -23,6 +23,7 @@ log = get_logger(__name__)
 
 #: Modules defining ORM models; importing them registers their tables on ``Base``.
 MODEL_MODULES = (
+    "yamm.apps.captioner.models",
     "yamm.apps.duplicate_finder.models",
     "yamm.apps.prompt_manager.models",
     "yamm.apps.semantic_search.models",

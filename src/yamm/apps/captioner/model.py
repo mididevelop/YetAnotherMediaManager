@@ -44,6 +44,10 @@ class Captioner(Protocol):
         """Return ``text`` rewritten as ``instruction`` says (text only, blocking)."""
         ...
 
+    def ask(self, image: Image, question: str) -> str:
+        """Return the model's answer to ``question`` about an RGB image (blocking)."""
+        ...
+
 
 _INSTRUCTIONS = {
     "de": (
@@ -137,42 +141,34 @@ class VlmCaptioner:
             settings.model, cache_dir=directory, dtype=getattr(torch, settings.dtype)
         ).eval()
 
+    def _generate(self, content: list[dict[str, object]], max_tokens: int) -> str:
+        """Run one chat turn of ``content`` and return the model's answer."""
+        with self._torch.inference_mode():
+            inputs = self._processor.apply_chat_template(
+                [{"role": "user", "content": content}],
+                add_generation_prompt=True,
+                tokenize=True,
+                return_dict=True,
+                return_tensors="pt",
+            )
+            output = self._model.generate(**inputs, max_new_tokens=max_tokens, do_sample=False)
+        prompt_length = inputs["input_ids"].shape[1]
+        return self._processor.batch_decode(output[:, prompt_length:], skip_special_tokens=True)[0]
+
     def describe(self, image: Image, hint: str | None = None) -> Caption:
         """Return title and description of an RGB image."""
         content = [
             {"type": "image", "image": image},
             {"type": "text", "text": instruction(self._settings.language, hint)},
         ]
-        with self._torch.inference_mode():
-            inputs = self._processor.apply_chat_template(
-                [{"role": "user", "content": content}],
-                add_generation_prompt=True,
-                tokenize=True,
-                return_dict=True,
-                return_tensors="pt",
-            )
-            output = self._model.generate(
-                **inputs, max_new_tokens=self._settings.max_tokens, do_sample=False
-            )
-        prompt_length = inputs["input_ids"].shape[1]
-        answer = self._processor.batch_decode(output[:, prompt_length:], skip_special_tokens=True)[
-            0
-        ]
-        return parse_caption(answer)
+        return parse_caption(self._generate(content, self._settings.max_tokens))
 
     def rewrite(self, instruction: str, text: str) -> str:
         """Answer ``instruction`` for ``text`` without an image (prompt conversion)."""
         content = [{"type": "text", "text": f"{instruction}\n\n{text}"}]
-        with self._torch.inference_mode():
-            inputs = self._processor.apply_chat_template(
-                [{"role": "user", "content": content}],
-                add_generation_prompt=True,
-                tokenize=True,
-                return_dict=True,
-                return_tensors="pt",
-            )
-            output = self._model.generate(
-                **inputs, max_new_tokens=self._settings.rewrite_tokens, do_sample=False
-            )
-        prompt_length = inputs["input_ids"].shape[1]
-        return self._processor.batch_decode(output[:, prompt_length:], skip_special_tokens=True)[0]
+        return self._generate(content, self._settings.rewrite_tokens)
+
+    def ask(self, image: Image, question: str) -> str:
+        """Answer ``question`` about ``image`` (tag proposals)."""
+        content = [{"type": "image", "image": image}, {"type": "text", "text": question}]
+        return self._generate(content, self._settings.max_tokens)

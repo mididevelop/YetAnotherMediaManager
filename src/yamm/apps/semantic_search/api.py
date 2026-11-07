@@ -15,13 +15,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.duplicate_finder.api import job_out
 from yamm.apps.duplicate_finder.schemas import JobOut
 from yamm.apps.semantic_search.analysis import CLIP_ANALYSIS, CLIP_MISSING, SemanticSearch
+from yamm.apps.semantic_search.outliers import series_outliers
 from yamm.apps.semantic_search.schemas import (
     ImageTagSuggestionsIn,
     ImageTagSuggestionsOut,
+    OutlierOut,
     SearchStatsOut,
+    SeriesOutliersOut,
     TagSuggestionOut,
     TagSuggestionsIn,
     TagSuggestionsOut,
+    TasteImageOut,
+    TasteOut,
 )
 from yamm.apps.semantic_search.search import analysed_images, unanalysed_images
 from yamm.apps.semantic_search.tag_suggestions import (
@@ -30,6 +35,7 @@ from yamm.apps.semantic_search.tag_suggestions import (
     suggest_tags,
     suggest_tags_per_image,
 )
+from yamm.apps.semantic_search.taste import MIN_EXAMPLES, taste_report
 from yamm.shared.jobs import Job
 from yamm.shared.logging import get_logger
 
@@ -89,6 +95,51 @@ def create_router(
             raise HTTPException(status.HTTP_409_CONFLICT, f"job is {job.status.value}")
         return job_out(job)
 
+    @router.get("/series/{series_id}/outliers")
+    async def outliers(
+        series_id: int, session: session_dep, search: search_dep
+    ) -> SeriesOutliersOut:
+        """Name the images of a series that look unlike the rest (analysed images only)."""
+        if not search.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
+        found = await series_outliers(session, series_id, search.settings.model)
+        return SeriesOutliersOut(
+            analysed=found.analysed,
+            images=found.images,
+            outliers=[
+                OutlierOut(id=o.image_id, path=o.path, distance=o.distance) for o in found.outliers
+            ],
+        )
+
+    @router.get("/taste")
+    async def taste(session: session_dep, search: search_dep) -> TasteOut:
+        """Learn a taste profile from ratings and rejects; name probable rejects and favourites.
+
+        Needs analysed images; nothing is changed. Without the ``clip`` extra (numpy): 503.
+        """
+        if not search.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
+        found = await taste_report(session, search.settings.model)
+        return TasteOut(
+            ready=found.ready,
+            liked=found.liked,
+            rejected=found.rejected,
+            needed=MIN_EXAMPLES,
+            unrated=found.unrated,
+            accuracy=found.accuracy,
+            auc=found.auc,
+            rejects=[
+                TasteImageOut(id=s.image_id, path=s.path, probability=s.probability)
+                for s in found.rejects or []
+            ],
+            favorites=[
+                TasteImageOut(id=s.image_id, path=s.path, probability=s.probability)
+                for s in found.favorites or []
+            ],
+            rejects_total=found.rejects_total,
+            favorites_total=found.favorites_total,
+        )
+
     @router.post("/tag-suggestions")
     async def tag_suggestions(
         body: TagSuggestionsIn, session: session_dep, search: search_dep
@@ -132,6 +183,7 @@ def _suggestion_out(suggestion: TagSuggestion) -> TagSuggestionOut:
         path=suggestion.path,
         similar=suggestion.similar,
         content=suggestion.content,
+        vlm=suggestion.vlm,
     )
 
 

@@ -1,4 +1,5 @@
-import { catalogThumbnailUrl } from "../api";
+import { useEffect, useState } from "react";
+import { catalogThumbnailUrl, searchApi } from "../api";
 import { SERIES_KINDS } from "../series";
 import type { SeriesInfo } from "../types";
 
@@ -8,10 +9,37 @@ interface Props {
   onBack: () => void;
   onRename: () => void;
   onDissolve: () => void;
+  /** Select these images (the ones that do not fit the series). */
+  onSelect: (ids: number[]) => void;
 }
 
 /** Head of an opened series: its cover, name and the series actions. */
-export function SeriesBanner({ series, busy, onBack, onRename, onDissolve }: Props) {
+export function SeriesBanner({ series, busy, onBack, onRename, onDissolve, onSelect }: Props) {
+  const [checking, setChecking] = useState(false);
+  const [outcome, setOutcome] = useState<string | null>(null);
+
+  // the result belongs to one series
+  useEffect(() => setOutcome(null), [series.id]);
+
+  async function checkOutliers() {
+    setChecking(true);
+    try {
+      const found = await searchApi.seriesOutliers(series.id);
+      if (found.analysed < 4) {
+        setOutcome(`Zu wenige analysierte Bilder (${found.analysed} von ${found.images}); mindestens 4 nötig.`);
+      } else if (found.outliers.length === 0) {
+        setOutcome("Alle Bilder passen zur Serie.");
+      } else {
+        onSelect(found.outliers.map((o) => o.id));
+        setOutcome(`${found.outliers.length} Bild(er) passen vermutlich nicht zur Serie – ausgewählt, „Aus Serie lösen“ in der Auswahlleiste.`);
+      }
+    } catch (e) {
+      setOutcome((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  }
+
   return (
     <div
       className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-teal-900 bg-teal-950/30 p-3 text-sm text-neutral-200"
@@ -37,6 +65,15 @@ export function SeriesBanner({ series, busy, onBack, onRename, onDissolve }: Pro
         </button>
         <button
           type="button"
+          disabled={busy || checking}
+          onClick={() => void checkOutliers()}
+          title="Bilder finden, die nach ihrem Inhalt nicht zur Serie passen (braucht die Inhaltsanalyse)"
+          className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+        >
+          Ausreißer suchen
+        </button>
+        <button
+          type="button"
           disabled={busy}
           onClick={onRename}
           className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
@@ -53,6 +90,7 @@ export function SeriesBanner({ series, busy, onBack, onRename, onDissolve }: Pro
           Serie auflösen
         </button>
       </span>
+      {outcome && <p className="basis-full text-xs text-teal-100/80">{outcome}</p>}
     </div>
   );
 }

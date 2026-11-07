@@ -50,9 +50,10 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - New catalog images are analysed (embeddings only) in a background job after each import (`<Duplicates> AutoAnalyse`, needs the `ml` extra; `yamm-analyse` in a terminal), so the similar-image search knows them.
    - Search execution supports both SQL-level cosine distance query (`<->` / `cosine_distance`) for single image lookup, and `imagededup.methods.CNN.find_duplicates()` for batch folder scans.
 6. `semantic_search`:
-   - SigLIP 2 vectors (768, pgvector) of catalog images (`clip` extra, CPU): search by content, similar content and tag suggestions (per selection or per image); hosted by the `thumbnail_viewer` (`/api/search`).
+   - SigLIP 2 vectors (768, pgvector) of catalog images (`clip` extra, CPU): search by content, similar content, tag suggestions (per selection or per image), a taste profile (logistic regression on ratings/rejects → probable favourites/rejects among unrated images, `taste.py`) and series outliers (`outliers.py`); hosted by the `thumbnail_viewer` (`/api/search`).
 7. `captioner`:
    - A small vision-language model (default Qwen3-VL 2B via `transformers`, CPU, `clip` extra) writes titles and descriptions of catalog images into their fields, optionally with the linked prompt as a hint; background job on its own queue, hosted by the `thumbnail_viewer` (`/api/captions`, `<Captions>`).
+   - The same model proposes tags for images from the catalog's most used tags (`tag_proposals`, shown among the tag suggestions, never applied by itself; `captioner/tagging.py`).
    - The same model converts an image's prompt for SDXL, Midjourney or Flux (`prompt_manager/convert.py`: mechanical parts in code, wording by the model); results are stored as proposals beside the image (`prompt_suggestions`), never in the sidecar.
 
 ### 3. CODING CONVENTIONS & GUIDELINES

@@ -16,6 +16,7 @@ import { FolderView } from "./components/FolderView";
 import { ModeTabs } from "./components/ModeTabs";
 import { PromptSidebar } from "./components/PromptSidebar";
 import { PromptView } from "./components/PromptView";
+import { TasteButton } from "./components/TasteButton";
 import { SeriesDetectDialog } from "./components/SeriesDetectDialog";
 import { SeriesSidebar } from "./components/SeriesSidebar";
 import { SeriesView } from "./components/SeriesView";
@@ -277,12 +278,15 @@ export default function App() {
                 view={
                   mode === "catalog"
                     ? (close) => (
-                        <ExportMenu
-                          menu
-                          target={{ filter: filters }}
-                          scope="alle Bilder des aktuellen Filters"
-                          onChosen={close}
-                        />
+                        <>
+                          <ExportMenu
+                            menu
+                            target={{ filter: filters }}
+                            scope="alle Bilder des aktuellen Filters"
+                            onChosen={close}
+                          />
+                          {stats?.semantic_search && <TasteButton onShowFiles={catalog.showFiles} onOpened={close} />}
+                        </>
                       )
                     : undefined
                 }

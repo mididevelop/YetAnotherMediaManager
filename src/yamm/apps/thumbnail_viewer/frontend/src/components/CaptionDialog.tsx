@@ -58,6 +58,17 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
     }
   }
 
+  async function proposeTags() {
+    setBusy(true);
+    setError(null);
+    try {
+      onClose(await captionApi.proposeTags(ids, overwrite));
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
@@ -112,6 +123,15 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={() => onClose(null)} className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800">
             Abbrechen
+          </button>
+          <button
+            type="button"
+            onClick={() => void proposeTags()}
+            disabled={busy}
+            title="Das Modell wählt aus den häufigsten Tags des Katalogs die passenden; sie erscheinen als Tag-Vorschläge (◆), vergeben wird nichts automatisch. „Vorhandene überschreiben“ ersetzt frühere Vorschläge."
+            className="rounded-lg border border-violet-700 px-3 py-1.5 text-violet-100 hover:bg-violet-900/50 disabled:opacity-50"
+          >
+            Tags vorschlagen
           </button>
           <button
             type="button"

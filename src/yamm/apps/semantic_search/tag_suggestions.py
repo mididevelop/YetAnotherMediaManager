@@ -11,6 +11,9 @@ Two sources, both relative to the catalog's own tags:
   it clearly better than the catalog's images usually do. Needs the model (numpy comes
   with it).
 
+* **vision-language model**: tags the captioner chose for the image (``tag_proposals``,
+  see :mod:`yamm.apps.captioner.tagging`), also for images not analysed for the search.
+
 Darktable's automatic ``darktable|…`` tags are never suggested; tags the images already
 have (or a sub-tag of) are left out, as is a tag whose sub-tag is suggested too.
 
@@ -18,7 +21,7 @@ have (or a sub-tag of) are left out, as is a tag whose sub-tag is suggested too.
 :func:`suggest_tags_per_image` one list per image (tagging many images at once).
 """
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -26,6 +29,7 @@ from sqlalchemy import BigInteger, ColumnElement, cast, exists, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from yamm.apps.captioner.models import TagProposal
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.semantic_search.search import prepare_scan
@@ -75,6 +79,8 @@ class TagSuggestion:
     similar: float | None = None
     #: how clearly the tag name matches the image (z-score, see the module)
     content: float | None = None
+    #: the vision-language model chose the tag
+    vlm: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,15 +345,29 @@ def _without_ancestors(suggestions: list[TagSuggestion]) -> list[TagSuggestion]:
     return [s for s in suggestions if not any(p.startswith(f"{s.path}|") for p in paths)]
 
 
+async def _proposed(session: AsyncSession, image_ids: Sequence[int]) -> dict[int, set[int]]:
+    """Image id -> the tags the vision-language model proposed for it."""
+    rows = await session.execute(
+        select(TagProposal.image_id, TagProposal.tag_id).where(TagProposal.image_id.in_(image_ids))
+    )
+    proposed: dict[int, set[int]] = {}
+    for image_id, tag_id in rows:
+        proposed.setdefault(image_id, set()).add(tag_id)
+    return proposed
+
+
 def _ranked(
-    tags: Mapping[int, str], similar: Mapping[int, float], content: Mapping[int, float]
+    tags: Mapping[int, str],
+    similar: Mapping[int, float],
+    content: Mapping[int, float],
+    vlm: Collection[int] = (),
 ) -> list[TagSuggestion]:
-    """Merge both sources: the catalog's own tagging first, then the clearest content."""
+    """Merge the sources: the catalog's own tagging first, then the model, then content."""
     found = [
-        TagSuggestion(t, tags[t], similar.get(t), content.get(t))
-        for t in similar.keys() | content.keys()
+        TagSuggestion(t, tags[t], similar.get(t), content.get(t), t in vlm)
+        for t in similar.keys() | content.keys() | set(vlm)
     ]
-    found.sort(key=lambda s: (-(s.similar or 0.0), -(s.content or 0.0), s.path))
+    found.sort(key=lambda s: (-(s.similar or 0.0), not s.vlm, -(s.content or 0.0), s.path))
     return _without_ancestors(found)[:LIMIT]
 
 
@@ -377,8 +397,14 @@ async def suggest_tags(
     if compared is not None:
         ids, matrix = compared
         content = _best_content(ids, matrix.mean(axis=0).tolist(), set(tags))
+    proposed = await _proposed(session, image_ids)
+    votes: dict[int, int] = {}
+    for tag_ids in proposed.values():
+        for tag_id in tag_ids & set(tags):
+            votes[tag_id] = votes.get(tag_id, 0) + 1
+    vlm = {t for t, count in votes.items() if count / len(image_ids) >= MIN_SHARE}
     return Suggestions(
-        _ranked(tags, similar, content), len(image_ids), len(sources), compared is not None
+        _ranked(tags, similar, content, vlm), len(image_ids), len(sources), compared is not None
     )
 
 
@@ -401,7 +427,14 @@ async def suggest_tags_per_image(
     tags = await _user_tag_paths(session)
     similar = await _similar_shares(session, sources, model_name)
     compared = await _content(session, sources, tags, model_name, encode_texts)
+    proposed = await _proposed(session, image_ids)
+    unanalysed = [i for i in image_ids if i in proposed and i not in {s.id for s in sources}]
+    owned |= await _owned(session, unanalysed)
     result: dict[int, list[TagSuggestion]] = {}
+    for image_id in unanalysed:
+        vlm = proposed[image_id] & (set(tags) - owned[image_id])
+        if vlm:
+            result[image_id] = _ranked(tags, {}, {}, vlm)
     for row, source in enumerate(sources):
         allowed = set(tags) - owned[source.id]
         shares = {
@@ -413,5 +446,5 @@ async def suggest_tags_per_image(
         if compared is not None:
             ids, matrix = compared
             content = _best_content(ids, matrix[row].tolist(), allowed)
-        result[source.id] = _ranked(tags, shares, content)
+        result[source.id] = _ranked(tags, shares, content, proposed.get(source.id, set()) & allowed)
     return ImageSuggestions(result, compared is not None)

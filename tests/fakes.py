@@ -105,6 +105,13 @@ class FakeCaptioner:
         """Return the text in capitals, so a conversion is recognisable."""
         return text.upper()
 
+    def ask(self, image: Image, question: str) -> str:
+        """Choose the tag named like the dominant colour from the offered list, if any."""
+        pixel = image.resize((1, 1)).getpixel((0, 0))
+        colour = self.COLOURS[max(range(3), key=lambda c: pixel[c])]
+        offered = [t.strip() for t in question.rsplit("Tags:", 1)[-1].split(";")]
+        return "; ".join(t for t in offered if t.lower().endswith(colour.lower())) or "keine"
+
 
 def write_fake_upscayl(directory: Path) -> Path:
     """Write an executable mimicking ``upscayl-bin`` (Pillow resize by ``-s``).

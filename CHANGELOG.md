@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tag proposals by the image model: "Tags vorschlagen" in the caption dialog lets the model
+  choose tags from the catalog's most used ones; they show up among the tag suggestions
+  (◆) and are never given automatically (migration `b3d5f7a92c46`).
+- Taste profile ("♥ Geschmacksprofil …" in the ⚙ menu): learns from ratings and rejects and
+  names probable favourites and rejects among the unrated images, with its measured quality.
+- "Ausreißer suchen" in an opened series: selects images whose content does not fit the series.
+
 ## [0.33.2] – 2026-11-07
 
 Closing a series returns to the series overview

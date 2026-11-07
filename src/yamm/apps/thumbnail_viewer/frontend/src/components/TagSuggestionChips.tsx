@@ -22,6 +22,7 @@ function why(s: TagSuggestion): string {
   const parts = [];
   if (s.similar !== null) parts.push(`${Math.round(s.similar * 100)} % der ähnlichen getaggten Bilder haben diesen Tag`);
   if (s.content !== null) parts.push("der Bildinhalt passt zum Tag-Namen (SigLIP)");
+  if (s.vlm) parts.push("das Bildmodell hat den Tag gewählt");
   return `${parts.join("; ")} – klicken zum Vergeben`;
 }
 
@@ -55,7 +56,7 @@ export function TagSuggestionChips({ selected, busy, onAdd }: Props) {
     return <span className="text-xs text-neutral-600">Tag-Vorschläge …</span>;
   }
   const { data } = result;
-  if (data.analysed === 0) {
+  if (data.analysed === 0 && data.suggestions.length === 0) {
     return (
       <span className="text-xs text-neutral-600" title="Erst für die Inhaltssuche analysieren (Inhaltssuche im Filter)">
         keine Tag-Vorschläge: nicht analysiert
@@ -78,6 +79,7 @@ export function TagSuggestionChips({ selected, busy, onAdd }: Props) {
         >
           + {s.path.replaceAll("|", " › ")}
           {s.content !== null && <span className="ml-1 opacity-60">◈</span>}
+          {s.vlm && <span className="ml-1 opacity-60">◆</span>}
         </button>
       ))}
     </span>

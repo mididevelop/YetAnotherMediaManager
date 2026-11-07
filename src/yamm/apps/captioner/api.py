@@ -9,6 +9,7 @@ from yamm.apps.captioner.jobs import (
     CAPTIONS,
     CAPTIONS_MISSING,
     PROMPT_CONVERSIONS,
+    TAG_PROPOSALS,
     ImageCaptioner,
 )
 from yamm.apps.captioner.schemas import (
@@ -19,6 +20,7 @@ from yamm.apps.captioner.schemas import (
     CaptionStatusOut,
     ConversionJobOut,
     ConversionRequest,
+    TagProposalRequest,
 )
 from yamm.apps.captioner.service import CaptionOptions
 from yamm.apps.prompt_manager.convert import Target
@@ -70,9 +72,9 @@ def create_router(get_captioner: Callable[..., ImageCaptioner]) -> APIRouter:
     captioner_dep = Annotated[ImageCaptioner, Depends(get_captioner)]
 
     def captioning(captioner: ImageCaptioner, job_id: str) -> Job:
-        """Return a captioning job or raise 404."""
+        """Return a captioning or tag proposal job or raise 404."""
         job = captioner.jobs.get(job_id)
-        if job is None or job.kind != CAPTIONS:
+        if job is None or job.kind not in (CAPTIONS, TAG_PROPOSALS):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
         return job
 
@@ -93,6 +95,13 @@ def create_router(get_captioner: Callable[..., ImageCaptioner]) -> APIRouter:
         options = CaptionOptions(tuple(dict.fromkeys(body.fields)), body.overwrite, body.use_prompt)
         return job_out(captioner.submit(body.image_ids, options))
 
+    @router.post("/tags", status_code=status.HTTP_202_ACCEPTED)
+    async def propose_tags(body: TagProposalRequest, captioner: captioner_dep) -> CaptionJobOut:
+        """Let the model choose tags from the catalog's tags; shown as tag suggestions."""
+        if not captioner.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
+        return job_out(captioner.submit_tag_proposals(body.image_ids, body.overwrite))
+
     @router.post("/prompts", status_code=status.HTTP_202_ACCEPTED)
     async def convert_prompt(body: ConversionRequest, captioner: captioner_dep) -> ConversionJobOut:
         """Convert the prompt of an image for other generators; saved as proposals."""
@@ -112,7 +121,7 @@ def create_router(get_captioner: Callable[..., ImageCaptioner]) -> APIRouter:
     @router.get("/jobs")
     async def list_jobs(captioner: captioner_dep) -> list[CaptionJobOut]:
         """Return the captioning jobs, newest first."""
-        return [job_out(j) for j in captioner.jobs.list() if j.kind == CAPTIONS]
+        return [job_out(j) for j in captioner.jobs.list() if j.kind in (CAPTIONS, TAG_PROPOSALS)]
 
     @router.get("/jobs/{job_id}")
     async def get_job(job_id: str, captioner: captioner_dep) -> CaptionJobOut:

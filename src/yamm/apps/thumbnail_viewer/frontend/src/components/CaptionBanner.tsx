@@ -55,11 +55,13 @@ export function CaptionBanner({ job, onUpdate, onDescribed, onDismiss }: Props) 
     return () => clearInterval(timer);
   }, [active]);
 
+  // a tag proposal run has no `fields` among its parameters
+  const tagging = !("fields" in job.params);
   const p = job.progress;
   const result = job.result ?? (p && { images: p.total, written: p.written, skipped: p.skipped, failed: p.failed });
   const counts = result
     ? [
-        `${fmt(result.written)} beschrieben`,
+        `${fmt(result.written)} ${tagging ? "mit Tag-Vorschlägen" : "beschrieben"}`,
         result.skipped > 0 && `${fmt(result.skipped)} übersprungen`,
         result.failed > 0 && `${fmt(result.failed)} nicht lesbar`,
       ]
@@ -75,7 +77,7 @@ export function CaptionBanner({ job, onUpdate, onDescribed, onDismiss }: Props) 
   if (job.status === "failed") {
     return (
       <p className="mb-3 flex items-center gap-3 rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">
-        Beschreiben fehlgeschlagen: <span className="font-mono">{job.error}</span>
+        {tagging ? "Tag-Vorschläge" : "Beschreiben"} fehlgeschlagen: <span className="font-mono">{job.error}</span>
         {close}
       </p>
     );
@@ -87,7 +89,8 @@ export function CaptionBanner({ job, onUpdate, onDescribed, onDismiss }: Props) 
         className={`mb-3 flex items-center gap-3 rounded-lg border px-4 py-2 text-sm ${cancelled ? "border-amber-900 bg-amber-950/40 text-amber-100" : "border-emerald-900 bg-emerald-950/40 text-emerald-200"}`}
         role="status"
       >
-        Beschreiben {cancelled ? "abgebrochen" : "fertig"}: {counts}.{cancelled && " Geschriebene Texte bleiben."}
+        {tagging ? "Tag-Vorschläge" : "Beschreiben"} {cancelled ? "abgebrochen" : "fertig"}: {counts}.
+        {cancelled && !tagging && " Geschriebene Texte bleiben."}
         {close}
       </p>
     );
@@ -100,7 +103,7 @@ export function CaptionBanner({ job, onUpdate, onDescribed, onDismiss }: Props) 
       ? "Wartet"
       : p.phase === "loading"
         ? "Lädt das Bildmodell"
-        : `Beschreibt ${fmt(done)} / ${fmt(total)} Bilder`;
+        : `${tagging ? "Schlägt Tags vor für" : "Beschreibt"} ${fmt(done)} / ${fmt(total)} Bilder`;
   const start = Date.parse(job.started_at ?? job.created_at);
   return (
     <div className="mb-3 flex flex-col gap-2 rounded-lg border border-violet-900 bg-violet-950/40 px-4 py-3 text-sm text-violet-100" role="status">

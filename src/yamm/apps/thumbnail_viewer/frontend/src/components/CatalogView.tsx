@@ -822,6 +822,7 @@ export function CatalogView({
           onBack={onCloseSeries}
           onRename={() => void renameSeries()}
           onDissolve={() => void dissolveSeries()}
+          onSelect={(ids) => setSelected(new Set(ids))}
         />
       )}
       {filters.series && total !== null && !series && !loading && (

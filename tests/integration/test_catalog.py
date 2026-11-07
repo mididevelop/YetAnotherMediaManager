@@ -1,6 +1,6 @@
 """Catalog sync + multi-tag search against PostgreSQL (rolled back after each test)."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select, update
@@ -31,7 +31,7 @@ def _img(dt_id: int, folder: str, rating: int = 1, **kw: object) -> DtImage:
     defaults: dict[str, object] = {
         "width": 100,
         "height": 80,
-        "taken_at": datetime(2025, 1, dt_id),
+        "taken_at": datetime(2025, 1, 1) + timedelta(days=dt_id - 1),
         "imported_at": None,
         "changed_at": None,
         "rejected": False,

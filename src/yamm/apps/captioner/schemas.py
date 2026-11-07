@@ -32,6 +32,14 @@ class CaptionRequest(BaseModel):
     use_prompt: bool = True
 
 
+class TagProposalRequest(BaseModel):
+    """Catalog images to propose tags for."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=10_000)
+    #: replace the proposals images have already
+    overwrite: bool = True
+
+
 class CaptionProgressOut(BaseModel):
     """Live state of a run."""
 

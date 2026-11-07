@@ -14,6 +14,7 @@ interface Entry {
   imageId: number;
   similar: number | null;
   content: number | null;
+  vlm: boolean;
 }
 
 /** A suggested tag with the images it is suggested for (most certain first). */
@@ -31,6 +32,7 @@ function why(entry: Entry): string {
   const parts = [];
   if (entry.similar !== null) parts.push(`${Math.round(entry.similar * 100)} % der ähnlichen getaggten Bilder haben den Tag`);
   if (entry.content !== null) parts.push("der Bildinhalt passt zum Tag-Namen");
+  if (entry.vlm) parts.push("das Bildmodell hat den Tag gewählt");
   return parts.join("; ");
 }
 
@@ -40,7 +42,7 @@ function groupByTag(images: Record<string, TagSuggestion[]>): Group[] {
   for (const [imageId, suggestions] of Object.entries(images)) {
     for (const s of suggestions) {
       const group = groups.get(s.id) ?? { id: s.id, path: s.path, entries: [] };
-      group.entries.push({ imageId: Number(imageId), similar: s.similar, content: s.content });
+      group.entries.push({ imageId: Number(imageId), similar: s.similar, content: s.content, vlm: s.vlm });
       groups.set(s.id, group);
     }
   }

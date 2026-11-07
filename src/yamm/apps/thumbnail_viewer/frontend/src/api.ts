@@ -24,6 +24,8 @@ import type {
   SearchStats,
   TagSuggestions,
   ImageTagSuggestions,
+  Taste,
+  SeriesOutliers,
   CaptionStatus,
   ConversionJob,
   PromptSuggestion,
@@ -494,6 +496,10 @@ export const searchApi = {
   jobs: () => request<DuplicateJob[]>("/api/search/jobs"),
   job: (id: string) => request<DuplicateJob>(`/api/search/jobs/${id}`),
   cancel: (id: string) => request<DuplicateJob>(`/api/search/jobs/${id}/cancel`, { method: "POST" }),
+  /** Images of a series that look unlike the rest of it (analysed images only). */
+  seriesOutliers: (seriesId: number) => request<SeriesOutliers>(`/api/search/series/${seriesId}/outliers`),
+  /** Learn the taste profile from ratings and rejects; probable rejects and favourites. */
+  taste: () => request<Taste>("/api/search/taste"),
   /** Tags worth adding to these images: from similar tagged images and the content. */
   tagSuggestions: (imageIds: number[]) =>
     request<TagSuggestions>("/api/search/tag-suggestions", {
@@ -518,6 +524,12 @@ export const captionApi = {
     request<CaptionJob>("/api/captions/jobs", {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds, ...options }),
+    }),
+  /** Let the model choose tags from the catalog's tags; shown among the tag suggestions. */
+  proposeTags: (imageIds: number[], overwrite: boolean) =>
+    request<CaptionJob>("/api/captions/tags", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, overwrite }),
     }),
   /** Convert the prompt of an image for other generators; saved as proposals. */
   convertPrompt: (imageId: number, targets: PromptTarget[]) =>

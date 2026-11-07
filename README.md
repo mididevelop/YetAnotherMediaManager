@@ -1054,6 +1054,33 @@ discards a proposal.
 * API: `POST /api/captions/prompts` (`image_id`, `targets`), `GET /api/captions/prompts/{job}`,
   `GET /api/prompts/suggestions?image_id=`, `DELETE /api/prompts/suggestions/{id}`.
 
+#### Tag proposals by the image model
+
+The same dialog has **Tags vorschlagen**: for each selected image the model gets the
+catalog's 150 most used tags (Darktable's own left out; tags the image has are not
+offered) and names those that fit, at most six, only from that list. The choices are
+stored as **proposals** (`tag_proposals`; a new run replaces an image's old ones, "Vorhandene
+überschreiben" off keeps images that have proposals) and appear among the tag suggestions
+marked **◆** (selection bar chips and the review dialog, also for images not analysed for
+the search by content). Nothing becomes a tag without a click. Same queue, banner and
+model as the captions (about 20 s per image). API: `POST /api/captions/tags`
+(`image_ids`, `overwrite`); the suggestions carry `vlm: true`.
+
+### Taste profile and series outliers
+
+Both work on the SigLIP vectors (analysed images, `clip` extra) and change nothing.
+
+* **♥ Geschmacksprofil …** in the ⚙ menu (catalog view): a logistic regression learns from
+  images rated 4+ stars (liked) and rejected ones, at least 30 of each, and scores the
+  unrated images. The dialog names how many are **probable favourites** (≥ 80 %) and
+  **probable rejects** (≤ 20 %) and shows them in the catalog (the 1000 most certain).
+  The quality (accuracy and AUC on every fifth example held out) is shown; trust it
+  only when it is high. API: `GET /api/search/taste`.
+* **Ausreißer suchen** in the banner of an opened series: images whose content is far
+  from the series' centre (robust z-score ≥ 3 and cosine distance ≥ 0.15, series of
+  at least 4 analysed images) are selected, "Aus Serie lösen" takes them out. API:
+  `GET /api/search/series/{id}/outliers`.
+
 ### Status page
 
 **"🩺 Status …"** in the ⚙ menu (`GET /api/status`; `/api/health` stays the plain liveness

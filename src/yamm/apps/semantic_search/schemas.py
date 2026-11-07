@@ -31,6 +31,8 @@ class TagSuggestionOut(BaseModel):
     similar: float | None
     #: how clearly the tag name matches the image content (z-score, from 2 on)
     content: float | None
+    #: the vision-language model chose the tag
+    vlm: bool = False
 
 
 class TagSuggestionsOut(BaseModel):
@@ -58,3 +60,49 @@ class ImageTagSuggestionsOut(BaseModel):
     images: dict[int, list[TagSuggestionOut]]
     #: whether the tag names were compared with the image content (model available)
     content: bool
+
+
+class TasteImageOut(BaseModel):
+    """An unrated image and the probability that you like it."""
+
+    id: int
+    path: str
+    probability: float
+
+
+class TasteOut(BaseModel):
+    """What the taste profile (learnt from ratings and rejects) finds among unrated images."""
+
+    #: enough liked and rejected examples for a profile
+    ready: bool
+    liked: int
+    rejected: int
+    #: examples of each kind needed
+    needed: int
+    #: unrated images with a vector (scored)
+    unrated: int
+    #: quality on held-out examples (``None`` while not ready)
+    accuracy: float | None = None
+    auc: float | None = None
+    #: probable rejects / favourites, most certain first (at most 1000 each)
+    rejects: list[TasteImageOut] = []
+    favorites: list[TasteImageOut] = []
+    rejects_total: int = 0
+    favorites_total: int = 0
+
+
+class OutlierOut(BaseModel):
+    """An image far from the centre of its series."""
+
+    id: int
+    path: str
+    distance: float
+
+
+class SeriesOutliersOut(BaseModel):
+    """Images of a series that do not fit it."""
+
+    #: images of the series with a vector (at least 4 are needed)
+    analysed: int
+    images: int
+    outliers: list[OutlierOut]
