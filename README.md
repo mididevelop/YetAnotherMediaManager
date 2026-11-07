@@ -73,6 +73,9 @@ is green. It moves "Unreleased" in `CHANGELOG.md` under the new version (heading
 date, optional summary line, compare links), commits "Release X.Y.Z", creates the
 annotated tag `vX.Y.Z` and, after asking, pushes both at once; the tag starts the image
 workflow (`:X.Y.Z`, `:X.Y`, `:latest` on GHCR).
+The release workflow (`.github/workflows/release.yml`) creates the GitHub Release of the tag from
+its CHANGELOG section (with a link to the changes since the previous tag); run by hand
+(Actions → Release, with a tag) it creates or refreshes the Release of an existing tag.
 
 ```bash
 uv run scripts/release.py minor -s "One line on what the release brings" --dry-run

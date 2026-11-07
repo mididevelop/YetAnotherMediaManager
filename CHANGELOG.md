@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Release workflow: a `v*` tag creates the GitHub Release from its CHANGELOG section
+  (`.github/workflows/release.yml`; by hand it refreshes the Release of an existing tag).
+
 ## [0.32.0] – 2026-11-07
 
 Prompts convertible for SDXL, Midjourney and Flux; upscale agent path map and friendlier CLI errors

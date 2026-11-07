@@ -1,0 +1,59 @@
+# Create the GitHub Release of a version tag from its CHANGELOG section (README
+# "Versioning"). scripts/release.py pushes the tag; the image is built by image.yml.
+# Started by hand (Actions → Release → Run, with a tag) it creates the Release of an
+# existing tag, or replaces the notes of one that exists.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release (e.g. v0.32.0)"
+        required: true
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${TAG#v}"
+          awk -v head="## [$version]" '
+            index($0, head) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md | sed '/./,$!d' > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error file=CHANGELOG.md::no section '## [$version]' for tag $TAG"
+            exit 1
+          fi
+          previous="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1)"
+          if [ -n "$previous" ]; then
+            {
+              echo
+              echo "**Full changelog:** https://github.com/${{ github.repository }}/compare/$previous...$TAG"
+            } >> notes.md
+          fi
+
+      - name: GitHub Release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "${TAG#v}" --notes-file notes.md
+          else
+            gh release create "$TAG" --verify-tag --title "${TAG#v}" --notes-file notes.md
+          fi

@@ -11,7 +11,8 @@ working tree, ``HEAD`` equal to ``origin/main``, a non-empty "Unreleased" sectio
 version above the latest tag, and a green CI run for ``HEAD`` (``gh``; ``--skip-ci`` to
 skip). It then writes the CHANGELOG section and compare links, commits
 "Release X.Y.Z", creates the annotated tag ``vX.Y.Z`` and, after a confirmation (``--yes``
-answers it), pushes branch and tag atomically. The tag starts the image workflow.
+answers it), pushes branch and tag atomically. The tag starts the image workflow (GHCR)
+and the release workflow (GitHub Release from the CHANGELOG section).
 """
 
 from __future__ import annotations
