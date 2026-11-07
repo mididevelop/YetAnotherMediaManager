@@ -121,6 +121,13 @@ def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_
     expect(chosen).to_have_text("Alle Bilder")
     expect(app.get_by_label("Name oder Text enthält")).to_have_value("")
     app.get_by_role("button", name="Scannen").click()
+    dialog = app.get_by_role("alertdialog", name="Bitte bestätigen")
+    expect(dialog).to_contain_text("Den ganzen Katalog scannen?")
+    dialog.get_by_role("button", name="Abbrechen").click()  # declined: nothing starts
+    expect(dialog).to_be_hidden()
+    expect(app.get_by_text(re.compile(r"3 Bilder verglichen"))).to_be_hidden()
+    app.get_by_role("button", name="Scannen").click()
+    app.get_by_role("button", name="Ganzen Katalog scannen").click()
     summary = app.get_by_text(re.compile(r"1 Gruppen · 2 Dateien · 3 Bilder verglichen"))
     expect(summary).to_be_visible(timeout=30_000)
     expect(app.get_by_text("(1 neu analysiert)", exact=False)).to_be_visible()
@@ -221,6 +228,7 @@ def test_scan_by_file_name(app: Page) -> None:
 def test_scan_shows_progress_and_can_be_cancelled(app: Page) -> None:
     app.get_by_role("tab", name="Duplikate").click()
     app.get_by_role("button", name="Scannen").click()
+    app.get_by_role("button", name="Ganzen Katalog scannen").click()
     banner = app.get_by_role("status").filter(has_text="Analysiert")
     expect(banner).to_contain_text(re.compile(r"Analysiert \d / 3 Bilder"), timeout=15_000)
     expect(app.get_by_role("progressbar", name="Analysefortschritt")).to_be_visible()
