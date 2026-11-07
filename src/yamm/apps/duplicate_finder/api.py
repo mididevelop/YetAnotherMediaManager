@@ -232,7 +232,16 @@ class DuplicateFinder:
             if not by_name:
                 image_filter = replace(image_filter, skip_unreadable=True)
             files = await image_paths(session, image_filter)
-            files = await asyncio.to_thread(lambda: [f for f in files if f.is_file()])
+
+            def existing() -> list[Path]:
+                found = []
+                for file in files:
+                    token.check()
+                    if file.is_file():
+                        found.append(file)
+                return found
+
+            files = await asyncio.to_thread(existing)
             if by_name:
                 progress.total = count = len(files)
                 progress.phase = "comparing"

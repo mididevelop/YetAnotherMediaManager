@@ -8,8 +8,16 @@ All notable changes to YAMM. The format follows
 
 ### Added
 
+- Duplicate scan: scanning the whole catalog (no folder or filter chosen) asks for confirmation
+  first.
+
 - Release workflow: a `v*` tag creates the GitHub Release from its CHANGELOG section
   (`.github/workflows/release.yml`; by hand it refreshes the Release of an existing tag).
+
+### Fixed
+
+- Cancelling a duplicate scan or analysis now also works while it checks the files (a large
+  catalog could keep "checking" long after the click); the page confirms the cancel request.
 
 ## [0.32.0] – 2026-11-07
 

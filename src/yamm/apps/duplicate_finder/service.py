@@ -259,10 +259,19 @@ async def stored_embeddings(
     return found
 
 
-def _outdated(files: Sequence[Path], stored: Mapping[Path, tuple[object, datetime]]) -> list[Path]:
-    """Files without an embedding or changed after it was computed (blocking: stats)."""
+def _outdated(
+    files: Sequence[Path],
+    stored: Mapping[Path, tuple[object, datetime]],
+    cancel: CancelToken | None = None,
+) -> list[Path]:
+    """Files without an embedding or changed after it was computed (blocking: stats).
+
+    Raises :class:`~yamm.shared.jobs.JobCancelledError` once ``cancel`` is requested.
+    """
     todo = []
     for file in files:
+        if cancel is not None:
+            cancel.check()
         entry = stored.get(file)
         if entry is None or file.stat().st_mtime > entry[1].timestamp():
             todo.append(file)
@@ -386,7 +395,9 @@ async def encode_outdated(
     progress = progress if progress is not None else ScanProgress()
     progress.phase, progress.total = "checking", len(files)
     stored = await stored_embeddings(session, files, model_name)
-    todo = await asyncio.to_thread(_outdated, files, stored)
+    if cancel is not None:
+        cancel.check()
+    todo = await asyncio.to_thread(_outdated, files, stored, cancel)
     progress.reused, progress.to_encode = len(files) - len(todo), len(todo)
     outdated = set(todo)
     reused = {path: vec for path, (vec, _) in stored.items() if path not in outdated}

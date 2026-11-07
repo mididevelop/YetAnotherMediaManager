@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { confirmDelete, describeFiles } from "../deletion";
+import { confirmDialog } from "./Dialogs";
 import { describe } from "../filters";
 import { loadValue, save } from "../storage";
 import {
@@ -171,6 +172,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
   const scanUpdated = useCallback(
     (next: DuplicateJob) => {
       setJob(next);
+      if (next.status !== "queued" && next.status !== "running") setMessage(null);
       if (next.status === "cancelled") refreshStats();
       const done = next.status === "done" ? scanResult(next) : null;
       if (done) {
@@ -212,7 +214,17 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
     [lightbox],
   );
 
-  function startScan() {
+  async function startScan() {
+    const whole = scope.folders.length === 0 && describe({ ...scope.filters, folder: null }) === "Alle Bilder";
+    if (
+      whole &&
+      match === "content" &&
+      !(await confirmDialog(
+        `Den ganzen Katalog scannen?${stats ? ` Es sind ${fmt(stats.embeddings)} Bilder bereits analysiert, alle anderen werden neu analysiert.` : ""} Das kann sehr lange dauern.`,
+        { confirmLabel: "Ganzen Katalog scannen" },
+      ))
+    )
+      return;
     scanStarted.current = true;
     setError(null);
     setMessage(null);
@@ -224,6 +236,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
 
   function cancelScan() {
     if (!job) return;
+    setMessage("Abbruch angefordert – der Scan stoppt beim nächsten Schritt …");
     duplicatesApi
       .cancel(job.id)
       .then(setJob)
@@ -240,6 +253,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
 
   function cancelAnalysis() {
     if (!analysis) return;
+    setMessage("Abbruch angefordert – die Analyse stoppt beim nächsten Schritt …");
     duplicatesApi
       .cancel(analysis.id)
       .then(setAnalysis)
