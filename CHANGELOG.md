@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.31.0] – 2026-11-07
+
+Rating filter starts at 'genau'; catalog folders as an Explorer-like tree
+
 ### Changed
 
 - Catalog: the rating comparison starts at "genau" (with 0 stars: only unrated images), also after
@@ -625,7 +629,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.27.0...v0.28.0
