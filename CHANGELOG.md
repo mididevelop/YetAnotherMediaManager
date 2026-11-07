@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.33.1] – 2026-11-07
+
+Folder import no longer fails on batches mixing videos and images
+
 ### Fixed
 
 - Folder import failed with `CompileError: INSERT value for column catalog_images.camera_maker …`
@@ -691,7 +695,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.1...HEAD
+[0.33.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.32.1...v0.33.0
 [0.32.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.31.0...v0.32.0
