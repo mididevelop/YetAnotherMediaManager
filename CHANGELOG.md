@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.33.2] – 2026-11-07
+
+Closing a series returns to the series overview
+
 ### Fixed
 
 - Closing a series opened from the series overview returns to the overview instead of the catalog.
@@ -699,7 +703,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.2...HEAD
+[0.33.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.1...v0.33.2
 [0.33.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.32.1...v0.33.0
 [0.32.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.32.0...v0.32.1
