@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Closing a series opened from the series overview returns to the overview instead of the catalog.
+
 ## [0.33.1] – 2026-11-07
 
 Folder import no longer fails on batches mixing videos and images

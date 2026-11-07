@@ -70,6 +70,8 @@ export default function App() {
   const { filters, update: updateFilters } = catalog;
   // the catalog shows the images of a prompt opened from the prompt list: offer the way back
   const [backToPrompts, setBackToPrompts] = useState(false);
+  // the opened series was entered from the series overview: closing it returns there
+  const [backToSeries, setBackToSeries] = useState(false);
   const [detectOpen, setDetectOpen] = useState(false);
   const meta = useCatalogMeta(setError);
   const { tags, stats } = meta;
@@ -171,7 +173,16 @@ export default function App() {
   /** Show the images of a series in the catalog. */
   function openSeriesImages(series: { id: number; name: string }) {
     catalog.openSeries(series);
+    setBackToSeries(true);
     changeMode("catalog");
+  }
+
+  function closeSeries() {
+    catalog.closeSeries();
+    if (backToSeries) {
+      setBackToSeries(false);
+      changeMode("series");
+    }
   }
 
   /** Open the duplicate scan with this filter (from the catalog). */
@@ -362,7 +373,7 @@ export default function App() {
               onScanDuplicates={(f) => scanDuplicates({ folder: f })}
               onCatalogChanged={reloadMeta}
               onOpenSeries={catalog.openSeries}
-              onCloseSeries={catalog.closeSeries}
+              onCloseSeries={closeSeries}
             />
           ) : mode === "duplicates" ? (
             <DuplicateView
