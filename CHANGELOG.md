@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Catalog: the rating comparison starts at "genau" (with 0 stars: only unrated images), also after
+  "zurücksetzen". Lists that must show every image (a series, the images of a prompt, similar images,
+  the duplicate scan, the series detection) ignore the rating filter.
+- Catalog sidebar: "Katalog-Ordner" is a tree like the Explorer's navigation pane. The parent
+  folders come first, a click opens a folder and shows its sub-folders (single-child chains are
+  merged, the open folders are remembered); the images shown are those directly in the chosen folder.
+
 ## [0.30.0] – 2026-11-06
 
 Series overview: flag peculiarities, filter by them and repair covers and order

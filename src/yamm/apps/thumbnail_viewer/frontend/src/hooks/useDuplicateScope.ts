@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { restore, savable } from "../filters";
 import { loadValue, save } from "../storage";
-import { DEFAULT_FILTERS, type DuplicateScope, type Filters } from "../types";
+import { ANY_RATING, DEFAULT_FILTERS, type DuplicateScope, type Filters } from "../types";
 
 const SCOPE_KEY = "yamm.thumbnails.duplicateScope";
-export const DEFAULT_SCOPE: DuplicateScope = { filters: DEFAULT_FILTERS, folders: [], recursive: true };
+export const DEFAULT_SCOPE: DuplicateScope = { filters: { ...DEFAULT_FILTERS, ...ANY_RATING }, folders: [], recursive: true };
 
 /** The stored duplicate scope; older versions stored one folder (in the filter or alone) and tags. */
 function loadScope(): DuplicateScope {
@@ -36,7 +36,7 @@ export function useDuplicateScope() {
   function fromFilter(patch: Partial<Filters>) {
     // the scan compares images; a search by content only ranks them
     const { folder, ...rest } = patch;
-    const filters = { ...DEFAULT_FILTERS, ...rest, similarTo: null, content: "", contentLike: null };
+    const filters = { ...DEFAULT_FILTERS, ...ANY_RATING, ...rest, similarTo: null, content: "", contentLike: null };
     change({ filters, folders: folder ? [folder] : [], recursive: scope.recursive });
   }
 

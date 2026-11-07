@@ -1,5 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Cameras, Filters, MediaFilter, MissingMode, PromptPresence, RatingOp, SortOrder } from "../types";
+import {
+  type Cameras,
+  DEFAULT_FILTERS,
+  type Filters,
+  type MediaFilter,
+  type MissingMode,
+  type PromptPresence,
+  type RatingOp,
+  type SortOrder,
+} from "../types";
 import { cameraName } from "../camera";
 import { loadValue, save } from "../storage";
 import { COLOR_LABELS } from "./labels";
@@ -11,6 +20,8 @@ interface Props {
   cameras?: Cameras | null;
   onChange: (patch: Partial<Filters>) => void;
   onReset: () => void;
+  /** The filter "Zurücksetzen" returns to (default: the catalog's start filter). */
+  defaults?: Filters;
   /** Actions for everything the filter matches (duplicate check), before the sort order. */
   actions?: ReactNode;
   /** Tooltip of the series toggle (what stacking means here). */
@@ -159,6 +170,7 @@ export function FilterBar({
   filters,
   onChange,
   onReset,
+  defaults = DEFAULT_FILTERS,
   cameras = null,
   actions,
   stackTitle = STACK_TITLE,
@@ -169,7 +181,7 @@ export function FilterBar({
   const active =
     filters.tags.length > 0 ||
     filters.minRating > 0 ||
-    filters.ratingOp !== "ge" ||
+    filters.ratingOp !== defaults.ratingOp ||
     filters.colors.length > 0 ||
     filters.filename.trim() !== "" ||
     filters.content.trim() !== "" ||
@@ -205,7 +217,7 @@ export function FilterBar({
             onChange={(e) => onChange({ ratingOp: e.target.value as RatingOp })}
             aria-label="Vergleich der Sterne"
             title={RATING_OPS.find((o) => o.value === filters.ratingOp)?.title}
-            className={`rounded-md border bg-neutral-950 px-1 py-0.5 text-xs ${filters.ratingOp === "ge" ? "border-neutral-700" : "border-sky-600"}`}
+            className={`rounded-md border bg-neutral-950 px-1 py-0.5 text-xs ${filters.ratingOp === defaults.ratingOp ? "border-neutral-700" : "border-sky-600"}`}
           >
             {RATING_OPS.map((o) => (
               <option key={o.value} value={o.value}>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { filterKey, isUnfiltered, savable } from "../filters";
 import { load, loadValue, save } from "../storage";
-import { DEFAULT_FILTERS, type CatalogImage, type DuplicateFile, type Filters } from "../types";
+import { ANY_RATING, DEFAULT_FILTERS, type CatalogImage, type DuplicateFile, type Filters } from "../types";
 
 const FILTERS_KEY = "yamm.thumbnails.filters";
 const RECENT_KEY = "yamm.thumbnails.recent";
@@ -48,14 +48,14 @@ export function useCatalogFilters(showCatalog: () => void) {
 
   /** Show exactly these files in the catalog (a duplicate group), other filters reset. */
   function showFiles(paths: string[]) {
-    update({ ...DEFAULT_FILTERS, order: filters.order, rejected: true, missing: "show", stackSeries: false, paths });
+    update({ ...DEFAULT_FILTERS, ...ANY_RATING, order: filters.order, rejected: true, missing: "show", stackSeries: false, paths });
     showCatalog();
   }
 
   /** Show all images of a series (rejected and missing ones included); "Zurück" restores the filter. */
   function openSeries(series: { id: number; name: string }) {
     if (!filters.series) seriesReturn.current = filters;
-    update({ ...DEFAULT_FILTERS, order: filters.order, rejected: true, missing: "show", series });
+    update({ ...DEFAULT_FILTERS, ...ANY_RATING, order: filters.order, rejected: true, missing: "show", series });
     showCatalog();
   }
 
@@ -70,6 +70,7 @@ export function useCatalogFilters(showCatalog: () => void) {
     (image: Pick<CatalogImage, "id" | "filename" | "folder">) => {
       update({
         ...DEFAULT_FILTERS,
+        ...ANY_RATING,
         order: filters.order,
         maxDistance: filters.maxDistance,
         similarTo: { id: image.id, name: image.filename, folder: image.folder },
@@ -96,6 +97,7 @@ export function useCatalogFilters(showCatalog: () => void) {
   function showPromptImages(hash: string, label: string) {
     update({
       ...DEFAULT_FILTERS,
+      ...ANY_RATING,
       order: filters.order,
       rejected: true,
       missing: "show",

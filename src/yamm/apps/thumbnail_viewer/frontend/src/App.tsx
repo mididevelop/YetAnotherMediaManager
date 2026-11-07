@@ -29,6 +29,7 @@ import { useCatalogs, useVersion } from "./hooks/useServerInfo";
 import { type Mode, useViewMode } from "./hooks/useViewMode";
 import { load, loadValue, save } from "./storage";
 import {
+  ANY_RATING,
   DEFAULT_FILTERS,
   DEFAULT_SERIES_QUERY,
   type Filters,
@@ -306,6 +307,7 @@ export default function App() {
               onChange={(patch) =>
                 duplicates.change({ ...duplicates.scope, filters: { ...duplicates.scope.filters, ...patch } })
               }
+              defaults={DEFAULT_SCOPE.filters}
               onReset={() => duplicates.change(DEFAULT_SCOPE)}
               stackTitle={
                 "An: von jeder Serie nur ein Bild (das Titelbild) vergleichen – fast gleiche Serienbilder gelten nicht als " +
@@ -381,7 +383,7 @@ export default function App() {
       </SidebarLayout>
       {detectOpen && (
         <SeriesDetectDialog
-          filters={mode === "series" ? DEFAULT_FILTERS : filters}
+          filters={mode === "series" ? { ...DEFAULT_FILTERS, ...ANY_RATING } : filters}
           onClose={() => setDetectOpen(false)}
           onApplied={() => {
             reloadImages();

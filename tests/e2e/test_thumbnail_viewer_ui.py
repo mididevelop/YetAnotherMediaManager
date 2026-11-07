@@ -188,6 +188,8 @@ def app(
     """Open the viewer on a freshly synced catalog."""
     run_async(_reset_catalog(e2e_database, _catalog_data(media_root)))
     page.goto(server.url)
+    # the filter starts at "genau 0 Sterne" (unrated only): the tests start with every image
+    page.get_by_label("Vergleich der Sterne").select_option("ge")
     yield page
 
 
@@ -1211,6 +1213,9 @@ def test_date_range_filter(app: Page) -> None:
     expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
     expect(app.get_by_title(re.compile(r"^Aufnahmedatum \(Darktable\)"))).to_have_count(1)
     app.get_by_role("button", name="zurücksetzen", exact=True).click()
+    # reset returns to the start filter "genau 0 Sterne": every image is rated
+    expect(_count(app)).to_have_text(re.compile(r"^0 Bilder"))
+    app.get_by_label("Vergleich der Sterne").select_option("ge")
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
 
 
@@ -1229,6 +1234,9 @@ def test_save_apply_rename_and_delete_collections(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
     app.wait_for_timeout(1800)
     app.get_by_role("button", name="zurücksetzen", exact=True).click()
+    # reset returns to the start filter "genau 0 Sterne": every image is rated
+    expect(_count(app)).to_have_text(re.compile(r"^0 Bilder"))
+    app.get_by_label("Vergleich der Sterne").select_option("ge")
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
 
     saved.click()
@@ -1266,8 +1274,8 @@ def test_finer_filters_rating_rejected_colors_and_file_name(app: Page) -> None:
     rating.get_by_label("Vergleich der Sterne").select_option("eq")
     rating.get_by_title("Sterne zurücksetzen").click()
     expect(rating.get_by_text("unbewertet")).to_be_visible()
-    expect(_count(app)).to_have_text(re.compile(r"^0 Bilder"))
-    app.get_by_role("button", name="zurücksetzen", exact=True).click()
+    expect(_count(app)).to_have_text(re.compile(r"^0 Bilder"))  # also the start filter
+    rating.get_by_label("Vergleich der Sterne").select_option("ge")
 
     # reject city in the full-size view, then show only rejected images
     app.get_by_role("img", name="city.png").click()
@@ -1279,6 +1287,7 @@ def test_finer_filters_rating_rejected_colors_and_file_name(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
     expect(app.get_by_role("img", name="city.png")).to_be_visible()
     app.get_by_role("button", name="zurücksetzen", exact=True).click()
+    app.get_by_label("Vergleich der Sterne").select_option("ge")
 
     # color labels: beach1 red + green, beach2 red
     app.get_by_role("checkbox", name="beach1.png auswählen").click()

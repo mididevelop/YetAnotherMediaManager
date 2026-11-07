@@ -6,6 +6,7 @@ import { confirmDelete, describeFiles } from "../deletion";
 import { describe } from "../filters";
 import { loadValue, save } from "../storage";
 import {
+  ANY_RATING,
   DEFAULT_FILTERS,
   type CatalogImage,
   type DuplicateFile,
@@ -250,7 +251,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
     const chosen = files.slice(0, COMPARE_MAX);
     setError(null);
     try {
-      const filters = { ...DEFAULT_FILTERS, rejected: true, missing: "show" as const, paths: chosen.map((f) => f.path) };
+      const filters = { ...DEFAULT_FILTERS, ...ANY_RATING, rejected: true, missing: "show" as const, paths: chosen.map((f) => f.path) };
       const page = await catalogApi.images(filters, 0, 100);
       const byId = new Map(page.images.map((img) => [img.id, img]));
       const images = chosen.map((f) => byId.get(f.image_id)).filter((img) => img !== undefined);

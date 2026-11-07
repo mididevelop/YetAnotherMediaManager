@@ -712,12 +712,19 @@ export interface PromptQuery {
   order: PromptOrder;
 }
 
+/**
+ * No rating filter. The catalog starts at "genau 0 Sterne" (unrated only); lists that
+ * must show every image (a series, a prompt's images, similar images, the duplicate scan)
+ * start from the defaults with this on top.
+ */
+export const ANY_RATING = { minRating: 0, ratingOp: "ge" } as const satisfies Partial<Filters>;
+
 export const DEFAULT_FILTERS: Filters = {
   tags: [],
   match: "all",
   children: true,
   minRating: 0,
-  ratingOp: "ge",
+  ratingOp: "eq",
   rejected: false,
   rejectedOnly: false,
   colors: [],

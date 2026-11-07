@@ -1,6 +1,7 @@
 import { useWatch } from "../hooks/useWatch";
 import type { CatalogFolder, CatalogJob, Filters, Tag } from "../types";
 import { CollectionsPanel } from "./CollectionsPanel";
+import { FolderTree } from "./FolderTree";
 import { FoldHeading, useFolded } from "./Fold";
 import { DarktableImport } from "./ImportControls";
 import { TagMatch } from "./TagMatch";
@@ -46,7 +47,6 @@ export function CatalogSidebar({
   onApplyFilters,
   onFiltersChange,
 }: Props) {
-  const total = folders.reduce((sum, f) => sum + f.images, 0);
   const watch = useWatch(onImported);
   const [foldersFolded, toggleFolders] = useFolded("folders");
   const [tagsFolded, toggleTags] = useFolded("tags");
@@ -68,21 +68,9 @@ export function CatalogSidebar({
             )}
           </FoldHeading>
         </div>
-        <ul className="text-sm" hidden={foldersFolded}>
-          {[{ folder: null, images: total }, ...folders].map((f) => (
-            <li key={f.folder ?? "*"}>
-              <button
-                type="button"
-                onClick={() => onFolder(f.folder)}
-                title={f.folder ?? "Alle Ordner"}
-                className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left ${folder === f.folder ? "bg-sky-600/25 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
-              >
-                <span className="truncate">{f.folder ? shortFolder(f.folder) : "Alle Ordner"}</span>
-                <span className="ml-auto font-mono text-xs text-neutral-500">{f.images}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div hidden={foldersFolded}>
+          <FolderTree folders={folders} selected={folder} onSelect={onFolder} />
+        </div>
       </section>
       <WatchPanel watch={watch} />
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
