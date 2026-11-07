@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from yamm.apps.prompt_manager.importer import import_prompts
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
 from yamm.apps.thumbnail_viewer.models import (
+    CAMERA_FIELDS,
     MEDIA_IMAGE,
     MEDIA_VIDEO,
     SOURCE_USER,
@@ -224,6 +225,7 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
                 "rating": side.rating,
                 "rejected": side.rejected,
                 "color_labels": list(side.color_labels),
+                **dict.fromkeys(CAMERA_FIELDS),  # videos carry no EXIF: same keys in every row
                 **meta.camera,
                 **{f: getattr(side, f) for f in TEXT_FIELDS},
             }

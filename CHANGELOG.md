@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Folder import failed with `CompileError: INSERT value for column catalog_images.camera_maker …`
+  when a batch mixed videos and images: every inserted row now carries all camera columns.
+
 ## [0.33.0] – 2026-11-07
 
 Catalog folders as series, natural file name sort

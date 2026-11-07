@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.darktable_manager.models import CameraData, DtImage, TextMetadata
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.folder_import import _FileMeta, _store
+from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar, render_sidecar
 from yamm.apps.upscaler import UpscalerSettings
@@ -215,3 +216,16 @@ async def test_exports_and_paste_carry_the_fields(client: httpx2.AsyncClient) ->
         "Porträt",
         "© Midi",
     )
+
+
+async def test_chunk_of_image_and_video_inserts_in_one_statement(
+    session: AsyncSession, tmp_path: Path
+) -> None:
+    """A video has no EXIF data; its row must still carry every camera column."""
+    await clear_catalog(session)
+    photo = _FileMeta(tmp_path / "photo.jpg", 10, 10, camera={"camera_maker": "SONY", "iso": 100})
+    video = _FileMeta(tmp_path / "clip.mp4", 64, 48, media_type=MEDIA_VIDEO, duration=2.0)
+    await _store(session, [photo, video])
+    rows = (await session.execute(select(CatalogImage))).scalars().all()
+    makers = {row.filename: row.camera_maker for row in rows}
+    assert makers == {"photo.jpg": "SONY", "clip.mp4": None}
