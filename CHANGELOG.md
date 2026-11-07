@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.33.0] – 2026-11-07
+
+Catalog folders as series, natural file name sort
+
 ### Added
 
 - Catalog folders as series: "Ordner als Serie" in the folder list turns the images of the
@@ -682,7 +686,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.32.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.32.1...v0.33.0
 [0.32.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.30.0...v0.31.0
