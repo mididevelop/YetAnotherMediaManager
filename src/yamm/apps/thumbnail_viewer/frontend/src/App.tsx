@@ -17,6 +17,7 @@ import { ModeTabs } from "./components/ModeTabs";
 import { PromptSidebar } from "./components/PromptSidebar";
 import { PromptView } from "./components/PromptView";
 import { TasteButton } from "./components/TasteButton";
+import { TopicsView } from "./components/TopicsView";
 import { SeriesDetectDialog } from "./components/SeriesDetectDialog";
 import { SeriesSidebar } from "./components/SeriesSidebar";
 import { SeriesView } from "./components/SeriesView";
@@ -186,6 +187,12 @@ export default function App() {
     }
   }
 
+  /** Show the images of a topic in the catalog. */
+  function openTopicImages(topic: { id: number; name: string }) {
+    catalog.openCluster(topic);
+    changeMode("catalog");
+  }
+
   /** Open the duplicate scan with this filter (from the catalog). */
   function scanDuplicates(patch: Partial<Filters>) {
     duplicates.fromFilter(patch);
@@ -209,7 +216,7 @@ export default function App() {
 
   const sidebar = (
     <>
-      <ModeTabs mode={mode} onChange={changeMode} />
+      <ModeTabs mode={mode} onChange={changeMode} topics={stats?.semantic_search ?? false} />
       {mode === "duplicates" ? (
         <DuplicateSidebar folders={meta.folders} tags={tags} scope={duplicates.scope} onChange={duplicates.change} />
       ) : mode === "prompts" ? (
@@ -238,7 +245,7 @@ export default function App() {
           onFiltersChange={updateFilters}
           onSeriesMade={onImported}
         />
-      ) : (
+      ) : mode === "topics" ? null : (
         <DirectoryPicker selected={folder} onSelect={chooseFolder} reloadKey={treeKey} />
       )}
     </>
@@ -395,6 +402,8 @@ export default function App() {
               onOpen={openSeriesImages}
               onChanged={onMaintenanceChanged}
             />
+          ) : mode === "topics" ? (
+            <TopicsView onOpen={openTopicImages} />
           ) : mode === "prompts" ? null : (
             <FolderView folder={folder} tileSize={tileSize} onImported={onImported} onChanged={onFilesChanged} />
           )}

@@ -1,5 +1,7 @@
 """Pydantic schemas of the semantic search's API."""
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -106,3 +108,29 @@ class SeriesOutliersOut(BaseModel):
     analysed: int
     images: int
     outliers: list[OutlierOut]
+
+
+class ClusterOut(BaseModel):
+    """A topic: images with alike content."""
+
+    id: int
+    name: str
+    size: int
+    #: the image nearest to the centre (the thumbnail of the topic)
+    cover_id: int | None
+    created_at: datetime
+
+
+class ClustersOut(BaseModel):
+    """The stored topics, biggest first."""
+
+    clusters: list[ClusterOut]
+    #: analysed images with their file present (what a rebuild clusters)
+    analysed: int
+
+
+class ClusterRequest(BaseModel):
+    """Rebuild the topics."""
+
+    #: clusters to look for (``None``: about √(n/2) of the images, 4 to 60)
+    count: int | None = Field(default=None, ge=2, le=200)

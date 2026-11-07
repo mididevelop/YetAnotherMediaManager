@@ -1,0 +1,63 @@
+# ruff: noqa: F401, F811  (fixtures imported from test_tag_suggestions)
+"""Topic clusters: k-means on the SigLIP vectors, names from tags, the catalog filter.
+
+Images 1-4 are red (channel 0), 5-7 blue (channel 2), image 8 is not analysed.
+"""
+
+import numpy as np
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from tests.fakes import FakeEncoder
+from yamm.apps.semantic_search.clusters import MIN_SIZE, default_count, kmeans
+from yamm.apps.semantic_search.models import ImageCluster, ImageClusterMember
+
+from .test_tag_suggestions import client_for, ids
+
+
+def test_kmeans_finds_two_clouds_and_drops_tiny_clusters() -> None:
+    rng = np.random.default_rng(3)
+    a = np.eye(16)[0] + rng.normal(0, 0.05, (30, 16))
+    b = np.eye(16)[5] + rng.normal(0, 0.05, (20, 16))
+    found = kmeans(np.vstack([a, b]), 2)
+    assert [len(members) for members, _ in found.groups] == [30, 20]
+    assert len(set(found.labels[:30])) == 1 and len(set(found.labels[30:])) == 1
+    assert found.labels[0] != found.labels[-1]
+    # a cluster below the minimum is left out; its images stay unassigned
+    odd = kmeans(np.vstack([a, np.eye(16)[9][None, :]]), 2)
+    assert [len(members) for members, _ in odd.groups] == [30] and odd.labels[-1] == -1
+    assert MIN_SIZE > 1
+
+
+def test_the_default_count_follows_the_catalog() -> None:
+    assert default_count(10) == 4 and default_count(800) == 20 and default_count(10**6) == 60
+
+
+async def test_rebuild_names_and_filter(session: AsyncSession, ids, client_for) -> None:
+    async with client_for(lambda _: FakeEncoder()) as client:
+        assert (await client.get("/api/search/clusters")).json()["clusters"] == []
+        response = await client.post("/api/search/clusters", json={"count": 2})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["analysed"] == 7
+        red, blue = body["clusters"]  # biggest first
+        assert (red["size"], blue["size"]) == (4, 3)
+        assert red["name"] == "Rot · Farbe" and blue["name"] == "Blau"
+        assert red["cover_id"] in {ids[n] for n in (1, 2, 3, 4)}
+
+        members = (
+            await session.execute(
+                select(ImageClusterMember.image_id, ImageClusterMember.cluster_id)
+            )
+        ).all()
+        assert {i for i, c in members if c == blue["id"]} == {ids[5], ids[6], ids[7]}
+
+        # the catalog filter shows exactly the images of a topic
+        listed = (await client.get("/api/catalog/images", params={"cluster": blue["id"]})).json()
+        assert {i["id"] for i in listed["images"]} == {ids[5], ids[6], ids[7]}
+
+        # a rebuild replaces the topics
+        again = (await client.post("/api/search/clusters", json={"count": 3})).json()
+        assert sum(c["size"] for c in again["clusters"]) <= 7
+        assert not {c["id"] for c in again["clusters"]} & {red["id"], blue["id"]}
+        assert (await client.post("/api/search/clusters", json={"count": 1})).status_code == 422

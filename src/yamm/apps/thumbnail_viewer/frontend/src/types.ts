@@ -645,6 +645,8 @@ export interface Filters {
   stackSeries: boolean;
   /** Show all images of this series instead (in series order). */
   series: { id: number; name: string } | null;
+  /** Show the images of this topic (cluster of alike content) instead. */
+  cluster: { id: number; name: string } | null;
 }
 
 export const DEFAULT_MAX_DISTANCE = 0.15;
@@ -779,6 +781,7 @@ export const DEFAULT_FILTERS: Filters = {
   maxDistance: DEFAULT_MAX_DISTANCE,
   stackSeries: true,
   series: null,
+  cluster: null,
 };
 
 /** Images deleted: files moved into `trash_dir` with their XMP and prompt JSON files. */
@@ -1075,4 +1078,19 @@ export interface SeriesOutliers {
   analysed: number;
   images: number;
   outliers: { id: number; path: string; distance: number }[];
+}
+
+/** A topic: images with alike content (a cluster of their SigLIP vectors). */
+export interface Topic {
+  id: number;
+  name: string;
+  size: number;
+  cover_id: number | null;
+  created_at: string;
+}
+
+export interface Topics {
+  clusters: Topic[];
+  /** analysed images with a present file (what a rebuild clusters) */
+  analysed: number;
 }

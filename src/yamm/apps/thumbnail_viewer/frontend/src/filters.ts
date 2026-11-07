@@ -2,19 +2,19 @@ import { COLOR_LABELS } from "./components/labels";
 import { DEFAULT_FILTERS, type Filters } from "./types";
 
 /** Filter fields that only make sense for the moment (not saved, not remembered). */
-type Transient = "paths" | "similarTo" | "contentLike" | "series";
+type Transient = "paths" | "similarTo" | "contentLike" | "series" | "cluster";
 
 export type SavedFilters = Omit<Filters, Transient>;
 
 /** The filter without its transient parts (similarity searches, duplicate group, series). */
 export function savable(filters: Filters): SavedFilters {
-  const { paths: _paths, similarTo: _similar, contentLike: _like, series: _series, ...rest } = filters;
+  const { paths: _paths, similarTo: _similar, contentLike: _like, series: _series, cluster: _cluster, ...rest } = filters;
   return rest;
 }
 
 /** A stored filter applied on top of the defaults (older ones may lack newer fields). */
 export function restore(saved: Partial<Filters>): Filters {
-  return { ...DEFAULT_FILTERS, ...saved, paths: [], similarTo: null, contentLike: null, series: null };
+  return { ...DEFAULT_FILTERS, ...saved, paths: [], similarTo: null, contentLike: null, series: null, cluster: null };
 }
 
 /** Stable key of a filter: equal keys mean equal results. */

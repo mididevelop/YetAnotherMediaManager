@@ -44,6 +44,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         lens=f.lens,
         stack_series=f.stack,
         series_id=f.series_id,
+        cluster_id=f.cluster_id,
     )
 
 
@@ -97,6 +98,8 @@ def describe_filter(f: FilterIn) -> str:
         parts.append("nur Videos" if f.media == "video" else "nur Bilder")
     if f.extension:
         parts.append(f"Endung .{f.extension}")
+    if f.cluster_id is not None:
+        parts.append("ein Thema")
     if f.series_id is not None:
         parts.append("eine Serie")
     elif f.stack:

@@ -181,6 +181,7 @@ def image_filter_query(
     lens: str | None = None,
     stack: bool = False,
     series: int | None = None,
+    cluster: int | None = None,
 ) -> ImageFilter:
     """Build the catalog filter from the query parameters (shared by the image lists)."""
     return ImageFilter(
@@ -210,6 +211,7 @@ def image_filter_query(
         lens=lens,
         stack_series=stack,
         series_id=series,
+        cluster_id=cluster,
     )
 
 

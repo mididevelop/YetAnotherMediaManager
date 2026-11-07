@@ -625,6 +625,8 @@ class FilterIn(BaseModel):
     stack: bool = False
     #: only the images of this series
     series_id: int | None = None
+    #: only the images of this topic cluster
+    cluster_id: int | None = None
 
 
 class ExportRequest(BaseModel):

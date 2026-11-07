@@ -20,7 +20,7 @@ export function useCatalogFilters(showCatalog: () => void) {
 
   // remember a filter once it has stayed unchanged for a moment (not every keystroke)
   useEffect(() => {
-    if (isUnfiltered(filters) || filters.similarTo || filters.contentLike || filters.series || filters.paths.length) return;
+    if (isUnfiltered(filters) || filters.similarTo || filters.contentLike || filters.series || filters.cluster || filters.paths.length) return;
     const timer = setTimeout(() => {
       const entry = savable(filters);
       setRecent((current) => {
@@ -56,6 +56,12 @@ export function useCatalogFilters(showCatalog: () => void) {
   function openSeries(series: { id: number; name: string }) {
     if (!filters.series) seriesReturn.current = filters;
     update({ ...DEFAULT_FILTERS, ...ANY_RATING, order: filters.order, rejected: true, missing: "show", series });
+    showCatalog();
+  }
+
+  /** Show all images of a topic (rejected and missing ones included). */
+  function openCluster(cluster: { id: number; name: string }) {
+    update({ ...DEFAULT_FILTERS, ...ANY_RATING, order: filters.order, rejected: true, missing: "show", stackSeries: false, cluster });
     showCatalog();
   }
 
@@ -116,6 +122,7 @@ export function useCatalogFilters(showCatalog: () => void) {
     showFiles,
     openSeries,
     closeSeries,
+    openCluster,
     showSimilar,
     showSimilarFile,
     showSimilarContent,

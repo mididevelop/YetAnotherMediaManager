@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, ForeignKey, Index, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.database import Base
@@ -32,4 +32,34 @@ class ImageClipEmbedding(Base):
     model_name: Mapped[str] = mapped_column(String(128))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ImageCluster(Base):
+    """A topic: images whose content is alike, found by clustering the SigLIP vectors."""
+
+    __tablename__ = "image_clusters"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    #: from the most common tags of its images (``Thema N`` without)
+    name: Mapped[str] = mapped_column(String(200))
+    size: Mapped[int] = mapped_column(Integer)
+    #: the image nearest to the centre of the cluster
+    cover_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_images.id", ondelete="SET NULL")
+    )
+    model_name: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ImageClusterMember(Base):
+    """The cluster an image belongs to (an image is in at most one)."""
+
+    __tablename__ = "image_cluster_members"
+
+    image_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_images.id", ondelete="CASCADE"), primary_key=True
+    )
+    cluster_id: Mapped[int] = mapped_column(
+        ForeignKey("image_clusters.id", ondelete="CASCADE"), index=True
     )

@@ -25,6 +25,7 @@ import type {
   TagSuggestions,
   ImageTagSuggestions,
   Taste,
+  Topics,
   SeriesOutliers,
   CaptionStatus,
   ConversionJob,
@@ -121,6 +122,7 @@ function filterBody(filters: Filters) {
     lens: filters.lens,
     stack: filters.stackSeries,
     series_id: filters.series?.id ?? null,
+    cluster_id: filters.cluster?.id ?? null,
     ...dateRange(filters),
   };
 }
@@ -155,6 +157,7 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   if (filters.lens) params.set("lens", filters.lens);
   if (filters.stackSeries) params.set("stack", "true");
   if (filters.series) params.set("series", String(filters.series.id));
+  if (filters.cluster) params.set("cluster", String(filters.cluster.id));
   const range = dateRange(filters);
   if (range.taken_from) params.set("taken_from", range.taken_from);
   if (range.taken_to) params.set("taken_to", range.taken_to);
@@ -498,6 +501,11 @@ export const searchApi = {
   cancel: (id: string) => request<DuplicateJob>(`/api/search/jobs/${id}/cancel`, { method: "POST" }),
   /** Images of a series that look unlike the rest of it (analysed images only). */
   seriesOutliers: (seriesId: number) => request<SeriesOutliers>(`/api/search/series/${seriesId}/outliers`),
+  /** The topics (clusters of images with alike content), biggest first. */
+  topics: () => request<Topics>("/api/search/clusters"),
+  /** Cluster the analysed images again (`count`: topics to look for, default by size). */
+  rebuildTopics: (count: number | null) =>
+    request<Topics>("/api/search/clusters", { method: "POST", body: JSON.stringify({ count }) }),
   /** Learn the taste profile from ratings and rejects; probable rejects and favourites. */
   taste: () => request<Taste>("/api/search/taste"),
   /** Tags worth adding to these images: from similar tagged images and the content. */

@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Topics ("Themen" tab): the images analysed for the search by content are grouped by their
+  content (spherical k-means on the SigLIP vectors); each topic is named after the tags most of
+  its images share and shown with its most typical image. A click shows the topic in the catalog
+  (filter chip "◍ Thema"), "Neu berechnen" groups again (migration `c4e6a8b03d57`).
+
 ## [0.34.1] – 2026-11-07
 
 Caption progress floats above the selection bar

@@ -79,6 +79,8 @@ async def _import(client: httpx2.AsyncClient) -> dict[str, dict]:
     folder = str(client.folder)  # type: ignore[attr-defined]
     job = await client.post("/api/catalog/import/folder", json={"folder": folder})
     await _wait(client, job.json())
+    # the maintenance job queued after the import shares the test's session: let it end
+    await client.state.jobs.wait_idle()  # type: ignore[attr-defined]
     page = (await client.get("/api/catalog/images", params={"limit": 100})).json()
     return {i["filename"]: i for i in page["images"]}
 

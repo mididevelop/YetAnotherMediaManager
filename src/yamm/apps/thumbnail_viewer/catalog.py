@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.prompt_manager.queries import matches_text
+from yamm.apps.semantic_search.models import ImageClusterMember
 from yamm.apps.thumbnail_viewer.models import (
     DAMAGE_TRUNCATED,
     DAMAGE_UNREADABLE,
@@ -108,6 +109,8 @@ class ImageFilter:
     stack_series: bool = False
     #: only the images of this series, in series order (no stacking)
     series_id: int | None = None
+    #: only the images of this topic cluster (semantic search)
+    cluster_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,6 +235,14 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.path.in_(list(f.paths)))
     if f.series_id is not None:
         stmt = stmt.where(CatalogImage.series_id == f.series_id)
+    if f.cluster_id is not None:
+        stmt = stmt.where(
+            CatalogImage.id.in_(
+                select(ImageClusterMember.image_id).where(
+                    ImageClusterMember.cluster_id == f.cluster_id
+                )
+            )
+        )
     return _apply_prompt_filters(stmt, f)
 
 

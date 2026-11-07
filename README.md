@@ -1066,6 +1066,17 @@ the search by content). Nothing becomes a tag without a click. Same queue, banne
 model as the captions (about 20 s per image). API: `POST /api/captions/tags`
 (`image_ids`, `overwrite`); the suggestions carry `vlm: true`.
 
+### Topics (clusters by content)
+
+The **Themen** tab (shown with the search by content) groups the analysed images by what
+they show: spherical k-means on the SigLIP vectors, about √(n/2) topics (4 to 60; the number
+can be set, 2 to 200), topics of fewer than 3 images are dropped. Each topic is a card with
+its most typical image, a name from the tags at least 30 % of its images share (`Thema N`
+without) and its size; a click shows its images in the catalog (filter chip "◍ Thema",
+`GET /api/catalog/images?cluster=`). **Neu berechnen** replaces all topics (seconds to a
+minute for a big catalog; new images join only then, the date of the last run is shown).
+Nothing but the topics is changed. API: `GET`/`POST /api/search/clusters` (`count`).
+
 ### Taste profile and series outliers
 
 Both work on the SigLIP vectors (analysed images, `clip` extra) and change nothing.

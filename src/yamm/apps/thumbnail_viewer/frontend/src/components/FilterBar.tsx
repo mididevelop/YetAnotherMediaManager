@@ -191,6 +191,7 @@ export function FilterBar({
     filters.paths.length > 0 ||
     filters.similarTo !== null ||
     filters.series !== null ||
+    filters.cluster !== null ||
     chips.length > 0;
 
   function toggleMore() {
@@ -206,6 +207,7 @@ export function FilterBar({
     filters.similarTo ||
     filters.contentLike ||
     filters.series ||
+    filters.cluster ||
     (!more && chips.length > 0);
 
   return (
@@ -524,6 +526,16 @@ export function FilterBar({
               title="Nur die Bilder dieser Serie – Filter entfernen"
             >
               ▤ Serie: {filters.series.name} ✕
+            </button>
+          )}
+          {filters.cluster && (
+            <button
+              type="button"
+              onClick={() => onChange({ cluster: null })}
+              className="rounded-full bg-indigo-800/70 px-2 py-0.5 text-indigo-50 hover:bg-indigo-700"
+              title="Nur die Bilder dieses Themas – Filter entfernen"
+            >
+              ◍ Thema: {filters.cluster.name} ✕
             </button>
           )}
           {filters.paths.length > 0 && (

@@ -50,6 +50,8 @@ CATALOG_TABLES = (
     "catalog_removed_files",
     "catalog_watch_folders",
     "tag_proposals",
+    "image_cluster_members",
+    "image_clusters",
     "prompt_suggestions",
     "prompt_images",
     "prompts",

@@ -1,0 +1,103 @@
+import { useCallback, useEffect, useState } from "react";
+import { catalogThumbnailUrl, searchApi } from "../api";
+import type { Topic, Topics } from "../types";
+
+interface Props {
+  /** Open the topic in the catalog. */
+  onOpen: (topic: { id: number; name: string }) => void;
+}
+
+const fmt = (n: number) => n.toLocaleString("de-DE");
+
+/** Overview of the topics: clusters of images with alike content, found from their vectors. */
+export function TopicsView({ onOpen }: Props) {
+  const [topics, setTopics] = useState<Topics | null>(null);
+  const [count, setCount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    searchApi
+      .topics()
+      .then(setTopics)
+      .catch((e: Error) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  async function rebuild() {
+    setBusy(true);
+    setError(null);
+    try {
+      setTopics(await searchApi.rebuildTopics(count.trim() ? Number(count) : null));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const items: Topic[] = topics?.clusters ?? [];
+  const built = items[0]?.created_at ? new Date(items[0].created_at).toLocaleString("de-DE") : null;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <h2 className="text-base font-semibold text-neutral-100">Themen</h2>
+        <span className="text-neutral-400">
+          {topics ? `${fmt(items.length)} Themen aus ${fmt(topics.analysed)} analysierten Bildern` : "Lädt …"}
+          {built && ` · berechnet am ${built}`}
+        </span>
+        <label className="ml-auto flex items-center gap-2 text-xs text-neutral-400">
+          Anzahl
+          <input
+            type="number"
+            min={2}
+            max={200}
+            value={count}
+            onChange={(e) => setCount(e.target.value)}
+            placeholder="automatisch"
+            className="w-28 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-neutral-100"
+          />
+        </label>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void rebuild()}
+          title="Die analysierten Bilder nach ihrem Inhalt gruppieren; ersetzt die bisherigen Themen"
+          className="rounded-md border border-indigo-700 px-3 py-1.5 text-indigo-100 hover:bg-indigo-900/50 disabled:opacity-50"
+        >
+          {busy ? "Berechnet …" : items.length ? "Neu berechnen" : "Themen berechnen"}
+        </button>
+      </div>
+      {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
+      {topics && items.length === 0 && !busy && (
+        <p className="text-sm text-neutral-400">
+          Noch keine Themen. „Themen berechnen“ gruppiert die für die Inhaltssuche analysierten Bilder; neue Bilder kommen
+          erst bei der nächsten Berechnung dazu.
+        </p>
+      )}
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
+        {items.map((topic) => (
+          <li key={topic.id}>
+            <button
+              type="button"
+              onClick={() => onOpen({ id: topic.id, name: topic.name })}
+              className="group flex w-full flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 text-left hover:border-indigo-600"
+              title="Die Bilder dieses Themas im Katalog zeigen"
+            >
+              {topic.cover_id !== null ? (
+                <img src={catalogThumbnailUrl(topic.cover_id)} alt="" loading="lazy" className="aspect-square w-full bg-neutral-800 object-cover" />
+              ) : (
+                <span className="aspect-square w-full bg-neutral-800" />
+              )}
+              <span className="flex flex-col gap-0.5 p-2">
+                <strong className="truncate text-sm text-neutral-100">{topic.name}</strong>
+                <span className="text-xs text-neutral-400">{fmt(topic.size)} Bilder</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

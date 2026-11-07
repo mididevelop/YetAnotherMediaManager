@@ -6,6 +6,7 @@ is part of the catalog search (``/api/catalog/images/semantic``), where the cata
 filters apply.
 """
 
+import asyncio
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Annotated
 
@@ -15,8 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.duplicate_finder.api import job_out
 from yamm.apps.duplicate_finder.schemas import JobOut
 from yamm.apps.semantic_search.analysis import CLIP_ANALYSIS, CLIP_MISSING, SemanticSearch
+from yamm.apps.semantic_search.clusters import Cluster, list_clusters, rebuild_clusters
 from yamm.apps.semantic_search.outliers import series_outliers
 from yamm.apps.semantic_search.schemas import (
+    ClusterOut,
+    ClusterRequest,
+    ClustersOut,
     ImageTagSuggestionsIn,
     ImageTagSuggestionsOut,
     OutlierOut,
@@ -94,6 +99,42 @@ def create_router(
         if not search.jobs.cancel(job_id):
             raise HTTPException(status.HTTP_409_CONFLICT, f"job is {job.status.value}")
         return job_out(job)
+
+    async def clusters_out(
+        session: AsyncSession, search: SemanticSearch, found: Sequence[Cluster]
+    ) -> ClustersOut:
+        return ClustersOut(
+            clusters=[
+                ClusterOut(
+                    id=c.id, name=c.name, size=c.size, cover_id=c.cover_id, created_at=c.created_at
+                )
+                for c in found
+            ],
+            analysed=await analysed_images(session, search.settings.model),
+        )
+
+    rebuilding = asyncio.Lock()
+
+    @router.get("/clusters")
+    async def clusters(session: session_dep, search: search_dep) -> ClustersOut:
+        """Return the topics (clusters of images with alike content), biggest first."""
+        return await clusters_out(session, search, await list_clusters(session))
+
+    @router.post("/clusters")
+    async def rebuild(
+        body: ClusterRequest, session: session_dep, search: search_dep
+    ) -> ClustersOut:
+        """Cluster the analysed images again; replaces the topics found before.
+
+        Takes seconds to a minute for a big catalog; one rebuild runs at a time (409).
+        """
+        if not search.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
+        if rebuilding.locked():
+            raise HTTPException(status.HTTP_409_CONFLICT, "topics are being calculated")
+        async with rebuilding:
+            found = await rebuild_clusters(session, search.settings.model, body.count)
+            return await clusters_out(session, search, found)
 
     @router.get("/series/{series_id}/outliers")
     async def outliers(
