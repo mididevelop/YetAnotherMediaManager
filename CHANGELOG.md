@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The "✕" of the series chip returns to the series overview like "← Zurück" (the topic chip to the
+  topics); a series opened from a stack in the catalog no longer leads back to the overview.
+
 ## [0.35.0] – 2026-11-07
 
 Topics: clusters of images with alike content

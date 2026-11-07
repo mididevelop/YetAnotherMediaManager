@@ -74,6 +74,8 @@ export default function App() {
   const [backToPrompts, setBackToPrompts] = useState(false);
   // the opened series was entered from the series overview: closing it returns there
   const [backToSeries, setBackToSeries] = useState(false);
+  // the opened topic was entered from the topics overview
+  const [backToTopics, setBackToTopics] = useState(false);
   const [detectOpen, setDetectOpen] = useState(false);
   const meta = useCatalogMeta(setError);
   const { tags, stats } = meta;
@@ -187,9 +189,28 @@ export default function App() {
     }
   }
 
+  // the "✕" of a filter chip: a series or topic entered from its overview leads back there
+  function changeFilters(patch: Partial<Filters>) {
+    if (patch.series === null && filters.series) closeSeries();
+    else if (patch.cluster === null && filters.cluster && backToTopics) {
+      setBackToTopics(false);
+      updateFilters(patch);
+      changeMode("topics");
+    } else updateFilters(patch);
+  }
+
+  // leaving a series or topic by any other way forgets where it was entered from
+  useEffect(() => {
+    if (!filters.series) setBackToSeries(false);
+  }, [filters.series]);
+  useEffect(() => {
+    if (!filters.cluster) setBackToTopics(false);
+  }, [filters.cluster]);
+
   /** Show the images of a topic in the catalog. */
   function openTopicImages(topic: { id: number; name: string }) {
     catalog.openCluster(topic);
+    setBackToTopics(true);
     changeMode("catalog");
   }
 
@@ -306,7 +327,7 @@ export default function App() {
               filters={filters}
               cameras={meta.cameras}
               contentSearch={stats?.semantic_search ?? false}
-              onChange={updateFilters}
+              onChange={changeFilters}
               onReset={() => updateFilters(DEFAULT_FILTERS)}
               actions={
                 <>
@@ -383,7 +404,10 @@ export default function App() {
               onSimilarContent={stats?.semantic_search ? catalog.showSimilarContent : undefined}
               onScanDuplicates={(f) => scanDuplicates({ folder: f })}
               onCatalogChanged={reloadMeta}
-              onOpenSeries={catalog.openSeries}
+              onOpenSeries={(series) => {
+                setBackToSeries(false);
+                catalog.openSeries(series);
+              }}
               onCloseSeries={closeSeries}
             />
           ) : mode === "duplicates" ? (
