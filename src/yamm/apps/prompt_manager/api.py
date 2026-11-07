@@ -11,11 +11,12 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.prompt_manager.cleanup import trash_orphans
 from yamm.apps.prompt_manager.importer import explain_unlinked
-from yamm.apps.prompt_manager.models import Prompt
+from yamm.apps.prompt_manager.models import Prompt, PromptSuggestion
 from yamm.apps.prompt_manager.queries import (
     PromptGroup,
     PromptOrder,
@@ -33,6 +34,7 @@ from yamm.apps.prompt_manager.schemas import (
     PromptOut,
     PromptPageOut,
     PromptStatsOut,
+    SuggestionOut,
     UnlinkedPageOut,
     UnlinkedPromptOut,
 )
@@ -148,6 +150,25 @@ def create_router(
                 kept=report.kept,
                 trash_dir=str(trash_dir),
             )
+
+    @router.get("/suggestions")
+    async def list_suggestions(image_id: int, session: session_dep) -> list[SuggestionOut]:
+        """List the converted prompts proposed for an image (SDXL, Midjourney, Flux)."""
+        rows = await session.scalars(
+            select(PromptSuggestion)
+            .where(PromptSuggestion.image_id == image_id)
+            .order_by(PromptSuggestion.target)
+        )
+        return [SuggestionOut.model_validate(r, from_attributes=True) for r in rows]
+
+    @router.delete("/suggestions/{suggestion_id}", status_code=status.HTTP_204_NO_CONTENT)
+    async def delete_suggestion(suggestion_id: int, session: session_dep) -> None:
+        """Discard a proposal (the original prompt stays)."""
+        result = await session.execute(
+            delete(PromptSuggestion).where(PromptSuggestion.id == suggestion_id)
+        )
+        if result.rowcount == 0:  # type: ignore[attr-defined]
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown suggestion")
 
     @router.get("/{prompt_id}")
     async def get_prompt(prompt_id: int, session: session_dep) -> PromptOut:

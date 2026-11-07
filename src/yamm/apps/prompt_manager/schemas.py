@@ -115,3 +115,16 @@ class OrphanTrashOut(BaseModel):
     #: unlinked prompts kept: image not in the catalog or folder not readable
     kept: int
     trash_dir: str
+
+
+class SuggestionOut(BaseModel):
+    """A prompt converted for another generator, proposed for an image."""
+
+    id: int
+    image_id: int
+    target: str
+    text: str
+    negative: str | None
+    notes: str | None
+    model: str | None
+    created_at: datetime

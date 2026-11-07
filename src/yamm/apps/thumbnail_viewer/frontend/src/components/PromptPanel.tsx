@@ -2,18 +2,21 @@ import { useEffect, useState } from "react";
 import { promptApi } from "../api";
 import type { PromptDetail } from "../types";
 import { CopyButton, FavoriteButton, ParamChips } from "./PromptParts";
+import { PromptSuggestions } from "./PromptSuggestions";
 
 // details are immutable while the page is open (except the favorite flag)
 const cache = new Map<number, PromptDetail>();
 
 interface Props {
   promptId: number;
+  /** The catalog image shown; converted prompts are saved beside it. */
+  imageId: number;
   /** Show every catalog image generated from this prompt text. */
   onShowImages: (hash: string, label: string) => void;
 }
 
 /** The prompt of an image in the lightbox: text, negative prompt and parameters. */
-export function PromptPanel({ promptId, onShowImages }: Props) {
+export function PromptPanel({ promptId, imageId, onShowImages }: Props) {
   const [detail, setDetail] = useState<PromptDetail | null>(() => cache.get(promptId) ?? null);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,6 +79,7 @@ export function PromptPanel({ promptId, onShowImages }: Props) {
         </p>
       )}
       <ParamChips params={detail} />
+      <PromptSuggestions imageId={imageId} />
     </section>
   );
 }

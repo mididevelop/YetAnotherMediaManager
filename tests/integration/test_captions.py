@@ -87,7 +87,11 @@ def make_app(
         async def same_session() -> AsyncIterator[AsyncSession]:
             yield session
 
+        async def shared_session() -> AsyncIterator[AsyncSession]:
+            yield session
+
         app.state.yamm.captions.session_factory = same_session
+        app.dependency_overrides[tv_api.get_session] = shared_session
         return app
 
     return make
@@ -204,3 +208,51 @@ async def test_an_interrupted_run_continues_where_it_stopped(
     texts = await _texts(session)
     assert texts["red.jpg"] == (None, None) and texts["blue.jpg"][0] == "Blau"
     assert state.captions.resumers()[CAPTIONS](Job(kind=CAPTIONS, params={})) is None
+
+
+async def _convert(app: FastAPI, body: dict) -> dict:
+    async with _client(app) as client:
+        response = await client.post("/api/captions/prompts", json=body)
+        assert response.status_code == 202, response.text
+        await app.state.yamm.captions.jobs.wait_idle()
+        return (await client.get(f"/api/captions/prompts/{response.json()['id']}")).json()
+
+
+async def test_prompt_conversions_are_saved_beside_the_image(
+    session: AsyncSession, ids, make_app
+) -> None:
+    app = make_app(lambda _: FakeCaptioner())
+    body = {"image_id": ids["red.jpg"], "targets": ["midjourney", "sdxl"]}
+    job = await _convert(app, body)
+    assert (job["status"], job["phase"], job["saved"]) == ("done", "done", ["midjourney", "sdxl"])
+
+    async with _client(app) as client:
+        found = (await client.get(f"/api/prompts/suggestions?image_id={ids['red.jpg']}")).json()
+        assert {s["target"]: s["text"] for s in found} == {
+            "midjourney": "A RED SQUARE",
+            "sdxl": "A RED SQUARE",
+        }
+        assert found[0]["model"] == "fake/vlm"
+
+        # converting again replaces the proposal instead of adding one
+        await _convert(app, {"image_id": ids["red.jpg"], "targets": ["sdxl"]})
+        again = (await client.get(f"/api/prompts/suggestions?image_id={ids['red.jpg']}")).json()
+        assert len(again) == 2
+
+        # the original prompt is untouched
+        prompt = await session.scalar(select(Prompt.effective))
+        assert prompt == "a red square"
+
+        removed = await client.delete(f"/api/prompts/suggestions/{found[0]['id']}")
+        assert removed.status_code == 204
+        assert (
+            await client.delete(f"/api/prompts/suggestions/{found[0]['id']}")
+        ).status_code == 404
+        left = (await client.get(f"/api/prompts/suggestions?image_id={ids['red.jpg']}")).json()
+        assert len(left) == 1
+
+
+async def test_prompt_conversion_needs_a_prompt(ids, make_app) -> None:
+    app = make_app(lambda _: FakeCaptioner())
+    job = await _convert(app, {"image_id": ids["blue.jpg"], "targets": ["flux"]})
+    assert job["status"] == "failed" and "no prompt" in job["error"] and job["saved"] == []

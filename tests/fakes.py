@@ -101,6 +101,10 @@ class FakeCaptioner:
         colour = self.COLOURS[max(range(3), key=lambda c: pixel[c])]
         return Caption(colour, f"Ein {colour.lower()}es Bild.")
 
+    def rewrite(self, instruction: str, text: str) -> str:
+        """Return the text in capitals, so a conversion is recognisable."""
+        return text.upper()
+
 
 def write_fake_upscayl(directory: Path) -> Path:
     """Write an executable mimicking ``upscayl-bin`` (Pillow resize by ``-s``).

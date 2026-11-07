@@ -268,6 +268,32 @@ export interface CaptionStatus {
   language: "de" | "en";
 }
 
+/** Generators a prompt can be converted for. */
+export type PromptTarget = "sdxl" | "midjourney" | "flux";
+
+/** A prompt converted for another generator, saved beside the image. */
+export interface PromptSuggestion {
+  id: number;
+  image_id: number;
+  target: PromptTarget;
+  text: string;
+  negative: string | null;
+  /** what the target cannot express and was dropped */
+  notes: string | null;
+  model: string | null;
+  created_at: string;
+}
+
+/** State of a prompt conversion job. */
+export interface ConversionJob {
+  id: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  error: string | null;
+  phase: "queued" | "loading" | "converting" | "done";
+  saved: PromptTarget[];
+  targets: PromptTarget[];
+}
+
 export type CaptionField = "title" | "description";
 
 export interface CaptionOptions {

@@ -205,7 +205,7 @@ export function ImageInfoPanel({
         </section>
       )}
 
-      {image.prompt_id && <PromptPanel promptId={image.prompt_id} onShowImages={onShowPromptImages} />}
+      {image.prompt_id && <PromptPanel promptId={image.prompt_id} imageId={image.id} onShowImages={onShowPromptImages} />}
     </div>
   );
 }

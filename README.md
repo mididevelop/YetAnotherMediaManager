@@ -1031,6 +1031,26 @@ model look at each selected image and write a short **title** and one or two sen
   `overwrite`, `use_prompt`), `/api/captions/jobs[/{id}]`, `POST
   /api/captions/jobs/{id}/cancel`.
 
+#### Converting prompts for other generators
+
+The prompt panel of an image with a prompt (lightbox) has the buttons **Umwandeln für
+SDXL / Midjourney / Flux**. The same model rewrites the prompt for that generator and the
+result is saved as a **proposal beside the image** (one per image and generator; converting
+again replaces it). The sidecar and the original prompt are never changed; "✕ Verwerfen"
+discards a proposal.
+
+* Mechanical parts are code, only the wording is the model's: Automatic1111 weights
+  (`(word:1.2)`), brackets, `BREAK` and LoRA tags are removed first. **SDXL**: keywords, the
+  negative prompt stays a field of its own. **Midjourney**: descriptive phrases plus
+  `--ar W:H` (from the image size, snapped to common ratios) and `--no` (from the negative
+  prompt). **Flux**: sentences, no negative prompt.
+* What the target cannot express (sampler, steps, CFG, seed, LoRA tags, negative prompt) is
+  listed with the proposal ("Entfällt: …").
+* A 2B model on the CPU can drop or invent details of long prompts: read the proposal
+  before using it. `<Captions> RewriteTokens` (default 320) limits the answer.
+* API: `POST /api/captions/prompts` (`image_id`, `targets`), `GET /api/captions/prompts/{job}`,
+  `GET /api/prompts/suggestions?image_id=`, `DELETE /api/prompts/suggestions/{id}`.
+
 ### Status page
 
 **"🩺 Status …"** in the ⚙ menu (`GET /api/status`; `/api/health` stays the plain liveness

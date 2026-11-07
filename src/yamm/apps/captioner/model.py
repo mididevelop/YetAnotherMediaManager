@@ -40,6 +40,10 @@ class Captioner(Protocol):
         """
         ...
 
+    def rewrite(self, instruction: str, text: str) -> str:
+        """Return ``text`` rewritten as ``instruction`` says (text only, blocking)."""
+        ...
+
 
 _INSTRUCTIONS = {
     "de": (
@@ -155,3 +159,20 @@ class VlmCaptioner:
             0
         ]
         return parse_caption(answer)
+
+    def rewrite(self, instruction: str, text: str) -> str:
+        """Answer ``instruction`` for ``text`` without an image (prompt conversion)."""
+        content = [{"type": "text", "text": f"{instruction}\n\n{text}"}]
+        with self._torch.inference_mode():
+            inputs = self._processor.apply_chat_template(
+                [{"role": "user", "content": content}],
+                add_generation_prompt=True,
+                tokenize=True,
+                return_dict=True,
+                return_tensors="pt",
+            )
+            output = self._model.generate(
+                **inputs, max_new_tokens=self._settings.rewrite_tokens, do_sample=False
+            )
+        prompt_length = inputs["input_ids"].shape[1]
+        return self._processor.batch_decode(output[:, prompt_length:], skip_special_tokens=True)[0]

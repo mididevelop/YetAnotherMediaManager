@@ -27,6 +27,8 @@ class CaptionSettings:
     image_size: int = 448
     #: tokens generated at most per image
     max_tokens: int = 160
+    #: tokens generated at most when a prompt is rewritten for another generator
+    rewrite_tokens: int = 320
     #: torch dtype of the weights (``bfloat16`` halves the memory at the same speed)
     dtype: str = "bfloat16"
 
@@ -35,7 +37,7 @@ class CaptionSettings:
         """Build settings from the ``<Captions>`` section.
 
         Keys: ``Model``, ``ModelDir`` (default ``<CacheDir>/huggingface``), ``Language``,
-        ``ImageSize``, ``MaxTokens`` and ``DType``.
+        ``ImageSize``, ``MaxTokens``, ``RewriteTokens`` and ``DType``.
         """
         defaults = cls()
         section: dict[str, Any] = config.get("Captions", {})
@@ -55,5 +57,6 @@ class CaptionSettings:
             language=language,
             image_size=max(64, int(section.get("ImageSize", defaults.image_size))),
             max_tokens=max(16, int(section.get("MaxTokens", defaults.max_tokens))),
+            rewrite_tokens=max(32, int(section.get("RewriteTokens", defaults.rewrite_tokens))),
             dtype=str(section.get("DType", defaults.dtype)),
         )

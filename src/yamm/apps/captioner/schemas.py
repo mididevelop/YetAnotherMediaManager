@@ -69,3 +69,23 @@ class CaptionJobOut(BaseModel):
     progress: CaptionProgressOut | None = None
     result: CaptionResultOut | None = None
     cancellable: bool = False
+
+
+class ConversionRequest(BaseModel):
+    """Convert the prompt of one catalog image for other generators."""
+
+    image_id: int
+    targets: list[Literal["sdxl", "midjourney", "flux"]] = Field(min_length=1, max_length=3)
+
+
+class ConversionJobOut(BaseModel):
+    """State of a prompt conversion job."""
+
+    id: str
+    status: JobStatus
+    error: str | None
+    #: ``queued``, ``loading``, ``converting`` or ``done``
+    phase: str
+    #: targets saved so far
+    saved: list[str]
+    targets: list[str]

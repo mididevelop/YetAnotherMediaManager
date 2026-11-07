@@ -53,6 +53,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - SigLIP 2 vectors (768, pgvector) of catalog images (`clip` extra, CPU): search by content, similar content and tag suggestions (per selection or per image); hosted by the `thumbnail_viewer` (`/api/search`).
 7. `captioner`:
    - A small vision-language model (default Qwen3-VL 2B via `transformers`, CPU, `clip` extra) writes titles and descriptions of catalog images into their fields, optionally with the linked prompt as a hint; background job on its own queue, hosted by the `thumbnail_viewer` (`/api/captions`, `<Captions>`).
+   - The same model converts an image's prompt for SDXL, Midjourney or Flux (`prompt_manager/convert.py`: mechanical parts in code, wording by the model); results are stored as proposals beside the image (`prompt_suggestions`), never in the sidecar.
 
 ### 3. CODING CONVENTIONS & GUIDELINES
 - Always write type-hinted, clean Python 3.14 code.

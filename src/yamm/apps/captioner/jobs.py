@@ -11,6 +11,11 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from yamm.apps.captioner.conversion import (
+    ConversionProgress,
+    ConversionResult,
+    convert_image,
+)
 from yamm.apps.captioner.model import Captioner, VlmCaptioner, model_installed
 from yamm.apps.captioner.service import (
     CaptionOptions,
@@ -19,10 +24,13 @@ from yamm.apps.captioner.service import (
     caption_images,
 )
 from yamm.apps.captioner.settings import CaptionSettings
+from yamm.apps.prompt_manager.convert import Target
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, Resumer, Work
 
 #: job kind of captioning catalog images
 CAPTIONS = "captions"
+#: job kind of converting the prompt of one image for other generators
+PROMPT_CONVERSIONS = "prompt_conversions"
 CAPTIONS_MISSING = "captioner dependencies missing, run: uv sync --extra clip"
 
 type CaptionerFactory = Callable[[CaptionSettings], Captioner]
@@ -73,6 +81,35 @@ class ImageCaptioner:
             progress=progress,
             cancel_token=token,
         )
+
+    def submit_conversion(self, image_id: int, targets: Sequence[Target]) -> Job:
+        """Queue converting the prompt of ``image_id`` for ``targets`` (order kept)."""
+        wanted = list(dict.fromkeys(targets))
+        progress = ConversionProgress(image_id=image_id, targets=[str(t) for t in wanted])
+        token = CancelToken()
+        params = {"image_id": image_id, "targets": progress.targets}
+        return self.jobs.submit(
+            PROMPT_CONVERSIONS,
+            params,
+            self._conversion_work(wanted, progress, token),
+            progress=progress,
+            cancel_token=token,
+        )
+
+    def _conversion_work(
+        self, targets: Sequence[Target], progress: ConversionProgress, token: CancelToken
+    ) -> Work:
+        async def run() -> ConversionResult:
+            loaded: list[Captioner] = []
+
+            async def load() -> Captioner:
+                if not loaded:
+                    loaded.append(await asyncio.to_thread(self._factory, self.settings))
+                return loaded[0]
+
+            return await convert_image(self.session_factory, load, targets, progress, token)
+
+        return run
 
     def pending(self) -> Job | None:
         """Return a queued or running captioning job."""

@@ -8,6 +8,10 @@ All notable changes to YAMM. The format follows
 
 ### Added
 
+- Prompts can be converted for SDXL, Midjourney or Flux: the local model rewrites the prompt of an
+  image, the result is saved as a proposal beside the image (`prompt_suggestions`, new migration;
+  original and sidecar stay untouched). Weights and LoRA tags are removed, `--ar`/`--no` are built
+  for Midjourney, what a target cannot express is listed.
 - Upscale agent: `<Upscaler> AgentPathMap` translates media folders from YAMM's view to the
   agent's view, for an agent that sees the media under other paths.
 

@@ -25,6 +25,9 @@ import type {
   TagSuggestions,
   ImageTagSuggestions,
   CaptionStatus,
+  ConversionJob,
+  PromptSuggestion,
+  PromptTarget,
   CaptionOptions,
   CaptionJob,
   GifMergeJob,
@@ -438,6 +441,10 @@ export const promptApi = {
       method: "POST",
       body: JSON.stringify({ ids, dry_run: dryRun }),
     }),
+  /** Converted prompts (SDXL, Midjourney, Flux) saved beside an image. */
+  suggestions: (imageId: number) =>
+    request<PromptSuggestion[]>(`/api/prompts/suggestions?image_id=${imageId}`),
+  discardSuggestion: (id: number) => request<void>(`/api/prompts/suggestions/${id}`, { method: "DELETE" }),
   favorite: (hash: string, favorite: boolean) =>
     request<{ effective_hash: string; favorite: boolean }>(`/api/prompts/favorites/${hash}`, {
       method: favorite ? "PUT" : "DELETE",
@@ -506,6 +513,13 @@ export const captionApi = {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds, ...options }),
     }),
+  /** Convert the prompt of an image for other generators; saved as proposals. */
+  convertPrompt: (imageId: number, targets: PromptTarget[]) =>
+    request<ConversionJob>("/api/captions/prompts", {
+      method: "POST",
+      body: JSON.stringify({ image_id: imageId, targets }),
+    }),
+  conversion: (id: string) => request<ConversionJob>(`/api/captions/prompts/${id}`),
   jobs: () => request<CaptionJob[]>("/api/captions/jobs"),
   job: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}`),
   cancel: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}/cancel`, { method: "POST" }),
