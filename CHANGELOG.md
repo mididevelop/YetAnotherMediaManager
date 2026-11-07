@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.34.0] – 2026-11-07
+
+Tag proposals by the image model, taste profile, series outliers
+
 ### Added
 
 - Tag proposals by the image model: "Tags vorschlagen" in the caption dialog lets the model
@@ -712,7 +716,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.2...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.2...v0.34.0
 [0.33.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.1...v0.33.2
 [0.33.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.32.1...v0.33.0
