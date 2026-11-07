@@ -837,12 +837,15 @@ export function CatalogView({
         <SimilarBanner source={similar.source} indexed={similar.indexed} onScanDuplicates={onScanDuplicates} />
       )}
       {captionJob && (
-        <CaptionBanner
-          job={captionJob}
-          onUpdate={captionUpdated}
-          onDescribed={captionDescribed}
-          onDismiss={() => setCaptionJob(null)}
-        />
+        // floats above the selection bar, so it is seen wherever the grid is scrolled to
+        <div className="fixed right-4 bottom-40 z-40 w-[30rem] max-w-[calc(100vw-2rem)] rounded-lg bg-neutral-950 shadow-2xl [&>*]:mb-0">
+          <CaptionBanner
+            job={captionJob}
+            onUpdate={captionUpdated}
+            onDescribed={captionDescribed}
+            onDismiss={() => setCaptionJob(null)}
+          />
+        </div>
       )}
       {content && <ContentBanner page={content} onAnalysed={() => setAnalysedKey((k) => k + 1)} />}
       {total === 0 && (!similar || similar.indexed) && (!content || (content.analysed > 0 && content.indexed)) && (

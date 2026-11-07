@@ -131,7 +131,7 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
             title="Das Modell wählt aus den häufigsten Tags des Katalogs die passenden; sie erscheinen als Tag-Vorschläge (◆), vergeben wird nichts automatisch. „Vorhandene überschreiben“ ersetzt frühere Vorschläge."
             className="rounded-lg border border-violet-700 px-3 py-1.5 text-violet-100 hover:bg-violet-900/50 disabled:opacity-50"
           >
-            Tags vorschlagen
+            ◆ Tags vom Bildmodell vorschlagen
           </button>
           <button
             type="button"

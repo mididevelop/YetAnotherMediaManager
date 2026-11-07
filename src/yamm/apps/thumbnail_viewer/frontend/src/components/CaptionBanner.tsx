@@ -91,6 +91,7 @@ export function CaptionBanner({ job, onUpdate, onDescribed, onDismiss }: Props) 
       >
         {tagging ? "Tag-Vorschläge" : "Beschreiben"} {cancelled ? "abgebrochen" : "fertig"}: {counts}.
         {cancelled && !tagging && " Geschriebene Texte bleiben."}
+        {tagging && !cancelled && result && result.written > 0 && " Die Vorschläge (◆) stehen bei „Tags vorschlagen“ und unter dem Tag-Feld."}
         {close}
       </p>
     );

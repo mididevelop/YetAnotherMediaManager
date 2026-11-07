@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The progress and result of captioning and tag proposals float above the selection bar, so they
+  are seen wherever the grid is scrolled to; the dialog button is named "Tags vom Bildmodell vorschlagen".
+
 ## [0.34.0] – 2026-11-07
 
 Tag proposals by the image model, taste profile, series outliers
