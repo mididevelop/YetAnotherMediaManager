@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.35.1] – 2026-11-07
+
+Closing a series or topic chip returns to its overview
+
 ### Fixed
 
 - The "✕" of the series chip returns to the series overview like "← Zurück" (the topic chip to the
@@ -741,7 +745,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.35.1...HEAD
+[0.35.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.33.2...v0.34.0
