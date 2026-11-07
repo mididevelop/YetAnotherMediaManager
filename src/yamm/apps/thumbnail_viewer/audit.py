@@ -43,6 +43,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTagClosure,
 )
 from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory
 from yamm.shared.export_sets import superseded
@@ -278,6 +279,7 @@ async def _main(settings: ThumbnailViewerSettings, *, files: bool) -> AuditRepor
         await engine.dispose()
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """``yamm-catalog-audit``: compare the catalog with its folders (read-only).
 

@@ -100,9 +100,22 @@ export default function App() {
   const [catalogs, setCatalogs] = useCatalogs();
   const version = useVersion();
 
+  // the upscale agent may start after the page: ask again while it is unavailable and
+  // whenever the tab comes back, so the button does not stay locked until a reload
+  const upscaleAvailable = upscaleOptions?.available ?? false;
   useEffect(() => {
-    upscaleApi.options().then(setUpscaleOptions).catch((e: Error) => setError(e.message));
-  }, []);
+    const load = () =>
+      upscaleApi.options().then(setUpscaleOptions).catch((e: Error) => setError(e.message));
+    load();
+    if (upscaleAvailable) return;
+    const timer = window.setInterval(load, 15000);
+    const onVisible = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [upscaleAvailable]);
 
   const onUpscaleItemsDone = useCallback(() => setUpscaleDoneKey((k) => k + 1), []);
   const reloadMeta = meta.reload;

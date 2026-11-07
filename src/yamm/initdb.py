@@ -14,6 +14,7 @@ from alembic.util import CommandError
 from sqlalchemy import inspect, make_url
 
 from yamm import __version__
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import ConfigDict, config_path, load_config
 from yamm.shared.database import Base, DatabaseSettings, create_engine
 from yamm.shared.logging import configure_logging, get_logger
@@ -115,6 +116,7 @@ async def migrate_all(config: ConfigDict, ref: str | None = None) -> dict[str, l
     return {db: await create_schema(catalogs.settings_for(db)) for db in databases}
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """Command-line entry point: migrate all catalogs (``--catalog``: only that one)."""
     from yamm.shared.catalogs import CatalogError, add_catalog_argument

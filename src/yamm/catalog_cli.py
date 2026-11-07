@@ -13,6 +13,7 @@ from pathlib import Path
 
 from yamm.backup import BackupError, BackupSettings, create_backup, find_tools
 from yamm.shared.catalogs import Catalog, CatalogError, CatalogManager, CatalogSettings
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import config_path, load_config
 from yamm.shared.logging import configure_logging
 
@@ -192,6 +193,7 @@ async def _run(
             print(f"catalog {catalog.name!r} deleted")
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """``yamm-catalog`` entry point."""
     args = _parser().parse_args(argv)

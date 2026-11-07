@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from yamm.apps.upscaler.commands import OUTPUT_FORMATS, SCALES
 from yamm.apps.upscaler.runner import UpscaleError, resolve_binary, run_upscale_async
 from yamm.apps.upscaler.settings import UpscalerSettings
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.logging import configure_logging, get_logger
 
@@ -119,6 +120,7 @@ def create_app(settings: UpscalerSettings) -> FastAPI:
     return app
 
 
+@friendly_errors
 def run() -> None:
     """Start the agent with ``<Upscaler>`` (``AgentHost``, ``AgentPort``) of the config."""
     import uvicorn

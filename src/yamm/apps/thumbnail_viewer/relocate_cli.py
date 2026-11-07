@@ -18,6 +18,7 @@ from yamm.apps.thumbnail_viewer.moving import Move, MoveError, plan_moves, previ
 from yamm.apps.thumbnail_viewer.relocate import RelocateError, RelocateReport, relocate
 from yamm.backup import BackupError, BackupSettings, create_backup, database_of, find_tools
 from yamm.shared.catalogs import CatalogError, add_catalog_argument, catalog_database, read_catalog
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import config_path, load_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.instance import InstanceLock, InstanceLockedError
@@ -132,6 +133,7 @@ def _root_hints(moves: list[Move], roots: tuple[Path, ...]) -> list[str]:
     return hints
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """``yamm-relocate``: move the catalog paths of a folder (server stopped)."""
     parser = argparse.ArgumentParser(

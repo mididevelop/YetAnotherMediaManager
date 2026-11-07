@@ -37,6 +37,7 @@ from typing import Any, Self
 
 from sqlalchemy import make_url
 
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import PROJECT_ROOT, config_path, load_config, resolve_path
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.logging import configure_logging, get_logger
@@ -491,6 +492,7 @@ def _load(config_file: Path) -> tuple[dict[str, Any], BackupSettings]:
     return config, BackupSettings.from_config(config)
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """``yamm-backup``: write a backup now (the server does this on a schedule too)."""
     from yamm.shared.catalogs import (
@@ -553,6 +555,7 @@ def _server_holding(db: DatabaseSettings) -> str | None:
     return asyncio.run(check())
 
 
+@friendly_errors
 def restore_main(argv: list[str] | None = None) -> None:
     """``yamm-restore``: replace a catalog by a backup (a safety backup comes first).
 

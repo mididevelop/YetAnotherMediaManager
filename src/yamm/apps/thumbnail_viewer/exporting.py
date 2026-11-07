@@ -28,6 +28,7 @@ from yamm.apps.thumbnail_viewer.models import CAMERA_FIELDS, TEXT_FIELDS, Catalo
 from yamm.apps.thumbnail_viewer.xmp import LABEL_NAMES, XmpMetadata, write_sidecar
 from yamm.apps.upscaler.models import UpscaleResult
 from yamm.shared.catalogs import add_catalog_argument, cli_database, read_catalog
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging, get_logger
@@ -261,6 +262,7 @@ async def _main(args: argparse.Namespace, database: DatabaseSettings) -> None:
         await engine.dispose()
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """``yamm-catalog-export``: export tags and metadata as JSON and/or XMP sidecars."""
     parser = argparse.ArgumentParser(description=main.__doc__)

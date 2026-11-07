@@ -4,6 +4,9 @@
 #   cp docker/upscale-agent/yamm-upscale-agent.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload && systemctl --user enable --now yamm-upscale-agent
 #   loginctl enable-linger "$USER"     # keep it running without an open WSL terminal
+# The config may use ${USERPROFILE} (Windows profile, normally handed over by WSLENV). systemd
+# does not get it: import it once from a WSL terminal, or set Environment= below:
+#   systemctl --user import-environment USERPROFILE && systemctl --user restart yamm-upscale-agent
 # Logs: journalctl --user -u yamm-upscale-agent -f
 [Unit]
 Description=YAMM upscale agent (Upscayl for the YAMM container)
@@ -11,6 +14,7 @@ Description=YAMM upscale agent (Upscayl for the YAMM container)
 [Service]
 WorkingDirectory=%h/projects/YetAnotherMediaManager
 ExecStart=%h/.local/bin/uv run yamm-upscale-agent
+# Environment=USERPROFILE=/mnt/c/Users/<name>
 Restart=on-failure
 RestartSec=5
 

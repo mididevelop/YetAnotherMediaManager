@@ -29,6 +29,7 @@ from yamm.apps.semantic_search.settings import SearchSettings
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.backup import database_of
 from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import config_path, load_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging
@@ -111,6 +112,7 @@ async def _analyse_clip(
         await engine.dispose()
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """``yamm-analyse``: analyse catalog images for the similar-image and semantic search."""
     parser = argparse.ArgumentParser(description=main.__doc__)

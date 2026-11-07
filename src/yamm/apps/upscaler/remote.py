@@ -19,11 +19,33 @@ HEALTH_TIMEOUT = 5.0
 RUN_MARGIN = 30.0
 
 
+PathMap = tuple[tuple[str, str], ...]
+
+
+def map_path(path: str, path_map: PathMap) -> str:
+    """Translate ``path`` into the agent's view: the longest matching folder prefix wins.
+
+    ``path_map`` pairs a folder as YAMM sees it with the same folder as the agent sees
+    it. Only whole folder names match (``/media`` does not match ``/media2``); a path
+    outside every mapped folder stays as it is.
+    """
+    for local, remote in sorted(path_map, key=lambda pair: len(pair[0]), reverse=True):
+        base = local.rstrip("/")
+        if path == base or path.startswith(base + "/"):
+            return remote.rstrip("/") + path[len(base) :]
+    return path
+
+
 @dataclass(frozen=True, slots=True)
 class AgentClient:
-    """Sends upscale commands to the agent at ``url`` (e.g. ``http://host:8010``)."""
+    """Sends upscale commands to the agent at ``url`` (e.g. ``http://host:8010``).
+
+    ``path_map`` translates file paths when the agent sees the media under other paths
+    (``<Upscaler> AgentPathMap``).
+    """
 
     url: str
+    path_map: PathMap = ()
 
     def _call(self, path: str, body: dict[str, Any] | None, timeout: float | None) -> Any:
         data = None if body is None else json.dumps(body).encode()
@@ -50,8 +72,8 @@ class AgentClient:
     def run(self, command: UpscaleCommand, timeout: float | None) -> UpscaleResult:
         """Upscale one image on the agent (blocking)."""
         body = {
-            "input_path": str(command.input_path),
-            "output_path": str(command.output_path),
+            "input_path": map_path(str(command.input_path), self.path_map),
+            "output_path": map_path(str(command.output_path), self.path_map),
             "model": command.model,
             "scale": command.scale,
             "output_format": command.output_format,

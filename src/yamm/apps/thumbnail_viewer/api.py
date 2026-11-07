@@ -62,6 +62,7 @@ from yamm.apps.thumbnail_viewer.deps import (
 from yamm.apps.thumbnail_viewer.lifecycle import open_initial, preflight
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.logging import configure_logging, get_logger
 from yamm.shared.media import in_container
@@ -173,6 +174,7 @@ def create_app(
     return app
 
 
+@friendly_errors
 def run(argv: list[str] | None = None) -> None:
     """Start the server with settings from ``config/yamm.json`` or ``yamm.conf`` (``$YAMM_CONFIG``).
 

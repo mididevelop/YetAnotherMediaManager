@@ -38,6 +38,7 @@ from yamm.apps.thumbnail_viewer.models import (
 )
 from yamm.apps.thumbnail_viewer.series import create_series, prune_series
 from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging, get_logger
@@ -359,6 +360,7 @@ async def _main(darktable: DarktableSettings, database: DatabaseSettings) -> Imp
         await engine.dispose()
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """``yamm-darktable-import``: one-time import of the Darktable library (additive)."""
     parser = argparse.ArgumentParser(description=main.__doc__)

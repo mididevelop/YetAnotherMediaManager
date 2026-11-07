@@ -6,6 +6,22 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Upscale agent: `<Upscaler> AgentPathMap` translates media folders from YAMM's view to the
+  agent's view, for an agent that sees the media under other paths.
+
+### Changed
+
+- All `yamm-*` commands report configuration, file system and database errors as one line
+  (`Fehler (…): …`, exit code 1) instead of a traceback.
+
+### Fixed
+
+- The upscale button no longer stays locked when the upscale agent was not yet running at page
+  load: the options are asked again every 15 s while unavailable and when the tab is shown again.
+- Service file of the upscale agent: hint how to hand `USERPROFILE` to systemd.
+
 ## [0.31.0] – 2026-11-07
 
 Rating filter starts at 'genau'; catalog folders as an Explorer-like tree

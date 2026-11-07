@@ -7,6 +7,7 @@ from pathlib import Path
 
 from yamm.apps.prompt_manager.importer import PromptImportProgress, import_prompts
 from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging
@@ -33,6 +34,7 @@ def _report(p: PromptImportProgress) -> None:
         print(f"  {error}", file=sys.stderr)
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """Read ``*.json`` prompt sidecars and link them to the catalog images next to them."""
     parser = argparse.ArgumentParser(description=main.__doc__)

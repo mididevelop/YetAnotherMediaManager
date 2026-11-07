@@ -334,7 +334,9 @@ HTTP service on `127.0.0.1:8010` (`<Upscaler> AgentHost`/`AgentPort`) that runs 
 configured binary with its own models and GPU; one image at a time. A YAMM with
 `<Upscaler> AgentUrl` (set in `docker-compose.yml`) sends the images there instead of
 starting the binary itself; inputs and results must have the same paths on both sides
-(see *YAMM in a container*). Containers reach it via `host.docker.internal` even though it
+(see *YAMM in a container*), unless `<Upscaler> AgentPathMap` translates them, e.g.
+`"AgentPathMap": {"/srv/bilder": "/mnt/d/media"}` (folder as YAMM sees it → as the agent
+sees it; the longest matching folder wins). Containers reach it via `host.docker.internal` even though it
 only listens on localhost. To start it automatically with WSL (systemd):
 
 ```bash

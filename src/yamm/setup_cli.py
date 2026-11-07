@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import PROJECT_ROOT, ConfigError, expand_config, expand_vars
 
 PLATFORMS = ("linux", "windows-wsl")
@@ -154,6 +155,7 @@ def install(
     return result
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """Command-line entry point."""
     parser = argparse.ArgumentParser(

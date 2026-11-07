@@ -34,6 +34,7 @@ from yamm.backup import (
 )
 from yamm.initdb import create_schema
 from yamm.shared.catalogs import CatalogError, add_catalog_argument, catalog_database
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import config_path, load_config
 from yamm.shared.database import DatabaseSettings, create_engine
 from yamm.shared.instance import InstanceLock, InstanceLockedError
@@ -164,6 +165,7 @@ async def _run(
         await engine.dispose()
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """``yamm-reset``: empty the database (a safety backup comes first)."""
     parser = argparse.ArgumentParser(description="Reset the YAMM database to an empty catalog.")

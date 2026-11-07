@@ -18,6 +18,7 @@ from yamm.apps.upscaler.runner import path_formatter, resolve_binary
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import record_upscales
 from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.logging import configure_logging, get_logger
@@ -65,6 +66,7 @@ def record(database: DatabaseSettings, batch: UpscaleBatch) -> None:
         print(f"Hinweis: Ergebnisse nicht in der Datenbank vermerkt ({exc})", file=sys.stderr)
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI; returns the number of failed images (capped at 1 as exit code)."""
     args = _parser().parse_args(argv)

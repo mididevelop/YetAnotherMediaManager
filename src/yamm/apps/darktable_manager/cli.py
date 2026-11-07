@@ -8,6 +8,7 @@ from yamm.apps.darktable_manager.library import DarktableLibrary, snapshot
 from yamm.apps.darktable_manager.models import DtImage
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import complete_hierarchy
+from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.logging import configure_logging
 
@@ -29,6 +30,7 @@ def _print_images(images: list[DtImage], *, check_files: bool) -> None:
             print(f"  {img.local_path}")
 
 
+@friendly_errors
 def main(argv: list[str] | None = None) -> None:
     """Print a summary of film rolls, images, ratings and the tag hierarchy."""
     parser = argparse.ArgumentParser(description=__doc__)
