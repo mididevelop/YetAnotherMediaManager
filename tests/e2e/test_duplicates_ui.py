@@ -101,11 +101,13 @@ def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_
     app.get_by_role("button", name="⧉ Duplikate prüfen").click()
     expect(app.get_by_role("tab", name="Duplikate")).to_have_attribute("aria-selected", "true")
     chosen = app.get_by_label("Gewählte Bilder")
-    expect(chosen).to_have_text("Farben")
+    expect(chosen).to_have_text("Farben · unbewertet")
 
     # untick the tag in the scan selection; the filter bar narrows the scan further
     selection = app.get_by_role("navigation", name="Scan-Auswahl")
     selection.get_by_role("checkbox", name="Farben").uncheck()
+    expect(chosen).to_have_text("unbewertet")  # the catalog's rating filter came along
+    app.get_by_label("Vergleich der Sterne").select_option("ge")
     expect(chosen).to_have_text("Alle Bilder")
     app.get_by_label("Name oder Text enthält").fill("a")
     expect(chosen).to_have_text("Text „a“")
