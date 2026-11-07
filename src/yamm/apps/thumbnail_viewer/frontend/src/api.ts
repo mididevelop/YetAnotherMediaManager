@@ -318,6 +318,12 @@ export const catalogApi = {
 };
 
 export const seriesApi = {
+  /** One series per folder (with its sub-folders if `recursive`), by file name. */
+  fromFolder: (folder: string, recursive: boolean) =>
+    request<{ count: number }>("/api/catalog/series/folder", {
+      method: "POST",
+      body: JSON.stringify({ folder, recursive }),
+    }),
   /** A page of all series (search, sort, kind filter). */
   list: (query: SeriesQuery, offset: number, limit: number) => {
     const params = new URLSearchParams({

@@ -825,6 +825,13 @@ class SeriesCreate(BaseModel):
     name: str | None = Field(None, max_length=200)
 
 
+class SeriesFromFolder(BaseModel):
+    """A catalog folder whose images become a series (one per sub-folder if recursive)."""
+
+    folder: str = Field(min_length=1, max_length=4096)
+    recursive: bool = False
+
+
 class SeriesChange(BaseModel):
     """New name and/or cover of a series; omitted fields stay."""
 

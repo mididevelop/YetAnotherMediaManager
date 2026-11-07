@@ -12,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.darktable_manager.models import CameraData, DtImage
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.thumbnail_viewer.api import create_app, get_session
-from yamm.apps.thumbnail_viewer.catalog import ImageFilter, RatingOp, image_paths, search_images
+from yamm.apps.thumbnail_viewer.catalog import (
+    ImageFilter,
+    RatingOp,
+    SortOrder,
+    image_paths,
+    search_images,
+)
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogSeries
 from yamm.apps.thumbnail_viewer.removal import remove_images
@@ -30,6 +36,7 @@ from yamm.apps.thumbnail_viewer.series import (
     merge_series,
     move_in_series,
     repair_series,
+    series_from_folder,
     series_issue_counts,
     split_series,
 )
@@ -129,6 +136,38 @@ async def test_new_series_takes_images_from_old_ones(
     session.expire_all()
     members = await session.scalars(select(CatalogImage.id).where(CatalogImage.series_id == first))
     assert sorted(members) == [ids[1], ids[2]]
+
+
+async def _rename(session: AsyncSession, ids: dict[int, int], names: dict[int, str]) -> None:
+    for dt_id, name in names.items():
+        await session.execute(
+            update(CatalogImage).where(CatalogImage.id == ids[dt_id]).values(filename=name)
+        )
+    await session.commit()
+
+
+NUMBERED = {1: "p20.jpg", 2: "p10.jpg", 3: "p01.jpg", 4: "p2.jpg", 5: "p0.jpg"}
+NATURAL = ["p0.jpg", "p01.jpg", "p2.jpg", "p10.jpg", "p20.jpg"]
+
+
+async def test_names_sort_naturally(session: AsyncSession, ids: dict[int, int]) -> None:
+    await _rename(session, ids, NUMBERED)
+    result = await search_images(session, ImageFilter(), order=SortOrder.NAME)
+    assert [i.filename for i in result.images] == NATURAL
+    series = await create_series(session, list(ids.values()))
+    in_series = ImageFilter(series_id=series.id)
+    by_name = await search_images(session, in_series, order=SortOrder.NAME)
+    assert [i.filename for i in by_name.images] == NATURAL
+
+
+async def test_series_of_a_folder(session: AsyncSession, ids: dict[int, int]) -> None:
+    await _rename(session, ids, NUMBERED)
+    made = await series_from_folder(session, "/pics/burst")
+    assert len(made) == 1
+    assert made[0].name == "burst"
+    result = await search_images(session, ImageFilter(series_id=made[0].id))
+    assert [i.filename for i in result.images] == NATURAL
+    assert await series_from_folder(session, "/pics/nowhere") == []
 
 
 async def test_detect_bursts_and_apply(session: AsyncSession, ids: dict[int, int]) -> None:

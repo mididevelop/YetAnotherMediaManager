@@ -16,6 +16,7 @@ Series are made by hand from a selection, taken over from Darktable groups, or f
 """
 
 import math
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -28,7 +29,7 @@ from sqlalchemy.orm import aliased
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
-from yamm.apps.thumbnail_viewer.catalog import ImageFilter, image_id_query
+from yamm.apps.thumbnail_viewer.catalog import ImageFilter, image_id_query, in_folder
 from yamm.apps.thumbnail_viewer.models import (
     SERIES_AI_BATCH,
     SERIES_AI_VARIATION,
@@ -46,6 +47,15 @@ log = get_logger(__name__)
 #: most images one detection looks at
 MAX_DETECT_IMAGES = 200_000
 _CHUNK = 5000
+
+
+def natural_key(name: str) -> list[tuple[int, int, str]]:
+    """Return a sort key of ``name`` that compares digit runs as numbers (p2 < p10)."""
+    return [
+        (0, int(part), part) if part.isdigit() else (1, 0, part.lower())
+        for part in re.split(r"(\d+)", name)
+        if part
+    ]
 
 
 class SeriesError(ValueError):
@@ -277,7 +287,7 @@ def time_runs(images: Sequence[Candidate], options: DetectOptions) -> list[list[
         if camera is None and options.max_distance is None:
             continue
         gap = options.camera_gap if camera else options.ai_gap
-        ordered = sorted(group, key=lambda i: (i.taken_at, i.filename))
+        ordered = sorted(group, key=lambda i: (i.taken_at, natural_key(i.filename)))
         runs += [
             run
             for run in _runs(ordered, lambda i: i.taken_at, gap)
@@ -475,7 +485,9 @@ async def create_series(
         known = {r.id for r in rows}
         ids = [i for i in wanted if i in known]
     else:
-        by_time = sorted(rows, key=lambda r: (r.taken_at is None, r.taken_at or 0, r.filename))
+        by_time = sorted(
+            rows, key=lambda r: (r.taken_at is None, r.taken_at or 0, natural_key(r.filename))
+        )
         ids = [r.id for r in by_time]
     if cover_id not in ids:
         cover_id = ids[0]
@@ -489,6 +501,45 @@ async def create_series(
     if prune:
         await prune_series(session)
     return series
+
+
+async def series_from_folder(
+    session: AsyncSession, folder: str, *, recursive: bool = False
+) -> list[CatalogSeries]:
+    """Make a series of the images of ``folder`` (one per sub-folder if ``recursive``).
+
+    The images are ordered by file name, digit runs as numbers (p2 before p10), and the
+    series is named after its folder. Folders with fewer than two images make none;
+    the images leave the series they were in.
+    """
+    folder = folder.rstrip("/")
+    rows = (
+        await session.execute(
+            select(CatalogImage.id, CatalogImage.folder, CatalogImage.filename).where(
+                in_folder(folder, recursive), CatalogImage.missing.is_(False)
+            )
+        )
+    ).all()
+    by_folder: dict[str, list[tuple[str, int]]] = defaultdict(list)
+    for row in rows:
+        by_folder[row.folder].append((row.filename, row.id))
+    made: list[CatalogSeries] = []
+    for path, members in sorted(by_folder.items()):
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda m: (natural_key(m[0]), m[1]))
+        made.append(
+            await create_series(
+                session,
+                [image_id for _, image_id in members],
+                name=Path(path).name or path,
+                ordered=True,
+                prune=False,
+            )
+        )
+    if made:
+        await prune_series(session)
+    return made
 
 
 async def apply_proposals(session: AsyncSession, proposals: Sequence[Proposal]) -> int:

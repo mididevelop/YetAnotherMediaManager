@@ -6,6 +6,18 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Catalog folders as series: "Ordner als Serie" in the folder list turns the images of the
+  chosen folder (optionally one series per sub-folder) into series named after the folder,
+  ordered by file name (`POST /api/catalog/series/folder`).
+
+### Fixed
+
+- Sorting by file name (catalog, and inside a series) compares digit runs as numbers:
+  `p0`, `p01`, `p2`, `p10`, `p20` instead of `p0`, `p10`, `p2`. New database collation
+  `yamm_natural` (migration `a2c4e6f81b35`); the order of a new series by file name follows it.
+
 ## [0.32.1] – 2026-11-07
 
 Duplicate scan asks before scanning the whole catalog and can be cancelled while checking files

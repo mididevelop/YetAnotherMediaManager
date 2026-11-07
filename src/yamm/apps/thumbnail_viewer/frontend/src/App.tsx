@@ -224,6 +224,7 @@ export default function App() {
           recentFilters={catalog.recent}
           onApplyFilters={(saved) => updateFilters(restore(saved))}
           onFiltersChange={updateFilters}
+          onSeriesMade={onImported}
         />
       ) : (
         <DirectoryPicker selected={folder} onSelect={chooseFolder} reloadKey={treeKey} />

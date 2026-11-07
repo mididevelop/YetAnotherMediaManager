@@ -15,7 +15,7 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
-from sqlalchemy import ColumnElement, Select, distinct, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, collate, distinct, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -151,7 +151,7 @@ async def _tag_ids(session: AsyncSession, paths: Sequence[str]) -> list[int] | N
     return None if set(found) != wanted else list(found.values())
 
 
-def _in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
+def in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
     """Images in ``folder`` (with its sub-folders if ``recursive``)."""
     folder = folder.rstrip("/")
     if not recursive:
@@ -221,9 +221,9 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
     if f.lens:
         stmt = stmt.where(CatalogImage.lens == f.lens)
     if f.folder:
-        stmt = stmt.where(_in_folder(f.folder, f.recursive))
+        stmt = stmt.where(in_folder(f.folder, f.recursive))
     if f.folders:
-        stmt = stmt.where(or_(*(_in_folder(folder, f.recursive) for folder in f.folders)))
+        stmt = stmt.where(or_(*(in_folder(folder, f.recursive) for folder in f.folders)))
     if f.taken_from:
         stmt = stmt.where(CatalogImage.taken_at >= f.taken_from)
     if f.taken_to:
@@ -285,11 +285,14 @@ def _apply_prompt_filters(stmt: Select, f: ImageFilter) -> Select:
     return stmt
 
 
+#: file name compared with digit runs as numbers (p2 before p10, p0 before p01 before p10)
+_NATURAL_NAME = collate(CatalogImage.filename, "yamm_natural")
+
 _ORDER = {
     SortOrder.TAKEN: (CatalogImage.taken_at.asc().nulls_last(), CatalogImage.id),
     SortOrder.TAKEN_DESC: (CatalogImage.taken_at.desc().nulls_last(), CatalogImage.id),
     SortOrder.RATING: (CatalogImage.rating.desc(), CatalogImage.taken_at.desc(), CatalogImage.id),
-    SortOrder.NAME: (CatalogImage.folder, CatalogImage.filename, CatalogImage.id),
+    SortOrder.NAME: (CatalogImage.folder, _NATURAL_NAME, CatalogImage.id),
 }
 #: the images of one series are always shown in series order
 _SERIES_ORDER = (CatalogImage.series_pos.asc().nulls_last(), CatalogImage.id)
@@ -321,7 +324,9 @@ async def search_images(
         base = _restrict(select(CatalogImage.id), f, tag_ids)
         total = await session.scalar(select(func.count()).select_from(base.subquery())) or 0
     page = _restrict(select(CatalogImage), f, tag_ids)
-    ordering = _SERIES_ORDER if f.series_id is not None else _ORDER[order]
+    ordering = (
+        _SERIES_ORDER if f.series_id is not None and order is not SortOrder.NAME else _ORDER[order]
+    )
     images = list(
         (await session.scalars(page.order_by(*ordering).limit(limit).offset(offset))).all()
     )
@@ -344,7 +349,7 @@ async def matching_images(
                 return []
             tag_ids = resolved
         stmt = _restrict(stmt, f, tag_ids)
-    order = (CatalogImage.folder, CatalogImage.filename, CatalogImage.version)
+    order = (CatalogImage.folder, _NATURAL_NAME, CatalogImage.version)
     return list((await session.scalars(stmt.order_by(*order))).all())
 
 

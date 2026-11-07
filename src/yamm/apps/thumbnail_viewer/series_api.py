@@ -18,6 +18,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     SeriesDetectionOut,
     SeriesDetectRequest,
     SeriesDissolveMany,
+    SeriesFromFolder,
     SeriesImagesOut,
     SeriesIssuesOut,
     SeriesLeave,
@@ -49,6 +50,7 @@ from yamm.apps.thumbnail_viewer.series import (
     merge_series,
     move_in_series,
     repair_series,
+    series_from_folder,
     series_issue_counts,
     split_series,
 )
@@ -110,6 +112,14 @@ async def create(body: SeriesCreate, session: SessionDep) -> SeriesOut:
     with _series_errors():
         series = await create_series(session, body.image_ids, name=body.name)
     return await _out(session, series.id)
+
+
+@router.post("/folder")
+async def from_folder(body: SeriesFromFolder, session: SessionDep) -> SeriesCountOut:
+    """Make a series of each folder's images (named after the folder, by file name)."""
+    return SeriesCountOut(
+        count=len(await series_from_folder(session, body.folder, recursive=body.recursive))
+    )
 
 
 @router.post("/detect")
