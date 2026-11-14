@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The view tabs at the top of the sidebar sit in two rows with icons (Katalog · Ordner ·
+  Prompts, then Serien · Themen · Duplikate); in one row the six labels ran together and
+  were cut off.
+
 ## [0.36.1] – 2026-11-14
 
 Phrases in typographic quotes stay one term in the prompt search
