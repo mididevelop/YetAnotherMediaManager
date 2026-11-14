@@ -14,7 +14,8 @@ interface Props {
   total: number;
   tags: Tag[];
   busy: boolean;
-  onAdd: (path: string) => void;
+  /** Give the selection these tags (one call for all of them). */
+  onAdd: (paths: string[]) => void;
   onRemove: (tagId: number) => void;
   onClear: () => void;
   onSelectPage: () => void;
@@ -99,7 +100,7 @@ export function TagEditor({
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!trimmed || busy) return;
-    onAdd(trimmed);
+    onAdd([trimmed]);
     setInput("");
   }
 

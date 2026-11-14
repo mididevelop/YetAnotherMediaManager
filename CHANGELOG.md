@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Several tag suggestions can be given at once: Strg/Umschalt+click marks a suggestion (once one
+  is marked, a plain click marks too), "alle markieren" marks all of them, and "N vergeben" gives
+  the selection all marked tags in one go. A plain click without marks still gives that tag
+  right away.
+
 ## [0.36.3] – 2026-11-14
 
 Duplikate tab with the catalog folder and tag trees

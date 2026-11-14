@@ -469,8 +469,8 @@ export function CatalogView({
     }
   }
 
-  /** Give the selection a tag, then clear it: the next images get selected anew. */
-  async function tagSelection(path: string) {
+  /** Give the selection the tags `paths`, then clear it: the next images get selected anew. */
+  async function tagSelection(paths: string[]) {
     let ids: number[];
     try {
       ids = await wholeIds([...selected]);
@@ -478,9 +478,10 @@ export function CatalogView({
       setError((e as Error).message);
       return;
     }
-    if (!(await tagging(ids, [path], []))) return; // keep the selection to try again
+    if (!(await tagging(ids, paths, []))) return; // keep the selection to try again
     setSelected(new Set());
-    setNotice(`Tag „${path.replaceAll("|", " › ")}“ an ${ids.length} Bild(er) vergeben.`);
+    const names = paths.map((p) => `„${p.replaceAll("|", " › ")}“`).join(", ");
+    setNotice(`${paths.length === 1 ? "Tag" : "Tags"} ${names} an ${ids.length} Bild(er) vergeben.`);
   }
 
   /** Drop `gone` from the loaded images and the selection. */
@@ -891,7 +892,7 @@ export function CatalogView({
           upscaleOptions={upscaleOptions}
           copied={copied}
           pasteOptions={pasteOptions}
-          onAddTag={(path) => void tagSelection(path)}
+          onAddTag={(paths) => void tagSelection(paths)}
           onRemoveTag={(tagId) => void onSelection((ids) => tagging(ids, [], [tagId]))}
           onClear={() => setSelected(new Set())}
           onSelectPage={() => {

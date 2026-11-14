@@ -30,7 +30,7 @@ interface Props {
   upscaleOptions: UpscaleOptions | null;
   copied: MetadataClipboard | null;
   pasteOptions: PasteOptions;
-  onAddTag: (path: string) => void;
+  onAddTag: (paths: string[]) => void;
   onRemoveTag: (tagId: number) => void;
   onClear: () => void;
   onSelectPage: () => void;
