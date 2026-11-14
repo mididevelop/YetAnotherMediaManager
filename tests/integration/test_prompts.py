@@ -204,9 +204,17 @@ async def test_search_and_catalog_filters(client: httpx2.AsyncClient) -> None:
     assert [g["effective"] for g in found["items"]] == [FOX]  # stemmed full text
     found = (await client.get("/api/prompts", params={"q": "a -fox"})).json()
     assert [g["effective"] for g in found["items"]] == [MOUNTAIN]
+    # a quoted phrase is one term, whichever quotes enclose it: the words in another order
+    # do not match
+    for quoted in ('"snow fox"', "„snow fox“", "“snow fox”", "«snow fox»"):
+        found = (await client.get("/api/prompts", params={"q": quoted})).json()
+        assert found["total"] == 0, quoted
+    found = (await client.get("/api/prompts", params={"q": "„red fox“"})).json()
+    assert [g["effective"] for g in found["items"]] == [FOX]
 
     assert set(await _images(client, prompt="fox snow")) == {"a.jpg", "c.jpg"}
     assert set(await _images(client, prompt='"steep mountain"')) == {"b.png"}
+    assert set(await _images(client, prompt="„mountain steep“")) == set()
     assert set(await _images(client, has_prompt=False)) == {"d.jpg"}
     fox_hash = (await client.get("/api/prompts", params={"q": "fox"})).json()["items"][0][
         "effective_hash"

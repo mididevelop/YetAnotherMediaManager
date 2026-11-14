@@ -155,3 +155,11 @@ def test_sidecar_key() -> None:
 def test_date_zero_means_no_date() -> None:
     prompt = parse_prompt_dict({"meta": META | {"date": 0}, "info": {"prompt": "x"}})
     assert prompt.generated_at is None
+
+
+def test_typographic_quotes_become_straight_ones() -> None:
+    from yamm.apps.prompt_manager.queries import normalize_query
+
+    assert normalize_query("„verlassener Ort“ -nacht") == '"verlassener Ort" -nacht'
+    assert normalize_query("“golden hour” «snow»") == '"golden hour" "snow"'
+    assert normalize_query("don’t") == "don’t"  # apostrophes stay

@@ -3,7 +3,8 @@
 The search groups prompts by their effective text (``effective_hash``): many images are
 generated from the same prompt with different seeds, and duplicated sidecars carry the
 same text. Full-text search uses PostgreSQL's ``websearch_to_tsquery`` (words, "quoted
-phrases", ``or``, ``-excluded``).
+phrases", ``or``, ``-excluded``); typographic quotes (``„…“``, ``“…”``, ``«…»``) mark
+phrases as well.
 """
 
 from collections import defaultdict
@@ -20,6 +21,10 @@ from yamm.apps.prompt_manager.models import SEARCH_CONFIG, Prompt, PromptFavorit
 #: images per group returned for the preview
 SAMPLE_IMAGES = 4
 
+#: double quotes from keyboards, word processors and copied text; ``websearch_to_tsquery``
+#: knows only ``"`` and would search the words of such a "phrase" one by one
+_QUOTES = str.maketrans(dict.fromkeys("„“”‟«»〝〞〟＂″", '"'))
+
 
 class PromptOrder(StrEnum):
     """Orders of the prompt list."""
@@ -28,9 +33,15 @@ class PromptOrder(StrEnum):
     IMAGES = "images"
 
 
+def normalize_query(query: str) -> str:
+    """Turn every kind of double quote into ``"``, so a quoted phrase stays one term."""
+    return query.translate(_QUOTES)
+
+
 def matches_text(query: str) -> ColumnElement[bool]:
     """Condition: the prompt's full-text vector matches the web-style ``query``."""
-    return Prompt.search.op("@@")(func.websearch_to_tsquery(cast(SEARCH_CONFIG, REGCONFIG), query))
+    tsquery = func.websearch_to_tsquery(cast(SEARCH_CONFIG, REGCONFIG), normalize_query(query))
+    return Prompt.search.op("@@")(tsquery)
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Prompt search ("Prompt enthält", Prompts tab): a phrase in typographic quotes (`„…“`,
+  `“…”`, `«…»`) is searched as one term like one in `"…"`; before, its words were searched
+  separately in any order.
+
 ## [0.36.0] – 2026-11-14
 
 Filter for untagged images; thumbnails for WebM clips whose seek index points at delta frames
