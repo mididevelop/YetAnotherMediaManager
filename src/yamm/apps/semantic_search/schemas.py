@@ -35,6 +35,8 @@ class TagSuggestionOut(BaseModel):
     content: float | None
     #: the vision-language model chose the tag
     vlm: bool = False
+    #: the word of the tag (its name or a synonym) found in the image's prompt
+    prompt: str | None = None
 
 
 class TagSuggestionsOut(BaseModel):

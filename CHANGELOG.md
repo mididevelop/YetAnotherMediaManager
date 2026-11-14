@@ -17,6 +17,10 @@ All notable changes to YAMM. The format follows
   with sub-tags of the same name) and the model's tag proposals move over, its name becomes a
   synonym of the remaining tag, and an imported tag hands its Darktable id over
   (`POST /api/catalog/tags/{id}/merge`).
+- Tag suggestions from the prompt (❝): a tag whose name or one of its synonyms occurs in the
+  image's prompt is suggested, with the word found in the tooltip (English full-text search:
+  stems, phrases for several words; not the negative prompt). Works for images not analysed
+  for the search by content too, in the suggestions of a selection and per image.
 
 ## [0.37.0] – 2026-11-14
 

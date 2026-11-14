@@ -241,6 +241,8 @@ export interface TagSuggestion {
   content: number | null;
   /** the vision-language model chose the tag */
   vlm: boolean;
+  /** the word of the tag (its name or a synonym) found in the image's prompt */
+  prompt: string | null;
 }
 
 export interface TagSuggestions {

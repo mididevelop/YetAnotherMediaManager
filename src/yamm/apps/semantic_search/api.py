@@ -225,6 +225,7 @@ def _suggestion_out(suggestion: TagSuggestion) -> TagSuggestionOut:
         similar=suggestion.similar,
         content=suggestion.content,
         vlm=suggestion.vlm,
+        prompt=suggestion.prompt,
     )
 
 

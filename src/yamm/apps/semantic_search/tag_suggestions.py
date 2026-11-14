@@ -13,6 +13,10 @@ Two sources, both relative to the catalog's own tags:
 
 * **vision-language model**: tags the captioner chose for the image (``tag_proposals``,
   see :mod:`yamm.apps.captioner.tagging`), also for images not analysed for the search.
+* **prompt**: the tag's name or one of its synonyms occurs in the image's prompt
+  (PostgreSQL full-text search over the prompt, English stems, phrases for several
+  words); synonyms bridge a German tag and an English prompt (``Terrasse``: ``veranda``).
+  Works for images not analysed for the search, too.
 
 Darktable's automatic ``darktable|…`` tags are never suggested; tags the images already
 have (or a sub-tag of) are left out, as is a tag whose sub-tag is suggested too.
@@ -25,12 +29,15 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, ColumnElement, cast, exists, select, true
+from sqlalchemy import BigInteger, ColumnElement, bindparam, cast, exists, select, text, true
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.types import Integer
 
 from yamm.apps.captioner.models import TagProposal
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
+from yamm.apps.prompt_manager.models import SEARCH_CONFIG
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.semantic_search.search import prepare_scan
 from yamm.apps.thumbnail_viewer.models import (
@@ -81,6 +88,8 @@ class TagSuggestion:
     content: float | None = None
     #: the vision-language model chose the tag
     vlm: bool = False
+    #: the word of the tag (its name or a synonym) found in the image's prompt
+    prompt: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,18 +365,66 @@ async def _proposed(session: AsyncSession, image_ids: Sequence[int]) -> dict[int
     return proposed
 
 
+#: per catalog image the tags whose name or a synonym occurs in its prompt, with the
+#: word found (stop words alone make no query); one row per image, tag and word
+_PROMPT_MATCHES = text(
+    f"""
+    WITH words AS (
+        SELECT t.id AS tag_id, w.word, w.n, phraseto_tsquery('{SEARCH_CONFIG}', w.word) AS query
+        FROM catalog_tags t
+        CROSS JOIN LATERAL unnest(array_prepend(t.name, t.synonyms))
+            WITH ORDINALITY AS w(word, n)
+        WHERE t.id = ANY(:tag_ids)
+    )
+    SELECT pi.image_id, words.tag_id, words.word
+    FROM prompt_images pi
+    JOIN prompts p ON p.id = pi.prompt_id
+    JOIN words ON numnode(words.query) > 0 AND p.search @@ words.query
+    WHERE pi.image_id = ANY(:image_ids)
+    ORDER BY pi.image_id, words.tag_id, words.n
+    """
+).bindparams(
+    bindparam("tag_ids", type_=ARRAY(Integer)), bindparam("image_ids", type_=ARRAY(Integer))
+)
+
+
+async def _in_prompts(
+    session: AsyncSession, image_ids: Sequence[int], tag_ids: Collection[int]
+) -> dict[int, dict[int, str]]:
+    """Image id -> tag id -> the first word of the tag found in the image's prompt."""
+    if not image_ids or not tag_ids:
+        return {}
+    rows = await session.execute(
+        _PROMPT_MATCHES, {"tag_ids": list(tag_ids), "image_ids": list(image_ids)}
+    )
+    found: dict[int, dict[int, str]] = {}
+    for image_id, tag_id, word in rows:
+        found.setdefault(image_id, {}).setdefault(tag_id, word)
+    return found
+
+
 def _ranked(
     tags: Mapping[int, str],
     similar: Mapping[int, float],
     content: Mapping[int, float],
     vlm: Collection[int] = (),
+    prompt: Mapping[int, str] | None = None,
 ) -> list[TagSuggestion]:
-    """Merge the sources: the catalog's own tagging first, then the model, then content."""
+    """Merge the sources: own tagging first, then the prompt, the model, the content."""
+    prompt = prompt or {}
     found = [
-        TagSuggestion(t, tags[t], similar.get(t), content.get(t), t in vlm)
-        for t in similar.keys() | content.keys() | set(vlm)
+        TagSuggestion(t, tags[t], similar.get(t), content.get(t), t in vlm, prompt.get(t))
+        for t in similar.keys() | content.keys() | set(vlm) | prompt.keys()
     ]
-    found.sort(key=lambda s: (-(s.similar or 0.0), not s.vlm, -(s.content or 0.0), s.path))
+    found.sort(
+        key=lambda s: (
+            -(s.similar or 0.0),
+            s.prompt is None,
+            not s.vlm,
+            -(s.content or 0.0),
+            s.path,
+        )
+    )
     return _without_ancestors(found)[:LIMIT]
 
 
@@ -403,8 +460,16 @@ async def suggest_tags(
         for tag_id in tag_ids & set(tags):
             votes[tag_id] = votes.get(tag_id, 0) + 1
     vlm = {t for t, count in votes.items() if count / len(image_ids) >= MIN_SHARE}
+    words: dict[int, list[str]] = {}
+    for matches in (await _in_prompts(session, image_ids, tags)).values():
+        for tag_id, word in matches.items():
+            words.setdefault(tag_id, []).append(word)
+    prompt = {t: found[0] for t, found in words.items() if len(found) / len(image_ids) >= MIN_SHARE}
     return Suggestions(
-        _ranked(tags, similar, content, vlm), len(image_ids), len(sources), compared is not None
+        _ranked(tags, similar, content, vlm, prompt),
+        len(image_ids),
+        len(sources),
+        compared is not None,
     )
 
 
@@ -428,13 +493,17 @@ async def suggest_tags_per_image(
     similar = await _similar_shares(session, sources, model_name)
     compared = await _content(session, sources, tags, model_name, encode_texts)
     proposed = await _proposed(session, image_ids)
-    unanalysed = [i for i in image_ids if i in proposed and i not in {s.id for s in sources}]
+    in_prompts = await _in_prompts(session, image_ids, tags)
+    analysed = {s.id for s in sources}
+    unanalysed = [i for i in image_ids if (i in proposed or i in in_prompts) and i not in analysed]
     owned |= await _owned(session, unanalysed)
     result: dict[int, list[TagSuggestion]] = {}
     for image_id in unanalysed:
-        vlm = proposed[image_id] & (set(tags) - owned[image_id])
-        if vlm:
-            result[image_id] = _ranked(tags, {}, {}, vlm)
+        allowed = set(tags) - owned[image_id]
+        vlm = proposed.get(image_id, set()) & allowed
+        prompt = {t: w for t, w in in_prompts.get(image_id, {}).items() if t in allowed}
+        if vlm or prompt:
+            result[image_id] = _ranked(tags, {}, {}, vlm, prompt)
     for row, source in enumerate(sources):
         allowed = set(tags) - owned[source.id]
         shares = {
@@ -446,5 +515,8 @@ async def suggest_tags_per_image(
         if compared is not None:
             ids, matrix = compared
             content = _best_content(ids, matrix[row].tolist(), allowed)
-        result[source.id] = _ranked(tags, shares, content, proposed.get(source.id, set()) & allowed)
+        prompt = {t: w for t, w in in_prompts.get(source.id, {}).items() if t in allowed}
+        result[source.id] = _ranked(
+            tags, shares, content, proposed.get(source.id, set()) & allowed, prompt
+        )
     return ImageSuggestions(result, compared is not None)

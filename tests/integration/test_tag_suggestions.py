@@ -16,13 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import FakeEncoder
 from yamm.apps.darktable_manager.models import DtTag, ImageTag
+from yamm.apps.prompt_manager.models import Prompt, PromptImage
 from yamm.apps.semantic_search import tag_suggestions
 from yamm.apps.semantic_search.encoder import ImageTextEncoder
 from yamm.apps.semantic_search.models import CLIP_EMBEDDING_DIM, ImageClipEmbedding
 from yamm.apps.semantic_search.settings import SearchSettings
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogTag
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
@@ -194,3 +195,52 @@ async def test_suggestions_per_image(ids, client_for) -> None:
             "/api/search/tag-suggestions/per-image", json={"image_ids": list(range(1, 202))}
         )
         assert too_many.status_code == 422
+
+
+async def _link_prompt(session: AsyncSession, image_id: int, effective: str) -> None:
+    prompt = Prompt(
+        source_path=f"/pics/{image_id}.json",
+        folder="/pics",
+        key=str(image_id),
+        format="tornado",
+        content_hash=str(image_id),
+        core=effective,
+        negative="red, blue, holiday",  # the negative prompt is no hint
+        effective=effective,
+        effective_hash=str(image_id),
+        raw={},
+    )
+    session.add(prompt)
+    await session.flush()
+    session.add(PromptImage(image_id=image_id, prompt_id=prompt.id))
+    await session.flush()
+
+
+async def test_suggestions_from_the_prompt(ids, client_for, session: AsyncSession) -> None:
+    urlaub = await session.scalar(select(CatalogTag).where(CatalogTag.path == "Urlaub"))
+    assert urlaub is not None
+    urlaub.synonyms = ["summer holiday", "vacation"]  # a German tag, English prompts
+    await _link_prompt(session, ids[8], "a car on a summer holidays trip, (blue sky:1.2)")
+    await _link_prompt(session, ids[1], "on vacation, the summer of a holiday")
+
+    async with client_for(FakeEncoder) as client:
+        # image 8 is not analysed: the prompt alone suggests (stems, phrases, synonyms)
+        result = await _suggest(client, ids[8])
+        assert result["analysed"] == 0
+        found = {s["path"]: s["prompt"] for s in result["suggestions"]}
+        assert found == {"Urlaub": "summer holiday", "blue": "blue"}
+        assert all(s["similar"] is None and s["content"] is None for s in result["suggestions"])
+
+        # an image with the tag gets no suggestion for it; "summer … holiday" is no phrase
+        result = await _suggest(client, ids[1])
+        urlaub_hint = {s["path"]: s["prompt"] for s in result["suggestions"]}["Urlaub"]
+        assert urlaub_hint == "vacation"
+        assert "Urlaub" not in _paths(await _suggest(client, ids[2]))  # has the tag
+
+        # a selection: in the prompts of both
+        result = await _suggest(client, ids[1], ids[8])
+        assert "Urlaub" in _paths(result)
+
+        per_image = (await _per_image(client, ids[8], ids[1]))["images"]
+        assert {s["path"] for s in per_image[str(ids[8])]} == {"Urlaub", "blue"}
+        assert "Urlaub" in {s["path"] for s in per_image[str(ids[1])]}
