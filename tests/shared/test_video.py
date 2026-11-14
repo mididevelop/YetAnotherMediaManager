@@ -1,5 +1,6 @@
 """Video files: suffixes, metadata and poster frames."""
 
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -53,6 +54,38 @@ def test_unreadable_video(tmp_path: Path) -> None:
 def test_poster_is_taken_after_the_black_first_frame(tmp_path: Path) -> None:
     video = make_video(tmp_path / "clip.mp4", seconds=4)
     assert poster_frame(video).getpixel((0, 0))[0] > 0
+
+
+def _webm_with_misleading_index(path: Path, frames: int = 100) -> Path:
+    """VP8 with a single keyframe whose index also lists delta frames.
+
+    Every block claims to be a keyframe, so the muxer indexes delta frames and a seek
+    lands on one; the decoder then refuses it (``InvalidDataError``) like some real clips.
+    """
+    av = pytest.importorskip("av")
+    np = pytest.importorskip("numpy")
+    rng = np.random.default_rng(1)
+    with av.open(str(path), "w", format="webm") as container:
+        options = {"g": "1000", "keyint_min": "1000", "auto-alt-ref": "0"}
+        stream = container.add_stream("libvpx", rate=Fraction(25), options=options)
+        stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+        for index in range(frames):
+            pixels = rng.integers(0, 255, (48, 64, 3), dtype=np.uint8)
+            pixels[..., 0] = 255 * index // (frames - 1)
+            for packet in stream.encode(av.VideoFrame.from_ndarray(pixels, format="rgb24")):
+                packet.is_keyframe = True
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+    return path
+
+
+def test_poster_of_a_video_whose_seek_lands_on_a_delta_frame(tmp_path: Path) -> None:
+    video = _webm_with_misleading_index(tmp_path / "clip.webm")
+    poster = poster_frame(video)
+    assert poster.size == (64, 48)
+    # decoded from the start up to a tenth of the clip, not the first frame
+    assert poster.getpixel((0, 0))[0] > 0
 
 
 def test_video_thumbnail_is_a_poster_webp(tmp_path: Path) -> None:

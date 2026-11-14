@@ -75,7 +75,12 @@ def probe(path: Path) -> VideoMeta:
 
 
 def poster_frame(path: Path) -> Image.Image:
-    """Return a frame about a tenth into the video, the first one if seeking fails."""
+    """Return a frame about a tenth into the video (blocking).
+
+    Seeking is only a shortcut: some files (e.g. WebM clips with a single keyframe whose
+    index points at delta frames) land where nothing can be decoded. Then the video is
+    decoded from its start up to the poster position, as a browser plays it.
+    """
     if not video_installed():
         raise VideoError(VIDEO_MISSING)
     import av  # noqa: PLC0415 - optional extra
@@ -88,21 +93,61 @@ def poster_frame(path: Path) -> Image.Image:
             target = 0.0
             if container.duration:
                 target = container.duration / av.time_base * POSTER_POSITION
+            if target:
                 try:
                     container.seek(int(target * av.time_base))
+                    if (
+                        poster := _decode_up_to(container, stream, target, seeked=True)
+                    ) is not None:
+                        return poster.to_image()
                 except av.error.FFmpegError:
-                    container.seek(0)
-            poster = None
-            # the seek lands on the keyframe before the target: decode on up to it
-            for frame in container.decode(stream):
-                poster = frame
-                if frame.time is None or frame.time >= target:
-                    break
-            if poster is not None:
+                    pass
+        with av.open(str(path)) as container:
+            stream = next(s for s in container.streams if s.type == "video")
+            if (poster := _decode_up_to(container, stream, target, seeked=False)) is not None:
                 return poster.to_image()
     except av.error.FFmpegError as exc:
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc
     raise VideoError(f"no frame to decode: {path.name}")
+
+
+def _decode_up_to(
+    container: av.container.InputContainer,
+    stream: av.stream.Stream,
+    target: float,
+    *,
+    seeked: bool,
+) -> av.VideoFrame | None:
+    """Decode up to the first frame at ``target`` seconds (or the last one before it).
+
+    After a seek decoding starts at the next keyframe (``None`` if there is none) and a
+    broken packet fails; from the start broken packets are skipped like a player does,
+    the call fails only if not a single frame could be decoded.
+    """
+    import av  # noqa: PLC0415 - optional extra
+
+    poster = None
+    error: av.error.InvalidDataError | None = None
+    started = not seeked
+    for packet in container.demux(stream):
+        if not started:
+            if not packet.is_keyframe:
+                continue
+            started = True
+        try:
+            frames = packet.decode()
+        except av.error.InvalidDataError as exc:
+            if seeked:
+                raise
+            error = error or exc
+            continue
+        for frame in frames:
+            poster = frame
+            if frame.time is None or frame.time >= target:
+                return poster
+    if poster is None and error is not None:
+        raise error
+    return poster
 
 
 class PlaybackPlan(StrEnum):

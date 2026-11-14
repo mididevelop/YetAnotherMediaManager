@@ -12,6 +12,12 @@ All notable changes to YAMM. The format follows
   shows only images without any tag (it clears the tag selection; choosing a tag turns it off);
   also usable for exports and duplicate scans (`untagged` in `/images` and `FilterIn`).
 
+### Fixed
+
+- Videos whose seek index points at delta frames (e.g. short VP8 WebM clips with a single
+  keyframe) were marked "Datei nicht lesbar" (`InvalidDataError … avcodec_send_packet()`) and
+  had no thumbnail: the poster frame is now decoded from the start when seeking fails.
+
 ## [0.35.1] – 2026-11-07
 
 Closing a series or topic chip returns to its overview
