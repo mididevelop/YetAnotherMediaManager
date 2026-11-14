@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.prompt_manager.queries import search_terms
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -220,6 +221,52 @@ async def test_search_and_catalog_filters(client: httpx2.AsyncClient) -> None:
         "effective_hash"
     ]
     assert set(await _images(client, prompt_hash=fox_hash)) == {"a.jpg", "c.jpg"}
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("fox", [("", "fox", "")]),
+        (
+            'red "snow fox" -cat or dog',
+            [
+                ("", "red", ' "snow fox" -cat or dog'),
+                ("red ", "snow fox", " -cat or dog"),
+                ('red "snow fox" -cat or ', "dog", ""),
+            ],
+        ),
+        ('-"a b" (fox),', [('-"a b" (', "fox", "),")]),
+        ('"unclosed', [("", "unclosed", "")]),
+    ],
+)
+def test_search_terms(query: str, expected: list[tuple[str, str, str]]) -> None:
+    assert search_terms(query) == expected
+
+
+async def test_search_finds_the_synonyms_of_a_tag(client: httpx2.AsyncClient) -> None:
+    # tags first: the import's follow-up jobs share the test session afterwards
+    tree = (await client.post("/api/catalog/tags", json={"path": "Tiere|Fuchs"})).json()
+    fuchs = next(t["id"] for t in tree if t["path"] == "Tiere|Fuchs")
+    await client.put(f"/api/catalog/tags/{fuchs}/synonyms", json={"synonyms": ["fox", "Vixen"]})
+    tree = (await client.post("/api/catalog/tags", json={"path": "Berg"})).json()
+    berg = next(t["id"] for t in tree if t["path"] == "Berg")
+    await client.put(f"/api/catalog/tags/{berg}/synonyms", json={"synonyms": ["steep mountain"]})
+    await _import(client)
+
+    async def search(q: str) -> list[str]:
+        found = (await client.get("/api/prompts", params={"q": q})).json()
+        return sorted(g["effective"] for g in found["items"])
+
+    assert await search("Fuchs") == [FOX]  # the tag name finds its synonym
+    assert await search("vixen snow") == [FOX]  # a synonym finds the others
+    assert await search("FUCHS -snow") == []  # the other terms still count
+    assert await search("Berg") == [MOUNTAIN]  # a phrase as synonym
+    assert await search('"Steep Mountain"') == [MOUNTAIN]
+    assert await search("Fuchs or Berg") == sorted([FOX, MOUNTAIN])
+    assert await search("a -Fuchs") == sorted([FOX, MOUNTAIN])  # excluded: not widened
+    assert await search("Wolf") == []
+    assert set(await _images(client, prompt="Fuchs")) == {"a.jpg", "c.jpg"}
+    assert set(await _images(client, prompt="Berg")) == {"b.png"}
 
 
 async def test_favorites_survive_reimport_of_changed_files(client: httpx2.AsyncClient) -> None:

@@ -69,6 +69,7 @@ export function PromptView({ query, onQuery, reloadKey, onShowImages }: Props) {
           onChange={(e) => setText(e.target.value)}
           placeholder='Prompts durchsuchen, z. B. fox snow, "golden hour", -cartoon'
           aria-label="Prompts durchsuchen"
+          title='Volltextsuche: Wörter, "Phrase", or, -ausschließen; ein Tag-Name oder Synonym findet auch die anderen Wörter des Tags (Terrasse → veranda)'
           className="w-96 max-w-full rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1.5 outline-none focus:border-sky-500"
         />
         <button

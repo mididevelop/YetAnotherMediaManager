@@ -4,19 +4,34 @@ The search groups prompts by their effective text (``effective_hash``): many ima
 generated from the same prompt with different seeds, and duplicated sidecars carry the
 same text. Full-text search uses PostgreSQL's ``websearch_to_tsquery`` (words, "quoted
 phrases", ``or``, ``-excluded``); typographic quotes (``„…“``, ``“…”``, ``«…»``) mark
-phrases as well.
+phrases as well. A searched word or phrase that is the name or a synonym of a catalog
+tag also finds the tag's other words (``Terrasse`` finds ``veranda``, see
+:func:`matches_text`).
 """
 
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from sqlalchemy import ColumnElement, cast, delete, func, select
-from sqlalchemy.dialects.postgresql import REGCONFIG, insert
+from sqlalchemy import (
+    ColumnElement,
+    Text,
+    cast,
+    delete,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+    union_all,
+)
+from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.prompt_manager.models import SEARCH_CONFIG, Prompt, PromptFavorite, PromptImage
+from yamm.apps.thumbnail_viewer.models import CatalogTag
 
 #: images per group returned for the preview
 SAMPLE_IMAGES = 4
@@ -38,10 +53,83 @@ def normalize_query(query: str) -> str:
     return query.translate(_QUOTES)
 
 
+#: a "quoted phrase" or a bare word of a web-style query
+_TERM = re.compile(r'"([^"]*)"?|([^\s"]+)')
+#: punctuation around a bare word that is not part of it
+_PUNCTUATION = ",.;:!?()[]{}"
+#: search terms looked up among the tags at most
+MAX_TERMS = 10
+
+
+def search_terms(query: str) -> list[tuple[str, str, str]]:
+    """Split ``query`` around each positive term: ``(before, term, after)``.
+
+    A term is a bare word or a quoted phrase (without its quotes); excluded terms
+    (``-word``, ``-"phrase"``) and ``or`` are no terms.
+    """
+    terms: list[tuple[str, str, str]] = []
+    for match in _TERM.finditer(query):
+        start, end = match.span()
+        if match.group(1) is not None:
+            term = match.group(1).strip()
+        else:
+            word = match.group(2)
+            term = word.strip(_PUNCTUATION)
+            if not term or term.startswith("-") or term.lower() == "or":
+                continue
+            start += word.index(term)
+            end = start + len(term)
+        if not term or query[:start].endswith("-"):
+            continue
+        terms.append((query[:start], term, query[end:]))
+    return terms[:MAX_TERMS]
+
+
+def _expanded_tsquery(query: str) -> ColumnElement[str]:
+    """Return the tsquery of ``query``, ORed with a variant per tag word of each term.
+
+    A term that is the name or a synonym of a tag (ignoring case) is replaced by each of
+    the tag's words in turn (one term at a time). One uncorrelated subquery: PostgreSQL
+    computes it once, the full-text index stays usable.
+    """
+    config = cast(SEARCH_CONFIG, REGCONFIG)
+    variants = [select(func.websearch_to_tsquery(config, query).label("q"))]
+    for before, term, after in search_terms(query):
+        owners = (
+            select(CatalogTag.name, CatalogTag.synonyms)
+            .where(
+                or_(
+                    func.lower(CatalogTag.name) == term.lower(),
+                    literal(term).ilike(func.any(CatalogTag.synonyms)),
+                )
+            )
+            .subquery("owners")
+        )
+        words = (
+            func.unnest(func.array_prepend(owners.c.name, owners.c.synonyms))
+            .table_valued("word")
+            .render_derived()
+        )
+        variant = literal(f'{before}"') + words.c.word + literal(f'"{after}')
+        variants.append(
+            select(func.websearch_to_tsquery(config, variant).label("q"))
+            .select_from(owners)
+            .join(words, true())
+        )
+    if len(variants) == 1:
+        return func.websearch_to_tsquery(config, query)
+    found = union_all(*variants).subquery("variants")
+    combined = func.string_agg(literal("(") + cast(found.c.q, Text) + literal(")"), " | ")
+    return select(cast(combined, TSQUERY)).where(func.numnode(found.c.q) > 0).scalar_subquery()
+
+
 def matches_text(query: str) -> ColumnElement[bool]:
-    """Condition: the prompt's full-text vector matches the web-style ``query``."""
-    tsquery = func.websearch_to_tsquery(cast(SEARCH_CONFIG, REGCONFIG), normalize_query(query))
-    return Prompt.search.op("@@")(tsquery)
+    """Condition: the prompt's full-text vector matches the web-style ``query``.
+
+    Tag synonyms widen it: a term that names a tag or is one of its synonyms matches
+    each of the tag's words too (``Terrasse`` also finds ``veranda`` and ``terrace``).
+    """
+    return Prompt.search.op("@@")(_expanded_tsquery(normalize_query(query)))
 
 
 @dataclass(frozen=True, slots=True)

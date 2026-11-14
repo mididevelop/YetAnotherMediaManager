@@ -464,7 +464,7 @@ export function FilterBar({
             onChange={(prompt) => onChange({ prompt })}
             placeholder="Prompt enthält …"
             label="Prompt enthält"
-            title='Volltextsuche in den Prompts: Wörter, "Phrase", or, -ausschließen'
+            title='Volltextsuche in den Prompts: Wörter, "Phrase", or, -ausschließen; ein Tag-Name oder Synonym findet auch die anderen Wörter des Tags (Terrasse → veranda)'
           />
           <select
             value={filters.hasPrompt}

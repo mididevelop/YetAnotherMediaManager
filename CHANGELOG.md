@@ -21,6 +21,9 @@ All notable changes to YAMM. The format follows
   image's prompt is suggested, with the word found in the tooltip (English full-text search:
   stems, phrases for several words; not the negative prompt). Works for images not analysed
   for the search by content too, in the suggestions of a selection and per image.
+- The prompt search (Prompts tab and the catalog's prompt filter) knows the tag synonyms: a
+  searched word or quoted phrase that is a tag name or synonym also finds the tag's other words
+  (`Terrasse` finds prompts with `veranda` or `terrace`); excluded terms are not widened.
 
 ## [0.37.0] – 2026-11-14
 
