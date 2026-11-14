@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.36.0] – 2026-11-14
+
+Filter for untagged images; thumbnails for WebM clips whose seek index points at delta frames
+
 ### Added
 
 - Filter "nur Bilder ohne Tags": the "ohne" toggle next to UND/ODER/+Unter in the tag list
@@ -757,7 +761,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.35.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.35.1...v0.36.0
 [0.35.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.34.0...v0.34.1
