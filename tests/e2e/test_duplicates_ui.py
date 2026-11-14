@@ -176,11 +176,11 @@ def test_scan_compares_several_chosen_folders(app: Page, media_root: Path) -> No
     selection = app.get_by_role("navigation", name="Scan-Auswahl")
     chosen = app.get_by_label("Gewählte Bilder")
     selection.get_by_role("checkbox", name="Unterordner").uncheck()
-    # a click on a name chooses only that folder: a1 and b1 differ
-    row = selection.get_by_role("listitem").filter(
-        has=app.get_by_role("checkbox", name=f"{media_root} mitvergleichen")
-    )
-    row.get_by_role("button").click()
+    # the catalog's folder tree; a click on a name chooses only that folder: a1 and b1 differ
+    expect(selection.get_by_role("button", name=f"{media_root.name} aufklappen")).to_be_visible()
+    box = selection.get_by_role("checkbox", name=f"{media_root} mitvergleichen")
+    box.locator("xpath=following-sibling::button").click()
+    expect(selection.get_by_role("button", name=f"{media_root.name} zuklappen")).to_be_visible()
     expect(chosen).to_have_text(f"📁 {media_root.name} (ohne Unterordner)")
     app.get_by_role("button", name="Scannen").click()
     expect(app.get_by_text(re.compile(r"2 Bilder verglichen"))).to_be_visible(timeout=30_000)

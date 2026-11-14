@@ -5,14 +5,16 @@ interface Props {
   tags: Tag[];
   selected: string[];
   onToggle: (path: string) => void;
-  onCreate: (path: string) => Promise<boolean>;
-  onRename: (tag: Tag, name: string) => Promise<boolean>;
-  onDelete: (tag: Tag) => void;
+  /** without `onCreate`, `onRename` and `onDelete` the tree only chooses tags */
+  onCreate?: (path: string) => Promise<boolean>;
+  onRename?: (tag: Tag, name: string) => Promise<boolean>;
+  onDelete?: (tag: Tag) => void;
 }
 
 /**
  * Hierarchical tag list with checkboxes, hierarchical counts and a quick filter.
- * Every tag can be renamed and deleted; tags created in YAMM are marked (●).
+ * Every tag can be renamed and deleted (if the handlers are given); tags created in YAMM
+ * are marked (●).
  */
 export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete }: Props) {
   const [query, setQuery] = useState("");
@@ -22,13 +24,13 @@ export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete
 
   async function submitCreate(event: FormEvent) {
     event.preventDefault();
-    if (creating?.trim() && (await onCreate(creating.trim()))) setCreating(null);
+    if (creating?.trim() && onCreate && (await onCreate(creating.trim()))) setCreating(null);
   }
 
   async function submitRename(event: FormEvent, tag: Tag) {
     event.preventDefault();
     if (!editing?.name.trim()) return;
-    if (editing.name.trim() === tag.name || (await onRename(tag, editing.name.trim()))) setEditing(null);
+    if (editing.name.trim() === tag.name || (onRename && (await onRename(tag, editing.name.trim())))) setEditing(null);
   }
 
   const children = useMemo(() => {
@@ -99,19 +101,25 @@ export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete
                   </span>
                 )}
               </label>
+              {(onRename || onDelete) && (
                 <span className="hidden shrink-0 gap-1 text-xs text-neutral-400 group-hover/tag:flex">
-                <button
-                  type="button"
-                  onClick={() => setEditing({ id: tag.id, name: tag.name })}
-                  className="hover:text-white"
-                  title="Umbenennen"
-                >
-                  ✎
-                </button>
-                <button type="button" onClick={() => onDelete(tag)} className="hover:text-red-400" title="Löschen">
-                  🗑
-                </button>
-              </span>
+                  {onRename && (
+                    <button
+                      type="button"
+                      onClick={() => setEditing({ id: tag.id, name: tag.name })}
+                      className="hover:text-white"
+                      title="Umbenennen"
+                    >
+                      ✎
+                    </button>
+                  )}
+                  {onDelete && (
+                    <button type="button" onClick={() => onDelete(tag)} className="hover:text-red-400" title="Löschen">
+                      🗑
+                    </button>
+                  )}
+                </span>
+              )}
               <span className="ml-1 shrink-0 font-mono text-xs text-neutral-500">{tag.total}</span>
             </>
           )}
@@ -130,14 +138,16 @@ export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete
           placeholder="Tags filtern …"
           className="min-w-0 flex-1 rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm outline-none focus:border-sky-500"
         />
-        <button
-          type="button"
-          onClick={() => setCreating(creating === null ? (query.trim() ? query.trim() : "") : null)}
-          className="shrink-0 rounded-md border border-neutral-700 px-2 text-sm text-neutral-300 hover:bg-neutral-800"
-          title="Neuen Tag anlegen"
-        >
-          + Tag
-        </button>
+        {onCreate && (
+          <button
+            type="button"
+            onClick={() => setCreating(creating === null ? (query.trim() ? query.trim() : "") : null)}
+            className="shrink-0 rounded-md border border-neutral-700 px-2 text-sm text-neutral-300 hover:bg-neutral-800"
+            title="Neuen Tag anlegen"
+          >
+            + Tag
+          </button>
+        )}
       </div>
       {creating !== null && (
         <form onSubmit={(e) => void submitCreate(e)} className="px-3 pb-2">
@@ -156,7 +166,9 @@ export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete
       <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {(children.get(null) ?? []).map(render)}
         {tags.length === 0 && (
-          <li className="p-2 text-sm text-neutral-500">Keine Tags – Katalog mit Darktable abgleichen.</li>
+          <li className="p-2 text-sm text-neutral-500">
+            {onCreate ? "Keine Tags – Katalog mit Darktable abgleichen." : "Keine Tags im Katalog."}
+          </li>
         )}
       </ul>
     </div>

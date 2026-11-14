@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Duplikate tab shows the folders as the same tree as Katalog and Ordner (parent folders,
+  sub-folders opened with ▸, opened folders shared with the catalog); each folder keeps its box
+  to add it to the scan, a click on a name still chooses only that folder, and searching lists
+  the matching folders flat. With "Unterordner" a folder without images of its own can be
+  chosen too.
+- Its tags are the catalog's tag tree as well (fold with ▸, quick filter), only for choosing:
+  creating, renaming and deleting tags stays in the catalog.
+
 ## [0.36.2] – 2026-11-14
 
 View tabs in two rows with icons
