@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.36.3] – 2026-11-14
+
+Duplikate tab with the catalog folder and tag trees
+
 ### Changed
 
 - The Duplikate tab shows the folders as the same tree as Katalog and Ordner (parent folders,
@@ -791,7 +795,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.36.2...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.36.3...HEAD
+[0.36.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.36.2...v0.36.3
 [0.36.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.36.1...v0.36.2
 [0.36.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.35.1...v0.36.0
