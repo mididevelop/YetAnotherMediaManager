@@ -312,6 +312,10 @@ export const catalogApi = {
   renameTag: (id: number, name: string) =>
     request<Tag[]>(`/api/catalog/tags/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
   deleteTag: (id: number) => request<Tag[]>(`/api/catalog/tags/${id}`, { method: "DELETE" }),
+  setSynonyms: (id: number, synonyms: string[]) =>
+    request<Tag[]>(`/api/catalog/tags/${id}/synonyms`, { method: "PUT", body: JSON.stringify({ synonyms }) }),
+  mergeTag: (id: number, into: number) =>
+    request<Tag[]>(`/api/catalog/tags/${id}/merge`, { method: "POST", body: JSON.stringify({ into }) }),
   tagging: (imageIds: number[], add: string[], remove: number[] = []) =>
     inChunks(
       imageIds,

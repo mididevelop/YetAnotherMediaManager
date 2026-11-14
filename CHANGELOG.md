@@ -6,6 +6,18 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tag synonyms: ≈ in the tag tree edits other words for the same thing (`Terrasse`: `Veranda`,
+  `terrace`), marked with ≈ after the name. Typing a synonym in the tag input gives its tag
+  ("„Terrasse“ vergeben"), the quick filter of the tag tree finds tags by their synonyms. A
+  synonym belongs to one tag only and must not name another tag (`PUT
+  /api/catalog/tags/{id}/synonyms`).
+- Merging tags: ⤵ in the tag tree merges a tag into another one; its images, sub-tags (merged
+  with sub-tags of the same name) and the model's tag proposals move over, its name becomes a
+  synonym of the remaining tag, and an imported tag hands its Darktable id over
+  (`POST /api/catalog/tags/{id}/merge`).
+
 ## [0.37.0] – 2026-11-14
 
 Several tag suggestions given at once

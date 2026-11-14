@@ -258,6 +258,8 @@ export default function App() {
           onCreateTag={tagActions.create}
           onRenameTag={tagActions.rename}
           onDeleteTag={(tag) => void tagActions.remove(tag)}
+          onTagSynonyms={tagActions.synonyms}
+          onMergeTag={tagActions.merge}
           onImported={onImported}
           darktableLibrary={stats?.darktable_library ?? null}
           filters={filters}

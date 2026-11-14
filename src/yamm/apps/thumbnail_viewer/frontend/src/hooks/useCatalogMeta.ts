@@ -37,7 +37,7 @@ interface TagActionsOptions {
   onError: (message: string | null) => void;
 }
 
-/** Create, rename and delete tags of the tag tree. */
+/** Create, rename, delete and merge tags of the tag tree and edit their synonyms. */
 export function useTagActions({ tags, setTags, filterTags, onFilterTags, onImagesChanged, onError }: TagActionsOptions) {
   /** Run a tag mutation; on success replace the tree and keep the filter consistent. */
   async function mutate(action: () => Promise<Tag[]>, fixFilter?: (paths: string[]) => string[]) {
@@ -80,5 +80,35 @@ export function useTagActions({ tags, setTags, filterTags, onFilterTags, onImage
     if (ok) onImagesChanged();
   }
 
-  return { create, rename, remove };
+  const synonyms = (tag: Tag, words: string[]) => mutate(() => catalogApi.setSynonyms(tag.id, words));
+
+  /** Merge `tag` into the tag with the path `into` (case-insensitive), after asking. */
+  async function merge(tag: Tag, into: string) {
+    const target = tags.find((t) => t.path.toLocaleLowerCase("de") === into.trim().toLocaleLowerCase("de"));
+    if (!target) {
+      onError(`Tag „${into}“ gibt es nicht.`);
+      return false;
+    }
+    if (target.id === tag.id || target.path.startsWith(`${tag.path}|`)) {
+      onError("Ein Tag kann nicht in sich selbst oder einen seiner Unter-Tags zusammengeführt werden.");
+      return false;
+    }
+    const sub = tags.filter((t) => t.path.startsWith(`${tag.path}|`)).length;
+    const msg =
+      `„${tag.path}“ in „${target.path}“ zusammenführen? Seine ${tag.total} Bild(er)` +
+      `${sub ? ` und ${sub} Unter-Tag(s)` : ""} kommen zu „${target.path}“; „${tag.name}“ wird ein Synonym davon.`;
+    if (!(await confirmDialog(msg, { title: "Tags zusammenführen", confirmLabel: "Zusammenführen" }))) return false;
+    const ok = await mutate(
+      () => catalogApi.mergeTag(tag.id, target.id),
+      (paths) => [
+        ...new Set(
+          paths.map((p) => (p === tag.path || p.startsWith(`${tag.path}|`) ? target.path + p.slice(tag.path.length) : p)),
+        ),
+      ],
+    );
+    if (ok) onImagesChanged();
+    return ok;
+  }
+
+  return { create, rename, remove, synonyms, merge };
 }

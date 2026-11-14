@@ -78,8 +78,10 @@ from yamm.apps.thumbnail_viewer.schemas import (
     TagCreate,
     TaggingRequest,
     TaggingResultOut,
+    TagMerge,
     TagOut,
     TagRename,
+    TagSynonyms,
     UnreachableFolderOut,
     UpscaleOut,
 )
@@ -90,7 +92,9 @@ from yamm.apps.thumbnail_viewer.tagging import (
     assign_tags,
     delete_tag,
     ensure_tags,
+    merge_tag,
     rename_tag,
+    set_synonyms,
     unassign_tags,
 )
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
@@ -398,6 +402,22 @@ async def rename(tag_id: int, body: TagRename, session: SessionDep) -> list[TagO
     """Rename a YAMM tag (409 if Darktable knows it or a sub-tag)."""
     with _tagging_errors():
         await rename_tag(session, tag_id, body.name)
+    return await _tree(session)
+
+
+@router.put("/tags/{tag_id}/synonyms")
+async def synonyms(tag_id: int, body: TagSynonyms, session: SessionDep) -> list[TagOut]:
+    """Replace the synonyms of a tag (422 if one belongs to another tag or names one)."""
+    with _tagging_errors():
+        await set_synonyms(session, tag_id, body.synonyms)
+    return await _tree(session)
+
+
+@router.post("/tags/{tag_id}/merge")
+async def merge(tag_id: int, body: TagMerge, session: SessionDep) -> list[TagOut]:
+    """Merge a tag into ``body.into``; its name becomes a synonym of that tag."""
+    with _tagging_errors():
+        await merge_tag(session, tag_id, body.into)
     return await _tree(session)
 
 

@@ -95,7 +95,13 @@ export function TagEditor({
   }, [selected]);
 
   const trimmed = input.trim();
-  const exists = [...byPath.keys()].some((p) => p.toLocaleLowerCase("de") === trimmed.toLocaleLowerCase("de"));
+  const wanted = trimmed.toLocaleLowerCase("de");
+  const exists = [...byPath.keys()].some((p) => p.toLocaleLowerCase("de") === wanted);
+  // a single-level synonym gives the tag it belongs to (the server resolves it)
+  const synonymOf =
+    !exists && wanted && !wanted.includes("|")
+      ? tags.find((t) => t.synonyms.some((w) => w.toLocaleLowerCase("de") === wanted))
+      : undefined;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -185,7 +191,11 @@ export function TagEditor({
             disabled={!trimmed || busy}
             className="whitespace-nowrap rounded-md bg-sky-600 px-3 py-1 font-medium text-white hover:bg-sky-500 disabled:bg-neutral-700 disabled:text-neutral-400"
           >
-            {trimmed && !exists ? "Neu anlegen & vergeben" : "Vergeben"}
+            {synonymOf
+              ? `„${synonymOf.path.replaceAll("|", " › ")}“ vergeben`
+              : trimmed && !exists
+                ? "Neu anlegen & vergeben"
+                : "Vergeben"}
           </button>
         </form>
         {partial && usage.length > 0 && (

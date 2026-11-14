@@ -161,3 +161,23 @@ async def test_create_assign_remove_via_api(client: httpx2.AsyncClient) -> None:
         await client.post("/api/catalog/tagging", json={"image_ids": [img1]})
     ).status_code == 422
     assert (await client.delete(f"/api/catalog/tags/{tree['Urlaub']['id']}")).status_code == 200
+
+    # synonyms and merging
+    created = {
+        t["path"]: t
+        for t in (await client.post("/api/catalog/tags", json={"path": "Veranda"})).json()
+    }
+    terrasse = created["x"]["id"]
+    put = await client.put(f"/api/catalog/tags/{terrasse}/synonyms", json={"synonyms": ["porch"]})
+    assert {t["path"]: t for t in put.json()}["x"]["synonyms"] == ["porch"]
+    clash = await client.put(
+        f"/api/catalog/tags/{terrasse}/synonyms", json={"synonyms": ["veranda"]}
+    )
+    assert clash.status_code == 422
+    merged = await client.post(
+        f"/api/catalog/tags/{created['Veranda']['id']}/merge", json={"into": terrasse}
+    )
+    after = {t["path"]: t for t in merged.json()}
+    assert "Veranda" not in after and after["x"]["synonyms"] == ["porch", "Veranda"]
+    missing = await client.post(f"/api/catalog/tags/{terrasse}/merge", json={"into": 999_999})
+    assert missing.status_code == 404

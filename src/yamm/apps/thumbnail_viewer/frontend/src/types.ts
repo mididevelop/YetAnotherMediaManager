@@ -397,6 +397,8 @@ export interface Tag {
   direct: number;
   total: number;
   user_created: boolean;
+  /** other words for the same thing (typing one gives this tag) */
+  synonyms: string[];
 }
 
 export interface TaggingResult {

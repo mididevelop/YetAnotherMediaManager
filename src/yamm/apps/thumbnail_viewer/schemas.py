@@ -177,6 +177,7 @@ class TagOut(BaseModel):
     direct: int
     total: int
     user_created: bool
+    synonyms: list[str] = Field(default_factory=list)
 
 
 class FolderOut(BaseModel):
@@ -238,6 +239,18 @@ class TagRename(BaseModel):
     """New name for one level of a YAMM tag."""
 
     name: str = Field(min_length=1, max_length=100)
+
+
+class TagSynonyms(BaseModel):
+    """All synonyms of a tag (replacing the previous ones)."""
+
+    synonyms: list[str] = Field(default_factory=list, max_length=100)
+
+
+class TagMerge(BaseModel):
+    """The tag another one is merged into."""
+
+    into: int
 
 
 class TaggingRequest(BaseModel):

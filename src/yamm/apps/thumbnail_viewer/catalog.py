@@ -127,6 +127,7 @@ class TagNode:
     direct: int
     total: int
     user_created: bool
+    synonyms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,9 +505,10 @@ async def tag_tree(session: AsyncSession) -> list[TagNode]:
             direct,
             total,
             CatalogTag.user_created,
+            CatalogTag.synonyms,
         ).order_by(func.lower(CatalogTag.path))
     )
-    return [TagNode(*row) for row in rows]
+    return [TagNode(*row[:-1], synonyms=tuple(row[-1] or ())) for row in rows]
 
 
 @dataclass(frozen=True, slots=True)

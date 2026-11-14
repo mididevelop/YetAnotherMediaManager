@@ -21,6 +21,8 @@ interface Props {
   onCreateTag: (path: string) => Promise<boolean>;
   onRenameTag: (tag: Tag, name: string) => Promise<boolean>;
   onDeleteTag: (tag: Tag) => void;
+  onTagSynonyms: (tag: Tag, synonyms: string[]) => Promise<boolean>;
+  onMergeTag: (tag: Tag, into: string) => Promise<boolean>;
   onImported: (job: CatalogJob) => void;
   /** Darktable database the import reads (``<Darktable> Library``). */
   darktableLibrary: string | null;
@@ -45,6 +47,8 @@ export function CatalogSidebar({
   onCreateTag,
   onRenameTag,
   onDeleteTag,
+  onTagSynonyms,
+  onMergeTag,
   onImported,
   darktableLibrary,
   filters,
@@ -132,6 +136,8 @@ export function CatalogSidebar({
           onCreate={onCreateTag}
           onRename={onRenameTag}
           onDelete={onDeleteTag}
+          onSynonyms={onTagSynonyms}
+          onMerge={onMergeTag}
         />
       )}
       <DarktableImport library={darktableLibrary} onImported={onImported} />

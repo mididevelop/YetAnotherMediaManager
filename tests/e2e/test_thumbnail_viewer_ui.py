@@ -252,6 +252,44 @@ def test_assign_and_remove_own_tag(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
 
 
+def _tag_action(page: Page, path: str, title: str) -> None:
+    """Hover the tag row of ``path`` and click its action button starting with ``title``."""
+    page.get_by_title(path, exact=True).hover()
+    page.get_by_title(re.compile(f"^{re.escape(title)}")).locator("visible=true").click()
+
+
+def test_tag_synonyms_and_merge(app: Page) -> None:
+    _tag_action(app, "Beach", "Synonyme")
+    synonyms = app.get_by_label("Beach Synonyme (mit Komma getrennt)")
+    synonyms.fill("Strand, beach")
+    synonyms.press("Enter")
+    expect(app.get_by_title("Synonyme: Strand", exact=True)).to_be_visible()  # own name dropped
+
+    # the quick filter finds a tag by its synonyms
+    app.get_by_placeholder("Tags filtern …").fill("stra")
+    expect(_tag_checkbox(app, "Beach")).to_be_visible()
+    expect(_tag_checkbox(app, "Caribbean")).to_have_count(0)
+    app.get_by_placeholder("Tags filtern …").fill("")
+
+    # typing a synonym gives the tag
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    app.get_by_label("Tag hinzufügen").fill("strand")
+    app.get_by_role("button", name="„Beach“ vergeben").click()
+    expect(app.get_by_role("status")).to_contain_text("an 1 Bild(er) vergeben.")
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    _tag_checkbox(app, "Beach").uncheck()
+
+    # merging: Caribbean's image keeps Beach, Caribbean becomes a synonym
+    _tag_action(app, "Caribbean", "In einen anderen Tag")
+    into = app.get_by_label("Caribbean zusammenführen in (Tag-Pfad)")
+    into.fill("beach")
+    into.press("Enter")
+    assert "„Caribbean“ in „Beach“ zusammenführen?" in answer(app)
+    expect(_tag_checkbox(app, "Caribbean")).to_have_count(0)
+    expect(app.get_by_title("Synonyme: Strand, Caribbean", exact=True)).to_be_visible()
+
+
 def test_select_all_filtered_images_and_tag_them(app: Page) -> None:
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
     bar = app.get_by_role("region", name="Auswahl")
