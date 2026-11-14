@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.darktable_manager.models import ColorLabel, DtImage, DtTag, ImageTag
@@ -21,7 +21,7 @@ from yamm.apps.thumbnail_viewer.darktable_import import (
     import_darktable,
 )
 from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
-from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogTag
+from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogImageTag, CatalogTag
 from yamm.apps.thumbnail_viewer.tagging import rename_tag
 
 from .catalog_data import load_catalog
@@ -113,6 +113,18 @@ async def test_parent_tag_matches_children_unless_disabled(session: AsyncSession
     assert await _names(session, exact) == []
     combo = ImageFilter(tags=("bikini", "Beach"))
     assert await _names(session, combo) == ["img4.jpg"]
+
+
+async def test_untagged_only(session: AsyncSession) -> None:
+    images = [*IMAGES, _img(5, "/pics/b"), _img(6, "/pics/b", rejected=True)]
+    await _sync(session, images=images)
+    assert await _names(session, ImageFilter(untagged_only=True)) == ["img5.jpg"]
+    with_rejected = ImageFilter(untagged_only=True, include_rejected=True)
+    assert await _names(session, with_rejected) == ["img5.jpg", "img6.jpg"]
+    # removing the last tag makes an image untagged
+    img2 = select(CatalogImage.id).where(CatalogImage.filename == "img2.jpg")
+    await session.execute(delete(CatalogImageTag).where(CatalogImageTag.image_id.in_(img2)))
+    assert await _names(session, ImageFilter(untagged_only=True)) == ["img2.jpg", "img5.jpg"]
 
 
 async def test_rating_rejected_color_and_folder_filters(session: AsyncSession) -> None:

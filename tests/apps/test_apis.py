@@ -56,3 +56,4 @@ def test_describe_filter() -> None:
         "Datei: fox · Datum: 2025-01-01 – 2025-01-31 · Kamera: X100 · ohne Prompt"
     )
     assert describe_filter(FilterIn(rating_op="eq")) == "Katalog: alle Ordner · ★ = 0"
+    assert describe_filter(FilterIn(untagged=True)) == "Katalog: alle Ordner · ohne Tags"

@@ -101,6 +101,7 @@ function filterBody(filters: Filters) {
     tags: filters.tags,
     match: filters.match,
     children: filters.children,
+    untagged: filters.untagged,
     min_rating: filters.minRating,
     rating_op: filters.ratingOp,
     rejected: filters.rejected,
@@ -137,6 +138,7 @@ function searchParams(filters: Filters, offset: number, limit: number): string {
   filters.colors.forEach((c) => params.append("colors", String(c)));
   params.set("match", filters.match);
   params.set("children", String(filters.children));
+  if (filters.untagged) params.set("untagged", "true");
   params.set("min_rating", String(filters.minRating));
   params.set("rating_op", filters.ratingOp);
   params.set("rejected", String(filters.rejected));

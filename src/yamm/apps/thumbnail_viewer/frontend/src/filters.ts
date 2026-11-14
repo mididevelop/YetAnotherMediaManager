@@ -45,6 +45,7 @@ export function describe(filters: Partial<Filters>): string {
   const f = restore(filters);
   const parts: string[] = [];
   if (f.folder) parts.push(`📁 ${f.folder.split("/").filter(Boolean).slice(-1)[0]}`);
+  if (f.untagged) parts.push("ohne Tags");
   if (f.tags.length) parts.push(f.tags.map((t) => t.split("|").pop()).join(f.match === "all" ? " + " : " | "));
   if (f.ratingOp === "eq") parts.push(f.minRating ? `★=${f.minRating}` : "unbewertet");
   else if (f.ratingOp === "le") parts.push(`★≤${f.minRating}`);

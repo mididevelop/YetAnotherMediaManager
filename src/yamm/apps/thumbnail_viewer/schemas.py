@@ -594,6 +594,8 @@ class FilterIn(BaseModel):
     tags: list[str] = Field(default_factory=list)
     match: Literal["all", "any"] = "all"
     children: bool = True
+    #: only images without any tag (together with ``tags`` nothing matches)
+    untagged: bool = False
     min_rating: int = Field(0, ge=0, le=5)
     rating_op: Literal["ge", "eq", "le"] = "ge"
     rejected: bool = False

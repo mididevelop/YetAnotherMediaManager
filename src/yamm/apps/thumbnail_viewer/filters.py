@@ -20,6 +20,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         tags=tuple(f.tags),
         match_all=f.match == "all",
         include_children=f.children,
+        untagged_only=f.untagged,
         min_rating=f.min_rating,
         rating_op=RatingOp(f.rating_op),
         include_rejected=f.rejected,
@@ -60,7 +61,9 @@ def describe_filter(f: FilterIn) -> str:
     if (f.folder or f.folders) and not f.recursive:
         folder += " (ohne Unterordner)"
     parts = [f"Katalog: {folder}"]
-    if f.tags:
+    if f.untagged:
+        parts.append("ohne Tags")
+    elif f.tags:
         parts.append(f"Tags: {(' + ' if f.match == 'all' else ' | ').join(f.tags)}")
     if f.min_rating or f.rating_op == "eq":
         parts.append(f"★ {_RATING_OPS[f.rating_op]} {f.min_rating}")

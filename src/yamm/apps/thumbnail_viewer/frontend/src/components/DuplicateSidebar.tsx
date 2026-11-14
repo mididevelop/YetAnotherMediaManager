@@ -56,7 +56,7 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
 
   function toggleTag(path: string) {
     const next = filters.tags.includes(path) ? filters.tags.filter((t) => t !== path) : [...filters.tags, path];
-    patch({ tags: next });
+    patch({ tags: next, untagged: false });
   }
 
   const folderRow = (folder: string, count: number) => {

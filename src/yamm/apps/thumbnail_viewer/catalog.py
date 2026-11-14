@@ -68,6 +68,8 @@ class ImageFilter:
     tags: tuple[str, ...] = ()
     match_all: bool = True
     include_children: bool = True
+    #: only images without any tag (together with ``tags`` nothing matches)
+    untagged_only: bool = False
     #: star value compared with ``rating_op``
     min_rating: int = 0
     rating_op: RatingOp = RatingOp.GE
@@ -179,6 +181,9 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         if not f.include_children:
             matched = matched.where(CatalogTagClosure.depth == 0)
         stmt = stmt.where(CatalogImage.id.in_(matched))
+    if f.untagged_only:
+        tagged = select(CatalogImageTag.image_id).where(CatalogImageTag.image_id == CatalogImage.id)
+        stmt = stmt.where(~tagged.exists())
     if f.rating_op is RatingOp.EQ:
         stmt = stmt.where(CatalogImage.rating == f.min_rating)
     elif f.rating_op is RatingOp.LE:

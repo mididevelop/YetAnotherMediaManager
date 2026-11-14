@@ -158,6 +158,7 @@ def image_filter_query(
     tags: Annotated[list[str], Query()] = [],  # noqa: B006 - FastAPI copies defaults
     match: Annotated[str, Query(pattern="^(all|any)$")] = "all",
     children: bool = True,
+    untagged: bool = False,
     min_rating: Annotated[int, Query(ge=0, le=5)] = 0,
     rating_op: RatingOp = RatingOp.GE,
     rejected: bool = False,
@@ -188,6 +189,7 @@ def image_filter_query(
         tags=tuple(tags),
         match_all=match == "all",
         include_children=children,
+        untagged_only=untagged,
         min_rating=min_rating,
         rating_op=rating_op,
         include_rejected=rejected,

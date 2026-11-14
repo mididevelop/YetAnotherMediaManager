@@ -43,6 +43,7 @@ export function useCatalogFilters(showCatalog: () => void) {
   function toggleTag(path: string) {
     update({
       tags: filters.tags.includes(path) ? filters.tags.filter((t) => t !== path) : [...filters.tags, path],
+      untagged: false,
     });
   }
 

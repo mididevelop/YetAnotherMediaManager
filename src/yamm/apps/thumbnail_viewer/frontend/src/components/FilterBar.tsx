@@ -180,6 +180,7 @@ export function FilterBar({
   const chips = moreChips(filters);
   const active =
     filters.tags.length > 0 ||
+    filters.untagged ||
     filters.minRating > 0 ||
     filters.ratingOp !== defaults.ratingOp ||
     filters.colors.length > 0 ||
@@ -201,6 +202,7 @@ export function FilterBar({
 
   const showChips =
     filters.tags.length > 0 ||
+    filters.untagged ||
     filters.folder ||
     filters.promptHash ||
     filters.paths.length > 0 ||
@@ -580,6 +582,16 @@ export function FilterBar({
                 {chip.label} ✕
               </button>
             ))}
+          {filters.untagged && (
+            <button
+              type="button"
+              onClick={() => onChange({ untagged: false })}
+              className="rounded-full bg-sky-700/60 px-2 py-0.5 text-sky-50 hover:bg-sky-600"
+              title="Filter entfernen"
+            >
+              ohne Tags ✕
+            </button>
+          )}
           {filters.tags.map((tag, i) => (
             <span key={tag} className="flex items-center gap-1.5">
               {i > 0 && <span className="text-neutral-500">{filters.match === "all" ? "UND" : "ODER"}</span>}

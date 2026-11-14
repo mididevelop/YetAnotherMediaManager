@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Filter "nur Bilder ohne Tags": the "ohne" toggle next to UND/ODER/+Unter in the tag list
+  shows only images without any tag (it clears the tag selection; choosing a tag turns it off);
+  also usable for exports and duplicate scans (`untagged` in `/images` and `FilterIn`).
+
 ## [0.35.1] – 2026-11-07
 
 Closing a series or topic chip returns to its overview

@@ -597,6 +597,8 @@ export interface Filters {
   tags: string[];
   match: "all" | "any";
   children: boolean;
+  /** Only images without any tag (excludes `tags`). */
+  untagged: boolean;
   /** Star value compared with `ratingOp` (`eq` with 0: unrated only). */
   minRating: number;
   ratingOp: RatingOp;
@@ -753,6 +755,7 @@ export const DEFAULT_FILTERS: Filters = {
   tags: [],
   match: "all",
   children: true,
+  untagged: false,
   minRating: 0,
   ratingOp: "eq",
   rejected: false,
