@@ -1,6 +1,6 @@
 import { formatClock, formatDimensions, Lightbox, type LightboxItem } from "@yamm/ui";
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { captionApi, catalogApi, catalogFileUrl, catalogThumbnailUrl, gifJoinApi, seriesApi } from "../api";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { captionApi, catalogApi, catalogDisplayUrl, catalogThumbnailUrl, gifJoinApi, seriesApi } from "../api";
 import { confirmDelete, describeFiles } from "../deletion";
 import { gridColumns } from "../grid";
 import { useGridKeys } from "../hooks/useGridKeys";
@@ -37,6 +37,7 @@ import { confirmDialog, promptDialog } from "./Dialogs";
 import { TagReviewDialog } from "./TagReviewDialog";
 import { CaptionDialog } from "./CaptionDialog";
 import { GifJoinDialog } from "./GifJoinDialog";
+import { ConvertDialog } from "./ConvertDialog";
 import { CaptionBanner } from "./CaptionBanner";
 
 const PAGE_SIZE = 120;
@@ -176,6 +177,7 @@ export function CatalogView({
   const [captionJob, setCaptionJob] = useState<CaptionJob | null>(null);
   // GIF snippets being joined
   const [gifJoinIds, setGifJoinIds] = useState<number[] | null>(null);
+  const [convertImages, setConvertImages] = useState<CatalogImage[] | null>(null);
   // experimental, off unless `<GifJoin> Enabled`
   const [gifJoinEnabled, setGifJoinEnabled] = useState(false);
 
@@ -288,6 +290,16 @@ export function CatalogView({
       .then((byId) => setImages((current) => current.map((img) => byId[img.id] ?? img)))
       .catch((e: Error) => setError(e.message));
   }
+
+  const onConverted = useCallback(
+    (ids: number[]) => {
+      refreshImages(ids);
+      onCatalogChanged();
+    },
+    // refreshImages only uses state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onCatalogChanged],
+  );
 
   async function restoreOriginals(ids: number[]) {
     const upscaled = images.filter((img) => ids.includes(img.id) && img.original);
@@ -741,8 +753,9 @@ export function CatalogView({
     () =>
       images.map((img) => ({
         key: String(img.id),
-        src: catalogFileUrl(img.id, img.filename),
+        src: catalogDisplayUrl(img.id, img.filename),
         video: img.media_type === "video",
+        pdf: img.media_type === "pdf",
         poster: img.media_type === "video" ? catalogThumbnailUrl(img.id, 512, img.filename) : undefined,
         unplayable: img.media_type === "video" ? <PlaybackFallback image={img} /> : undefined,
         title: img.path,
@@ -940,6 +953,7 @@ export function CatalogView({
           onSuggestTags={onSimilarContent ? () => setReviewIds([...selected]) : undefined}
           onDescribe={captions?.available ? () => setCaptionIds([...selected]) : undefined}
           onJoinGifs={gifJoinEnabled ? () => setGifJoinIds([...selected]) : undefined}
+          onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
         />
       )}
       {fieldIds !== null && (
@@ -970,6 +984,9 @@ export function CatalogView({
             if (job) setCaptionJob(job);
           }}
         />
+      )}
+      {convertImages !== null && (
+        <ConvertDialog images={convertImages} onConverted={onConverted} onClose={() => setConvertImages(null)} />
       )}
       {gifJoinIds !== null && (
         <GifJoinDialog

@@ -148,7 +148,7 @@ export function ImageInfoPanel({
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-neutral-500">Größe</dt>
         <dd className="text-neutral-200">{formatDimensions(image.width, image.height)}</dd>
-        {image.media_type === "video" && (
+        {image.media_type !== "image" && (
           <>
             {image.duration != null && (
               <>

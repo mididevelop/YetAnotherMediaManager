@@ -7,6 +7,8 @@ refused while upscales run (they write next to the originals). Nothing is overwr
 media roots and the trash folder stay where they are, and a catalog with file protection
 refuses all of it. An interrupted move is not resumed (the next try plans afresh).
 
+Converting PSD images into JPEG files (:mod:`.converting`) is a catalog job too.
+
 Splitting numbered folders (:mod:`.splitting`) works the same way: a preview, then a
 catalog job that plans again when it starts. It is an option of each catalog
 (``catalog_info.folder_split``, off by default).
@@ -17,11 +19,13 @@ from dataclasses import dataclass
 
 from fastapi import APIRouter, HTTPException, status
 
+from yamm.apps.thumbnail_viewer.converting import ConvertProgress, convert_images
 from yamm.apps.thumbnail_viewer.deps import AppState, StateDep
 from yamm.apps.thumbnail_viewer.manage_api import check_files_writable, job_out
 from yamm.apps.thumbnail_viewer.moving import Move, MoveError, plan_moves, preview, run_moves
 from yamm.apps.thumbnail_viewer.relocate import RelocateError
 from yamm.apps.thumbnail_viewer.schemas import (
+    ConvertRequest,
     CreatedFolderOut,
     FolderCreate,
     JobOut,
@@ -47,6 +51,7 @@ router = APIRouter(prefix="/api/files", tags=["file manager"])
 
 FILE_MOVE = "file-move"
 FOLDER_SPLIT = "folder-split"
+PSD_CONVERT = "psd-convert"
 
 
 @dataclass(slots=True)
@@ -268,6 +273,35 @@ async def split(body: SplitRequest, state: StateDep) -> JobOut:
     return job_out(state.jobs.submit(FOLDER_SPLIT, params, work, progress=progress))
 
 
+@router.post("/convert", status_code=status.HTTP_202_ACCEPTED)
+async def convert(body: ConvertRequest, state: StateDep) -> JobOut:
+    """Convert the PSD files among these catalog images into JPEG files next to them.
+
+    The images then show the JPEG (see :mod:`.converting`); other images are skipped.
+    """
+    check_files_writable(state)
+    if not body.image_ids:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "no images given")
+    params = body.model_dump()
+    progress = ConvertProgress()
+    trash = state.settings.trash_dir if body.trash else None
+
+    async def work() -> ConvertProgress:
+        return await convert_images(
+            state.session_factory,
+            params["image_ids"],
+            trash_dir=trash,
+            quality=params["quality"],
+            progress=progress,
+        )
+
+    return job_out(state.jobs.submit(PSD_CONVERT, params, work, progress=progress))
+
+
 def resumers() -> dict[str, Resumer]:
     """Fail interrupted moves instead of repeating them (the user looks and tries again)."""
-    return {FILE_MOVE: lambda job: None, FOLDER_SPLIT: lambda job: None}
+    return {
+        FILE_MOVE: lambda job: None,
+        FOLDER_SPLIT: lambda job: None,
+        PSD_CONVERT: lambda job: None,
+    }

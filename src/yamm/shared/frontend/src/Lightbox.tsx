@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { imageUrl, thumbnailUrl } from "./api";
-import { formatBytes, formatDimensions, isVideoName } from "./format";
+import { displayUrl, thumbnailUrl } from "./api";
+import { formatBytes, formatDimensions, isPdfName, isVideoName } from "./format";
 import type { FileInfo } from "./types";
 
 /** A link shown in the lightbox info bar (opens in a new tab). */
@@ -16,6 +16,8 @@ export interface LightboxItem {
   src: string;
   /** A video: `src` is played, `poster` (a thumbnail) shows until it starts. */
   video?: boolean;
+  /** A PDF: `src` is shown by the browser's PDF viewer. */
+  pdf?: boolean;
   poster?: string;
   /** Shown instead of the default notice when the browser cannot play the video. */
   unplayable?: ReactNode;
@@ -32,8 +34,9 @@ export interface LightboxItem {
 export function fileItems(files: FileInfo[]): LightboxItem[] {
   return files.map((f) => ({
     key: f.path,
-    src: imageUrl(f.path),
+    src: displayUrl(f.path),
     video: isVideoName(f.path),
+    pdf: isPdfName(f.path),
     poster: isVideoName(f.path) ? thumbnailUrl(f.path) : undefined,
     title: f.path,
     details: `${formatDimensions(f.width, f.height)} · ${formatBytes(f.size)}`,
@@ -136,6 +139,14 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
         <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4" onClick={onClose}>
           {item.video ? (
             <VideoPlayer key={item.key} item={item} />
+          ) : item.pdf ? (
+            <iframe
+              key={item.key}
+              src={item.src}
+              title={item.title}
+              className="h-full w-full max-w-5xl rounded bg-white"
+              onClick={(e) => e.stopPropagation()}
+            />
           ) : (
             <img
               src={item.src}

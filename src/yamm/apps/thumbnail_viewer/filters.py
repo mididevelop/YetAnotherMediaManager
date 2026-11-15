@@ -98,7 +98,7 @@ def describe_filter(f: FilterIn) -> str:
     if f.damaged:
         parts.append("nur beschädigte")
     if f.media:
-        parts.append("nur Videos" if f.media == "video" else "nur Bilder")
+        parts.append({"video": "nur Videos", "pdf": "nur PDFs"}.get(f.media, "nur Bilder"))
     if f.extension:
         parts.append(f"Endung .{f.extension}")
     if f.cluster_id is not None:

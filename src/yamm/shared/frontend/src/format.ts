@@ -34,6 +34,16 @@ export function isVideoName(name: string): boolean {
   return VIDEO_SUFFIX.test(name);
 }
 
+/** A PDF document: the thumbnail is its first page, the browser shows the file itself. */
+export function isPdfName(name: string): boolean {
+  return /\.pdf$/i.test(name);
+}
+
+/** Images browsers cannot show (as the server's `RENDERED_SUFFIXES`): the lightbox gets a rendered copy. */
+export function needsRendering(name: string): boolean {
+  return /\.(psd|tiff?)$/i.test(name);
+}
+
 /** A video's length as `m:ss` (or `h:mm:ss`). */
 export function formatClock(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));

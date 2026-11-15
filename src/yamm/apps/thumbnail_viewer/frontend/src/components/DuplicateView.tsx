@@ -1,6 +1,6 @@
-import { formatBytes, formatDimensions, isVideoName, Lightbox, parentDir, type LightboxItem } from "@yamm/ui";
+import { formatBytes, formatDimensions, isPdfName, isVideoName, Lightbox, parentDir, type LightboxItem } from "@yamm/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { catalogApi, catalogFileUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
+import { catalogApi, catalogDisplayUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { confirmDelete, describeFiles } from "../deletion";
 import { confirmDialog } from "./Dialogs";
@@ -205,8 +205,9 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
     () =>
       (lightbox?.files ?? []).map((f) => ({
         key: f.path,
-        src: catalogFileUrl(f.image_id),
+        src: catalogDisplayUrl(f.image_id),
         video: isVideoName(f.path),
+        pdf: isPdfName(f.path),
         poster: isVideoName(f.path) ? catalogThumbnailUrl(f.image_id, 512) : undefined,
         title: f.path,
         details: `${formatDimensions(f.width, f.height)} · ${formatBytes(f.size)}`,

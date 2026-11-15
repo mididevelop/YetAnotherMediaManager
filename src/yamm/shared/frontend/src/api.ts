@@ -38,3 +38,5 @@ export const mediaApi = {
 export const thumbnailUrl = (path: string, size = 320) =>
   `/api/thumbnail?${query({ path, size })}`;
 export const imageUrl = (path: string) => `/api/image?${query({ path })}`;
+/** What the browser can show of `path`: the file, or a rendered copy of a PSD or TIFF image. */
+export const displayUrl = (path: string) => `/api/image?${query({ path, display: "true" })}`;

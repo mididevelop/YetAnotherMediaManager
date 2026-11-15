@@ -56,6 +56,7 @@ from yamm.apps.thumbnail_viewer.editing import MetadataPaste, paste_metadata
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
     DAMAGE_UNREADABLE,
+    MEDIA_IMAGE,
     TEXT_FIELDS,
     CatalogImage,
 )
@@ -100,8 +101,10 @@ from yamm.apps.thumbnail_viewer.tagging import (
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
 from yamm.shared.export_sets import variants_of
+from yamm.shared.files import needs_rendering
 from yamm.shared.logging import get_logger
 from yamm.shared.media import in_container
+from yamm.shared.thumbnails import DISPLAY_SIZE
 from yamm.shared.video import video_installed
 
 log = get_logger(__name__)
@@ -110,8 +113,8 @@ router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
 
 def _file_size(image: CatalogImage) -> int | None:
-    """Size of a video file (images are not statted, a page holds many of them)."""
-    if image.media_type != "video":
+    """Size of a video or PDF file (images are not statted, a page holds many of them)."""
+    if image.media_type == MEDIA_IMAGE:
         return None
     try:
         return Path(image.path).stat().st_size
@@ -176,7 +179,7 @@ def image_filter_query(
     taken_to: datetime | None = None,
     missing: MissingMode = MissingMode.HIDE,
     damaged: bool = False,
-    media: Annotated[str | None, Query(pattern="^(image|video)$")] = None,
+    media: Annotated[str | None, Query(pattern="^(image|video|pdf)$")] = None,
     extension: Annotated[str | None, Query(pattern="^[A-Za-z0-9]{1,8}$")] = None,
     prompt: str | None = None,
     prompt_hash: str | None = None,
@@ -603,6 +606,20 @@ async def catalog_thumbnail(
 
 
 @router.get("/images/{image_id}/file")
-async def catalog_file(image_id: int, session: SessionDep) -> FileResponse:
-    """Return the original file of a catalog image."""
-    return FileResponse(await _catalog_file(session, image_id))
+async def catalog_file(
+    image_id: int, state: StateDep, session: SessionDep, display: bool = False
+) -> FileResponse:
+    """Return the file of a catalog image; ``display``: a WEBP copy of a PSD or TIFF image."""
+    path = await _catalog_file(session, image_id)
+    if not display or not needs_rendering(path):
+        return FileResponse(path)
+    cache, database = state.settings.cache_dir, state.catalog.database
+    try:
+        copy = await asyncio.to_thread(
+            image_thumbnail, path, cache, database, image_id, DISPLAY_SIZE
+        )
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
+    return FileResponse(
+        copy.path, media_type="image/webp", headers={"Cache-Control": "max-age=86400"}
+    )

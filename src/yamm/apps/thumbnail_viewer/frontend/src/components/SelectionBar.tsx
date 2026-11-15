@@ -68,6 +68,8 @@ interface Props {
   onDescribe?: () => void;
   /** Join the selected GIF snippets into one GIF. */
   onJoinGifs?: () => void;
+  /** Convert the selected PSD images into JPEG files. */
+  onConvertPsd: () => void;
 }
 
 type MoveWay = "first" | "left" | "right" | "last";
@@ -120,6 +122,7 @@ export function SelectionBar({
   onSuggestTags,
   onDescribe,
   onJoinGifs,
+  onConvertPsd,
 }: Props) {
   const protectedFiles = useProtectedFiles();
   // deleting and upscaling go file by file: not for huge selections
@@ -222,6 +225,21 @@ export function SelectionBar({
               className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
             >
               ✎ Beschreiben (KI)
+            </button>
+          )}
+          {selected.some((img) => /\.psd$/i.test(img.filename)) && (
+            <button
+              type="button"
+              disabled={busy || protectedFiles}
+              onClick={onConvertPsd}
+              title={
+                protectedFiles
+                  ? PROTECTED_HINT
+                  : "Die ausgewählten PSD-Dateien als JPEG daneben speichern; die Katalogbilder zeigen danach das JPEG"
+              }
+              className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
+            >
+              ⇄ PSD → JPEG
             </button>
           )}
           {onJoinGifs && ids.length > 1 && selected.length === ids.length && selected.every((img) => /\.gif$/i.test(img.filename)) && (

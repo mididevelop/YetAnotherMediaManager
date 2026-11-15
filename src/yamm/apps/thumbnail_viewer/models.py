@@ -65,14 +65,17 @@ TAKEN_EXIF = "exif"
 TAKEN_DARKTABLE = "darktable"
 TAKEN_PROMPT = "prompt"
 TAKEN_VIDEO = "video"
+TAKEN_PDF = "pdf"
 TAKEN_FILE = "file"
 #: sources a prompt's creation date may replace
 TAKEN_REPLACEABLE = (TAKEN_FILE,)
 
-#: ``catalog_images.media_type``: what the file is (videos show a poster frame as thumbnail)
+#: ``catalog_images.media_type``: what the file is (videos show a poster frame as
+#: thumbnail, PDFs their first page)
 MEDIA_IMAGE = "image"
 MEDIA_VIDEO = "video"
-MEDIA_TYPES = (MEDIA_IMAGE, MEDIA_VIDEO)
+MEDIA_PDF = "pdf"
+MEDIA_TYPES = (MEDIA_IMAGE, MEDIA_VIDEO, MEDIA_PDF)
 
 #: ``catalog_series.kind``: how a series came about
 SERIES_CAMERA = "camera"  # burst shots: same camera and folder, seconds apart

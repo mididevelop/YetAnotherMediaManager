@@ -30,10 +30,12 @@ from yamm.apps.thumbnail_viewer.maintenance import default_workers
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
     MEDIA_IMAGE,
+    MEDIA_PDF,
     MEDIA_VIDEO,
     SOURCE_USER,
     TAKEN_EXIF,
     TAKEN_FILE,
+    TAKEN_PDF,
     TAKEN_VIDEO,
     TEXT_FIELDS,
     CatalogImage,
@@ -43,8 +45,9 @@ from yamm.apps.thumbnail_viewer.models import (
 from yamm.apps.thumbnail_viewer.removal import remove_variants
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
+from yamm.shared import pdf
 from yamm.shared.export_sets import drop_variants
-from yamm.shared.files import is_video, iter_media
+from yamm.shared.files import is_pdf, is_video, iter_media
 from yamm.shared.logging import get_logger
 from yamm.shared.video import VIDEO_MISSING, probe, video_installed
 
@@ -165,13 +168,29 @@ def _read_video_meta(path: Path) -> _FileMeta:
     )
 
 
+def _read_pdf_meta(path: Path) -> _FileMeta:
+    """Read the first page's size, creation date and sidecar metadata of a PDF (blocking)."""
+    try:
+        meta = pdf.probe(path)
+        taken, source = meta.created_at, TAKEN_PDF
+        if taken is None:
+            taken, source = file_date(path), TAKEN_FILE
+    except OSError as exc:
+        return _FileMeta(path, error=f"{type(exc).__name__}: {exc}")
+    return _FileMeta(
+        path, meta.width, meta.height, taken, source, MEDIA_PDF, sidecar=read_sidecar(path)
+    )
+
+
 def read_file_meta(path: Path) -> _FileMeta:
-    """Read size, capture date and sidecar metadata of one image or video (blocking).
+    """Read size, capture date and sidecar metadata of one image, video or PDF (blocking).
 
     Without an EXIF date the file's modification time is used.
     """
     if is_video(path):
         return _read_video_meta(path)
+    if is_pdf(path):
+        return _read_pdf_meta(path)
     try:
         with Image.open(path) as img:
             width, height = img.size

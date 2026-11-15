@@ -26,7 +26,7 @@ from yamm.apps.captioner.service import (
 )
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
 from yamm.apps.thumbnail_viewer.models import (
-    MEDIA_VIDEO,
+    MEDIA_IMAGE,
     CatalogImage,
     CatalogImageTag,
     CatalogTag,
@@ -154,7 +154,7 @@ async def propose_tags(
                     select(func.count()).where(TagProposal.image_id == image_id)
                 )
             )
-            if image is None or image.missing or image.media_type == MEDIA_VIDEO or known:
+            if image is None or image.missing or image.media_type != MEDIA_IMAGE or known:
                 progress.skipped += 1
             elif not candidates:
                 progress.skipped += 1

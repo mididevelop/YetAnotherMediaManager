@@ -42,10 +42,13 @@ export interface CatalogImage extends TextFields, CameraFields {
   taken_at: string | null;
   /** Origin of `taken_at`: exif, darktable, prompt or file (modification time). */
   taken_source: string | null;
-  /** `video`: the thumbnail is a poster frame, `duration` is its length in seconds. */
-  media_type: "image" | "video";
+  /**
+   * `video`: the thumbnail is a poster frame, `duration` is its length in seconds;
+   * `pdf`: the thumbnail is the first page.
+   */
+  media_type: "image" | "video" | "pdf";
   duration: number | null;
-  /** Size of a video file in bytes. */
+  /** Size of a video or PDF file in bytes. */
   file_size: number | null;
   rating: number;
   rejected: boolean;
@@ -590,8 +593,8 @@ export interface UpscaleJob {
   items: UpscaleItem[];
 }
 
-/** Which files the catalog shows: all, only images or only videos. */
-export type MediaFilter = "all" | "image" | "video";
+/** Which files the catalog shows: all, only images, only videos or only PDFs. */
+export type MediaFilter = "all" | "image" | "video" | "pdf";
 
 export type SortOrder = "taken_desc" | "taken" | "rating" | "name";
 

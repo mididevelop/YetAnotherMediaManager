@@ -44,6 +44,7 @@ from yamm.apps.upscaler.remote import AgentClient
 from yamm.apps.upscaler.runner import UpscaleError, resolve_binary
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
+from yamm.shared.files import is_upscalable
 from yamm.shared.jobs import Job, Resumer, Work
 from yamm.shared.media_api import allowed_path
 
@@ -283,6 +284,12 @@ async def _upscale_inputs(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 f"Videos lassen sich nicht hochskalieren, bitte abwählen: {', '.join(videos)}",
             )
+        if others := sorted(name for _, path, name, _, _ in rows if not is_upscalable(Path(path))):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "PDF- und PSD-Dateien lassen sich nicht hochskalieren (PSD erst in JPEG "
+                f"umwandeln), bitte abwählen: {', '.join(others)}",
+            )
         if unreadable := sorted(name for _, _, name, d, _ in rows if d == DAMAGE_UNREADABLE):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -292,7 +299,13 @@ async def _upscale_inputs(
         if not state.catalog.protect_files:
             beside = set(by_id.values())
     media = state.settings.media
-    inputs += [allowed_path(media, raw, image=True) for raw in body.paths]
+    paths = [allowed_path(media, raw, image=True) for raw in body.paths]
+    if others := sorted(p.name for p in paths if not is_upscalable(p)):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Diese Dateien lassen sich nicht hochskalieren: {', '.join(others)}",
+        )
+    inputs += paths
     if not inputs:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "no images given")
     return inputs, beside

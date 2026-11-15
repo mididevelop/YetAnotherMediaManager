@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- PDF files are catalog entries (`media_type` `pdf`): the first page is the thumbnail,
+  tiles show "PDF", the lightbox shows the document in the browser's PDF viewer, the
+  filter "nur PDFs" finds them; the date comes from the document. Rendered with pypdfium2
+  (a new regular dependency). Not upscaled, not described by the image model.
+- PSD files (Photoshop, composite image) are catalog images. The lightbox, the folder view
+  and the comparison show a rendered copy (also of TIFF files, which browsers cannot show
+  either: `?display=true`).
+- "⇄ PSD → JPEG" in the selection bar converts selected PSD files into JPEG files next to
+  them (`POST /api/files/convert`); the catalog images keep their data and show the JPEG,
+  the PSD stays (not imported again by the folder watch) or goes into the trash folder.
+
 ## [0.39.0] – 2026-11-15
 
 Imported folders marked in the folder view

@@ -446,6 +446,16 @@ class CreatedFolderOut(BaseModel):
     path: str
 
 
+class ConvertRequest(BaseModel):
+    """Catalog images whose PSD files become JPEG files (others are skipped)."""
+
+    image_ids: list[int] = Field(max_length=100_000)
+    #: JPEG quality
+    quality: int = Field(default=92, ge=50, le=100)
+    #: move the PSD files (with their own sidecars) into the trash folder afterwards
+    trash: bool = False
+
+
 class MoveRequest(BaseModel):
     """Move ``sources`` into the folder ``target``, or rename one folder to ``name``."""
 
@@ -627,7 +637,7 @@ class FilterIn(BaseModel):
     #: only images whose file is truncated or unreadable
     damaged: bool = False
     #: only images or only videos
-    media: Literal["image", "video"] | None = None
+    media: Literal["image", "video", "pdf"] | None = None
     #: only files with this extension (``mkv``, without the dot)
     extension: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,8}$")
     prompt: str | None = None

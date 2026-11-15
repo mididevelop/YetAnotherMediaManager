@@ -12,6 +12,10 @@ those of vanished files can be found and pruned.
 A truncated file (e.g. a JPEG whose end is missing) fails Pillow's normal decoding; it
 is decoded again in Pillow's tolerant mode, which fills the missing part with grey, and
 the result says so (``truncated``). Files Pillow cannot read at all raise.
+
+Videos show a poster frame, PDFs their first page. A *display copy* is a thumbnail at
+``DISPLAY_SIZE`` of an image browsers cannot show (PSD, TIFF): the lightbox shows it
+instead of the file.
 """
 
 import os
@@ -24,10 +28,13 @@ from pathlib import Path
 
 from PIL import Image, ImageFile
 
-from yamm.shared.files import is_video
+from yamm.shared.files import is_pdf, is_video
+from yamm.shared.pdf import first_page
 from yamm.shared.video import poster_frame
 
 DEFAULT_SIZE = (256, 256)
+#: longest side of a display copy (PSD, TIFF in the lightbox)
+DISPLAY_SIZE = 4096
 #: folder of the thumbnails of arbitrary files (folder view) inside the cache
 FILES_DIR = "_folders"
 _SIZED = re.compile(r"(?P<name>.+)_\d+\.webp")
@@ -99,6 +106,11 @@ def _write(image: Path, tmp: Path, size: tuple[int, int]) -> None:
         with poster_frame(image) as poster:
             poster.thumbnail(size)
             poster.save(tmp, "WEBP")
+        return
+    if is_pdf(image):
+        with first_page(image) as page:
+            page.thumbnail(size)
+            page.save(tmp, "WEBP")
         return
     with Image.open(image) as img:
         img.thumbnail(size)

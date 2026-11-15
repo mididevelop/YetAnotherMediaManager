@@ -37,8 +37,8 @@ const ORDERS: { value: SortOrder; label: string }[] = [
   { value: "name", label: "Ordner / Name" },
 ];
 
-/** File name extensions of the supported video formats. */
-const VIDEO_EXTENSIONS = ["avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "webm", "wmv"];
+/** File name extensions offered by the extension filter: videos, PDF and PSD. */
+const EXTENSIONS = ["avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "pdf", "psd", "webm", "wmv"];
 
 const MISSING: { value: MissingMode; label: string }[] = [
   { value: "hide", label: "fehlende ausblenden" },
@@ -133,7 +133,7 @@ function moreChips(filters: Filters): Chip[] {
   if (filters.media !== "all") {
     chips.push({
       key: "media",
-      label: filters.media === "video" ? "▶ nur Videos" : "nur Bilder",
+      label: { image: "nur Bilder", video: "▶ nur Videos", pdf: "nur PDFs" }[filters.media],
       clear: { media: "all" },
     });
   }
@@ -375,11 +375,12 @@ export function FilterBar({
             onChange={(e) => onChange({ media: e.target.value as MediaFilter })}
             className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.media !== "all" ? "border-violet-600 text-violet-200" : "border-neutral-700"}`}
             aria-label="Art der Dateien"
-            title="Bilder und Videos oder nur eines von beiden"
+            title="Alle Dateien oder nur Bilder, Videos oder PDFs"
           >
-            <option value="all">Bilder + Videos</option>
+            <option value="all">Alle Dateiarten</option>
             <option value="image">nur Bilder</option>
             <option value="video">nur Videos</option>
+            <option value="pdf">nur PDFs</option>
           </select>
 
           <select
@@ -390,7 +391,7 @@ export function FilterBar({
             title="Nur Dateien mit dieser Endung, z. B. Videos als mkv"
           >
             <option value="">Alle Endungen</option>
-            {VIDEO_EXTENSIONS.map((ext) => (
+            {EXTENSIONS.map((ext) => (
               <option key={ext} value={ext}>
                 .{ext}
               </option>

@@ -137,6 +137,14 @@ export function CatalogTile({
             className="max-h-full max-w-full object-contain"
           />
         )}
+        {image.media_type === "pdf" && (
+          <span
+            className="absolute right-2 bottom-2 rounded-md bg-red-800/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            title="PDF – Klick zeigt das Dokument"
+          >
+            PDF
+          </span>
+        )}
         {image.media_type === "video" && (
           <span
             className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white"
@@ -155,7 +163,7 @@ export function CatalogTile({
         )}
         {image.distance != null && (
           <span
-            className={`absolute right-2 ${image.media_type === "video" ? "bottom-8" : "bottom-2"} rounded-md bg-emerald-800/90 px-1.5 py-0.5 text-xs font-medium text-white`}
+            className={`absolute right-2 ${image.media_type === "image" ? "bottom-2" : "bottom-8"} rounded-md bg-emerald-800/90 px-1.5 py-0.5 text-xs font-medium text-white`}
             title={`Kosinus-Abstand ${image.distance.toFixed(4)}`}
           >
             ≈ {Math.round((1 - image.distance) * 100)} %

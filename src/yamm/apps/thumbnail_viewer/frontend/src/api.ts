@@ -605,6 +605,12 @@ export const filesApi = {
   /** Split in the background: a catalog job of kind `folder-split`. */
   split: (body: SplitRequest) =>
     request<CatalogJob>("/api/files/split", { method: "POST", body: JSON.stringify(body) }),
+  /** Convert the PSD files of these images into JPEG files: a catalog job of kind `psd-convert`. */
+  convert: (imageIds: number[], trash: boolean) =>
+    request<CatalogJob>("/api/files/convert", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, trash }),
+    }),
 };
 
 export const statusApi = {
@@ -662,3 +668,6 @@ export const catalogThumbnailUrl = (id: number, size = 256, file?: string) =>
   `/api/catalog/images/${id}/thumbnail?size=${size}${file ? `&f=${encodeURIComponent(file)}` : ""}`;
 export const catalogFileUrl = (id: number, file?: string) =>
   `/api/catalog/images/${id}/file${file ? `?f=${encodeURIComponent(file)}` : ""}`;
+/** What the browser can show of the image: its file, or a rendered copy of a PSD or TIFF file. */
+export const catalogDisplayUrl = (id: number, file?: string) =>
+  `/api/catalog/images/${id}/file?display=true${file ? `&f=${encodeURIComponent(file)}` : ""}`;

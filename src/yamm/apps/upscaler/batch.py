@@ -20,7 +20,7 @@ from yamm.apps.upscaler.runner import (
     run_upscale_async,
 )
 from yamm.apps.upscaler.settings import UpscalerSettings
-from yamm.shared.files import is_image, iter_images
+from yamm.shared.files import is_upscalable, iter_images
 
 
 class ItemStatus(StrEnum):
@@ -84,8 +84,9 @@ def collect_inputs(paths: Iterable[Path], *, recursive: bool = False) -> list[Pa
     found: dict[Path, None] = {}
     for path in paths:
         if path.is_dir():
-            found.update(dict.fromkeys(sorted(iter_images(path, recursive=recursive))))
-        elif is_image(path):
+            images = iter_images(path, recursive=recursive)
+            found.update(dict.fromkeys(sorted(p for p in images if is_upscalable(p))))
+        elif is_upscalable(path):
             found[path] = None
     return list(found)
 

@@ -730,7 +730,7 @@ Run `yamm-initdb` for the two columns.
 
 * The thumbnail is a poster frame about a tenth into the video (the first frame is often
   black), cached like every thumbnail. Tiles show "▶ m:ss"; the filter bar's "Filter ▾"
-  has "Bilder + Videos / nur Bilder / nur Videos" (`media=image|video`). A second filter selects a file extension (`extension=mkv`, case-insensitive).
+  has "Alle Dateiarten / nur Bilder / nur Videos / nur PDFs" (`media=image|video|pdf`). A second filter selects a file extension (`extension=mkv`, case-insensitive).
 * The lightbox plays the file in the browser (`/api/catalog/images/{id}/file` answers range
   requests, so seeking works). Browsers play mp4/webm (H.264, VP8/VP9, AV1) and sometimes
   mkv or mov; for avi, wmv, flv and mpg the lightbox shows the poster, a note, a download
@@ -752,6 +752,36 @@ Run `yamm-initdb` for the two columns.
 * Pitfall: once PyAV has decoded a video, a process forked by uvloop (uvicorn's loop, i.e.
   `asyncio.create_subprocess_exec`) hangs before `exec`. Start external programs in the server
   with `asyncio.to_thread(subprocess.run, ...)` as `run_upscale_async` does.
+
+### PDF and PSD files
+
+**PDFs** (`.pdf`) are catalog entries like videos: imported with their sidecars
+(`doc.pdf.xmp`, `doc.json`), tagged, rated, moved and deleted like images.
+`catalog_images.media_type` is `pdf`; width and height are those of the first page at
+150 dpi, the date is the document's `CreationDate` (`taken_source` `pdf`, else the file's
+time). The thumbnail is the first page (rendered with pypdfium2, a regular dependency),
+tiles show "PDF", the lightbox shows the document in the browser's PDF viewer, the filter
+"nur PDFs" (`media=pdf`) finds them. Not for PDFs: upscaling, titles and tag proposals
+by the image model, folder splitting and the hotfolder. The duplicate scan and the
+search by content work on the first page.
+
+**PSD files** (`.psd`, Photoshop) are images: Pillow reads the composite image Photoshop
+stores with the layers (saved with "Maximize compatibility", 8 bit per channel; others
+are reported as unreadable). Browsers cannot show PSD or TIFF files, so the lightbox, the
+folder view and the comparison get a rendered display copy (WebP, longest side 4096 px,
+cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
+`/api/image?path=…&display=true`); downloads and exports keep the file.
+
+* **PSD → JPEG**: "⇄ PSD → JPEG" in the selection bar (shown when PSD files are selected)
+  writes the composite image as `name.jpeg` next to each PSD (`name_1.jpeg` … if taken;
+  quality 92, ICC profile kept, transparency on white) in a catalog job
+  (`POST /api/files/convert` with `image_ids`, `trash`, `quality`; kind `psd-convert`).
+  The catalog image then points to the JPEG and keeps its id, tags, rating, texts, prompt,
+  series and embeddings (like a moved file). The PSD stays in the folder and is
+  remembered as removed, so the folder watch does not import it again; with
+  "PSD in den Papierkorb" it goes into the trash folder with its own sidecars
+  (`name.psd.xmp`). Refused with file protection; other selected images are skipped.
+* PSD files cannot be upscaled (Upscayl cannot read them): convert them first.
 
 ### Joining GIF snippets (experimental)
 
