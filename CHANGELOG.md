@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.39.0] – 2026-11-15
+
+Imported folders marked in the folder view
+
 ### Added
 
 - The folder view shows which folders are in the catalog: in the folder tree the image count
@@ -836,7 +840,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.38.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.36.3...v0.37.0
 [0.36.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.36.2...v0.36.3
