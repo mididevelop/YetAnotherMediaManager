@@ -1,5 +1,5 @@
 import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { upscaleApi } from "./api";
 import { ActiveCatalog } from "./catalog";
 import { AdminMenu } from "./components/AdminMenu";
@@ -78,6 +78,8 @@ export default function App() {
   const [backToTopics, setBackToTopics] = useState(false);
   const [detectOpen, setDetectOpen] = useState(false);
   const meta = useCatalogMeta(setError);
+  // catalog images per folder: marks imported folders in the folder view
+  const catalogFolders = useMemo(() => new Map(meta.folders.map((f) => [f.folder, f.images])), [meta.folders]);
   const { tags, stats } = meta;
   const tagActions = useTagActions({
     tags,
@@ -269,7 +271,7 @@ export default function App() {
           onSeriesMade={onImported}
         />
       ) : mode === "topics" ? null : (
-        <DirectoryPicker selected={folder} onSelect={chooseFolder} reloadKey={treeKey} />
+        <DirectoryPicker selected={folder} onSelect={chooseFolder} reloadKey={treeKey} catalog={catalogFolders} />
       )}
     </>
   );
@@ -431,7 +433,13 @@ export default function App() {
           ) : mode === "topics" ? (
             <TopicsView onOpen={openTopicImages} />
           ) : mode === "prompts" ? null : (
-            <FolderView folder={folder} tileSize={tileSize} onImported={onImported} onChanged={onFilesChanged} />
+            <FolderView
+              folder={folder}
+              inCatalog={folder ? (catalogFolders.get(folder) ?? 0) : 0}
+              tileSize={tileSize}
+              onImported={onImported}
+              onChanged={onFilesChanged}
+            />
           )}
           {view.promptsOpened && (
             <div hidden={mode !== "prompts"}>

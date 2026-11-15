@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The folder view shows which folders are in the catalog: in the folder tree the image count
+  is green for an imported folder, amber (`3/10`) for a partly imported one, and a green dot
+  marks folders with imported folders below them; the folder shown says "✓ Im Katalog" or
+  "N von M im Katalog".
+
 ## [0.38.0] – 2026-11-14
 
 Tag synonyms, merging tags, prompt-based tag suggestions and synonym-aware prompt search

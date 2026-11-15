@@ -38,6 +38,8 @@ function movedPath(path: string, params: CatalogJob["params"]): string {
 
 interface Props {
   folder: string | null;
+  /** catalog images directly in `folder` */
+  inCatalog: number;
   tileSize: number;
   onImported: (job: CatalogJob) => void;
   /** folders or files changed: show `folder` (where the shown one went, or a new one) */
@@ -50,7 +52,7 @@ interface Props {
  * catalog follows every change. Editing, upscaling and the other catalog features need
  * the folder in the catalog ("In Katalog aufnehmen").
  */
-export function FolderView({ folder, tileSize, onImported, onChanged }: Props) {
+export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged }: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -177,6 +179,19 @@ export function FolderView({ folder, tileSize, onImported, onChanged }: Props) {
           <span className="font-mono">{current}</span>
           {images && ` · ${images.length} Bilder · ${formatBytes(totalBytes)}`}
         </p>
+        {inCatalog > 0 && (
+          <span
+            className={`shrink-0 rounded px-2 py-0.5 text-xs ${
+              images && inCatalog < images.length
+                ? "bg-amber-900/50 text-amber-300"
+                : "bg-emerald-900/60 text-emerald-300"
+            }`}
+          >
+            {images && inCatalog < images.length
+              ? `${fmt(inCatalog)} von ${fmt(images.length)} im Katalog`
+              : "✓ Im Katalog"}
+          </span>
+        )}
         <span className="ml-auto flex items-center gap-3">
           <FolderImport folder={current} onImported={onImported} />
         </span>

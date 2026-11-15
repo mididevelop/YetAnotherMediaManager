@@ -482,6 +482,10 @@ reject state, color labels, folder (optionally recursive) and date range.
   another DAM tool's data comes back), plus the prompt sidecars next to the images (see
   *Prompts*). Known files and the PNG/WebP variants of an export set are skipped.
   "◎ Überwachen" watches the folder, see *Watched folders*.
+  Imported folders are marked in the folder tree: the image count turns green when all
+  images of the folder are in the catalog, amber (`im Katalog/alle`) when only some are, and
+  a green dot marks folders with imported folders below them; the folder shown says
+  "✓ Im Katalog" or "N von M im Katalog".
 * **Prompts** – search the prompts, see below.
 * **Duplikate** – duplicate scans of catalog images, see *Duplicates*.
 

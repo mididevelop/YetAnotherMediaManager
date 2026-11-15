@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mediaApi } from "./api";
 import type { DirEntry } from "./types";
 
@@ -9,6 +9,11 @@ interface Props {
   title?: string;
   /** Change it to load the tree again (e.g. after folders were moved). */
   reloadKey?: number;
+  /**
+   * Catalog images directly in each folder (absolute path → count): such folders are
+   * marked as imported, their ancestors as holding imported folders.
+   */
+  catalog?: ReadonlyMap<string, number>;
 }
 
 /** Ancestors of `path` below `root`, including both, e.g. /r, /r/a, /r/a/b. */
@@ -27,7 +32,40 @@ function shortRoot(path: string): string {
 }
 
 /** Lazy-loading folder tree over the configured media roots (`/api/dirs`). */
-export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKey = 0 }: Props) {
+/** Every proper ancestor of the folders in `paths`. */
+function ancestorsOf(paths: Iterable<string>): Set<string> {
+  const found = new Set<string>();
+  for (const path of paths) {
+    for (let i = path.lastIndexOf("/"); i > 0; i = path.lastIndexOf("/", i - 1)) {
+      const parent = path.slice(0, i);
+      if (found.has(parent)) break;
+      found.add(parent);
+    }
+  }
+  return found;
+}
+
+/** Badge of a folder: its image count, coloured by how many of them are in the catalog. */
+function CountBadge({ images, inCatalog }: { images: number; inCatalog: number }) {
+  if (inCatalog === 0) {
+    return images > 0 ? (
+      <span className="ml-auto shrink-0 rounded bg-neutral-800 px-1.5 font-mono text-xs text-neutral-400">{images}</span>
+    ) : null;
+  }
+  const complete = inCatalog >= images;
+  return (
+    <span
+      className={`ml-auto shrink-0 rounded px-1.5 font-mono text-xs ${
+        complete ? "bg-emerald-900/60 text-emerald-300" : "bg-amber-900/50 text-amber-300"
+      }`}
+      title={complete ? `Im Katalog (${inCatalog} Bilder)` : `${inCatalog} von ${images} Bildern im Katalog`}
+    >
+      {complete ? images || inCatalog : `${inCatalog}/${images}`}
+    </span>
+  );
+}
+
+export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKey = 0, catalog }: Props) {
   const [roots, setRoots] = useState<DirEntry[] | null>(null);
   const [children, setChildren] = useState<Record<string, DirEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -37,6 +75,7 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKe
   // never collapses the tree; reload re-opens the path to the current selection.
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const holding = useMemo(() => ancestorsOf(catalog?.keys() ?? []), [catalog]);
 
   const loadChildren = useCallback(async (path: string) => {
     setLoading((s) => new Set(s).add(path));
@@ -95,6 +134,7 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKe
     const open = expanded.has(entry.path);
     const active = entry.path === selected;
     const kids = children[entry.path];
+    const inCatalog = catalog?.get(entry.path) ?? 0;
     return (
       <li key={entry.path}>
         <div
@@ -123,11 +163,14 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKe
             <span className={`truncate ${isRoot ? "font-medium" : ""}`}>
               {isRoot ? shortRoot(entry.name) : entry.name}
             </span>
-            {entry.image_count > 0 && (
-              <span className="ml-auto shrink-0 rounded bg-neutral-800 px-1.5 font-mono text-xs text-neutral-400">
-                {entry.image_count}
-              </span>
+            {inCatalog === 0 && holding.has(entry.path) && (
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-emerald-500/70"
+                title="Enthält Ordner im Katalog"
+                aria-label="enthält Ordner im Katalog"
+              />
             )}
+            <CountBadge images={entry.image_count} inCatalog={inCatalog} />
           </button>
         </div>
         {open && (
