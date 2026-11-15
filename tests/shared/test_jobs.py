@@ -64,6 +64,10 @@ class MemoryStore:
         jobs = [Job(**row) for row in self.rows.values() if row["kind"] in set(kinds)]
         return sorted(jobs, key=lambda j: j.created_at)[-limit:]
 
+    async def delete(self, job_ids: Iterable[str]) -> None:
+        for job_id in job_ids:
+            self.rows.pop(job_id, None)
+
 
 async def _until(predicate: Callable[[], bool]) -> None:
     for _ in range(500):
@@ -204,3 +208,70 @@ async def test_cancel_queued_and_running_jobs() -> None:
     assert queued.status is JobStatus.CANCELLED and queued.started_at is None
     assert plain.status is JobStatus.DONE
     assert not runner.cancel(running.id)  # finished: nothing left to cancel
+
+
+async def test_remove_finished_queued_and_running_jobs() -> None:
+    store = MemoryStore()
+    runner = JobRunner(store=store, save_interval=0.005)
+    started = asyncio.Event()
+    stopped: list[str] = []
+
+    async def cooperative(token: CancelToken) -> str:
+        started.set()
+        for _ in range(500):
+            token.check()
+            await asyncio.sleep(0.005)
+        return "finished"
+
+    async def stubborn() -> None:
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            stopped.append("stubborn")
+            raise
+
+    done = runner.submit("quick", {}, lambda: asyncio.sleep(0))
+    await runner.wait_idle()
+    token = CancelToken()
+    running = runner.submit("scan", {}, lambda: cooperative(token), cancel_token=token)
+    queued = runner.submit("scan", {}, stubborn)
+    await started.wait()
+    await asyncio.sleep(0.02)  # a few progress saves
+    assert {done.id, running.id, queued.id} <= store.rows.keys()
+
+    assert await runner.remove(done.id) is done
+    assert await runner.remove(queued.id) is queued
+    assert await runner.remove(running.id) is running
+    assert await runner.remove("unknown") is None
+    assert runner.list() == [] and store.rows == {}
+    await runner.wait_idle()
+    assert running.status is JobStatus.CANCELLED and token.requested
+    assert queued.started_at is None and stopped == []
+    assert store.rows == {}  # never saved again
+
+    hard = runner.submit("stuck", {}, stubborn)
+    await _until(lambda: hard.status is JobStatus.RUNNING)
+    await runner.remove(hard.id)
+    await runner.wait_idle()
+    assert stopped == ["stubborn"] and store.rows == {} and runner.list() == []
+    # the queue goes on afterwards
+    after = runner.submit("quick", {}, lambda: asyncio.sleep(0))
+    await runner.wait_idle()
+    assert after.status is JobStatus.DONE and after.id in store.rows
+
+
+async def test_remove_finished_keeps_active_jobs() -> None:
+    store = MemoryStore()
+    runner = JobRunner(store=store)
+    release = asyncio.Event()
+    first = runner.submit("quick", {}, lambda: asyncio.sleep(0))
+    second = runner.submit("quick", {}, lambda: asyncio.sleep(0))
+    await runner.wait_idle()
+    blocked = runner.submit("wait", {}, release.wait)
+    await _until(lambda: blocked.status is JobStatus.RUNNING)
+
+    assert await runner.remove_finished() == 2
+    assert runner.list() == [blocked] and set(store.rows) == {blocked.id}
+    assert first.id not in store.rows and second.id not in store.rows
+    release.set()
+    await runner.wait_idle()

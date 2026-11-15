@@ -8,6 +8,7 @@ was; it is refused while jobs are queued or running.
 
 import asyncio
 from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import make_url
@@ -34,7 +35,11 @@ class CatalogBusyError(CatalogError):
 
 
 async def start_context(state: AppState) -> list[asyncio.Task[None]]:
-    """Resume the active catalog's interrupted jobs, start its backup schedule and watch."""
+    """Resume the active catalog's interrupted jobs, start its backup schedule and watch.
+
+    Finished jobs older than ``job_keep_days`` are deleted first.
+    """
+    await prune_jobs(state)
     await state.jobs.restore(
         manage_api.resumers(state)
         | backup_api.resumers()
@@ -50,6 +55,22 @@ async def start_context(state: AppState) -> list[asyncio.Task[None]]:
         asyncio.create_task(warn_unreachable(state)),
         asyncio.create_task(watch_api.run_watcher(state)),
     ]
+
+
+async def prune_jobs(state: AppState) -> None:
+    """Delete finished jobs older than ``<Jobs> KeepDays`` from the catalog's database."""
+    days = state.settings.job_keep_days
+    if days <= 0:
+        return
+    try:
+        removed = await state.context.job_store.delete_finished(
+            datetime.now(UTC) - timedelta(days=days)
+        )
+    except Exception:
+        log.exception("could not delete old jobs")
+        return
+    if removed:
+        log.info("deleted %d finished jobs older than %d days", removed, days)
 
 
 async def warn_unreachable(state: AppState) -> None:

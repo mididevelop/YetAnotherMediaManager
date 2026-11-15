@@ -4,13 +4,13 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Index, String, Text, select
+from sqlalchemy import DateTime, Index, String, Text, delete, select
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.database import Base
-from yamm.shared.jobs import Job, JobStatus, jsonable
+from yamm.shared.jobs import ACTIVE, Job, JobStatus, jsonable
 
 
 class JobRecord(Base):
@@ -90,3 +90,26 @@ class SqlJobStore:
             )
             for r in reversed(records)
         ]
+
+    async def delete(self, job_ids: Iterable[str]) -> None:
+        """Remove the jobs ``job_ids`` (unknown ids are ignored)."""
+        ids = list(job_ids)
+        if not ids:
+            return
+        async with self._session_factory() as session:
+            await session.execute(
+                delete(JobRecord).where(JobRecord.app == self.app, JobRecord.id.in_(ids))
+            )
+            await session.commit()
+
+    async def delete_finished(self, before: datetime | None = None) -> int:
+        """Remove finished jobs (that finished before ``before``); return their number."""
+        stmt = delete(JobRecord).where(
+            JobRecord.app == self.app, JobRecord.status.not_in([s.value for s in ACTIVE])
+        )
+        if before is not None:
+            stmt = stmt.where(JobRecord.finished_at < before)
+        async with self._session_factory() as session:
+            result = await session.execute(stmt)
+            await session.commit()
+        return int(getattr(result, "rowcount", 0) or 0)

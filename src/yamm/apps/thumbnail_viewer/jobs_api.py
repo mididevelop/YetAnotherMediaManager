@@ -5,7 +5,8 @@ model) keeps its own jobs and endpoints; this overview lists them together, newe
 first, with a summary of their progress in a common shape: ``done`` of ``total``, the
 ``fraction``, the file or step being worked on and the remaining time where the job
 knows it. Queued jobs tell their place in their queue. Cancellable jobs can be
-cancelled here too.
+cancelled here too, any job can be removed from the list (and the database; an active
+one is stopped as well) and the history of finished jobs can be cleared.
 """
 
 from dataclasses import dataclass
@@ -114,6 +115,12 @@ class JobDetailOut(BaseModel):
     result: Any
 
 
+class RemovedOut(BaseModel):
+    """How many finished jobs were deleted."""
+
+    removed: int
+
+
 class JobsOut(BaseModel):
     """Active jobs (oldest first, as they run) and the newest finished ones."""
 
@@ -185,3 +192,27 @@ async def cancel(job_id: str, state: StateDep) -> JobDetailOut:
                 raise HTTPException(status.HTTP_409_CONFLICT, "this job cannot be cancelled")
             return job_detail(job, queue, datetime.now(UTC))
     raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
+
+
+@router.delete("/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove(job_id: str, state: StateDep) -> None:
+    """Remove a job of any queue from the list and the database.
+
+    A queued or running job is stopped as well (cooperatively when it can be cancelled,
+    otherwise at once) and not resumed after a restart.
+    """
+    for _, runner in state.context.queues:
+        if await runner.remove(job_id) is not None:
+            return
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
+
+
+@router.delete("")
+async def clear(state: StateDep) -> RemovedOut:
+    """Delete all finished jobs of every queue (also older ones only in the database)."""
+    removed = await state.context.job_store.delete_finished()
+    for _, runner in state.context.queues:
+        forgotten = await runner.remove_finished()
+        if not runner.stored:  # its jobs were never in the database
+            removed += forgotten
+    return RemovedOut(removed=removed)

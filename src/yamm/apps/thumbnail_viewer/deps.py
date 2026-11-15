@@ -76,6 +76,8 @@ class CatalogContext:
         self.engine: AsyncEngine = create_engine(database)
         self.session_factory: async_sessionmaker[AsyncSession] = create_session_factory(self.engine)
         store = SqlJobStore(self.session_factory, "thumbnail_viewer")
+        #: the stored jobs of all queues (pruning, clearing the history)
+        self.job_store = store
         #: imports, checks and exports run one after another
         self.jobs = JobRunner(store=store)
         #: separate queue so a long upscale run never delays the catalog jobs

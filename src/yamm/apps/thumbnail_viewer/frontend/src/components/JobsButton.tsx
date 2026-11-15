@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { jobsApi } from "../api";
 import type { JobDetail, JobsOverview } from "../types";
+import { confirmDialog } from "./Dialogs";
 
 /** Poll intervals: with the dialog open, with jobs running, and otherwise. */
 const OPEN_MS = 1500;
@@ -167,7 +168,12 @@ const STATUS: Record<JobDetail["status"], { text: string; className: string }> =
   cancelled: { text: "abgebrochen", className: "text-neutral-400" },
 };
 
-function JobCard({ job, onCancel }: { job: JobDetail; onCancel: (job: JobDetail) => void }) {
+interface JobActions {
+  onCancel: (job: JobDetail) => void;
+  onRemove: (job: JobDetail) => void;
+}
+
+function JobCard({ job, onCancel, onRemove }: { job: JobDetail } & JobActions) {
   const [open, setOpen] = useState(false);
   const active = job.status === "queued" || job.status === "running";
   const eta = active ? remaining(job) : null;
@@ -203,6 +209,15 @@ function JobCard({ job, onCancel }: { job: JobDetail; onCancel: (job: JobDetail)
             Abbrechen
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => onRemove(job)}
+          title={active ? "Job stoppen und aus der Liste entfernen" : "Aus der Liste und der Datenbank entfernen"}
+          aria-label={`${kindLabel(job.kind)} entfernen`}
+          className="rounded px-1.5 py-0.5 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-red-300"
+        >
+          🗑
+        </button>
       </div>
       {job.status === "running" && (
         <div className="flex items-center gap-3 text-xs text-neutral-400">
@@ -284,11 +299,13 @@ function JobsDialog({
   jobs,
   error,
   onCancel,
+  onRemove,
+  onClear,
   onClose,
-}: {
+}: JobActions & {
   jobs: JobsOverview | null;
   error: string | null;
-  onCancel: (job: JobDetail) => void;
+  onClear: () => void;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -336,19 +353,30 @@ function JobsDialog({
               ) : (
                 <ul className="divide-y divide-neutral-800">
                   {jobs.active.map((job) => (
-                    <JobCard key={job.id} job={job} onCancel={onCancel} />
+                    <JobCard key={job.id} job={job} onCancel={onCancel} onRemove={onRemove} />
                   ))}
                 </ul>
               )}
             </section>
             <section aria-label="Beendete Jobs">
-              <h3 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">Zuletzt beendet</h3>
+              <div className="flex items-baseline gap-3">
+                <h3 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">Zuletzt beendet</h3>
+                {jobs.finished.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onClear}
+                    className="ml-auto rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+                  >
+                    Verlauf leeren
+                  </button>
+                )}
+              </div>
               {jobs.finished.length === 0 ? (
                 <p className="py-3 text-neutral-500">Noch keine.</p>
               ) : (
                 <ul className="divide-y divide-neutral-800">
                   {jobs.finished.map((job) => (
-                    <JobCard key={job.id} job={job} onCancel={onCancel} />
+                    <JobCard key={job.id} job={job} onCancel={onCancel} onRemove={onRemove} />
                   ))}
                 </ul>
               )}
@@ -432,6 +460,43 @@ export function JobsButton() {
     load();
   }
 
+  async function remove(job: JobDetail) {
+    if (job.status === "queued" || job.status === "running") {
+      const how =
+        job.status === "queued"
+          ? "Er startet dann nicht mehr."
+          : job.cancellable
+            ? "Er wird abgebrochen und hält nach dem Block an, an dem er gerade arbeitet; was schon erledigt ist, bleibt."
+            : "Er lässt sich nicht sauber abbrechen und wird sofort angehalten; was er schon erledigt hat, bleibt, ein angefangener Schritt kann unvollständig sein.";
+      const ok = await confirmDialog(
+        `„${kindLabel(job.kind)}“ ${job.status === "queued" ? "wartet" : "läuft gerade"}. ${how} Nach einem Neustart wird er nicht fortgesetzt.`,
+        { title: "Job entfernen?", confirmLabel: "Entfernen", danger: true },
+      );
+      if (!ok) return;
+    }
+    try {
+      await jobsApi.remove(job.id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    load();
+  }
+
+  async function clear() {
+    const ok = await confirmDialog("Alle beendeten Jobs werden aus der Liste und der Datenbank gelöscht.", {
+      title: "Verlauf leeren?",
+      confirmLabel: "Leeren",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await jobsApi.clear();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    load();
+  }
+
   const failed = jobs?.finished.filter((j) => j.status === "failed" && j.finished_at && Date.parse(j.finished_at) > seen).length ?? 0;
   const running = jobs?.active.find((j) => j.status === "running");
   const title = running
@@ -466,7 +531,14 @@ export function JobsButton() {
         )}
         {failed > 0 && <span className="absolute -top-1 -right-1 size-2.5 rounded-full bg-red-500" aria-label="fehlgeschlagen" />}
       </button>
-      {open && createPortal(<JobsDialog jobs={jobs} error={error} onCancel={(j) => void cancel(j)} onClose={close} />, document.body)}
+      {open && createPortal(<JobsDialog
+            jobs={jobs}
+            error={error}
+            onCancel={(j) => void cancel(j)}
+            onRemove={(j) => void remove(j)}
+            onClear={() => void clear()}
+            onClose={close}
+          />, document.body)}
     </>
   );
 }

@@ -19,6 +19,7 @@ from yamm.shared.media_api import MediaSettings
 DEFAULT_CACHE_DIR = Path("var/cache/thumbnails")
 DEFAULT_TRASH_DIR = Path("var/trash")
 DEFAULT_WATCH_MINUTES = 10
+DEFAULT_JOB_KEEP_DAYS = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +61,9 @@ class ThumbnailViewerSettings:
     #: minutes between two checks of the watched folders; 0: only on demand (the
     #: config's default is :data:`DEFAULT_WATCH_MINUTES`)
     watch_minutes: int = 0
+    #: finished jobs older than this many days are deleted at the start; 0 keeps them
+    #: (the config's default is :data:`DEFAULT_JOB_KEEP_DAYS`)
+    job_keep_days: int = 0
 
     @property
     def media(self) -> MediaSettings:
@@ -81,7 +85,8 @@ class ThumbnailViewerSettings:
         ``<Search>`` (see :class:`~yamm.apps.semantic_search.settings.SearchSettings`),
         ``<Captions>`` (see :class:`~yamm.apps.captioner.settings.CaptionSettings`),
         ``<GifJoin> Enabled`` (experimental, default off),
-        ``<Watch> IntervalMinutes`` (folder watch, 0: only on demand);
+        ``<Watch> IntervalMinutes`` (folder watch, 0: only on demand),
+        ``<Jobs> KeepDays`` (finished jobs kept in the database, 0: for ever);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``User`` and ``Password`` (login, see
         :mod:`~yamm.apps.thumbnail_viewer.auth`), ``TrashDir`` (default: the old
@@ -127,4 +132,5 @@ class ThumbnailViewerSettings:
             watch_minutes=int(
                 config.get("Watch", {}).get("IntervalMinutes", DEFAULT_WATCH_MINUTES)
             ),
+            job_keep_days=int(config.get("Jobs", {}).get("KeepDays", DEFAULT_JOB_KEEP_DAYS)),
         )

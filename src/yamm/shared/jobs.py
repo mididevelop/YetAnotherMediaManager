@@ -9,6 +9,10 @@ history and resumes jobs that were queued or running, via a per-kind :data:`Resu
 Jobs submitted with a :class:`CancelToken` can be cancelled (:meth:`JobRunner.cancel`):
 a queued one never starts, a running one stops when its work next calls
 :meth:`CancelToken.check` (cooperative; the work decides where that is safe).
+
+:meth:`JobRunner.remove` takes a job out of the list and the store, whatever its state:
+a finished one is just forgotten, an active one is stopped as well (cooperatively when
+it has a token, otherwise its task is cancelled) and never saved again.
 """
 
 import asyncio
@@ -111,6 +115,10 @@ class JobStore(Protocol):
         """Return the newest ``limit`` jobs of ``kinds``, oldest first."""
         ...
 
+    async def delete(self, job_ids: Iterable[str]) -> None:
+        """Remove the jobs ``job_ids`` (unknown ids are ignored)."""
+        ...
+
 
 #: rebuilds the work of an interrupted job (may replace ``job.progress``);
 #: ``None`` means the job cannot be resumed and is marked failed
@@ -129,6 +137,10 @@ class JobRunner:
         """Keep at most ``max_history`` finished jobs in memory; persist via ``store``."""
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._tasks: set[asyncio.Task[None]] = set()
+        #: the task of each job that has not finished yet
+        self._task_of: dict[str, asyncio.Task[None]] = {}
+        #: removed jobs whose task still ends; they are never saved again
+        self._removed: set[str] = set()
         self._lock = asyncio.Lock()
         self._max_history = max_history
         self._store = store
@@ -161,12 +173,64 @@ class JobRunner:
         log.info("job %s (%s): cancel requested", job.id, job.kind)
         return True
 
+    @property
+    def stored(self) -> bool:
+        """Whether this runner saves its jobs in a store."""
+        return self._store is not None
+
+    async def remove(self, job_id: str) -> Job | None:
+        """Take a job out of the list and the store; ``None`` if it is unknown.
+
+        An active job is stopped too: with a cancel token it stops at its next check
+        (what it did so far stays), otherwise its task is cancelled right away (work
+        running in a thread or an external process may still finish in the background).
+        It is not resumed after a restart.
+        """
+        job = self._jobs.pop(job_id, None)
+        if job is None:
+            return None
+        if job.status in ACTIVE:
+            self._removed.add(job.id)
+            task = self._task_of.get(job.id)
+            if job.cancel_token is not None and job.status == JobStatus.RUNNING:
+                job.cancel_token.cancel()
+            elif task is not None:
+                task.cancel()
+            log.info("job %s (%s) removed while %s", job.id, job.kind, job.status.value)
+        else:
+            log.info("job %s (%s) removed", job.id, job.kind)
+        await self._delete([job.id])
+        return job
+
+    async def remove_finished(self) -> int:
+        """Forget all finished jobs (memory and store); return how many there were."""
+        finished = [j.id for j in self._jobs.values() if j.status not in ACTIVE]
+        for job_id in finished:
+            del self._jobs[job_id]
+        await self._delete(finished)
+        return len(finished)
+
+    async def _delete(self, job_ids: list[str]) -> None:
+        """Delete ``job_ids`` from the store; problems are logged."""
+        if self._store is None or not job_ids:
+            return
+        try:
+            await self._store.delete(job_ids)
+        except Exception:
+            log.exception("could not delete jobs %s", ", ".join(job_ids))
+
     def _schedule(self, job: Job, work: Work) -> None:
         self._jobs[job.id] = job
         self._trim()
         task = asyncio.create_task(self._run(job, work))
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._task_of[job.id] = task
+
+        def done(task: asyncio.Task[None]) -> None:
+            self._tasks.discard(task)
+            self._task_of.pop(job.id, None)
+
+        task.add_done_callback(done)
 
     def get(self, job_id: str) -> Job | None:
         """Return a job by id."""
@@ -178,7 +242,7 @@ class JobRunner:
 
     async def _save(self, job: Job) -> None:
         """Persist ``job``; storage problems are logged, never fail the job."""
-        if self._store is None:
+        if self._store is None or job.id in self._removed:
             return
         try:
             await self._store.save(job)
@@ -221,9 +285,15 @@ class JobRunner:
                 job.finished_at = _now()
                 await self._save(job)
         except asyncio.CancelledError:
-            # Shutdown: keep the job queued/running in the store, so a restart resumes it.
-            await asyncio.shield(self._save(job))
+            if job.id not in self._removed:
+                # Shutdown: keep the job queued/running in the store, so a restart resumes it.
+                await asyncio.shield(self._save(job))
             raise
+        finally:
+            if job.id in self._removed:
+                # a save running while it was removed may have written it again
+                self._removed.discard(job.id)
+                await asyncio.shield(self._delete([job.id]))
 
     def _trim(self) -> None:
         finished = [j.id for j in self._jobs.values() if j.finished_at is not None]

@@ -623,6 +623,10 @@ export const statusApi = {
 export const jobsApi = {
   list: (finished = 20) => request<JobsOverview>(`/api/jobs?finished=${finished}`),
   cancel: (id: string) => request<JobDetail>(`/api/jobs/${id}/cancel`, { method: "POST" }),
+  /** Takes a job out of the list and the database; an active one is stopped too. */
+  remove: (id: string) => request<void>(`/api/jobs/${id}`, { method: "DELETE" }),
+  /** Deletes all finished jobs. */
+  clear: () => request<{ removed: number }>("/api/jobs", { method: "DELETE" }),
 };
 
 export const backupApi = {

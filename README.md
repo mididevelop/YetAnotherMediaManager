@@ -1163,6 +1163,15 @@ overview opens directly at `…/#jobs` (a bookmark) and from "Details …" in th
   prompt import every folder); what is done stays, and a cancelled job is not resumed
   after a restart. The Darktable import (one transaction) and file moves cannot be
   cancelled.
+* **🗑** takes any job out of the list and deletes it from the database. A queued job
+  then never starts; a running one is stopped as well (after a confirmation): a
+  cancellable job stops after its current block, any other one at once (what it did so far
+  stays, the step in progress may be left half done; work in a thread or an external
+  program such as the upscaler may still finish in the background). A removed job is not
+  resumed after a restart.
+* **Verlauf leeren** deletes all finished jobs, also the older ones only in the database.
+  At every start finished jobs older than `<Jobs> KeepDays 30` (default; `0` keeps them)
+  are deleted.
 * **Zuletzt beendet**: the 20 newest finished jobs with their outcome, duration and
   error. "▸ Details" shows the job's parameters (folder, model …), its counters
   (imported, skipped, failed …) and the messages it collected.
@@ -1172,7 +1181,8 @@ overview opens directly at `…/#jobs` (a bookmark) and from "Details …" in th
 * API: `GET /api/jobs?finished=20` (`active`, `finished`; each job with `queue`,
   `position`, `seconds`, `done`, `total`, `fraction`, `current`, `phase`, `eta_seconds`
   and the raw `progress`/`result`), `POST /api/jobs/{id}/cancel` (409 for jobs that
-  cannot be cancelled). The queues keep their own endpoints.
+  cannot be cancelled), `DELETE /api/jobs/{id}` (remove, 204), `DELETE /api/jobs`
+  (finished jobs, `{"removed": n}`). The queues keep their own endpoints.
 
 ### Backups
 
@@ -1261,7 +1271,8 @@ Imports (images and prompts), catalog checks, XMP exports, backups, upscaling, d
 analyses and captioning run as background jobs, one at a time per queue. They are stored in the table `jobs`
 (status, parameters,
 progress and result as JSON; progress is saved every 2 s), so the job lists, progress
-and results survive a server restart. Jobs that were queued or running when the server
+and results survive a server restart (finished ones for `<Jobs> KeepDays`, default 30).
+Jobs that were queued or running when the server
 stopped are resumed at the next start: an upscale batch and a captioning run continue with
 the images that were not finished yet, imports, checks, exports, scans and analyses start over (existing thumbnails and
 embeddings are reused, so that is cheap). An interrupted backup is marked failed; the
