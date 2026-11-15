@@ -109,16 +109,21 @@ class CatalogContext:
         self.tasks: list[asyncio.Task[None]] = []
 
     @property
+    def queues(self) -> tuple[tuple[str, JobRunner], ...]:
+        """Return the job queues of this catalog with their names (as the UI shows them)."""
+        return (
+            ("Katalog", self.jobs),
+            ("Hochskalieren", self.upscale_jobs),
+            ("Videos", self.playback_jobs),
+            ("GIFs", self.gifjoin_jobs),
+            ("Analyse", self.duplicates.jobs),
+            ("Bildmodell", self.captions.jobs),
+        )
+
+    @property
     def runners(self) -> tuple[JobRunner, ...]:
         """Return the job queues of this catalog."""
-        return (
-            self.jobs,
-            self.upscale_jobs,
-            self.playback_jobs,
-            self.gifjoin_jobs,
-            self.duplicates.jobs,
-            self.captions.jobs,
-        )
+        return tuple(runner for _, runner in self.queues)
 
     def active_jobs(self) -> list[Job]:
         """Return the queued or running jobs of all queues."""

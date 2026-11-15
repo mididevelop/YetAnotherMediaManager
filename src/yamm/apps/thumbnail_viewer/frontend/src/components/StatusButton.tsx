@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { statusApi } from "../api";
 import type { Status, StatusCheck } from "../types";
 import type { AdminStatus } from "./AdminMenu";
+import { JOBS_HASH } from "./JobsButton";
 
 /** Look at the status again every so often, so the badge on the ⚙ button stays true. */
 const REFRESH_MS = 5 * 60 * 1000;
@@ -71,6 +72,15 @@ function StatusDialog({
                 <div className="text-neutral-100">{check.label}</div>
                 <div className={`text-xs break-words ${LEVEL[check.level].text}`}>{check.detail}</div>
               </div>
+              {check.key === "jobs" && (
+                <a
+                  href={JOBS_HASH}
+                  onClick={onClose}
+                  className="ml-auto shrink-0 self-center rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:bg-neutral-800"
+                >
+                  Details …
+                </a>
+              )}
             </li>
           ))}
         </ul>

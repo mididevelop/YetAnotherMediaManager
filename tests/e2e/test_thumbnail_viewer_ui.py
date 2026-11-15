@@ -1509,6 +1509,42 @@ def test_status_dialog_lists_the_checks(app: Page) -> None:
     expect(dialog).to_have_count(0)
 
 
+def test_job_overview_from_the_header_the_status_page_and_the_address(
+    app: Page, server: LiveServer, media_root: Path
+) -> None:
+    folder = media_root / "jobs"
+    folder.mkdir(exist_ok=True)
+    Image.new("RGB", (8, 8), "red").save(folder / "job.png")
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("1 neu · 0 schon im Katalog")).to_be_visible()
+
+        app.get_by_role("button", name=re.compile("^Hintergrundjobs")).click()
+        dialog = app.get_by_role("dialog", name="Hintergrundjobs")
+        finished = dialog.get_by_role("region", name="Beendete Jobs")
+        folder_import = finished.get_by_role("listitem").filter(has_text="Ordner-Import").first
+        folder_import.get_by_role("button", name=re.compile("Details: 1 geprüft")).click()
+        expect(folder_import.get_by_text(str(folder))).to_be_visible()
+        app.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+
+        app.get_by_role("button", name="Verwaltung").click()
+        app.get_by_role("menuitem", name=re.compile("^🩺 Status")).click()
+        app.get_by_role("dialog", name="Status").get_by_role("link", name="Details …").click()
+        expect(app.get_by_role("dialog", name="Status")).to_have_count(0)
+        expect(dialog).to_be_visible()
+        app.keyboard.press("Escape")
+
+        app.goto(f"{server.url}#jobs")
+        expect(app.get_by_role("dialog", name="Hintergrundjobs")).to_be_visible()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def test_backup_dialog_chooses_folder_and_backs_up(app: Page, tmp_path: Path) -> None:
     try:
         find_tools(BackupSettings())

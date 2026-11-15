@@ -914,6 +914,40 @@ export interface StatusCheck {
   detail: string;
 }
 
+/** A job of any queue with a summary of its progress (`/api/jobs`); unknown values are null. */
+export interface JobDetail {
+  id: string;
+  kind: string;
+  /** the queue it runs in: Katalog, Hochskalieren, Videos, GIFs, Analyse, Bildmodell */
+  queue: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  params: Record<string, unknown>;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  /** seconds since it started (until it finished) */
+  seconds: number | null;
+  /** queued: how many jobs of its queue come first */
+  position: number | null;
+  cancellable: boolean;
+  done: number | null;
+  total: number | null;
+  fraction: number | null;
+  current: string | null;
+  phase: string | null;
+  eta_seconds: number | null;
+  progress: unknown;
+  result: unknown;
+}
+
+export interface JobsOverview {
+  /** queued and running jobs, oldest first */
+  active: JobDetail[];
+  /** the newest finished jobs */
+  finished: JobDetail[];
+}
+
 export interface Status {
   version: string;
   catalog: string;

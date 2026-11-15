@@ -1,5 +1,7 @@
 import { request } from "@yamm/ui";
 import type {
+  JobDetail,
+  JobsOverview,
   Playback,
   CatalogFolder,
   CatalogImage,
@@ -615,6 +617,12 @@ export const filesApi = {
 
 export const statusApi = {
   get: () => request<Status>("/api/status"),
+};
+
+/** All background jobs of the catalog in one list (`/api/jobs`). */
+export const jobsApi = {
+  list: (finished = 20) => request<JobsOverview>(`/api/jobs?finished=${finished}`),
+  cancel: (id: string) => request<JobDetail>(`/api/jobs/${id}/cancel`, { method: "POST" }),
 };
 
 export const backupApi = {

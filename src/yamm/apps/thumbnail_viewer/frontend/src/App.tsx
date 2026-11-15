@@ -13,6 +13,7 @@ import { DuplicateView } from "./components/DuplicateView";
 import { ExportMenu } from "./components/ExportMenu";
 import { FilterBar } from "./components/FilterBar";
 import { FolderView } from "./components/FolderView";
+import { JobsButton } from "./components/JobsButton";
 import { ModeTabs } from "./components/ModeTabs";
 import { PromptSidebar } from "./components/PromptSidebar";
 import { PromptView } from "./components/PromptView";
@@ -303,6 +304,7 @@ export default function App() {
                   }}
                 />
               )}
+              <JobsButton />
               <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
               <AdminMenu
                 maintenanceKey={maintenanceKey}

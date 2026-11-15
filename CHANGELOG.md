@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Job overview: the ⟳ button in the header shows the number of running jobs and opens
+  all background jobs of the catalog with details (progress bar, done/total, remaining
+  time, current file and step, place in the queue, parameters, counters, errors) and
+  "Abbrechen" for cancellable jobs; also directly at `…/#jobs` and from the status page
+  (`GET /api/jobs`, `POST /api/jobs/{id}/cancel`).
+
 ## [0.40.0] – 2026-11-15
 
 PDF and PSD files, PSD to JPEG conversion

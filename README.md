@@ -1144,6 +1144,31 @@ probe of the container) lists what YAMM depends on, each with a level (ok, hint,
 The ⚙ button gets an amber dot for a hint and a red one for an error; the page is checked
 again every five minutes and by "Neu prüfen".
 
+### Background jobs
+
+The **⟳ button in the header** shows how many jobs are queued or running (with the share
+done of the running one, the tooltip names it) and opens the overview of all background
+jobs of the catalog, whatever their queue: catalog jobs (imports, checks, exports,
+moving, splitting, PSD → JPEG, hotfolder, backups), upscaling, video copies, GIF joins,
+the analyses for duplicates and the search by content, and the image model. The same
+overview opens directly at `…/#jobs` (a bookmark) and from "Details …" in the status page.
+
+* **Aktiv**: each job with its queue, since when it runs, a progress bar with
+  `done / total`, the share, the remaining time (the job's own estimate, else extrapolated
+  from the share done), its step and the file it works on; queued jobs say how many come
+  first. Cancellable jobs (duplicate scans, analyses, video copies, GIF joins) have
+  "Abbrechen".
+* **Zuletzt beendet**: the 20 newest finished jobs with their outcome, duration and
+  error. "▸ Details" shows the job's parameters (folder, model …), its counters
+  (imported, skipped, failed …) and the messages it collected.
+* While the overview is open it refreshes every 1.5 s, the button every 3 s while jobs run
+  (every 20 s otherwise). A red dot marks jobs that failed since the overview was last
+  opened.
+* API: `GET /api/jobs?finished=20` (`active`, `finished`; each job with `queue`,
+  `position`, `seconds`, `done`, `total`, `fraction`, `current`, `phase`, `eta_seconds`
+  and the raw `progress`/`result`), `POST /api/jobs/{id}/cancel` (409 for jobs that
+  cannot be cancelled). The queues keep their own endpoints.
+
 ### Backups
 
 Since YAMM owns all catalog data, the thumbnail viewer backs up the database itself:
