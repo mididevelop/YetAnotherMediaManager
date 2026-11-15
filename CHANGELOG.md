@@ -6,6 +6,24 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The planner's statistics follow mass changes at once: after every background job of
+  the catalog, upscale, analysis and image model queues YAMM runs `ANALYZE` on the tables
+  with at least 500 changed rows, after a restore and a reset on the whole database, and
+  so do `yamm-darktable-import`, `yamm-analyse`, `yamm-relocate`, `yamm-prompts-import`,
+  `yamm-catalog-check` and copying embeddings into a new catalog.
+- The large tables (`catalog_images`, `catalog_image_tags`, both embedding tables,
+  `image_cluster_members`) are vacuumed after 5 % and analysed after 2 % changed rows
+  instead of PostgreSQL's 20 % / 10 % (migration; `yamm-initdb`).
+- PostgreSQL in the container gets memory for large catalogs: `shared_buffers=1GB`,
+  `effective_cache_size=4GB`, `maintenance_work_mem=1GB` (HNSW indexes are built in
+  memory, restores and resets are much faster), `autovacuum_work_mem=256MB`,
+  `max_parallel_maintenance_workers=2`, `shm_size: 1g`, and 60 s for a clean shutdown;
+  smaller values via `POSTGRES_SHARED_BUFFERS`, `POSTGRES_EFFECTIVE_CACHE_SIZE`,
+  `POSTGRES_MAINTENANCE_WORK_MEM`, `POSTGRES_SHM_SIZE` in `.env`. Takes effect after
+  `docker compose up -d` recreates the container.
+
 ## [0.43.0] – 2026-11-15
 
 Removing and stopping background jobs

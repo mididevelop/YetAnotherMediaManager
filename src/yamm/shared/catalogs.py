@@ -40,6 +40,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.config import ConfigDict, resolve_path
 from yamm.shared.database import Base, DatabaseSettings, create_engine
+from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -446,7 +447,9 @@ class CatalogManager:
                         [{"path": p, "embedding": e, "model": m} for _, p, e, m in rows],
                     )
             async with dst.connect() as conn:
-                return (await conn.scalar(count) or 0) - before
+                copied = (await conn.scalar(count) or 0) - before
+            await analyze_changed(dst)
+            return copied
         finally:
             await src.dispose()
             await dst.dispose()

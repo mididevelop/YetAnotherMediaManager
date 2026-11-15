@@ -21,6 +21,7 @@ from yamm.shared.catalogs import CatalogError, add_catalog_argument, catalog_dat
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import config_path, load_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.instance import InstanceLock, InstanceLockedError
 from yamm.shared.logging import configure_logging
 from yamm.shared.media import roots_from_config
@@ -83,6 +84,7 @@ async def _run(
                 )
                 print(f"safety backup of the current state: {safety.path}")
             reports = await apply(factory)
+            await analyze_changed(engine)
             print("erledigt.")
             return reports
         finally:

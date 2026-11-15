@@ -14,6 +14,10 @@ a queued one never starts, a running one stops when its work next calls
 a finished one is just forgotten, an active one is stopped at once (its task is
 cancelled as on a shutdown, its token is set for work running in threads) and never
 saved again.
+
+An ``after_job`` hook runs once a started job has ended (done, failed or cancelled),
+before the next job of the queue starts; the thumbnail viewer analyses the tables the
+job changed there. Its errors are logged and never change the job.
 """
 
 import asyncio
@@ -125,6 +129,9 @@ class JobStore(Protocol):
 #: ``None`` means the job cannot be resumed and is marked failed
 type Resumer = Callable[[Job], Work | None]
 
+#: runs after each started job has ended (see the module docstring)
+type AfterJob = Callable[[Job], Awaitable[None]]
+
 
 class JobRunner:
     """Queue jobs and execute them sequentially in the event loop's background."""
@@ -134,6 +141,7 @@ class JobRunner:
         max_history: int = 50,
         store: JobStore | None = None,
         save_interval: float = 2.0,
+        after_job: AfterJob | None = None,
     ) -> None:
         """Keep at most ``max_history`` finished jobs in memory; persist via ``store``."""
         self._jobs: OrderedDict[str, Job] = OrderedDict()
@@ -146,6 +154,7 @@ class JobRunner:
         self._max_history = max_history
         self._store = store
         self._save_interval = save_interval
+        self._after_job = after_job
 
     def submit(
         self,
@@ -286,6 +295,7 @@ class JobRunner:
                         await saver
                 job.finished_at = _now()
                 await self._save(job)
+                await self._run_after_job(job)
         except asyncio.CancelledError:
             if job.id in self._removed:
                 job.status, job.finished_at = JobStatus.CANCELLED, _now()
@@ -299,6 +309,14 @@ class JobRunner:
                 # a save running while it was removed may have written it again
                 self._removed.discard(job.id)
                 await asyncio.shield(self._delete([job.id]))
+
+    async def _run_after_job(self, job: Job) -> None:
+        if self._after_job is None:
+            return
+        try:
+            await self._after_job(job)
+        except Exception:
+            log.exception("after job %s", job.id)
 
     def _trim(self) -> None:
         finished = [j.id for j in self._jobs.values() if j.finished_at is not None]

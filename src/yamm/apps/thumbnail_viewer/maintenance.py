@@ -46,6 +46,7 @@ from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory
+from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import configure_logging, get_logger
 from yamm.shared.thumbnails import Thumbnail, prune_file_thumbnails
@@ -290,7 +291,9 @@ async def _main(
             )
         )
         await _report_until_done(progress, task)
-        return await task
+        result = await task
+        await analyze_changed(engine)
+        return result
     finally:
         await engine.dispose()
 

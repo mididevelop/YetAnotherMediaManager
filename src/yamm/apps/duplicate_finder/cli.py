@@ -32,6 +32,7 @@ from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import config_path, load_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.logging import configure_logging
 
 if TYPE_CHECKING:
@@ -73,6 +74,7 @@ async def _analyse(database: DatabaseSettings, thumbnails: ThumbnailInput | None
             await _report_until_done(progress, task)
             await task
             await session.commit()
+        await analyze_changed(engine)
         return progress
     finally:
         await engine.dispose()
@@ -107,6 +109,7 @@ async def _analyse_clip(
             await _report_until_done(progress, task)
             await task
             await session.commit()
+        await analyze_changed(engine)
         return progress
     finally:
         await engine.dispose()

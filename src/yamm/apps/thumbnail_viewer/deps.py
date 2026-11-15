@@ -41,6 +41,7 @@ from yamm.shared.database import (
     create_session_factory,
     session_scope,
 )
+from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.instance import InstanceLock
 from yamm.shared.job_store import SqlJobStore
 from yamm.shared.jobs import ACTIVE, Job, JobRunner
@@ -79,16 +80,19 @@ class CatalogContext:
         #: the stored jobs of all queues (pruning, clearing the history)
         self.job_store = store
         #: imports, checks and exports run one after another
-        self.jobs = JobRunner(store=store)
+        self.jobs = JobRunner(store=store, after_job=self._analyze_changes)
         #: separate queue so a long upscale run never delays the catalog jobs
-        self.upscale_jobs = JobRunner(store=store)
+        self.upscale_jobs = JobRunner(store=store, after_job=self._analyze_changes)
         #: browser-playable video copies; a transcode takes minutes (not stored: lost on restart)
         self.playback_jobs = JobRunner()
         #: joining GIF snippets (not stored: lost on restart)
         self.gifjoin_jobs = JobRunner()
         #: duplicate scans, also with their own queue
         self.duplicates = DuplicateFinder(
-            self.session_factory, JobRunner(store=store), cnn_factory, thumbnails
+            self.session_factory,
+            JobRunner(store=store, after_job=self._analyze_changes),
+            cnn_factory,
+            thumbnails,
         )
         #: semantic search; its analysis shares the duplicate finder's queue (CPU-bound)
         self.search = SemanticSearch(
@@ -101,7 +105,7 @@ class CatalogContext:
         #: image captioner; its own queue, a run takes hours for many images
         self.captions = ImageCaptioner(
             self.session_factory,
-            JobRunner(store=store),
+            JobRunner(store=store, after_job=self._analyze_changes),
             captions or CaptionSettings(),
             captioner_factory,
         )
@@ -109,6 +113,10 @@ class CatalogContext:
         #: name, colour and file protection (read when the context opens)
         self.catalog = Catalog(database_of(database), DEFAULT_NAME)
         self.tasks: list[asyncio.Task[None]] = []
+
+    async def _analyze_changes(self, _job: Job) -> None:
+        """Analyse the tables a finished job changed noticeably (planner statistics)."""
+        await analyze_changed(self.engine)
 
     @property
     def queues(self) -> tuple[tuple[str, JobRunner], ...]:

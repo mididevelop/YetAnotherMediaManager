@@ -37,6 +37,7 @@ from yamm.shared.catalogs import CatalogError, add_catalog_argument, catalog_dat
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import config_path, load_config
 from yamm.shared.database import DatabaseSettings, create_engine
+from yamm.shared.db_maintenance import analyze_database
 from yamm.shared.instance import InstanceLock, InstanceLockedError
 from yamm.shared.logging import configure_logging, get_logger
 
@@ -159,6 +160,7 @@ async def _run(
             await create_schema(db)
             if embeddings and info is not None:
                 await write_info(engine, info)
+            await analyze_database(engine)
         finally:
             await lock.release()
     finally:

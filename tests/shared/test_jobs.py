@@ -285,3 +285,45 @@ async def test_remove_finished_keeps_active_jobs() -> None:
     assert first.id not in store.rows and second.id not in store.rows
     release.set()
     await runner.wait_idle()
+
+
+async def test_after_job_runs_after_every_started_job_before_the_next() -> None:
+    events: list[str] = []
+
+    async def after(job: Job) -> None:
+        events.append(f"after {job.kind} {job.status.value}")
+        if job.kind == "bad":
+            raise RuntimeError("hook kaputt")
+
+    runner = JobRunner(after_job=after)
+
+    def work(name: str) -> Callable[[], Awaitable[None]]:
+        async def run() -> None:
+            events.append(f"run {name}")
+
+        return run
+
+    async def boom() -> None:
+        raise ValueError("kaputt")
+
+    token = CancelToken()
+    token.cancel()
+    skipped = runner.submit("skipped", {}, work("skipped"), cancel_token=token)
+    ok = runner.submit("ok", {}, work("ok"))
+    bad = runner.submit("bad", {}, boom)
+    last = runner.submit("last", {}, work("last"))
+    await runner.wait_idle()
+
+    assert events == [
+        "run ok",
+        "after ok done",
+        "after bad failed",
+        "run last",
+        "after last done",
+    ]
+    assert skipped.status is JobStatus.CANCELLED
+    assert (ok.status, bad.status, last.status) == (
+        JobStatus.DONE,
+        JobStatus.FAILED,
+        JobStatus.DONE,
+    )

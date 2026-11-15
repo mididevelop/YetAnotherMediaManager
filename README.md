@@ -157,6 +157,20 @@ this makes filtering noticeably faster; an older container takes it after
 `docker compose up -d` recreates it. A PostgreSQL of your own can do the same with
 `ALTER SYSTEM SET random_page_cost = 1.1; ALTER SYSTEM SET jit = off;`.
 
+Most of a large catalog are its embeddings and their HNSW indexes (with 50 000 images
+about 1 GB). The container therefore gets `shared_buffers=1GB` (indexes stay cached),
+`effective_cache_size=4GB`, `maintenance_work_mem=1GB` (an HNSW index is built in memory;
+with Docker's 64 MB a restore or reset rebuilds it many times slower),
+`max_parallel_maintenance_workers=2` with `shm_size: 1g`, and 60 s to shut down cleanly
+(a killed PostgreSQL loses its statistics, autovacuum then starts late). On a small
+server lower them in `.env`: `POSTGRES_SHARED_BUFFERS` (about a quarter of the RAM),
+`POSTGRES_EFFECTIVE_CACHE_SIZE`, `POSTGRES_MAINTENANCE_WORK_MEM`, `POSTGRES_SHM_SIZE`.
+
+YAMM runs `ANALYZE` on the tables it changed after mass changes (imports, analyses,
+restore, reset, relocating), so the planner knows the new data at once; the large tables
+are vacuumed and analysed earlier than PostgreSQL's default (after 5 % / 2 % changed
+rows instead of 20 % / 10 %).
+
 ### Catalogs
 
 Several separate catalogs (e.g. private, work, a test catalog) are separate PostgreSQL

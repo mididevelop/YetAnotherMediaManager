@@ -22,8 +22,31 @@ services:
     container_name: yamm-postgres
     restart: unless-stopped
     # planner costs for an SSD / a catalog held in memory, and no JIT: the catalog's
-    # queries are short, compiling them only delays them (README "Database")
-    command: ["postgres", "-c", "random_page_cost=1.1", "-c", "jit=off"]
+    # queries are short, compiling them only delays them. Memory for a catalog with tens of
+    # thousands of embeddings: the HNSW indexes stay cached and are built in memory
+    # (restore, reset, copying embeddings); smaller values in .env for a small server
+    # (README "Database")
+    command:
+      - postgres
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - jit=off
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-4GB}
+      - -c
+      - maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-1GB}
+      - -c
+      - autovacuum_work_mem=256MB
+      - -c
+      - max_parallel_maintenance_workers=2
+    # parallel index builds share memory through /dev/shm (Docker's default: 64 MB)
+    shm_size: ${POSTGRES_SHM_SIZE:-1g}
+    # time for a clean shutdown (Docker kills after 10 s; PostgreSQL then loses its
+    # statistics and autovacuum starts late)
+    stop_grace_period: 60s
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-yamm}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-yamm}

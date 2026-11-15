@@ -41,6 +41,7 @@ from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.logging import configure_logging, get_logger
 
 log = get_logger(__name__)
@@ -355,7 +356,9 @@ async def run_import(
 async def _main(darktable: DarktableSettings, database: DatabaseSettings) -> ImportReport:
     engine = create_engine(database)
     try:
-        return await run_import(darktable, create_session_factory(engine))
+        report = await run_import(darktable, create_session_factory(engine))
+        await analyze_changed(engine)
+        return report
     finally:
         await engine.dispose()
 

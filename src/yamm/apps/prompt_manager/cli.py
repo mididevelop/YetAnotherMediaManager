@@ -10,6 +10,7 @@ from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.logging import configure_logging
 
 
@@ -17,6 +18,7 @@ async def _run(folders: list[Path] | None, recursive: bool, database: DatabaseSe
     engine = create_engine(database)
     try:
         p = await import_prompts(create_session_factory(engine), folders, recursive=recursive)
+        await analyze_changed(engine)
     finally:
         await engine.dispose()
     _report(p)

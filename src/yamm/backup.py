@@ -631,9 +631,12 @@ def restore_main(argv: list[str] | None = None) -> None:
         sys.exit(f"restore failed: {exc}")
 
     from yamm.initdb import create_schema
+    from yamm.shared.db_maintenance import analyze_catalog
 
     # an older backup gets the migrations added since
     asyncio.run(create_schema(db))
+    # pg_restore leaves the planner without statistics
+    asyncio.run(analyze_catalog(db))
     from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
     from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_catalog
 
