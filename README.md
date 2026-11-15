@@ -1156,8 +1156,13 @@ overview opens directly at `…/#jobs` (a bookmark) and from "Details …" in th
 * **Aktiv**: each job with its queue, since when it runs, a progress bar with
   `done / total`, the share, the remaining time (the job's own estimate, else extrapolated
   from the share done), its step and the file it works on; queued jobs say how many come
-  first. Cancellable jobs (duplicate scans, analyses, video copies, GIF joins) have
-  "Abbrechen".
+  first. Cancellable jobs have "Abbrechen": the folder import (also next to "In Katalog
+  aufnehmen" while it runs), the prompt import, "Katalog prüfen", the XMP export, duplicate
+  scans, analyses, video copies and GIF joins. Imports, the check and the export stop
+  after the block they are working on (the folder import commits every 200 images, the
+  prompt import every folder); what is done stays, and a cancelled job is not resumed
+  after a restart. The Darktable import (one transaction) and file moves cannot be
+  cancelled.
 * **Zuletzt beendet**: the 20 newest finished jobs with their outcome, duration and
   error. "▸ Details" shows the job's parameters (folder, model …), its counters
   (imported, skipped, failed …) and the messages it collected.

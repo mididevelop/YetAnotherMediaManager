@@ -31,6 +31,7 @@ from yamm.shared.catalogs import add_catalog_argument, cli_database, read_catalo
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import configure_logging, get_logger
 
 log = get_logger(__name__)
@@ -176,10 +177,12 @@ async def export_xmp(
     *,
     workers: int | None = None,
     progress: XmpExportProgress | None = None,
+    cancel: CancelToken | None = None,
 ) -> XmpExportProgress:
     """Write (or merge into) the XMP sidecar of every matching image file.
 
     Several Darktable versions of one file share one sidecar; the lowest version wins.
+    ``cancel`` stops the export between batches of 200 files.
     """
     progress = progress or XmpExportProgress()
     start = time.perf_counter()
@@ -205,6 +208,8 @@ async def export_xmp(
     with ThreadPoolExecutor(workers or default_workers(), "yamm-xmp-export") as pool:
         items = list(per_file.items())
         for start_at in range(0, len(items), 200):
+            if cancel is not None:
+                cancel.check()
             errors = await asyncio.to_thread(
                 lambda chunk=items[start_at : start_at + 200]: list(pool.map(write, chunk))
             )

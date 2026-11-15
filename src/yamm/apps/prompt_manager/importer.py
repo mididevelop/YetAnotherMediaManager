@@ -52,6 +52,7 @@ from yamm.apps.prompt_manager.queries import UnlinkedPrompt
 from yamm.apps.thumbnail_viewer.models import TAKEN_PROMPT, TAKEN_REPLACEABLE, CatalogImage
 from yamm.shared.export_sets import IMAGE_DIR, META_DIR, export_set, image_dirs, set_dirs
 from yamm.shared.files import is_media
+from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -375,11 +376,14 @@ async def import_prompts(
     recursive: bool = False,
     workers: int = 4,
     progress: PromptImportProgress | None = None,
+    cancel: CancelToken | None = None,
 ) -> PromptImportProgress:
     """Read the sidecars of ``roots`` (default: every catalog folder) and link them.
 
     Each folder is committed on its own, so an interrupted import keeps what it did. The
     images are linked after all sidecars are read (an export set keeps them apart).
+    ``cancel`` stops it between folders; folders read but not linked yet are linked by
+    the next import.
     """
     progress = progress or PromptImportProgress()
     start = time.perf_counter()
@@ -396,6 +400,8 @@ async def import_prompts(
 
     with ThreadPoolExecutor(workers, "yamm-prompt-import") as pool:
         for folder in folders:
+            if cancel is not None:
+                cancel.check()
             progress.current = str(folder)
             files = await asyncio.to_thread(sidecars_in, folder)
             sidecars = await asyncio.to_thread(lambda f=files: list(pool.map(read_sidecar_file, f)))
@@ -415,6 +421,8 @@ async def import_prompts(
             progress.folders_done += 1
             progress.seconds = round(time.perf_counter() - start, 1)
     for folder in scopes:
+        if cancel is not None:
+            cancel.check()
         progress.current = str(folder)
         async with session_factory() as session:
             linked, unmatched, dated = await link_folder(session, folder)

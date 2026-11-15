@@ -48,6 +48,7 @@ from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.shared import pdf
 from yamm.shared.export_sets import drop_variants
 from yamm.shared.files import is_pdf, is_video, iter_media
+from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
 from yamm.shared.video import VIDEO_MISSING, probe, video_installed
 
@@ -274,12 +275,14 @@ async def import_folder(
     files: Sequence[Path] | None = None,
     workers: int | None = None,
     progress: FolderImportProgress | None = None,
+    cancel: CancelToken | None = None,
 ) -> FolderImportProgress:
     """Add all images below ``folder`` that are not in the catalog yet.
 
     With ``files`` only these images are imported (without looking for variants) and
     only their folders' prompt sidecars are read. Every chunk is committed on its own, so
-    an interrupted import keeps what it added.
+    an interrupted import keeps what it added. ``cancel`` stops it between chunks
+    (raising :class:`~yamm.shared.jobs.JobCancelledError`); the chunks done stay.
     """
     progress = progress or FolderImportProgress()
     start = time.perf_counter()
@@ -299,6 +302,8 @@ async def import_folder(
     progress.variants = len(variants)
     with ThreadPoolExecutor(workers or default_workers(), "yamm-folder-import") as pool:
         for chunk in batched(files, CHUNK, strict=False):
+            if cancel is not None:
+                cancel.check()
             progress.current = str(chunk[0])
             async with session_factory() as session:
                 names = [str(p) for p in chunk]

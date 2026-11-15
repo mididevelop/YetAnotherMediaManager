@@ -59,7 +59,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
 from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
 from yamm.apps.thumbnail_viewer.upscaled import restore_originals
-from yamm.shared.jobs import Job, Resumer, Work
+from yamm.shared.jobs import CancelToken, Job, Resumer, Work
 from yamm.shared.media_api import allowed_path
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog management"])
@@ -126,7 +126,9 @@ def _maintenance_out(job: Job) -> MaintenanceJobOut:
 # --- work of each job kind (shared by submit and resume) --------------------------------
 
 
-def _maintenance_work(state: AppState, thumbnails: bool, progress: MaintenanceProgress) -> Work:
+def _maintenance_work(
+    state: AppState, thumbnails: bool, progress: MaintenanceProgress, cancel: CancelToken
+) -> Work:
     settings = state.settings
     database = state.catalog.database  # the job belongs to the catalog it was queued in
 
@@ -138,6 +140,7 @@ def _maintenance_work(state: AppState, thumbnails: bool, progress: MaintenancePr
             sizes=settings.pregen_sizes if thumbnails else (),
             workers=settings.maintenance_workers,
             progress=progress,
+            cancel=cancel,
         )
         queue_analysis(state)
         return done
@@ -164,7 +167,9 @@ def _darktable_work(state: AppState, progress: DarktableImportProgress) -> Work:
     return lambda: run_import(state.settings.darktable, state.session_factory, progress)
 
 
-def _folder_work(state: AppState, params: dict, progress: FolderImportProgress) -> Work:
+def _folder_work(
+    state: AppState, params: dict, progress: FolderImportProgress, cancel: CancelToken
+) -> Work:
     files = params.get("files")  # new images found by the folder watch
     return lambda: import_folder(
         state.session_factory,
@@ -173,6 +178,7 @@ def _folder_work(state: AppState, params: dict, progress: FolderImportProgress) 
         files=[Path(f) for f in files] if files is not None else None,
         workers=state.settings.maintenance_workers,
         progress=progress,
+        cancel=cancel,
     )
 
 
@@ -186,21 +192,28 @@ def queue_folder_import(
     params: dict[str, object] = {"folder": str(folder), "recursive": recursive}
     if files is not None:
         params |= {"files": [str(f) for f in files], "watch": True}
-    progress = FolderImportProgress()
+    progress, token = FolderImportProgress(), CancelToken()
     job = state.jobs.submit(
-        FOLDER_IMPORT, params, _folder_work(state, params, progress), progress=progress
+        FOLDER_IMPORT,
+        params,
+        _folder_work(state, params, progress, token),
+        progress=progress,
+        cancel_token=token,
     )
     queue_maintenance(state)
     return job
 
 
-def _prompt_work(state: AppState, params: dict, progress: PromptImportProgress) -> Work:
+def _prompt_work(
+    state: AppState, params: dict, progress: PromptImportProgress, cancel: CancelToken
+) -> Work:
     folder = params.get("folder")
     return lambda: import_prompts(
         state.session_factory,
         [Path(folder)] if folder else None,
         recursive=params.get("recursive", True),
         progress=progress,
+        cancel=cancel,
     )
 
 
@@ -210,13 +223,19 @@ def queue_prompt_import(state: AppState, folder: Path | None = None, recursive: 
     pending = state.pending(PROMPT_IMPORT)
     if pending is not None and pending.params == params:
         return pending
-    progress = PromptImportProgress()
+    progress, token = PromptImportProgress(), CancelToken()
     return state.jobs.submit(
-        PROMPT_IMPORT, params, _prompt_work(state, params, progress), progress=progress
+        PROMPT_IMPORT,
+        params,
+        _prompt_work(state, params, progress, token),
+        progress=progress,
+        cancel_token=token,
     )
 
 
-def _xmp_work(state: AppState, params: dict, progress: XmpExportProgress) -> Work:
+def _xmp_work(
+    state: AppState, params: dict, progress: XmpExportProgress, cancel: CancelToken
+) -> Work:
     request = ExportRequest.model_validate(params)
     return lambda: export_xmp(
         state.session_factory,
@@ -224,6 +243,7 @@ def _xmp_work(state: AppState, params: dict, progress: XmpExportProgress) -> Wor
         request.image_ids,
         workers=state.settings.maintenance_workers,
         progress=progress,
+        cancel=cancel,
     )
 
 
@@ -231,12 +251,13 @@ def queue_maintenance(state: AppState, thumbnails: bool = True) -> Job:
     """Queue a check + thumbnail run (reusing a queued/running one)."""
     if (job := state.pending(MAINTENANCE)) is not None:
         return job
-    progress = MaintenanceProgress()
+    progress, token = MaintenanceProgress(), CancelToken()
     return state.jobs.submit(
         MAINTENANCE,
         {"thumbnails": thumbnails},
-        _maintenance_work(state, thumbnails, progress),
+        _maintenance_work(state, thumbnails, progress, token),
         progress=progress,
+        cancel_token=token,
     )
 
 
@@ -248,24 +269,32 @@ def resumers(state: AppState) -> dict[str, Resumer]:
     the export rewrites the same sidecars. Jobs of the former ``darktable-sync`` are not resumed.
     """
 
+    def token(job: Job) -> CancelToken:
+        job.cancel_token = CancelToken()
+        return job.cancel_token
+
+    def darktable(job: Job) -> Work:
+        job.progress = DarktableImportProgress()
+        return _darktable_work(state, job.progress)
+
     def maintenance(job: Job) -> Work:
         job.progress = MaintenanceProgress()
-        return _maintenance_work(state, job.params["thumbnails"], job.progress)
+        return _maintenance_work(state, job.params["thumbnails"], job.progress, token(job))
 
     def folder(job: Job) -> Work:
         job.progress = FolderImportProgress()
-        return _folder_work(state, job.params, job.progress)
+        return _folder_work(state, job.params, job.progress, token(job))
 
     def xmp(job: Job) -> Work:
         job.progress = XmpExportProgress()
-        return _xmp_work(state, job.params, job.progress)
+        return _xmp_work(state, job.params, job.progress, token(job))
 
     def prompts(job: Job) -> Work:
         job.progress = PromptImportProgress()
-        return _prompt_work(state, job.params, job.progress)
+        return _prompt_work(state, job.params, job.progress, token(job))
 
     return {
-        DARKTABLE_IMPORT: lambda job: _darktable_work(state),
+        DARKTABLE_IMPORT: darktable,
         "darktable-sync": lambda job: None,
         MAINTENANCE: maintenance,
         FOLDER_IMPORT: folder,
@@ -498,9 +527,13 @@ async def start_xmp_export(body: ExportRequest, state: StateDep) -> JobOut:
     check_files_writable(state)
     _check_export(body)
     params = body.model_dump()
-    progress = XmpExportProgress()
+    progress, token = XmpExportProgress(), CancelToken()
     job = state.jobs.submit(
-        XMP_EXPORT, params, _xmp_work(state, params, progress), progress=progress
+        XMP_EXPORT,
+        params,
+        _xmp_work(state, params, progress, token),
+        progress=progress,
+        cancel_token=token,
     )
     return job_out(job)
 

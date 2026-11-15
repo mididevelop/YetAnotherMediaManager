@@ -46,6 +46,7 @@ from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory
+from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import configure_logging, get_logger
 from yamm.shared.thumbnails import Thumbnail, prune_file_thumbnails
 
@@ -165,6 +166,7 @@ async def run_maintenance(
     sizes: Sequence[int] = DEFAULT_SIZES,
     workers: int | None = None,
     progress: MaintenanceProgress | None = None,
+    cancel: CancelToken | None = None,
 ) -> MaintenanceProgress:
     """Check all catalog files, update ``missing`` flags and fill the thumbnail cache.
 
@@ -172,7 +174,8 @@ async def run_maintenance(
     Pass ``sizes=()`` to only check files. Flags are committed after every chunk, so an
     interrupted run keeps what it found. Afterwards prompts whose sidecar was deleted are
     forgotten, and the thumbnails of images no longer in the catalog and of vanished files
-    of the folder view are deleted.
+    of the folder view are deleted. ``cancel`` stops the run between chunks (the
+    clean-up afterwards is left out).
     """
     progress = progress or MaintenanceProgress()
     start = time.perf_counter()
@@ -209,6 +212,8 @@ async def run_maintenance(
 
     with ThreadPoolExecutor(workers or default_workers(), "yamm-maintenance") as pool:
         for chunk in batched(flags.items(), CHUNK, strict=False):
+            if cancel is not None:
+                cancel.check()
             progress.current = chunk[0][0]
             outcomes = await asyncio.to_thread(
                 lambda chunk=chunk: list(pool.map(lambda item: check(item[0]), chunk))

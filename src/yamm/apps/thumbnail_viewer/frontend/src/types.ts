@@ -474,7 +474,7 @@ export type MissingMode = "hide" | "show" | "only";
 export interface CatalogJob {
   id: string;
   kind: string;
-  status: "queued" | "running" | "done" | "failed";
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
   params: Record<string, unknown>;
   error: string | null;
   created_at: string;

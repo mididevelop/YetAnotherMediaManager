@@ -6,6 +6,17 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The folder import, the prompt import, "Katalog prüfen" and the XMP export can be
+  cancelled ("Abbrechen" in the job overview, for the folder import also next to "In
+  Katalog aufnehmen"): they stop after the block in progress, what is done stays, and a
+  cancelled job is not resumed after a restart.
+
+### Fixed
+
+- An interrupted Darktable import failed instead of starting over after a restart.
+
 ## [0.41.0] – 2026-11-15
 
 Overview of all background jobs

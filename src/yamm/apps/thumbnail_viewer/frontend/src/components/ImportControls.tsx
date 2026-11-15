@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { catalogApi } from "../api";
+import { catalogApi, jobsApi } from "../api";
 import { useJob } from "../hooks/useJob";
 import { useWatch, watchOf } from "../hooks/useWatch";
 import type { CatalogJob } from "../types";
@@ -105,6 +105,18 @@ export function FolderImport({ folder, onImported }: FolderProps) {
   const watched = watchOf(watch.state, folder);
   const progress = job?.progress;
   const result = job?.status === "done" && job.params.folder === folder ? job.result : null;
+  const cancelled = job?.status === "cancelled" && job.params.folder === folder ? job.progress : null;
+  const [cancelling, setCancelling] = useState(false);
+
+  async function cancel() {
+    if (!job) return;
+    setCancelling(true);
+    try {
+      await jobsApi.cancel(job.id);
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   async function toggleWatch() {
     if (watched) {
@@ -144,6 +156,17 @@ export function FolderImport({ folder, onImported }: FolderProps) {
       >
         {running ? `Nehme auf … ${fmt(progress?.checked)}/${fmt(progress?.total)}` : "In Katalog aufnehmen"}
       </button>
+      {running && job && (
+        <button
+          type="button"
+          onClick={() => void cancel()}
+          disabled={cancelling}
+          title="Der Import hält nach dem laufenden Block an; was bis dahin aufgenommen ist, bleibt im Katalog"
+          className="rounded-md border border-red-900 px-2.5 py-1.5 text-red-200 hover:bg-red-950 disabled:opacity-50"
+        >
+          {cancelling ? "Bricht ab …" : "Abbrechen"}
+        </button>
+      )}
       <button
         type="button"
         onClick={() => void toggleWatch()}
@@ -167,6 +190,11 @@ export function FolderImport({ folder, onImported }: FolderProps) {
           {Number(result.with_sidecar) > 0 && ` · ${fmt(result.with_sidecar)} mit XMP-Daten`}
           {Number(result.with_prompt) > 0 && ` · ${fmt(result.with_prompt)} mit Prompt`}
           {Number(result.failed) > 0 && <span className="text-red-300"> · {fmt(result.failed)} nicht lesbar</span>}
+        </span>
+      )}
+      {cancelled && (
+        <span className="text-amber-300">
+          Import abgebrochen: {fmt(cancelled.imported)} aufgenommen, {fmt(cancelled.checked)} von {fmt(cancelled.total)} geprüft
         </span>
       )}
       {error && <span className="text-red-300">{error}</span>}
