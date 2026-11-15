@@ -1160,15 +1160,17 @@ overview opens directly at `…/#jobs` (a bookmark) and from "Details …" in th
   aufnehmen" while it runs), the prompt import, "Katalog prüfen", the XMP export, duplicate
   scans, analyses, video copies and GIF joins. Imports, the check and the export stop
   after the block they are working on (the folder import commits every 200 images, the
-  prompt import every folder); what is done stays, and a cancelled job is not resumed
+  prompt import every folder; the folder import also while it walks the folders and reads
+  their prompts); what is done stays, and a cancelled job is not resumed
   after a restart. The Darktable import (one transaction) and file moves cannot be
   cancelled.
 * **🗑** takes any job out of the list and deletes it from the database. A queued job
-  then never starts; a running one is stopped as well (after a confirmation): a
-  cancellable job stops after its current block, any other one at once (what it did so far
-  stays, the step in progress may be left half done; work in a thread or an external
-  program such as the upscaler may still finish in the background). A removed job is not
-  resumed after a restart.
+  then never starts; a running one is stopped at once as well (after a confirmation),
+  like on a server stop: what it committed so far stays, the step in progress may be left
+  half done (an open transaction is rolled back; work in an external program such as the
+  upscaler may still finish in the background). "Abbrechen" is the clean way (after the
+  current block), 🗑 the hard one, e.g. for an import that walks a huge folder. A removed
+  job is not resumed after a restart.
 * **Verlauf leeren** deletes all finished jobs, also the older ones only in the database.
   At every start finished jobs older than `<Jobs> KeepDays 30` (default; `0` keeps them)
   are deleted.

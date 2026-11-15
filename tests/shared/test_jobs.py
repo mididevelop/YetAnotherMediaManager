@@ -254,6 +254,16 @@ async def test_remove_finished_queued_and_running_jobs() -> None:
     await runner.remove(hard.id)
     await runner.wait_idle()
     assert stopped == ["stubborn"] and store.rows == {} and runner.list() == []
+    assert hard.status is JobStatus.CANCELLED
+
+    # a cancellable job that does not get to its next check is stopped at once too
+    deaf_token = CancelToken()
+    deaf = runner.submit("walk", {}, stubborn, cancel_token=deaf_token)
+    await _until(lambda: deaf.status is JobStatus.RUNNING)
+    await runner.remove(deaf.id)
+    await runner.wait_idle()
+    assert stopped == ["stubborn", "stubborn"] and deaf_token.requested
+    assert store.rows == {}
     # the queue goes on afterwards
     after = runner.submit("quick", {}, lambda: asyncio.sleep(0))
     await runner.wait_idle()

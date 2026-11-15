@@ -1,6 +1,6 @@
 """File and directory helpers."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 IMAGE_SUFFIXES = frozenset(
@@ -65,7 +65,19 @@ def iter_images(root: Path, *, recursive: bool = True) -> Iterator[Path]:
     yield from (p for p in sorted(root.glob(pattern)) if p.is_file() and is_image(p))
 
 
-def iter_media(root: Path, *, recursive: bool = True) -> Iterator[Path]:
-    """Yield image, video and PDF files below ``root`` in sorted order."""
+def iter_media(
+    root: Path, *, recursive: bool = True, check: Callable[[], None] | None = None
+) -> Iterator[Path]:
+    """Yield image, video and PDF files below ``root`` in sorted order.
+
+    ``check`` is called for every entry found (e.g. :meth:`CancelToken.check`, raising to
+    stop a long walk).
+    """
     pattern = "**/*" if recursive else "*"
-    yield from (p for p in sorted(root.glob(pattern)) if p.is_file() and is_media(p))
+    found = []
+    for path in root.glob(pattern):
+        if check is not None:
+            check()
+        if is_media(path) and path.is_file():
+            found.append(path)
+    yield from sorted(found)

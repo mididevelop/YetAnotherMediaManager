@@ -281,14 +281,17 @@ async def import_folder(
 
     With ``files`` only these images are imported (without looking for variants) and
     only their folders' prompt sidecars are read. Every chunk is committed on its own, so
-    an interrupted import keeps what it added. ``cancel`` stops it between chunks
-    (raising :class:`~yamm.shared.jobs.JobCancelledError`); the chunks done stay.
+    an interrupted import keeps what it added. ``cancel`` stops it while it walks the
+    folders, between chunks and between the prompt folders (raising
+    :class:`~yamm.shared.jobs.JobCancelledError`); the chunks done stay.
     """
     progress = progress or FolderImportProgress()
     start = time.perf_counter()
     if files is None:
         files, variants = await asyncio.to_thread(
-            lambda: drop_variants(iter_media(folder, recursive=recursive))
+            lambda: drop_variants(
+                iter_media(folder, recursive=recursive, check=cancel.check if cancel else None)
+            )
         )
         prompt_roots, prompt_recursive = [folder], recursive
     else:
@@ -337,7 +340,9 @@ async def import_folder(
     async with session_factory() as session:
         progress.variants_removed = await remove_variants(session)
     progress.current = "Prompts"
-    prompts = await import_prompts(session_factory, prompt_roots, recursive=prompt_recursive)
+    prompts = await import_prompts(
+        session_factory, prompt_roots, recursive=prompt_recursive, cancel=cancel
+    )
     progress.prompts = prompts.files - prompts.ignored
     progress.with_prompt = prompts.linked
     progress.seconds = round(time.perf_counter() - start, 1)

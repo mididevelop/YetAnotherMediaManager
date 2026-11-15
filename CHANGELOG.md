@@ -9,11 +9,16 @@ All notable changes to YAMM. The format follows
 ### Added
 
 - Job overview: 🗑 removes a job from the list and the database; a queued or running job
-  is stopped as well (cancellable ones after their current block, others at once) and is
-  not resumed after a restart. "Verlauf leeren" deletes all finished jobs
-  (`DELETE /api/jobs/{id}`, `DELETE /api/jobs`).
+  is stopped at once as well, like on a server stop ("Abbrechen" stays the clean way
+  after the current block), and is not resumed after a restart. "Verlauf leeren"
+  deletes all finished jobs (`DELETE /api/jobs/{id}`, `DELETE /api/jobs`).
 - Finished jobs older than `<Jobs> KeepDays` (default 30, `0` keeps them) are deleted at
   the start.
+
+### Fixed
+
+- The folder import could not be cancelled while it walked the folders or read their
+  prompt sidecars (an import of a root with tens of thousands of files ran on).
 
 ## [0.42.0] – 2026-11-15
 

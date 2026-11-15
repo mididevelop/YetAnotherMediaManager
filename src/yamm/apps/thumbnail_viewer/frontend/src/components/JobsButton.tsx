@@ -465,9 +465,9 @@ export function JobsButton() {
       const how =
         job.status === "queued"
           ? "Er startet dann nicht mehr."
-          : job.cancellable
-            ? "Er wird abgebrochen und hält nach dem Block an, an dem er gerade arbeitet; was schon erledigt ist, bleibt."
-            : "Er lässt sich nicht sauber abbrechen und wird sofort angehalten; was er schon erledigt hat, bleibt, ein angefangener Schritt kann unvollständig sein.";
+          : `Er wird sofort angehalten; was er schon erledigt hat, bleibt, ein angefangener Schritt kann unvollständig sein.${
+              job.cancellable ? " (Sauber nach dem laufenden Block hält „Abbrechen“ an.)" : ""
+            }`;
       const ok = await confirmDialog(
         `„${kindLabel(job.kind)}“ ${job.status === "queued" ? "wartet" : "läuft gerade"}. ${how} Nach einem Neustart wird er nicht fortgesetzt.`,
         { title: "Job entfernen?", confirmLabel: "Entfernen", danger: true },

@@ -11,8 +11,9 @@ a queued one never starts, a running one stops when its work next calls
 :meth:`CancelToken.check` (cooperative; the work decides where that is safe).
 
 :meth:`JobRunner.remove` takes a job out of the list and the store, whatever its state:
-a finished one is just forgotten, an active one is stopped as well (cooperatively when
-it has a token, otherwise its task is cancelled) and never saved again.
+a finished one is just forgotten, an active one is stopped at once (its task is
+cancelled as on a shutdown, its token is set for work running in threads) and never
+saved again.
 """
 
 import asyncio
@@ -181,9 +182,10 @@ class JobRunner:
     async def remove(self, job_id: str) -> Job | None:
         """Take a job out of the list and the store; ``None`` if it is unknown.
 
-        An active job is stopped too: with a cancel token it stops at its next check
-        (what it did so far stays), otherwise its task is cancelled right away (work
-        running in a thread or an external process may still finish in the background).
+        An active job is stopped at once: its task is cancelled, as on a server shutdown
+        (what it committed so far stays, an open transaction is rolled back), and its
+        cancel token is set, so work it runs in threads stops at its next check (other
+        work in a thread or an external process may still finish in the background).
         It is not resumed after a restart.
         """
         job = self._jobs.pop(job_id, None)
@@ -192,9 +194,9 @@ class JobRunner:
         if job.status in ACTIVE:
             self._removed.add(job.id)
             task = self._task_of.get(job.id)
-            if job.cancel_token is not None and job.status == JobStatus.RUNNING:
+            if job.cancel_token is not None:
                 job.cancel_token.cancel()
-            elif task is not None:
+            if task is not None:
                 task.cancel()
             log.info("job %s (%s) removed while %s", job.id, job.kind, job.status.value)
         else:
@@ -285,7 +287,10 @@ class JobRunner:
                 job.finished_at = _now()
                 await self._save(job)
         except asyncio.CancelledError:
-            if job.id not in self._removed:
+            if job.id in self._removed:
+                job.status, job.finished_at = JobStatus.CANCELLED, _now()
+                log.info("job %s stopped", job.id)
+            else:
                 # Shutdown: keep the job queued/running in the store, so a restart resumes it.
                 await asyncio.shield(self._save(job))
             raise
