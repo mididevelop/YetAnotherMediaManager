@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.43.0] – 2026-11-15
+
+Removing and stopping background jobs
+
 ### Added
 
 - Job overview: 🗑 removes a job from the list and the database; a queued or running job
@@ -898,7 +902,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.42.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.39.0...v0.40.0
