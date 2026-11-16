@@ -101,7 +101,7 @@ durch `RESERVED_SUFFIXES` keine Kataloge (werden also nicht gesichert), aber Bal
 
 ```yaml
 postgres:
-  shm_size: 1g
+  shm_size: 2g                         # > maintenance_work_mem: paralleler HNSW-Aufbau legt den Graphen in /dev/shm
   command: [
     "postgres",
     "-c", "random_page_cost=1.1",

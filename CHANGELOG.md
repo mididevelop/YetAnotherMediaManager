@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Checking a backup ("Prüfen", `yamm-restore --verify`) and restoring failed with
+  "could not resize shared memory segment … No space left on device" while building an
+  HNSW index: a parallel build keeps its graph of up to `maintenance_work_mem` (1 GB) in
+  `/dev/shm`, which was only 1 GB. The PostgreSQL container now gets `shm_size: 2g`
+  (`POSTGRES_SHM_SIZE`); takes effect after `docker compose up -d postgres`.
+
 ## [0.44.0] – 2026-11-15
 
 Database maintenance: up-to-date statistics and PostgreSQL memory for large catalogs

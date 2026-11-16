@@ -42,8 +42,10 @@ services:
       - autovacuum_work_mem=256MB
       - -c
       - max_parallel_maintenance_workers=2
-    # parallel index builds share memory through /dev/shm (Docker's default: 64 MB)
-    shm_size: ${POSTGRES_SHM_SIZE:-1g}
+    # parallel index builds share memory through /dev/shm (Docker's default: 64 MB): a
+    # parallel HNSW build puts its whole graph there, up to maintenance_work_mem, so this
+    # must be clearly larger than maintenance_work_mem (only a limit, nothing is reserved)
+    shm_size: ${POSTGRES_SHM_SIZE:-2g}
     # time for a clean shutdown (Docker kills after 10 s; PostgreSQL then loses its
     # statistics and autovacuum starts late)
     stop_grace_period: 60s
