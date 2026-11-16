@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.44.1] – 2026-11-16
+
+Backup check and restore of large catalogs: room for parallel HNSW index builds
+
 ### Fixed
 
 - Checking a backup ("Prüfen", `yamm-restore --verify`) and restoring failed with
@@ -932,7 +936,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.44.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.44.1...HEAD
+[0.44.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.44.0...v0.44.1
 [0.44.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.41.0...v0.42.0
