@@ -31,6 +31,7 @@ async def test_status_lists_all_checks(test_database: DatabaseSettings, tmp_path
         assert list(checks) == [
             "database",
             "backup",
+            "maintenance",
             "agent",
             "jobs",
             "watch",
@@ -42,5 +43,6 @@ async def test_status_lists_all_checks(test_database: DatabaseSettings, tmp_path
         assert checks["database"]["level"] == "ok" and "Schema" in checks["database"]["detail"]
         assert checks["agent"]["level"] == "off"  # no AgentUrl
         assert checks["watch"]["level"] == "off"
+        assert checks["maintenance"]["level"] == "off"  # no schedule in apps built in tests
         assert status["level"] in {"ok", "warn", "error"} and status["version"]
         await app.state.yamm.jobs.wait_idle()

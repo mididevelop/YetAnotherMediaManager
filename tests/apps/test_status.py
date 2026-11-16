@@ -12,10 +12,12 @@ from yamm.apps.thumbnail_viewer.status_api import (
     backup_check,
     disk_check,
     jobs_check,
+    maintenance_check,
     watch_check,
     worst,
 )
 from yamm.backup import BackupFile, BackupInfo, BackupOptions
+from yamm.shared.catalogs import Catalog
 from yamm.shared.jobs import Job, JobStatus
 
 NOW = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
@@ -109,3 +111,27 @@ def test_disk_levels(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
     monkeypatch.setattr(status_api.shutil, "disk_usage", usage(50 * status_api.GIB))
     later = disk_check("d", "Platz", tmp_path / "neu" / "tiefer")
     assert later.level is Level.OK and "angelegt" in later.detail
+
+
+def test_maintenance_check() -> None:
+    def check(catalog: Catalog, last: Job | None = None, *, scheduled: bool = True) -> Check:
+        return maintenance_check(catalog, last, NOW, scheduled=scheduled)
+
+    never = Catalog("yamm", "Standard", maintenance_hour=3)
+    assert check(never).level is Level.OK
+    assert check(never).detail.startswith("Noch nie gewartet, nächste ab 01.11. 03:00")
+    assert check(never, scheduled=False).level is Level.OFF
+    assert check(Catalog("yamm", "Standard", maintenance_days=0)).level is Level.OFF
+
+    recent = Catalog(
+        "yamm",
+        "Standard",
+        maintenance_at=NOW - timedelta(days=2),
+        maintenance_result={"pruned_embeddings": 12},
+    )
+    assert check(recent).level is Level.OK
+    assert "vor 2.0 Tagen, 12 verwaiste Embeddings gelöscht" in check(recent).detail
+    overdue = Catalog("yamm", "Standard", maintenance_at=NOW - timedelta(days=9))
+    assert check(overdue).level is Level.WARN
+    assert check(recent, _job("db_maintenance", JobStatus.FAILED)).level is Level.WARN
+    assert check(recent, _job("db_maintenance", JobStatus.RUNNING)).detail == "Wartung läuft"

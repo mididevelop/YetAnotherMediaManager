@@ -661,6 +661,11 @@ export const catalogsApi = {
     }),
 };
 
+export const dbMaintenanceApi = {
+  /** Maintain the catalog in `database` now (prune, vacuum, analyse). */
+  start: (database: string) => request<CatalogJob>(`/api/maintenance/${db(database)}`, { method: "POST" }),
+};
+
 export const MISSING_LIST_URL = "/api/catalog/missing.txt";
 
 export const upscaleApi = {

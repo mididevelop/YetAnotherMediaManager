@@ -140,7 +140,10 @@ Regeln:
 1. **`ANALYZE` nach Massenänderungen** (behebt B2 praktisch): am Ende von Ordner-Import,
    Darktable-Import, `yamm-analyse`/CLIP-Analyse, Restore, Reset, `copy_embeddings`, Relocate.
    Nur die betroffenen Tabellen, dauert Sekunden.
-2. **Geplante Wartung** als Job auf eigener Queue, Standard wöchentlich nachts, *nach* dem
+2. **Geplante Wartung** (umgesetzt 2026-11-16, je Katalog planbar: `catalog_info.maintenance_days`
+   / `maintenance_hour`, Planer im Server prüft *alle* Kataloge, Queue „Wartung“; Schritte
+   bisher: verwaiste CNN-Embeddings entfernter Bilder löschen, `VACUUM (ANALYZE)` je Tabelle;
+   `reindex` folgt mit Schritt 7). Ursprünglicher Vorschlag: als Job auf eigener Queue, Standard wöchentlich nachts, *nach* dem
    geplanten Backup: `prune` → `vacuum` → bei Bedarf `reindex` (Kriterium: seit dem letzten
    Neuaufbau > 20 % der Vektoren gelöscht oder ersetzt; Zähler in `catalog_info` speichern, nicht
    in der verlierbaren Serverstatistik). Abbrechbar wie die anderen Jobs.
@@ -190,7 +193,7 @@ in `tests/conftest.py` droppt am Ende alle `yamm_*_test`/`*_e2e`, die der Lauf a
 | 3 | `ANALYZE` nach Massenänderungen 3.4.1, R4 | klein | gering | ✅ 2026-11-15 |
 | 4 | `yamm-db` mit `status`/`analyze`/`vacuum`/`prune` | mittel | gering | |
 | 5 | R1 (FK für CNN-Embeddings) | mittel | mittel – Migration mit Datenumbau | |
-| 6 | geplante Wartung + Statusseite 3.4.2/3 | mittel | gering | |
+| 6 | geplante Wartung + Statusseite 3.4.2/3 | mittel | gering | ✅ 2026-11-16 je Katalog planbar (ohne `reindex`, ohne Größenanzeige) |
 | 7 | `reindex`/`compact`, R3 | klein | gering | |
 | 8 | R2 (`halfvec`) nach Vergleichstest | mittel | mittel – Suchergebnisse ändern sich minimal | |
 
@@ -204,4 +207,5 @@ wiederhergestellten Alt-Daten laufen).
 - Sollen Embeddings entfernter Bilder bewusst erhalten bleiben (schnellere Wiederaufnahme)? Dann
   statt R1 nur `prune` mit Frist (z. B. 30 Tage nach Entfernen).
 - Wie viel RAM hat das WSL? Davon hängen die Werte in 3.2 ab.
-- Wartung über alle Kataloge in einem Job oder je Katalog einzeln planbar?
+- ~~Wartung über alle Kataloge in einem Job oder je Katalog einzeln planbar?~~ Je Katalog
+  (entschieden 2026-11-16).

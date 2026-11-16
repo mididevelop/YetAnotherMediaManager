@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Scheduled database maintenance, planned per catalog: "Kataloge verwalten …" sets for
+  each catalog every how many days (default 7, `0`: only by hand) and from which hour
+  (default 03:00) it runs, shows the last and the next run and starts one at once
+  ("Jetzt warten", `POST /api/maintenance/{database}`). The server checks the schedules
+  of all catalogs, not only of the one in use, and runs them on a queue of their own
+  ("Wartung" in the job overview, cancellable): the CNN embeddings of removed images are
+  deleted, then every table is vacuumed and analysed. Schedule and last run are stored in
+  the catalog (migration; `yamm-initdb`); the status page reports a failed or overdue
+  run. `<Maintenance> Enabled false` switches the schedule off. The container takes the
+  host's time zone (`/etc/localtime`), so the hour is local time.
+
 ## [0.44.1] – 2026-11-16
 
 Backup check and restore of large catalogs: room for parallel HNSW index builds

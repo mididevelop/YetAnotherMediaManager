@@ -2,10 +2,10 @@
 
 ``/api/health`` stays the plain liveness probe of the container. This page answers
 "is everything that YAMM depends on in order?": the database, the newest backup, the
-upscale agent, the job queues, the watched folders, the free space of the cache, trash and
-backup folders, and the catalog files the last check found missing or damaged. Each check
-returns a level (``ok``, ``warn``, ``error`` or ``off`` for something not configured);
-the overall level is the worst one.
+catalog's last database maintenance, the upscale agent, the job queues, the watched
+folders, the free space of the cache, trash and backup folders, and the catalog files
+the last check found missing or damaged. Each check returns a level (``ok``, ``warn``,
+``error`` or ``off`` for something not configured); the overall level is the worst one.
 """
 
 import asyncio
@@ -22,7 +22,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm import __version__
-from yamm.apps.thumbnail_viewer import backup_api
+from yamm.apps.thumbnail_viewer import backup_api, maintenance_api
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
 from yamm.apps.thumbnail_viewer.models import (
     DAMAGE_TRUNCATED,
@@ -36,6 +36,8 @@ from yamm.apps.upscaler.remote import AgentClient
 from yamm.apps.upscaler.runner import UpscaleError
 from yamm.backup import BackupFile, BackupOptions, database_of
 from yamm.initdb import SchemaAge, schema_age
+from yamm.shared.catalogs import Catalog
+from yamm.shared.db_maintenance import next_maintenance
 from yamm.shared.jobs import ACTIVE, Job, JobStatus
 
 router = APIRouter(prefix="/api/status", tags=["status"])
@@ -138,6 +140,39 @@ def backup_check(
     if age > 2 * timedelta(hours=options.interval_hours):
         return Check("backup", label, Level.WARN, f"{detail}: überfällig")
     return Check("backup", label, Level.OK, detail)
+
+
+def maintenance_check(
+    catalog: Catalog, last: Job | None, now: datetime, *, scheduled: bool
+) -> Check:
+    """Report the catalog's last maintenance run, a failed run and an overdue one."""
+    label = "Datenbank-Wartung"
+    if last is not None and last.status == JobStatus.FAILED:
+        return Check(
+            "maintenance", label, Level.WARN, f"Letzte Wartung fehlgeschlagen: {last.error}"
+        )
+    if last is not None and last.status in ACTIVE:
+        return Check("maintenance", label, Level.OK, "Wartung läuft")
+    done = catalog.maintenance_at
+    if done is None:
+        detail = "Noch nie gewartet"
+    else:
+        age = now - done
+        days = age / timedelta(days=1)
+        detail = (
+            f"Zuletzt vor {days:.1f} Tagen" if days >= 1 else f"Zuletzt vor {age.seconds // 3600} h"
+        )
+        result = catalog.maintenance_result or {}
+        if pruned := result.get("pruned_embeddings"):
+            detail += f", {pruned} verwaiste Embeddings gelöscht"
+    if not scheduled or catalog.maintenance_days <= 0:
+        return Check("maintenance", label, Level.OFF, f"{detail} (nicht geplant)")
+    due = next_maintenance(done, catalog.maintenance_days, catalog.maintenance_hour, now)
+    if due is not None and now - due > timedelta(days=1):
+        return Check("maintenance", label, Level.WARN, f"{detail}: überfällig")
+    if due is not None:
+        detail += f", nächste ab {due:%d.%m. %H:%M}"
+    return Check("maintenance", label, Level.OK, detail)
 
 
 def agent_check(url: str | None) -> Check:
@@ -251,9 +286,23 @@ async def collect(state: AppState, session: AsyncSession) -> list[Check]:
     )
     jobs = [j for runner in state.context.runners for j in runner.list()]
     last_backup = backup_api.last_job(state)
+    maintenance = next(
+        (
+            j
+            for j in state.maintenance_jobs.list()
+            if j.params.get("database") == state.catalog.database
+        ),
+        None,
+    )
     return [
         await database_check(state, session),
         backup_check(options, backups, last_backup, now),
+        maintenance_check(
+            state.catalog,
+            maintenance,
+            maintenance_api.local_now(),
+            scheduled=settings.maintenance,
+        ),
         agent,
         jobs_check(jobs, now),
         watch_check(await list_watch_folders(session), settings.watch_minutes),

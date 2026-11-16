@@ -174,6 +174,20 @@ restore, reset, relocating), so the planner knows the new data at once; the larg
 are vacuumed and analysed earlier than PostgreSQL's default (after 5 % / 2 % changed
 rows instead of 20 % / 10 %).
 
+**Scheduled maintenance per catalog.** Each catalog has its own schedule, set in
+"Kataloge verwalten …" (row "🧹 Wartung alle *n* Tage ab *hh*:00 Uhr"; default every 7
+days from 03:00, `0` days: only by hand). The server checks the schedules of *all*
+catalogs every ten minutes, also of those not in use, and runs a due one on its own job
+queue "Wartung" (in the job overview, cancellable between two tables): it deletes the
+CNN embeddings of images removed from the catalog (embeddings of files that were never
+in it stay, e.g. after `yamm-reset`), then runs `VACUUM (ANALYZE)` on every table. Neither
+blocks the catalog. A server that was off at that hour catches up when it runs again.
+"Jetzt warten" starts a run at once (`POST /api/maintenance/{database}`). The schedule,
+the time of the last run and what it did are stored in the catalog (`catalog_info`, they
+travel with backups); the status page shows the last run of the catalog in use.
+`<Maintenance> Enabled false` switches the schedule off for this server. The hour is the
+server's local time: the container takes the host's time zone (`/etc/localtime`).
+
 ### Catalogs
 
 Several separate catalogs (e.g. private, work, a test catalog) are separate PostgreSQL
@@ -1151,6 +1165,7 @@ probe of the container) lists what YAMM depends on, each with a level (ok, hint,
 
 * the database (answer time, schema revision, newer than this YAMM is an error),
 * the newest backup (age against the schedule, failed last backup, tested or not),
+* the catalog's last database maintenance (a hint when it failed or is overdue by a day),
 * the upscale agent (`<Upscaler> AgentUrl`: reachable and ready),
 * background jobs (running now, failed within 24 h),
 * watched folders whose last check failed,
@@ -1167,7 +1182,8 @@ The **⟳ button in the header** shows how many jobs are queued or running (with
 done of the running one, the tooltip names it) and opens the overview of all background
 jobs of the catalog, whatever their queue: catalog jobs (imports, checks, exports,
 moving, splitting, PSD → JPEG, hotfolder, backups), upscaling, video copies, GIF joins,
-the analyses for duplicates and the search by content, and the image model. The same
+the analyses for duplicates and the search by content, the image model, and the
+database maintenance of every catalog (queue "Wartung"). The same
 overview opens directly at `…/#jobs` (a bookmark) and from "Details …" in the status page.
 
 * **Aktiv**: each job with its queue, since when it runs, a progress bar with

@@ -34,6 +34,7 @@ from sqlalchemy import (
     make_url,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.orm import Mapped, mapped_column
@@ -58,8 +59,20 @@ PALETTE = ("#0ea5e9", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#14b8a6", "#f
 EMBEDDING_BATCH = 500
 #: images per numbered folder unless the catalog says otherwise
 DEFAULT_FOLDER_LIMIT = 2500
-#: options of ``catalog_info`` and their value in a catalog not migrated to them yet
-_OPTIONS = {"folder_split": False, "hotfolder": False, "folder_limit": DEFAULT_FOLDER_LIMIT}
+#: days between two scheduled maintenance runs unless the catalog says otherwise
+DEFAULT_MAINTENANCE_DAYS = 7
+#: hour of the day (server time) from which a due maintenance run may start
+DEFAULT_MAINTENANCE_HOUR = 3
+#: columns of ``catalog_info`` and their value in a catalog not migrated to them yet
+_OPTIONS: dict[str, object] = {
+    "folder_split": False,
+    "hotfolder": False,
+    "folder_limit": DEFAULT_FOLDER_LIMIT,
+    "maintenance_days": DEFAULT_MAINTENANCE_DAYS,
+    "maintenance_hour": DEFAULT_MAINTENANCE_HOUR,
+    "maintenance_at": None,
+    "maintenance_result": None,
+}
 _UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
 
@@ -82,6 +95,17 @@ class CatalogInfo(Base):
     folder_limit: Mapped[int] = mapped_column(
         Integer, default=DEFAULT_FOLDER_LIMIT, server_default=str(DEFAULT_FOLDER_LIMIT)
     )
+    #: days between two scheduled maintenance runs (0: none, only on demand)
+    maintenance_days: Mapped[int] = mapped_column(
+        Integer, default=DEFAULT_MAINTENANCE_DAYS, server_default=str(DEFAULT_MAINTENANCE_DAYS)
+    )
+    #: hour of the day (server time) from which a due run may start
+    maintenance_hour: Mapped[int] = mapped_column(
+        SmallInteger, default=DEFAULT_MAINTENANCE_HOUR, server_default=str(DEFAULT_MAINTENANCE_HOUR)
+    )
+    #: end of the last maintenance run and what it did
+    maintenance_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    maintenance_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -103,6 +127,12 @@ class Catalog:
     folder_split: bool = False
     hotfolder: bool = False
     folder_limit: int = DEFAULT_FOLDER_LIMIT
+    maintenance_days: int = DEFAULT_MAINTENANCE_DAYS
+    maintenance_hour: int = DEFAULT_MAINTENANCE_HOUR
+    #: end of the last maintenance run (``None``: never maintained)
+    maintenance_at: datetime | None = None
+    #: what the last run did (see :class:`yamm.shared.db_maintenance.MaintenanceResult`)
+    maintenance_result: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +251,13 @@ def _check_limit(limit: int) -> int:
     if not 1 <= limit <= 1_000_000:
         raise CatalogError(f"images per folder must be between 1 and 1000000, not {limit}")
     return limit
+
+
+def _check_maintenance(days: int | None, hour: int | None) -> None:
+    if days is not None and not 0 <= days <= 365:
+        raise CatalogError(f"maintenance interval must be between 0 and 365 days, not {days}")
+    if hour is not None and not 0 <= hour <= 23:
+        raise CatalogError(f"maintenance hour must be between 0 and 23, not {hour}")
 
 
 def _quote(database: str) -> str:
@@ -361,8 +398,10 @@ class CatalogManager:
         folder_split: bool | None = None,
         hotfolder: bool | None = None,
         folder_limit: int | None = None,
+        maintenance_days: int | None = None,
+        maintenance_hour: int | None = None,
     ) -> Catalog:
-        """Change name, colour or options (file protection, folders) of a catalog."""
+        """Change name, colour or options (file protection, folders, maintenance)."""
         values: dict[str, object] = {}
         if name is not None:
             name = _check_name(name)
@@ -382,6 +421,11 @@ class CatalogManager:
             values["hotfolder"] = hotfolder
         if folder_limit is not None:
             values["folder_limit"] = _check_limit(folder_limit)
+        _check_maintenance(maintenance_days, maintenance_hour)
+        if maintenance_days is not None:
+            values["maintenance_days"] = maintenance_days
+        if maintenance_hour is not None:
+            values["maintenance_hour"] = maintenance_hour
         if values:
             await self._get(database)
             await self._write(database, **values)

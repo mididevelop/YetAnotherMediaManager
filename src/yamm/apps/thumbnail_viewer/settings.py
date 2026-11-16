@@ -64,6 +64,9 @@ class ThumbnailViewerSettings:
     #: finished jobs older than this many days are deleted at the start; 0 keeps them
     #: (the config's default is :data:`DEFAULT_JOB_KEEP_DAYS`)
     job_keep_days: int = 0
+    #: run each catalog's scheduled maintenance (``<Maintenance> Enabled``; on only when
+    #: built from the config)
+    maintenance: bool = False
 
     @property
     def media(self) -> MediaSettings:
@@ -86,7 +89,8 @@ class ThumbnailViewerSettings:
         ``<Captions>`` (see :class:`~yamm.apps.captioner.settings.CaptionSettings`),
         ``<GifJoin> Enabled`` (experimental, default off),
         ``<Watch> IntervalMinutes`` (folder watch, 0: only on demand),
-        ``<Jobs> KeepDays`` (finished jobs kept in the database, 0: for ever);
+        ``<Jobs> KeepDays`` (finished jobs kept in the database, 0: for ever),
+        ``<Maintenance> Enabled`` (scheduled database maintenance, default on);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``User`` and ``Password`` (login, see
         :mod:`~yamm.apps.thumbnail_viewer.auth`), ``TrashDir`` (default: the old
@@ -133,4 +137,5 @@ class ThumbnailViewerSettings:
                 config.get("Watch", {}).get("IntervalMinutes", DEFAULT_WATCH_MINUTES)
             ),
             job_keep_days=int(config.get("Jobs", {}).get("KeepDays", DEFAULT_JOB_KEEP_DAYS)),
+            maintenance=as_bool(config.get("Maintenance", {}).get("Enabled"), default=True),
         )

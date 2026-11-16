@@ -774,6 +774,15 @@ class CatalogOut(BaseModel):
     hotfolder: bool
     #: images per numbered folder (hotfolder, default of "Ordner aufteilen")
     folder_limit: int
+    #: days between two scheduled maintenance runs (0: only on demand)
+    maintenance_days: int
+    #: hour of the day (server time) from which a due run may start
+    maintenance_hour: int
+    #: end and outcome of the last maintenance run
+    maintenance_at: datetime | None
+    maintenance_result: dict[str, Any] | None
+    #: when the next scheduled run is due (``None``: no schedule or no scheduler)
+    maintenance_next: datetime | None
     default: bool
     active: bool
     created_at: datetime | None
@@ -813,6 +822,8 @@ class CatalogUpdateIn(BaseModel):
     folder_split: bool | None = None
     hotfolder: bool | None = None
     folder_limit: int | None = Field(None, ge=1, le=1_000_000)
+    maintenance_days: int | None = Field(None, ge=0, le=365)
+    maintenance_hour: int | None = Field(None, ge=0, le=23)
 
 
 class CatalogSwitchIn(BaseModel):

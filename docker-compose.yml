@@ -110,6 +110,8 @@ services:
       # YAMM has no login: everyone who reaches it can edit and delete images.
       - "${YAMM_BIND:-127.0.0.1}:${YAMM_PORT:-8001}:8001"
     volumes:
+      # the host's time zone: the hours of the maintenance schedules are local time
+      - /etc/localtime:/etc/localtime:ro
       - ./config:${YAMM_PROJECT_DIR:-${PWD}}/config:ro
       - ./darktable:${YAMM_PROJECT_DIR:-${PWD}}/darktable:ro
       - ./var:${YAMM_PROJECT_DIR:-${PWD}}/var

@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from yamm.apps.thumbnail_viewer.deps import AppState, StateDep
 from yamm.apps.thumbnail_viewer.lifecycle import CatalogBusyError, switch_catalog
+from yamm.apps.thumbnail_viewer.maintenance_api import local_now
 from yamm.apps.thumbnail_viewer.schemas import (
     CatalogCreateIn,
     CatalogOut,
@@ -24,6 +25,7 @@ from yamm.apps.thumbnail_viewer.tag_transfer import preview_between, transfer_be
 from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_catalog
 from yamm.backup import BackupError, create_backup, find_tools
 from yamm.shared.catalogs import Catalog, CatalogError, CatalogManager
+from yamm.shared.db_maintenance import next_maintenance
 from yamm.shared.instance import InstanceLockedError
 
 router = APIRouter(prefix="/api/catalogs", tags=["catalogs"])
@@ -47,6 +49,18 @@ def _out(catalog: Catalog, state: AppState) -> CatalogOut:
         folder_split=catalog.folder_split,
         hotfolder=catalog.hotfolder,
         folder_limit=catalog.folder_limit,
+        maintenance_days=catalog.maintenance_days,
+        maintenance_hour=catalog.maintenance_hour,
+        maintenance_at=catalog.maintenance_at,
+        maintenance_result=catalog.maintenance_result,
+        maintenance_next=next_maintenance(
+            catalog.maintenance_at,
+            catalog.maintenance_days,
+            catalog.maintenance_hour,
+            local_now(),
+        )
+        if state.settings.maintenance
+        else None,
         default=catalog.default,
         active=catalog.database == state.catalog.database,
         created_at=catalog.created_at,
@@ -100,7 +114,7 @@ async def create_catalog(body: CatalogCreateIn, state: StateDep) -> CatalogsOut:
 
 @router.patch("/{database}")
 async def update_catalog(database: str, body: CatalogUpdateIn, state: StateDep) -> CatalogsOut:
-    """Change name, colour or options (file protection, folders) of a catalog."""
+    """Change name, colour or options (file protection, folders, maintenance) of a catalog."""
     manager = _manager(state)
     try:
         catalog = await manager.update(
@@ -111,6 +125,8 @@ async def update_catalog(database: str, body: CatalogUpdateIn, state: StateDep) 
             folder_split=body.folder_split,
             hotfolder=body.hotfolder,
             folder_limit=body.folder_limit,
+            maintenance_days=body.maintenance_days,
+            maintenance_hour=body.maintenance_hour,
         )
     except CatalogError as exc:
         raise _error(exc) from exc

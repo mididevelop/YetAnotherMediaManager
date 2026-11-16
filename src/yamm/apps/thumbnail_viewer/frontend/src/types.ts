@@ -999,10 +999,28 @@ export interface CatalogInfo {
   hotfolder: boolean;
   /** Images per numbered folder (hotfolder, default of "Ordner aufteilen"). */
   folder_limit: number;
+  /** Days between two scheduled database maintenance runs (0: only on demand). */
+  maintenance_days: number;
+  /** Hour of the day (server time) from which a due run may start. */
+  maintenance_hour: number;
+  /** End of the last maintenance run and what it did. */
+  maintenance_at: string | null;
+  maintenance_result: MaintenanceResult | null;
+  /** When the next scheduled run is due (null: none). */
+  maintenance_next: string | null;
   /** The database of `<Database> Url`: cannot be deleted. */
   default: boolean;
   active: boolean;
   created_at: string | null;
+}
+
+/** What a database maintenance run did. */
+export interface MaintenanceResult {
+  pruned_embeddings: number;
+  tables: number;
+  size_before: number;
+  size_after: number;
+  seconds: number;
 }
 
 export interface CatalogsState {
@@ -1029,6 +1047,8 @@ export interface CatalogUpdate {
   folder_split?: boolean;
   hotfolder?: boolean;
   folder_limit?: number;
+  maintenance_days?: number;
+  maintenance_hour?: number;
 }
 
 /** A tag of the source catalog; `exists`: the target has it already. */

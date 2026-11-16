@@ -163,6 +163,23 @@ def test_create_switch_protect_and_delete(
             break
         page.wait_for_timeout(100)
     assert standard.hotfolder and standard.folder_limit == 1000
+
+    # database maintenance: a schedule per catalog, and a run on demand
+    row.get_by_label("Wartung alle … Tage").fill("3")
+    row.get_by_label("Wartung alle … Tage").press("Enter")
+    row.get_by_label("Wartung ab Uhrzeit").select_option("4")
+    expect(row.get_by_label("Wartung ab Uhrzeit")).to_have_value("4")
+    test_row = dialog.get_by_role("listitem", name="Katalog Test")
+    test_row.get_by_role("button", name="Jetzt warten").click()
+    expect(test_row.get_by_text("läuft (⟳ Jobs)")).to_be_visible()
+    for _ in range(100):
+        standard = run_async(CatalogManager(catalogs).find(DEFAULT_DB))
+        test = run_async(CatalogManager(catalogs).find(TEST_DB))
+        if test.maintenance_at is not None and standard.maintenance_hour == 4:
+            break
+        page.wait_for_timeout(100)
+    assert (standard.maintenance_days, standard.maintenance_hour) == (3, 4)
+    assert test.maintenance_at is not None and standard.maintenance_at is None
     page.keyboard.press("Escape")
 
     try:

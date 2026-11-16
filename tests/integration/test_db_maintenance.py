@@ -1,4 +1,4 @@
-"""``ANALYZE`` after mass changes and the autovacuum thresholds of the large tables."""
+"""``ANALYZE`` after mass changes, the autovacuum thresholds and scheduled maintenance."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -8,7 +8,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from yamm.shared.database import DatabaseSettings, create_engine
-from yamm.shared.db_maintenance import analyze_changed, analyze_database
+from yamm.shared.db_maintenance import (
+    MaintenanceProgress,
+    analyze_changed,
+    analyze_database,
+    maintain,
+)
+from yamm.shared.jobs import JobCancelledError
 
 PROBE = "db_maintenance_probe"
 
@@ -92,3 +98,87 @@ async def test_large_tables_are_vacuumed_and_analysed_earlier(engine: AsyncEngin
         assert "autovacuum_vacuum_scale_factor=0.05" in options[table]
         assert "autovacuum_analyze_scale_factor=0.02" in options[table]
     assert options["jobs"] is None
+
+
+async def _paths(engine: AsyncEngine) -> set[str]:
+    async with engine.connect() as conn:
+        return set((await conn.execute(text("SELECT file_path FROM image_embeddings"))).scalars())
+
+
+#: tables the pruning test fills (the test database is shared by later tests)
+_PRUNE_TABLES = ("image_embeddings", "catalog_removed_files", "catalog_removed")
+
+
+@pytest.fixture
+async def pruning(engine: AsyncEngine) -> AsyncIterator[AsyncEngine]:
+    async def clear() -> None:
+        async with engine.begin() as conn:
+            for table in _PRUNE_TABLES:
+                await conn.execute(text(f"DELETE FROM {table}"))
+
+    await clear()
+    try:
+        yield engine
+    finally:
+        await clear()
+
+
+async def test_maintain_prunes_removed_images_embeddings_vacuums_and_records(
+    pruning: AsyncEngine,
+) -> None:
+    engine = pruning
+    vector = "[" + ",".join(["0.1"] * 1024) + "]"
+    async with engine.begin() as conn:
+        for path in ("/m/removed.jpg", "/m/dt_removed.jpg", "/m/never_imported.jpg"):
+            await conn.execute(
+                text(
+                    "INSERT INTO image_embeddings (file_path, embedding, model_name)"
+                    " VALUES (:p, CAST(:v AS vector), 'cnn')"
+                ),
+                {"p": path, "v": vector},
+            )
+        await conn.execute(
+            text("INSERT INTO catalog_removed_files (path) VALUES ('/m/removed.jpg')")
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO catalog_removed (darktable_id, path, action)"
+                " VALUES (1, '/m/dt_removed.jpg', 'remove')"
+            )
+        )
+    progress = MaintenanceProgress()
+    result = await maintain(engine, progress)
+
+    # yamm-reset keeps the embeddings of files never (or no longer) in the catalog
+    assert await _paths(engine) == {"/m/never_imported.jpg"}
+    assert result.pruned_embeddings == 2
+    assert result.tables == progress.total == progress.done > 10
+    assert progress.phase == "done"
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text("SELECT maintenance_at, maintenance_result FROM catalog_info WHERE id = 1")
+            )
+        ).one()
+        vacuumed = await conn.scalar(
+            text("SELECT last_vacuum IS NOT NULL FROM pg_stat_user_tables WHERE relname = :t"),
+            {"t": PROBE},
+        )
+    assert row.maintenance_at is not None
+    assert row.maintenance_result["pruned_embeddings"] == 2
+    assert vacuumed
+
+
+async def test_maintain_stops_between_tables_when_cancelled(engine: AsyncEngine) -> None:
+    progress = MaintenanceProgress()
+    calls = 0
+
+    def check() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise JobCancelledError("cancelled")
+
+    with pytest.raises(JobCancelledError):
+        await maintain(engine, progress, check)
+    assert progress.done == 2

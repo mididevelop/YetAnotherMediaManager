@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { catalogsApi } from "../api";
+import { catalogsApi, dbMaintenanceApi } from "../api";
 import type { CatalogInfo, CatalogsState, CatalogUpdate } from "../types";
 import { TagTransferDialog } from "./TagTransferDialog";
 import { promptDialog } from "./Dialogs";
@@ -16,7 +16,89 @@ interface Props {
 
 const FALLBACK_COLOR = "#64748b";
 
-/** One catalog: name, colour, file protection, folder split; tags, switching and deleting. */
+function when(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "–";
+}
+
+/** Schedule of the catalog's database maintenance, its last run and starting one now. */
+function MaintenanceRow({ catalog, onSave }: { catalog: CatalogInfo; onSave: (patch: CatalogUpdate) => void }) {
+  const [days, setDays] = useState(String(catalog.maintenance_days));
+  const [started, setStarted] = useState<string | null>(null);
+  const result = catalog.maintenance_result;
+
+  function start() {
+    setStarted("startet …");
+    dbMaintenanceApi
+      .start(catalog.database)
+      .then(() => setStarted("läuft (⟳ Jobs)"))
+      .catch((e: Error) => setStarted(e.message));
+  }
+
+  return (
+    <div
+      className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-400"
+      aria-label={`Wartung ${catalog.name}`}
+    >
+      <label
+        className="flex items-center gap-1.5"
+        title="Datenbank-Wartung: Embeddings entfernter Bilder löschen, VACUUM und ANALYZE aller Tabellen (0: nur von Hand)"
+      >
+        🧹 Wartung alle
+        <input
+          type="number"
+          min={0}
+          max={365}
+          value={days}
+          onChange={(e) => setDays(e.target.value)}
+          onBlur={() => {
+            const value = Number.parseInt(days, 10);
+            if (Number.isInteger(value) && value >= 0 && value <= 365 && value !== catalog.maintenance_days)
+              onSave({ maintenance_days: value });
+            else setDays(String(catalog.maintenance_days));
+          }}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          className="w-12 rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-neutral-100"
+          aria-label="Wartung alle … Tage"
+        />
+        Tage ab
+        <select
+          value={catalog.maintenance_hour}
+          onChange={(e) => onSave({ maintenance_hour: Number(e.target.value) })}
+          disabled={catalog.maintenance_days === 0}
+          className="rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-neutral-100 disabled:text-neutral-500"
+          aria-label="Wartung ab Uhrzeit"
+        >
+          {Array.from({ length: 24 }, (_, hour) => (
+            <option key={hour} value={hour}>
+              {String(hour).padStart(2, "0")}:00
+            </option>
+          ))}
+        </select>
+        Uhr
+      </label>
+      <span
+        title={
+          result
+            ? `${result.tables} Tabellen in ${Math.round(result.seconds)} s, ${result.pruned_embeddings} verwaiste Embeddings gelöscht`
+            : undefined
+        }
+      >
+        zuletzt {when(catalog.maintenance_at)}
+        {result && result.pruned_embeddings > 0 && ` (${result.pruned_embeddings} Embeddings gelöscht)`}
+      </span>
+      {catalog.maintenance_next && <span>nächste ab {when(catalog.maintenance_next)}</span>}
+      {started ? (
+        <span className="text-sky-300">{started}</span>
+      ) : (
+        <button type="button" onClick={start} className="text-sky-300 hover:underline">
+          Jetzt warten
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** One catalog: name, colour, file protection, folder split, maintenance; tags, switching and deleting. */
 function CatalogRow({
   catalog,
   onSaved,
@@ -136,6 +218,7 @@ function CatalogRow({
           </>
         )}
       </div>
+      <MaintenanceRow catalog={catalog} onSave={save} />
       {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
     </li>
   );

@@ -1,12 +1,13 @@
 """All background jobs of the active catalog in one list (``/api/jobs``).
 
 Every queue (catalog jobs, upscaling, video copies, GIF joins, analyses, the image
-model) keeps its own jobs and endpoints; this overview lists them together, newest
-first, with a summary of their progress in a common shape: ``done`` of ``total``, the
-``fraction``, the file or step being worked on and the remaining time where the job
-knows it. Queued jobs tell their place in their queue. Cancellable jobs can be
-cancelled here too, any job can be removed from the list (and the database; an active
-one is stopped as well) and the history of finished jobs can be cleared.
+model, and the server's database maintenance of all catalogs) keeps its own jobs and
+endpoints; this overview lists them together, newest first, with a summary of their
+progress in a common shape: ``done`` of ``total``, the ``fraction``, the file or step
+being worked on and the remaining time where the job knows it. Queued jobs tell their
+place in their queue. Cancellable jobs can be cancelled here too, any job can be removed
+from the list (and the database; an active one is stopped as well) and the history of
+finished jobs can be cleared.
 """
 
 from dataclasses import dataclass
@@ -168,7 +169,7 @@ async def jobs(state: StateDep, finished: int = 20) -> JobsOut:
     now = datetime.now(UTC)
     active: list[JobDetailOut] = []
     done: list[JobDetailOut] = []
-    for queue, runner in state.context.queues:
+    for queue, runner in state.queues:
         waiting = [j for j in reversed(runner.list()) if j.status in ACTIVE]
         running = sum(1 for j in waiting if j.status == JobStatus.RUNNING)
         place = 0
@@ -186,7 +187,7 @@ async def jobs(state: StateDep, finished: int = 20) -> JobsOut:
 @router.post("/{job_id}/cancel")
 async def cancel(job_id: str, state: StateDep) -> JobDetailOut:
     """Cancel a queued or running job of any queue (only jobs that allow it)."""
-    for queue, runner in state.context.queues:
+    for queue, runner in state.queues:
         if (job := runner.get(job_id)) is not None:
             if not runner.cancel(job_id):
                 raise HTTPException(status.HTTP_409_CONFLICT, "this job cannot be cancelled")
@@ -201,7 +202,7 @@ async def remove(job_id: str, state: StateDep) -> None:
     A queued or running job is stopped as well (cooperatively when it can be cancelled,
     otherwise at once) and not resumed after a restart.
     """
-    for _, runner in state.context.queues:
+    for _, runner in state.queues:
         if await runner.remove(job_id) is not None:
             return
     raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
@@ -211,7 +212,7 @@ async def remove(job_id: str, state: StateDep) -> None:
 async def clear(state: StateDep) -> RemovedOut:
     """Delete all finished jobs of every queue (also older ones only in the database)."""
     removed = await state.context.job_store.delete_finished()
-    for _, runner in state.context.queues:
+    for _, runner in state.queues:
         forgotten = await runner.remove_finished()
         if not runner.stored:  # its jobs were never in the database
             removed += forgotten

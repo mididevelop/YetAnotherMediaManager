@@ -25,6 +25,7 @@ const KINDS: Record<string, string> = {
   hotfolder: "Hotfolder",
   backup: "Sicherung",
   backup_verify: "Sicherung prüfen",
+  db_maintenance: "Datenbank-Wartung",
   upscale: "Hochskalieren",
   playback: "Video umwandeln",
   gifjoin: "GIFs zusammenführen",
@@ -93,6 +94,11 @@ const LABELS: Record<string, string> = {
   trash: "Papierkorb",
   library: "Bibliothek",
   limit: "Höchstzahl",
+  database: "Datenbank",
+  pruned_embeddings: "verwaiste Embeddings gelöscht",
+  tables: "Tabellen",
+  size_before: "Bytes vorher",
+  size_after: "Bytes nachher",
 };
 
 /** Counters the summary shows already. */

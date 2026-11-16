@@ -167,6 +167,9 @@ class AppState:
         #: ``None``: catalogs cannot be listed, created or switched (apps built in tests)
         self.catalogs = CatalogManager(settings.catalogs) if settings.catalogs else None
         self.context = self.new_context(settings.database)
+        #: database maintenance of every catalog (not only the one in use; not stored: the
+        #: schedule starts an interrupted run again)
+        self.maintenance_jobs = JobRunner()
         #: serialises switching (and creating/deleting, which looks at the active catalog)
         self.switching = asyncio.Lock()
 
@@ -246,6 +249,11 @@ class AppState:
     def captions(self) -> ImageCaptioner:
         """Return the image captioner."""
         return self.context.captions
+
+    @property
+    def queues(self) -> tuple[tuple[str, JobRunner], ...]:
+        """Return the queues of the catalog in use and the server's maintenance queue."""
+        return (*self.context.queues, ("Wartung", self.maintenance_jobs))
 
     def pending(self, kind: str) -> Job | None:
         """Return a queued or running catalog job of ``kind``."""

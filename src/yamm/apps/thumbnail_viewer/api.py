@@ -8,6 +8,7 @@
 * ``/api/search/...``: the semantic search's router (analysis of catalog images)
 * ``/api/captions/...``: the captioner's router (titles and descriptions by a VLM)
 * ``/api/backup``: database backups (``pg_dump``), also on a schedule
+* ``/api/maintenance``: scheduled database maintenance of every catalog
 * ``/api/status``: health of the installation (database, backup, agent, jobs, disks)
 * ``/api/catalogs``: list, create, change, delete and switch catalogs (one database each)
 * ``/api/catalog/...``: the Darktable catalog (search, tags, folders, sync) plus YAMM's
@@ -43,6 +44,7 @@ from yamm.apps.thumbnail_viewer import (
     files_api,
     gifjoin_api,
     jobs_api,
+    maintenance_api,
     manage_api,
     playback,
     series_api,
@@ -134,7 +136,16 @@ def create_app(
         log.info("YAMM %s starting", __version__)
         await open_initial(state)
         log.info("YAMM %s ready, catalog %s", __version__, state.catalog.database)
+        # every catalog's maintenance schedule, whichever catalog is in use
+        scheduler = (
+            asyncio.create_task(maintenance_api.run_scheduler(state))
+            if state.settings.maintenance
+            else None
+        )
         yield
+        if scheduler is not None:
+            scheduler.cancel()
+        await state.maintenance_jobs.cancel_all()
         await state.context.close()
 
     app = FastAPI(title="YAMM Thumbnail Viewer", lifespan=lifespan)
@@ -160,6 +171,7 @@ def create_app(
     app.include_router(series_api.router)
     app.include_router(backup_api.router)
     app.include_router(status_api.router)
+    app.include_router(maintenance_api.router)
     app.include_router(jobs_api.router)
     app.include_router(watch_api.router)
     app.include_router(files_api.router)
