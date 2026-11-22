@@ -495,7 +495,7 @@ export function FilterBar({
             value={filters.hasSuggestion}
             onChange={(e) => onChange({ hasSuggestion: e.target.value as PromptPresence })}
             className={selectClass(filters.hasSuggestion !== "any")}
-            aria-label="Alternativer Prompt vorhanden"
+            aria-label="Umgewandelte Prompts (⇄)"
             title="Alternativer Prompt: für SDXL, Midjourney oder Flux umgewandelt (⇄ auf der Kachel)"
           >
             {SUGGESTION_PRESENCE.map((m) => (
