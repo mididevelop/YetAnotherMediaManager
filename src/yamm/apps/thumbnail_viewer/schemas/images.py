@@ -1,0 +1,334 @@
+"""Catalog images: pages, filters, edits, collections, removal and deletion."""
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class UpscaleOut(BaseModel):
+    """An existing upscaled version of an image (``url`` serves the file)."""
+
+    id: int
+    name: str
+    model: str
+    scale: int
+    url: str
+
+
+class OriginalOut(BaseModel):
+    """The original of an image that points to its upscaled file."""
+
+    path: str
+    filename: str
+    width: int | None
+    height: int | None
+    #: how it was upscaled (``None`` if the upscale record is gone)
+    model: str | None = None
+    scale: int | None = None
+
+
+class TextFields(BaseModel):
+    """Descriptive fields (Darktable's metadata editor); ``""``: cleared in YAMM."""
+
+    title: str | None = None
+    description: str | None = None
+    creator: str | None = None
+    publisher: str | None = None
+    rights: str | None = None
+    notes: str | None = None
+
+
+class CameraFields(BaseModel):
+    """Camera and exposure; ``exposure_time`` in seconds, ``focal_length`` in mm."""
+
+    camera_maker: str | None = None
+    camera_model: str | None = None
+    lens: str | None = None
+    exposure_time: float | None = None
+    aperture: float | None = None
+    iso: int | None = None
+    focal_length: float | None = None
+
+
+class SeriesOut(BaseModel):
+    """A series of nearly equal images (shown as one stack with its cover)."""
+
+    id: int
+    name: str
+    #: camera, ai_batch, ai_variation, similar, manual or darktable
+    kind: str
+    size: int
+    cover_id: int | None
+    #: place of the image in the series (0 = first; only on an image's series)
+    position: int | None = None
+
+
+class CatalogImageOut(TextFields, CameraFields):
+    """An image from the Darktable catalog."""
+
+    id: int
+    path: str
+    filename: str
+    folder: str
+    width: int | None
+    height: int | None
+    taken_at: datetime | None
+    #: origin of ``taken_at``: exif, darktable, prompt or file (modification time)
+    taken_source: str | None = None
+    #: ``image`` or ``video`` (videos show a poster frame and have a ``duration``)
+    media_type: str = "image"
+    #: length of a video in seconds
+    duration: float | None = None
+    #: size of a video file in bytes (read from the file system)
+    file_size: int | None = None
+    rating: int
+    rejected: bool
+    color_labels: list[int]
+    tags: list[str]
+    #: subset of ``tags`` assigned in YAMM (these can be removed again)
+    user_tags: list[str]
+    #: upscaled versions whose files still exist, newest first
+    upscales: list[UpscaleOut] = Field(default_factory=list)
+    #: set while the image points to its upscaled file (``path``) instead of the original
+    original: OriginalOut | None = None
+    #: the file was not found by the last check
+    missing: bool = False
+    #: ``truncated`` (thumbnail with a grey part) or ``unreadable`` (no thumbnail); ``None``: fine
+    file_damage: str | None = None
+    #: Pillow's message for ``file_damage``
+    file_error: str | None = None
+    #: path as stored in Darktable (e.g. ``C:\\...``), to remove the image there
+    source_path: str = ""
+    #: prompt the image was generated with (details via ``/api/prompts/{id}``)
+    prompt_id: int | None = None
+    #: cosine distance to the source image (only in similarity results)
+    distance: float | None = None
+    #: the series the image belongs to
+    series: SeriesOut | None = None
+    #: the same image in other formats of its export set (Tornado ``img/.png``, ``.webp``;
+    #: not in the catalog)
+    variants: list[str] = Field(default_factory=list)
+
+
+class ImagePageOut(BaseModel):
+    """One page of search results (``total``: ``null`` when not counted)."""
+
+    total: int | None
+    offset: int
+    images: list[CatalogImageOut]
+
+
+class CameraCountOut(BaseModel):
+    """A camera or lens with the number of catalog images taken with it."""
+
+    name: str
+    maker: str | None = None
+    images: int
+
+
+class CamerasOut(BaseModel):
+    """Cameras and lenses found in the catalog (for the filter)."""
+
+    cameras: list[CameraCountOut]
+    lenses: list[CameraCountOut]
+
+
+class SimilarPageOut(BaseModel):
+    """Catalog images visually similar to ``source``, nearest first."""
+
+    source: CatalogImageOut
+    #: false: the source has no stored embedding yet (run a duplicate scan of it)
+    indexed: bool
+    max_distance: float
+    images: list[CatalogImageOut]
+
+
+class SemanticPageOut(BaseModel):
+    """One page of catalog images matching a description or an image, nearest first."""
+
+    #: the search text (empty when searching by ``source``)
+    query: str
+    #: the image whose content is searched (instead of a text)
+    source: CatalogImageOut | None = None
+    #: false: ``source`` is not analysed yet (nothing can be found)
+    indexed: bool = True
+    #: analysed images matching the filter (all of them can be paged through)
+    total: int = 0
+    offset: int = 0
+    images: list[CatalogImageOut]
+    #: catalog images analysed for the semantic search (only these can be found)
+    analysed: int
+    #: an analysis is queued or running (more images become searchable)
+    analysing: bool = False
+
+
+class ConvertRequest(BaseModel):
+    """Catalog images whose PSD files become JPEG files (others are skipped)."""
+
+    image_ids: list[int] = Field(max_length=100_000)
+    #: JPEG quality
+    quality: int = Field(default=92, ge=50, le=100)
+    #: move the PSD files (with their own sidecars) into the trash folder afterwards
+    trash: bool = False
+
+
+class CollectionOut(BaseModel):
+    """A saved filter."""
+
+    id: int
+    name: str
+    filter: dict[str, Any]
+    updated_at: datetime
+
+
+class CollectionCreate(BaseModel):
+    """Save the UI filter under ``name`` (``overwrite`` replaces one with that name)."""
+
+    name: str
+    filter: dict[str, Any]
+    overwrite: bool = False
+
+
+class CollectionUpdate(BaseModel):
+    """Rename a collection and/or replace its filter."""
+
+    name: str | None = None
+    filter: dict[str, Any] | None = None
+
+
+class ImageIdsOut(BaseModel):
+    """Ids of all images matching a filter."""
+
+    ids: list[int]
+
+
+class ImageIdsRequest(BaseModel):
+    """Catalog images to act on."""
+
+    image_ids: list[int] = Field(min_length=1)
+
+
+class DeleteRequest(ImageIdsRequest):
+    """Images to delete; ``with_originals`` also moves the originals of upscaled ones."""
+
+    with_originals: bool = False
+
+
+class RestoreResultOut(BaseModel):
+    """Images pointing to their original again; upscaled files moved into the trash."""
+
+    restored: int
+    moved: dict[str, str]
+    #: upscaled path → reason; these images keep their upscaled file
+    failed: dict[str, str]
+
+
+class RemoveResultOut(BaseModel):
+    """Images removed from the catalog (files untouched)."""
+
+    removed: int
+
+
+class DeletePreviewOut(BaseModel):
+    """Files deleting some images would move into the trash folder."""
+
+    #: image files (one per path, all Darktable versions)
+    images: int
+    #: every file to move: images, XMP sidecars and prompt JSON files
+    files: list[str]
+    #: image paths whose file is already gone (only their sidecars move)
+    missing: list[str]
+    #: images showing an upscaled file whose original exists (``with_originals`` moves it)
+    originals: int = 0
+
+
+class DeleteResultOut(BaseModel):
+    """Images deleted: files moved into ``trash_dir`` with their sidecars."""
+
+    images: int
+    #: source → target of every moved file (images, XMP and prompt JSON sidecars)
+    moved: dict[str, str]
+    #: image path → error; these images stay in the catalog
+    failed: dict[str, str]
+    #: prompts dropped with their JSON files
+    prompts: int
+    trash_dir: str
+
+
+class PromptImportRequest(BaseModel):
+    """Read prompt sidecars of one folder (below the media roots) or of the whole catalog."""
+
+    folder: str | None = None
+    recursive: bool = True
+
+
+class FilterIn(BaseModel):
+    """The catalog filter of the UI (same meaning as the ``/images`` query parameters)."""
+
+    tags: list[str] = Field(default_factory=list)
+    match: Literal["all", "any"] = "all"
+    children: bool = True
+    #: only images without any tag (together with ``tags`` nothing matches)
+    untagged: bool = False
+    min_rating: int = Field(0, ge=0, le=5)
+    rating_op: Literal["ge", "eq", "le"] = "ge"
+    rejected: bool = False
+    rejected_only: bool = False
+    colors: list[int] = Field(default_factory=list)
+    color_match: Literal["any", "all"] = "any"
+    filename: str | None = None
+    folder: str | None = None
+    #: only images in one of these folders (each with its sub-folders if ``recursive``)
+    folders: list[str] = Field(default_factory=list, max_length=1000)
+    recursive: bool = False
+    #: capture date range: ``taken_from`` inclusive, ``taken_to`` exclusive
+    taken_from: datetime | None = None
+    taken_to: datetime | None = None
+    missing: Literal["hide", "show", "only"] = "hide"
+    #: only images whose file is truncated or unreadable
+    damaged: bool = False
+    #: only images or only videos
+    media: Literal["image", "video", "pdf"] | None = None
+    #: only files with this extension (``mkv``, without the dot)
+    extension: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,8}$")
+    prompt: str | None = None
+    prompt_hash: str | None = None
+    has_prompt: bool | None = None
+    paths: list[str] = Field(default_factory=list)
+    camera: str | None = None
+    lens: str | None = None
+    #: one image per series (its cover)
+    stack: bool = False
+    #: only the images of this series
+    series_id: int | None = None
+    #: only the images of this topic cluster
+    cluster_id: int | None = None
+
+
+class ExportRequest(BaseModel):
+    """Images to export: explicit ids (e.g. the selection) or a filter (all matches)."""
+
+    image_ids: list[int] = Field(default_factory=list, max_length=100_000)
+    filter: FilterIn | None = None
+
+
+class ImageEditRequest(TextFields):
+    """Metadata changes for several images; omitted (``null``) fields stay unchanged.
+
+    A text field set to ``""`` is cleared.
+    """
+
+    image_ids: list[int] = Field(min_length=1, max_length=10_000)
+    rating: int | None = Field(None, ge=0, le=5)
+    rejected: bool | None = None
+    add_labels: list[int] = Field(default_factory=list)
+    remove_labels: list[int] = Field(default_factory=list)
+
+
+class ImageMetaOut(TextFields):
+    """Editable metadata of one image after an edit."""
+
+    rating: int
+    rejected: bool
+    color_labels: list[int]

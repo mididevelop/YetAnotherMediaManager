@@ -1,0 +1,179 @@
+"""Administration: catalogs, backups and the status page."""
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from yamm.apps.thumbnail_viewer.schemas.folders import UnreachableFolderOut
+from yamm.apps.thumbnail_viewer.schemas.jobs import JobOut
+
+
+class CatalogStatsOut(BaseModel):
+    """Catalog size, last sync and the running sync job (if any)."""
+
+    images: int
+    tags: int
+    last_synced: datetime | None
+    darktable_library: str
+    missing: int = 0
+    #: present images whose file is truncated or unreadable
+    damaged: int = 0
+    #: folders that cannot be reached at all (drive not connected, not mounted)
+    unreachable: list[UnreachableFolderOut] = Field(default_factory=list)
+    #: the server runs in a container (unreachable folders must be mounted there)
+    in_container: bool = False
+    #: the semantic search can encode search texts (the ``clip`` extra is installed)
+    semantic_search: bool = False
+    #: videos can be imported (the ``video`` extra is installed)
+    video: bool = False
+
+
+class BackupOptionsIn(BaseModel):
+    """Backup options chosen in the UI."""
+
+    directory: str = Field(min_length=1)
+    keep: int = Field(ge=1, le=1000)
+    #: hours between scheduled backups; 0 disables the schedule
+    interval_hours: int = Field(ge=0, le=24 * 365)
+    embeddings: bool = True
+
+
+class BackupOptionsOut(BaseModel):
+    """Backup options in effect."""
+
+    directory: str
+    keep: int
+    interval_hours: int
+    embeddings: bool
+
+
+class BackupFileOut(BaseModel):
+    """An existing backup archive."""
+
+    name: str
+    size: int
+    created: datetime
+    #: YAMM version that wrote it; ``None`` for backups made before versions were stored
+    yamm_version: str | None = None
+    #: this YAMM can restore it (``False``: written by a newer YAMM)
+    restorable: bool = True
+    #: why (or why not), e.g. "older schema, migrated to this YAMM (0.3.0)"
+    restore_note: str = ""
+    #: "list": readable (checked when written); "restore": restored for a test; ``None``: unknown
+    verified: str | None = None
+    verified_at: datetime | None = None
+
+
+class BackupStateOut(BaseModel):
+    """Options, existing backups (newest first) and the latest backup job.
+
+    ``persisted`` is false when options cannot be saved (no state file configured).
+    """
+
+    options: BackupOptionsOut
+    backups: list[BackupFileOut]
+    job: JobOut | None
+    persisted: bool
+    #: newest test restore (kind ``backup_verify``)
+    verify_job: JobOut | None = None
+
+
+class CheckOut(BaseModel):
+    """One check of the status page."""
+
+    key: str
+    label: str
+    #: ``ok``, ``warn``, ``error`` or ``off`` (not configured)
+    level: str
+    detail: str
+
+
+class StatusOut(BaseModel):
+    """Health of the installation (``/api/status``)."""
+
+    version: str
+    catalog: str
+    #: the worst level among the checks
+    level: str
+    checked_at: datetime
+    checks: list[CheckOut]
+
+
+class BackupDirsOut(BaseModel):
+    """Sub-folders of ``path`` (folder chooser of the backup target)."""
+
+    path: str
+    parent: str | None
+    dirs: list[str]
+
+
+class CatalogOut(BaseModel):
+    """A catalog (one database): name, colour, file protection."""
+
+    database: str
+    name: str
+    color: str | None
+    protect_files: bool
+    #: the folder view may split numbered folders
+    folder_split: bool
+    #: a watched folder named ``hotfolder`` unpacks archives into its numbered siblings
+    hotfolder: bool
+    #: images per numbered folder (hotfolder, default of "Ordner aufteilen")
+    folder_limit: int
+    #: days between two scheduled maintenance runs (0: only on demand)
+    maintenance_days: int
+    #: hour of the day (server time) from which a due run may start
+    maintenance_hour: int
+    #: end and outcome of the last maintenance run
+    maintenance_at: datetime | None
+    maintenance_result: dict[str, Any] | None
+    #: when the next scheduled run is due (``None``: no schedule or no scheduler)
+    maintenance_next: datetime | None
+    default: bool
+    active: bool
+    created_at: datetime | None
+
+
+class CatalogsOut(BaseModel):
+    """The catalog in use and all catalogs; ``manageable``: they can be changed here."""
+
+    active: CatalogOut
+    catalogs: list[CatalogOut]
+    manageable: bool
+
+
+class CatalogCreateIn(BaseModel):
+    """A new catalog; optionally with the embeddings of another one, and switched to."""
+
+    name: str = Field(min_length=1, max_length=64)
+    color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    protect_files: bool = False
+    folder_split: bool = False
+    hotfolder: bool = False
+    folder_limit: int = Field(2500, ge=1, le=1_000_000)
+    #: database of the catalog whose CNN embeddings are copied
+    embeddings_from: str | None = None
+    #: database of the catalog whose tag tree is copied (without ``tags_exclude``)
+    tags_from: str | None = None
+    tags_exclude: list[str] = []
+    switch: bool = False
+
+
+class CatalogUpdateIn(BaseModel):
+    """Changes of a catalog (``None``: unchanged)."""
+
+    name: str | None = Field(None, min_length=1, max_length=64)
+    color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    protect_files: bool | None = None
+    folder_split: bool | None = None
+    hotfolder: bool | None = None
+    folder_limit: int | None = Field(None, ge=1, le=1_000_000)
+    maintenance_days: int | None = Field(None, ge=0, le=365)
+    maintenance_hour: int | None = Field(None, ge=0, le=23)
+
+
+class CatalogSwitchIn(BaseModel):
+    """The catalog to switch to (its database)."""
+
+    database: str
