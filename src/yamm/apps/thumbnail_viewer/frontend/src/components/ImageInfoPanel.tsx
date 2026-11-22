@@ -18,6 +18,8 @@ interface Props {
   onSimilar: (image: CatalogImage) => void;
   onEditFields: (image: CatalogImage) => void;
   onShowPromptImages: (hash: string, label: string) => void;
+  /** Converted prompts of the image were added or discarded. */
+  onPromptSuggestionsChanged?: () => void;
   /** Show the original again (only for images showing their upscaled file). */
   onRestoreOriginal?: (image: CatalogImage) => void;
 }
@@ -40,6 +42,7 @@ export function ImageInfoPanel({
   onSimilar,
   onEditFields,
   onShowPromptImages,
+  onPromptSuggestionsChanged,
   onRestoreOriginal,
 }: Props) {
   const [input, setInput] = useState("");
@@ -205,7 +208,12 @@ export function ImageInfoPanel({
         </section>
       )}
 
-      {image.prompt_id && <PromptPanel promptId={image.prompt_id} imageId={image.id} onShowImages={onShowPromptImages} />}
+      {image.prompt_id && <PromptPanel
+          promptId={image.prompt_id}
+          imageId={image.id}
+          onShowImages={onShowPromptImages}
+          onSuggestionsChanged={onPromptSuggestionsChanged}
+        />}
     </div>
   );
 }

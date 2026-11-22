@@ -13,10 +13,12 @@ interface Props {
   imageId: number;
   /** Show every catalog image generated from this prompt text. */
   onShowImages: (hash: string, label: string) => void;
+  /** Converted prompts were added or discarded. */
+  onSuggestionsChanged?: () => void;
 }
 
 /** The prompt of an image in the lightbox: text, negative prompt and parameters. */
-export function PromptPanel({ promptId, imageId, onShowImages }: Props) {
+export function PromptPanel({ promptId, imageId, onShowImages, onSuggestionsChanged }: Props) {
   const [detail, setDetail] = useState<PromptDetail | null>(() => cache.get(promptId) ?? null);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,7 +81,7 @@ export function PromptPanel({ promptId, imageId, onShowImages }: Props) {
         </p>
       )}
       <ParamChips params={detail} />
-      <PromptSuggestions imageId={imageId} />
+      <PromptSuggestions imageId={imageId} onChanged={onSuggestionsChanged} />
     </section>
   );
 }

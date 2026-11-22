@@ -473,6 +473,7 @@ export function CatalogView({
                     onSimilar={onSimilar}
                     onEditFields={(image) => setFieldIds([image.id])}
                     onShowPromptImages={onShowPromptImages}
+                    onPromptSuggestionsChanged={() => refreshImages([current.id])}
                     onRestoreOriginal={(image) => void restoreOriginals([image.id])}
                   />
                 ),

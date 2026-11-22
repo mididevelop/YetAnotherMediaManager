@@ -61,6 +61,9 @@ export function describe(filters: Partial<Filters>): string {
   if (f.prompt.trim()) parts.push(`„${f.prompt.trim()}“`);
   if (f.promptHash) parts.push(`Prompt: ${f.promptLabel ?? "…"}…`);
   if (f.hasPrompt !== "any") parts.push(f.hasPrompt === "yes" ? "mit Prompt" : "ohne Prompt");
+  if (f.hasSuggestion !== "any") {
+    parts.push(f.hasSuggestion === "yes" ? "mit alternativem Prompt" : "ohne alternativen Prompt");
+  }
   if (f.rejectedOnly) parts.push("nur abgelehnte");
   else if (f.rejected) parts.push("inkl. abgelehnte");
   if (f.missing !== "hide") parts.push(f.missing === "only" ? "nur fehlende" : "inkl. fehlende");

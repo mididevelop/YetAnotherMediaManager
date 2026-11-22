@@ -70,6 +70,8 @@ export interface CatalogImage extends TextFields, CameraFields {
   source_path: string;
   /** Prompt the image was generated with (details via `promptApi.get`). */
   prompt_id: number | null;
+  /** generators its prompt was converted for (proposals beside the image) */
+  prompt_targets: PromptTarget[];
   /** Cosine distance to the source image (similarity results only). */
   distance?: number | null;
   /** The series (stack) the image belongs to. */
@@ -638,6 +640,8 @@ export interface Filters {
   /** Start of that prompt text, shown in the filter chip. */
   promptLabel: string | null;
   hasPrompt: PromptPresence;
+  /** With or without an alternative prompt (converted for SDXL, Midjourney, Flux). */
+  hasSuggestion: PromptPresence;
   /** Only these files (a duplicate group shown in the catalog). */
   paths: string[];
   /** Date range (`YYYY-MM-DD`, both days included); empty: open end. */
@@ -782,6 +786,7 @@ export const DEFAULT_FILTERS: Filters = {
   promptHash: null,
   promptLabel: null,
   hasPrompt: "any",
+  hasSuggestion: "any",
   paths: [],
   takenFrom: "",
   takenTo: "",

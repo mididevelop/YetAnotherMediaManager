@@ -40,6 +40,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         prompt_text=f.prompt,
         prompt_hash=f.prompt_hash,
         has_prompt=f.has_prompt,
+        has_suggestion=f.has_suggestion,
         paths=tuple(f.paths),
         camera=f.camera,
         lens=f.lens,
@@ -91,6 +92,8 @@ def describe_filter(f: FilterIn) -> str:
         parts.append("gleicher Prompt")
     if f.has_prompt is not None:
         parts.append("mit Prompt" if f.has_prompt else "ohne Prompt")
+    if f.has_suggestion is not None:
+        parts.append("mit alternativem Prompt" if f.has_suggestion else "ohne alternativen Prompt")
     if f.paths:
         parts.append(f"{len(f.paths)} bestimmte Dateien")
     if f.missing == "only":

@@ -121,6 +121,7 @@ function filterBody(filters: Filters) {
     prompt: filters.prompt.trim() || null,
     prompt_hash: filters.promptHash,
     has_prompt: filters.hasPrompt === "any" ? null : filters.hasPrompt === "yes",
+    has_suggestion: filters.hasSuggestion === "any" ? null : filters.hasSuggestion === "yes",
     paths: filters.paths,
     camera: filters.camera,
     lens: filters.lens,

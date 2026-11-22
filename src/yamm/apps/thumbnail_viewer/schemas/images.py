@@ -102,6 +102,8 @@ class CatalogImageOut(TextFields, CameraFields):
     source_path: str = ""
     #: prompt the image was generated with (details via ``/api/prompts/{id}``)
     prompt_id: int | None = None
+    #: generators its prompt was converted for (``sdxl``, ``midjourney``, ``flux``)
+    prompt_targets: list[str] = Field(default_factory=list)
     #: cosine distance to the source image (only in similarity results)
     distance: float | None = None
     #: the series the image belongs to
@@ -295,6 +297,8 @@ class FilterIn(BaseModel):
     prompt: str | None = None
     prompt_hash: str | None = None
     has_prompt: bool | None = None
+    #: with (``True``) or without (``False``) an alternative (converted) prompt
+    has_suggestion: bool | None = None
     paths: list[str] = Field(default_factory=list)
     camera: str | None = None
     lens: str | None = None

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { captionApi, promptApi } from "../api";
 import type { PromptSuggestion, PromptTarget } from "../types";
+import { PROMPT_LABELS } from "./labels";
 import { CopyButton } from "./PromptParts";
 
 const TARGETS: { id: PromptTarget; label: string; hint: string }[] = [
@@ -8,7 +9,6 @@ const TARGETS: { id: PromptTarget; label: string; hint: string }[] = [
   { id: "midjourney", label: "Midjourney", hint: "Fließtext mit --ar und --no" },
   { id: "flux", label: "Flux", hint: "Fließtext in ganzen Sätzen, ohne Negativ-Prompt" },
 ];
-const LABELS: Record<PromptTarget, string> = { sdxl: "SDXL", midjourney: "Midjourney", flux: "Flux" };
 const PHASES: Record<string, string> = {
   queued: "wartet …",
   loading: "Modell lädt …",
@@ -17,10 +17,12 @@ const PHASES: Record<string, string> = {
 
 interface Props {
   imageId: number;
+  /** A proposal was added or discarded (the tile shows which exist). */
+  onChanged?: () => void;
 }
 
 /** Prompt converted for other generators: saved as proposals beside the image. */
-export function PromptSuggestions({ imageId }: Props) {
+export function PromptSuggestions({ imageId, onChanged }: Props) {
   const [items, setItems] = useState<PromptSuggestion[]>([]);
   const [available, setAvailable] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -59,6 +61,7 @@ export function PromptSuggestions({ imageId }: Props) {
       }
       if (job.status !== "done") setError(job.error ?? "Umwandlung fehlgeschlagen");
       load();
+      onChanged?.();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -70,6 +73,7 @@ export function PromptSuggestions({ imageId }: Props) {
     try {
       await promptApi.discardSuggestion(id);
       setItems((list) => list.filter((s) => s.id !== id));
+      onChanged?.();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -88,7 +92,7 @@ export function PromptSuggestions({ imageId }: Props) {
             title={available ? t.hint : "Das Sprachmodell fehlt (uv sync --extra clip)"}
             className="rounded-md border border-violet-700 px-2 py-0.5 text-xs text-violet-200 hover:bg-violet-900/50 disabled:border-neutral-700 disabled:text-neutral-500"
           >
-            {LABELS[t.id]}
+            {PROMPT_LABELS[t.id]}
           </button>
         ))}
         {busy && <span className="text-xs text-neutral-400">{PHASES[busy] ?? "…"}</span>}
@@ -97,7 +101,7 @@ export function PromptSuggestions({ imageId }: Props) {
       {items.map((s) => (
         <div key={s.id} className="flex flex-col gap-1 rounded-md border border-neutral-800 p-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-violet-300">Vorschlag {LABELS[s.target]}</span>
+            <span className="text-xs font-medium text-violet-300">Vorschlag {PROMPT_LABELS[s.target]}</span>
             <CopyButton text={s.text} />
             {s.negative && <CopyButton text={s.negative} label="Negativ kopieren" />}
             <button

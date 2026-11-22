@@ -30,7 +30,13 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.prompt_manager.models import SEARCH_CONFIG, Prompt, PromptFavorite, PromptImage
+from yamm.apps.prompt_manager.models import (
+    SEARCH_CONFIG,
+    Prompt,
+    PromptFavorite,
+    PromptImage,
+    PromptSuggestion,
+)
 from yamm.apps.thumbnail_viewer.models import CatalogTag
 
 #: images per group returned for the preview
@@ -309,6 +315,23 @@ async def prompt_ids_of_images(session: AsyncSession, image_ids: Sequence[int]) 
         )
     )
     return {image_id: prompt_id for image_id, prompt_id in rows}
+
+
+async def suggestion_targets_of_images(
+    session: AsyncSession, image_ids: Sequence[int]
+) -> dict[int, list[str]]:
+    """Return ``image id → targets`` of the converted prompts (``sdxl``, …) beside images."""
+    if not image_ids:
+        return {}
+    rows = await session.execute(
+        select(PromptSuggestion.image_id, PromptSuggestion.target)
+        .where(PromptSuggestion.image_id.in_(list(image_ids)))
+        .order_by(PromptSuggestion.image_id, PromptSuggestion.target)
+    )
+    result: dict[int, list[str]] = {}
+    for image_id, target in rows:
+        result.setdefault(image_id, []).append(target)
+    return result
 
 
 async def prompts_of_images(session: AsyncSession, image_ids: Sequence[int]) -> dict[int, Prompt]:

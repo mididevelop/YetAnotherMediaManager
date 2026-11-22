@@ -251,6 +251,25 @@ async def test_prompt_conversions_are_saved_beside_the_image(
         left = (await client.get(f"/api/prompts/suggestions?image_id={ids['red.jpg']}")).json()
         assert len(left) == 1
 
+        # the catalog tile learns which converted prompts exist (the ⇄ badge)
+        red, blue = ids["red.jpg"], ids["blue.jpg"]
+        tiles = (await client.get("/api/catalog/images/by-id", params={"ids": [red, blue]})).json()
+        assert tiles[str(red)]["prompt_targets"] == [left[0]["target"]]
+        assert tiles[str(blue)]["prompt_targets"] == []
+
+        # the filter "with / without an alternative prompt"
+        async def listed(**filter_in: object) -> set[int]:
+            body = {"filter": {"missing": "show", **filter_in}}
+            page = (await client.post("/api/catalog/images", json=body)).json()
+            return {i["id"] for i in page["images"]}
+
+        assert await listed(has_suggestion=True) == {red}
+        assert red not in await listed(has_suggestion=False)
+        assert blue in await listed(has_suggestion=False)
+        assert {red, blue} <= await listed()
+        query = (await client.get("/api/catalog/images", params={"has_suggestion": "true"})).json()
+        assert [i["id"] for i in query["images"]] == [red]
+
 
 async def test_prompt_conversion_needs_a_prompt(ids, make_app) -> None:
     app = make_app(lambda _: FakeCaptioner())

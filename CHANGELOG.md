@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Catalog tiles mark images with an alternative prompt (converted for SDXL, Midjourney or
+  Flux) with ⇄ and the number of conversions; the tooltip names the generators. Images
+  carry `prompt_targets`; the tile updates right after converting or discarding.
+- Catalog filter "nur mit / nur ohne ⇄ alternativem Prompt" (next to the prompt filter;
+  `has_suggestion` in the catalog search, also in saved filters and duplicate scans).
+
 ## [0.49.1] – 2026-11-22
 
 Showing many files at once works again

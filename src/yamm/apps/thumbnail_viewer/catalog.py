@@ -19,7 +19,7 @@ from sqlalchemy import ColumnElement, Select, collate, distinct, func, or_, sele
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.prompt_manager.models import Prompt, PromptImage
+from yamm.apps.prompt_manager.models import Prompt, PromptImage, PromptSuggestion
 from yamm.apps.prompt_manager.queries import matches_text
 from yamm.apps.semantic_search.models import ImageClusterMember
 from yamm.apps.thumbnail_viewer.models import (
@@ -105,6 +105,8 @@ class ImageFilter:
     prompt_hash: str | None = None
     #: only images with (``True``) or without (``False``) a prompt
     has_prompt: bool | None = None
+    #: only images with (``True``) or without (``False``) an alternative (converted) prompt
+    has_suggestion: bool | None = None
     #: only these files (e.g. a duplicate group shown in the catalog)
     paths: tuple[str, ...] = ()
     #: one image per series (a stack): the cover or the first matching member
@@ -299,6 +301,13 @@ def _apply_prompt_filters(stmt: Select, f: ImageFilter) -> Select:
         stmt = stmt.where(CatalogImage.id.in_(with_prompt))
     elif f.has_prompt is False:
         stmt = stmt.where(CatalogImage.id.not_in(select(PromptImage.image_id)))
+    if f.has_suggestion is not None:
+        converted = select(PromptSuggestion.image_id)
+        stmt = stmt.where(
+            CatalogImage.id.in_(converted)
+            if f.has_suggestion
+            else CatalogImage.id.not_in(converted)
+        )
     return stmt
 
 

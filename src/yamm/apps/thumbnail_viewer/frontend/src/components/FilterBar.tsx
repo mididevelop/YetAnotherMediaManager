@@ -51,6 +51,11 @@ const PRESENCE: { value: PromptPresence; label: string }[] = [
   { value: "yes", label: "nur mit Prompt" },
   { value: "no", label: "nur ohne Prompt" },
 ];
+const SUGGESTION_PRESENCE: { value: PromptPresence; label: string }[] = [
+  { value: "any", label: "mit & ohne ⇄ Alternative" },
+  { value: "yes", label: "nur mit ⇄ alternativem Prompt" },
+  { value: "no", label: "nur ohne ⇄ alternativen Prompt" },
+];
 
 const SEARCH_DELAY_MS = 400;
 
@@ -156,6 +161,13 @@ function moreChips(filters: Filters): Chip[] {
       key: "hasPrompt",
       label: PRESENCE.find((m) => m.value === filters.hasPrompt)!.label,
       clear: { hasPrompt: "any" },
+    });
+  }
+  if (filters.hasSuggestion !== "any") {
+    chips.push({
+      key: "hasSuggestion",
+      label: SUGGESTION_PRESENCE.find((m) => m.value === filters.hasSuggestion)!.label,
+      clear: { hasSuggestion: "any" },
     });
   }
   return chips;
@@ -474,6 +486,19 @@ export function FilterBar({
             aria-label="Prompt vorhanden"
           >
             {PRESENCE.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filters.hasSuggestion}
+            onChange={(e) => onChange({ hasSuggestion: e.target.value as PromptPresence })}
+            className={selectClass(filters.hasSuggestion !== "any")}
+            aria-label="Alternativer Prompt vorhanden"
+            title="Alternativer Prompt: für SDXL, Midjourney oder Flux umgewandelt (⇄ auf der Kachel)"
+          >
+            {SUGGESTION_PRESENCE.map((m) => (
               <option key={m.value} value={m.value}>
                 {m.label}
               </option>

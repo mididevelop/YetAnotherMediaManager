@@ -5,7 +5,7 @@ import { DAMAGE_HINT, describeDamage } from "../damage";
 import type { CatalogImage } from "../types";
 import { SERIES_KINDS } from "../series";
 import { describeOriginal } from "../upscaled";
-import { COLOR_LABELS } from "./labels";
+import { COLOR_LABELS, PROMPT_LABELS } from "./labels";
 import { Stars } from "./Stars";
 
 /** Format of a variant file from its extension (`…/img/.webp/a.webp` → `WEBP`). */
@@ -198,6 +198,15 @@ export function CatalogTile({
             aria-label={`${image.filename}: weitere Varianten ${variants.map(variantFormat).join(", ")}`}
           >
             ⧉ {variants.map(variantFormat).join(" ")}
+          </span>
+        )}
+        {image.prompt_targets.length > 0 && (
+          <span
+            className="rounded-md bg-sky-700/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            title={`Alternativer Prompt für ${image.prompt_targets.map((t) => PROMPT_LABELS[t]).join(", ")} – im Lightbox unter „Prompt“`}
+            aria-label={`${image.filename}: alternativer Prompt für ${image.prompt_targets.map((t) => PROMPT_LABELS[t]).join(", ")}`}
+          >
+            ⇄ {image.prompt_targets.length}
           </span>
         )}
         {image.original ? (

@@ -21,7 +21,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
-from yamm.apps.prompt_manager.queries import prompt_ids_of_images
+from yamm.apps.prompt_manager.queries import (
+    prompt_ids_of_images,
+    suggestion_targets_of_images,
+)
 from yamm.apps.semantic_search.analysis import CLIP_MISSING, SemanticSearch
 from yamm.apps.semantic_search.search import (
     DEFAULT_LIMIT,
@@ -135,6 +138,7 @@ def _image_out(
     original: OriginalOut | None = None,
     series: SeriesInfo | None = None,
     variants: Sequence[Path] = (),
+    prompt_targets: Sequence[str] = (),
 ) -> CatalogImageOut:
     return CatalogImageOut(
         id=image.id,
@@ -160,6 +164,7 @@ def _image_out(
         file_error=image.file_error,
         source_path=image.source_path,
         prompt_id=prompt_id,
+        prompt_targets=list(prompt_targets),
         series=SeriesOut(**asdict(series)) if series else None,
         variants=[str(v) for v in variants],
         **{f: getattr(image, f) for f in (*CAMERA_FIELDS, *TEXT_FIELDS)},
@@ -189,6 +194,7 @@ def image_filter_query(
     prompt: str | None = None,
     prompt_hash: str | None = None,
     has_prompt: bool | None = None,
+    has_suggestion: bool | None = None,
     paths: Annotated[list[str], Query()] = [],  # noqa: B006
     camera: str | None = None,
     lens: str | None = None,
@@ -220,6 +226,7 @@ def image_filter_query(
         prompt_text=prompt,
         prompt_hash=prompt_hash,
         has_prompt=has_prompt,
+        has_suggestion=has_suggestion,
         paths=tuple(paths),
         camera=camera,
         lens=lens,
@@ -400,6 +407,7 @@ async def _images_out(
     upscales = await upscales_by_image(session, images)
     originals = await originals_by_image(session, images)
     prompts = await prompt_ids_of_images(session, ids)
+    targets = await suggestion_targets_of_images(session, ids)
     series = await series_of_images(session, ids)
     files = {i.id: Path(i.original_path or i.path) for i in images}
     variants = await asyncio.to_thread(variants_of, files.values())
@@ -412,6 +420,7 @@ async def _images_out(
             originals.get(i.id),
             series.get(i.id),
             variants.get(files[i.id], ()),
+            targets.get(i.id, ()),
         )
         for i in images
     }
