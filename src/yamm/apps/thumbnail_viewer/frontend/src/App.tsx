@@ -433,7 +433,7 @@ export default function App() {
               onChanged={onMaintenanceChanged}
             />
           ) : mode === "topics" ? (
-            <TopicsView onOpen={openTopicImages} />
+            <TopicsView onOpen={openTopicImages} onTagged={meta.reload} />
           ) : mode === "prompts" ? null : (
             <FolderView
               folder={folder}

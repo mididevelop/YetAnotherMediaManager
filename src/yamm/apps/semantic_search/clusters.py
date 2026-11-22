@@ -6,7 +6,8 @@ its images share (``Thema N`` if there are none) and shown with the image neares
 centre. Rebuilding replaces all clusters; nothing else is changed. New images join only
 the next rebuild. A name given by hand (:func:`rename_cluster`) survives a rebuild: the new
 cluster sharing at least :data:`KEEP_OVERLAP` of its images with the renamed one (of the
-bigger of both) takes it over.
+bigger of both) takes it over. A topic's images can be given a tag
+(:func:`tag_cluster`), which keeps the grouping beyond the next rebuild.
 """
 
 import asyncio
@@ -16,12 +17,19 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, literal, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
 from yamm.apps.semantic_search.models import ImageClipEmbedding, ImageCluster, ImageClusterMember
-from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogImageTag, CatalogTag
+from yamm.apps.thumbnail_viewer.models import (
+    SOURCE_USER,
+    CatalogImage,
+    CatalogImageTag,
+    CatalogTag,
+)
+from yamm.apps.thumbnail_viewer.tagging import ensure_tags
 
 if TYPE_CHECKING:
     import numpy as np
@@ -34,6 +42,8 @@ MIN_COUNT, MAX_COUNT = 2, 200
 NAME_SHARE = 0.3
 #: tags named at most
 NAME_TAGS = 2
+#: parent of the tags proposed for topics
+TAG_PARENT = "Thema"
 #: overlap (shared images / bigger cluster) for a new cluster to keep a name given by hand
 KEEP_OVERLAP = 0.5
 _ITERATIONS = 30
@@ -285,3 +295,26 @@ async def list_clusters(session: AsyncSession) -> Sequence[Cluster]:
         select(ImageCluster).order_by(ImageCluster.size.desc(), ImageCluster.id)
     )
     return [Cluster(c.id, c.name, c.size, c.cover_id, c.created_at, c.renamed) for c in rows]
+
+
+async def tag_cluster(session: AsyncSession, cluster_id: int, path: str) -> tuple[str, int] | None:
+    """Give all images of a cluster the tag ``path`` (created if needed, a YAMM tag).
+
+    Returns the tag's path and how many images got it newly; ``None``: unknown cluster.
+    Raises :class:`~yamm.apps.thumbnail_viewer.tagging.TaggingError` for a bad path. The
+    caller commits.
+    """
+    if await session.get(ImageCluster, cluster_id) is None:
+        return None
+    (tag,) = await ensure_tags(session, [path])
+    result = await session.execute(
+        insert(CatalogImageTag)
+        .from_select(
+            ["image_id", "tag_id", "source"],
+            select(ImageClusterMember.image_id, literal(tag.id), literal(SOURCE_USER)).where(
+                ImageClusterMember.cluster_id == cluster_id
+            ),
+        )
+        .on_conflict_do_nothing()
+    )
+    return tag.path, result.rowcount or 0

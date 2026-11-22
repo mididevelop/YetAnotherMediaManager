@@ -21,6 +21,7 @@ from yamm.apps.semantic_search.clusters import (
     list_clusters,
     rebuild_clusters,
     rename_cluster,
+    tag_cluster,
 )
 from yamm.apps.semantic_search.outliers import series_outliers
 from yamm.apps.semantic_search.schemas import (
@@ -28,6 +29,8 @@ from yamm.apps.semantic_search.schemas import (
     ClusterRenameRequest,
     ClusterRequest,
     ClustersOut,
+    ClusterTagOut,
+    ClusterTagRequest,
     ImageTagSuggestionsIn,
     ImageTagSuggestionsOut,
     OutlierOut,
@@ -47,6 +50,7 @@ from yamm.apps.semantic_search.tag_suggestions import (
     suggest_tags_per_image,
 )
 from yamm.apps.semantic_search.taste import MIN_EXAMPLES, taste_report
+from yamm.apps.thumbnail_viewer.tagging import TaggingError
 from yamm.shared.jobs import Job
 from yamm.shared.logging import get_logger
 
@@ -158,6 +162,19 @@ def create_router(
         if renamed is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such topic")
         return cluster_out(renamed)
+
+    @router.post("/clusters/{cluster_id}/tag")
+    async def tag(cluster_id: int, body: ClusterTagRequest, session: session_dep) -> ClusterTagOut:
+        """Give all images of a topic a tag (created if needed); it outlasts a rebuild."""
+        if rebuilding.locked():
+            raise HTTPException(status.HTTP_409_CONFLICT, "topics are being calculated")
+        try:
+            tagged = await tag_cluster(session, cluster_id, body.path)
+        except TaggingError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        if tagged is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no such topic")
+        return ClusterTagOut(path=tagged[0], added=tagged[1])
 
     @router.get("/series/{series_id}/outliers")
     async def outliers(

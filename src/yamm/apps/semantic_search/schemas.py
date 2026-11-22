@@ -140,6 +140,21 @@ class ClusterRequest(BaseModel):
     count: int | None = Field(default=None, ge=2, le=200)
 
 
+class ClusterTagRequest(BaseModel):
+    """Tag all images of a topic."""
+
+    #: tag path (levels separated by ``|``), created if needed
+    path: str = Field(min_length=1, max_length=1000)
+
+
+class ClusterTagOut(BaseModel):
+    """The tag given to the images of a topic."""
+
+    path: str
+    #: images that did not have the tag before
+    added: int
+
+
 class ClusterRenameRequest(BaseModel):
     """Rename a topic."""
 

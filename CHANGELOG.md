@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A topic's images can all be given a tag (🏷 on a topic in the "Themen" tab, proposed as
+  `Thema|<name>`, created if needed; `POST /api/search/clusters/{id}/tag`), so the grouping
+  outlasts the next rebuild.
+
 ## [0.48.0] – 2026-11-22
 
 Renaming topics

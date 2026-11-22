@@ -104,3 +104,23 @@ async def test_rename_survives_a_rebuild(session: AsyncSession, ids, client_for)
             select(ImageCluster.renamed).where(ImageCluster.id == again[0]["id"])
         )
         assert stored is False
+
+
+async def test_tag_a_topic(session: AsyncSession, ids, client_for) -> None:
+    async with client_for(lambda _: FakeEncoder()) as client:
+        _, blue = (await client.post("/api/search/clusters", json={"count": 2})).json()["clusters"]
+        url = f"/api/search/clusters/{blue['id']}/tag"
+        response = await client.post(url, json={"path": "Thema | Blaues"})
+        assert response.status_code == 200, response.text
+        assert response.json() == {"path": "Thema|Blaues", "added": 3}
+        # again: nothing new; the tag is in the tree and on exactly the topic's images
+        assert (await client.post(url, json={"path": "Thema|Blaues"})).json()["added"] == 0
+        listed = (await client.get("/api/catalog/images", params={"tags": "Thema|Blaues"})).json()
+        assert {i["id"] for i in listed["images"]} == {ids[5], ids[6], ids[7]}
+        tree = (await client.get("/api/catalog/tags")).json()
+        assert any(t["path"] == "Thema|Blaues" for t in tree)
+
+        bad = await client.post(url, json={"path": "darktable|x"})
+        assert bad.status_code == 422
+        missing = await client.post("/api/search/clusters/999999/tag", json={"path": "x"})
+        assert missing.status_code == 404

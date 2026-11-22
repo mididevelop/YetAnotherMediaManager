@@ -518,6 +518,12 @@ export const searchApi = {
   /** Rename a topic (blank: named from the tags of its images again). */
   renameTopic: (id: number, name: string) =>
     request<Topic>(`/api/search/clusters/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  /** Give all images of a topic a tag (created if needed). */
+  tagTopic: (id: number, path: string) =>
+    request<{ path: string; added: number }>(`/api/search/clusters/${id}/tag`, {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
   /** Learn the taste profile from ratings and rejects; probable rejects and favourites. */
   taste: () => request<Taste>("/api/search/taste"),
   /** Tags worth adding to these images: from similar tagged images and the content. */

@@ -6,16 +6,19 @@ import { promptDialog } from "./Dialogs";
 interface Props {
   /** Open the topic in the catalog. */
   onOpen: (topic: { id: number; name: string }) => void;
+  /** Images got a tag (the tag tree changed). */
+  onTagged: () => void;
 }
 
 const fmt = (n: number) => n.toLocaleString("de-DE");
 
 /** Overview of the topics: clusters of images with alike content, found from their vectors. */
-export function TopicsView({ onOpen }: Props) {
+export function TopicsView({ onOpen, onTagged }: Props) {
   const [topics, setTopics] = useState<Topics | null>(null);
   const [count, setCount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     searchApi
@@ -59,6 +62,23 @@ export function TopicsView({ onOpen }: Props) {
     }
   }
 
+  async function tag(topic: Topic) {
+    const path = await promptDialog(
+      `Allen ${fmt(topic.size)} Bildern des Themas ein Stichwort geben (Ebenen mit „|“ trennen, wird bei Bedarf angelegt). Anders als das Thema bleibt es bei einer Neuberechnung erhalten.`,
+      { title: "Thema als Stichwort", defaultValue: `Thema|${topic.name.replaceAll("|", "/")}`, confirmLabel: "Stichwort vergeben" },
+    );
+    if (path === null) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await searchApi.tagTopic(topic.id, path);
+      setNotice(`„${result.path}“ an ${fmt(result.added)} Bild(er) vergeben (${fmt(topic.size - result.added)} hatten es schon).`);
+      onTagged();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   const items: Topic[] = topics?.clusters ?? [];
   const built = items[0]?.created_at ? new Date(items[0].created_at).toLocaleString("de-DE") : null;
 
@@ -92,6 +112,9 @@ export function TopicsView({ onOpen }: Props) {
           {busy ? "Berechnet …" : items.length ? "Neu berechnen" : "Themen berechnen"}
         </button>
       </div>
+      {notice && (
+        <p className="rounded-lg border border-emerald-900 bg-emerald-950/60 px-4 py-2 text-sm text-emerald-200">{notice}</p>
+      )}
       {error && <p className="rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>}
       {topics && items.length === 0 && !busy && (
         <p className="text-sm text-neutral-400">
@@ -127,6 +150,16 @@ export function TopicsView({ onOpen }: Props) {
               className="absolute right-1.5 top-1.5 rounded-md bg-neutral-950/80 px-2 py-0.5 text-sm text-neutral-200 opacity-0 hover:text-white focus:opacity-100 group-hover/topic:opacity-100 disabled:opacity-0"
             >
               ✎
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void tag(topic)}
+              title="Allen Bildern des Themas ein Stichwort geben"
+              aria-label={`Bildern des Themas „${topic.name}“ ein Stichwort geben`}
+              className="absolute left-1.5 top-1.5 rounded-md bg-neutral-950/80 px-2 py-0.5 text-sm text-neutral-200 opacity-0 hover:text-white focus:opacity-100 group-hover/topic:opacity-100 disabled:opacity-0"
+            >
+              🏷
             </button>
             {topic.renamed && (
               <button
