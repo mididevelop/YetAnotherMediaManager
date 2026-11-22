@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Showing the taste profile's probable rejects or favourites (up to 1000 files) failed: the
+  file list went into the URL of the catalog search, which the server refused as too long
+  ("Invalid HTTP request received"). The catalog grid now sends its filter in a POST body
+  (`POST /api/catalog/images`, `/images/ids`, `/images/semantic`, same filter as `FilterIn`);
+  the GET endpoints stay.
+
 ## [0.49.0] – 2026-11-22
 
 Tagging topics

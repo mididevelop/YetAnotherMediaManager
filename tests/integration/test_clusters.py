@@ -124,3 +124,36 @@ async def test_tag_a_topic(session: AsyncSession, ids, client_for) -> None:
         assert bad.status_code == 422
         missing = await client.post("/api/search/clusters/999999/tag", json={"path": "x"})
         assert missing.status_code == 404
+
+
+async def test_a_long_list_of_files_is_filtered_by_post(ids, client_for) -> None:
+    """Showing many files (e.g. the taste profile's 1000) must not hit the URL size limit."""
+    async with client_for(lambda _: FakeEncoder()) as client:
+        listed = (await client.get("/api/catalog/images", params={"limit": 500})).json()
+        wanted = {i["path"]: i["id"] for i in listed["images"] if i["id"] in {ids[1], ids[5]}}
+        filler = [f"/media/bilder/2024/05_Urlaub/IMG_{n:05d}_bearbeitet.jpeg" for n in range(1000)]
+        body = {"paths": [*wanted, *filler], "rejected": True, "missing": "show"}
+
+        page = await client.post(
+            "/api/catalog/images", json={"filter": body, "order": "name", "limit": 50}
+        )
+        assert page.status_code == 200, page.text
+        assert page.json()["total"] == 2
+        assert {i["id"] for i in page.json()["images"]} == set(wanted.values())
+        later = await client.post(
+            "/api/catalog/images", json={"filter": body, "offset": 1, "count": False}
+        )
+        assert later.json()["total"] is None and len(later.json()["images"]) == 1
+
+        found = (await client.post("/api/catalog/images/ids", json=body)).json()
+        assert set(found["ids"]) == set(wanted.values())
+
+        semantic = await client.post(
+            "/api/catalog/images/semantic", json={"filter": body, "like": ids[1]}
+        )
+        assert semantic.status_code == 200, semantic.text
+        assert {i["id"] for i in semantic.json()["images"]} == {ids[5]}
+        neither = await client.post("/api/catalog/images/semantic", json={"filter": body})
+        assert neither.status_code == 422
+        bad = await client.post("/api/catalog/images", json={"order": "random"})
+        assert bad.status_code == 422

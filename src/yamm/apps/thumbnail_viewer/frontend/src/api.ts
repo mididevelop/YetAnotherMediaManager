@@ -135,42 +135,6 @@ function exportBody(target: ExportTarget) {
   return "filter" in target ? { filter: filterBody(target.filter) } : { image_ids: target.image_ids };
 }
 
-function searchParams(filters: Filters, offset: number, limit: number): string {
-  const params = new URLSearchParams();
-  filters.tags.forEach((t) => params.append("tags", t));
-  filters.colors.forEach((c) => params.append("colors", String(c)));
-  params.set("match", filters.match);
-  params.set("children", String(filters.children));
-  if (filters.untagged) params.set("untagged", "true");
-  params.set("min_rating", String(filters.minRating));
-  params.set("rating_op", filters.ratingOp);
-  params.set("rejected", String(filters.rejected));
-  if (filters.rejectedOnly) params.set("rejected_only", "true");
-  if (filters.colorMatch === "all") params.set("color_match", "all");
-  if (filters.filename.trim()) params.set("filename", filters.filename.trim());
-  params.set("order", filters.order);
-  params.set("missing", filters.missing);
-  if (filters.damaged) params.set("damaged", "true");
-  if (filters.media !== "all") params.set("media", filters.media);
-  if (filters.extension) params.set("extension", filters.extension);
-  if (filters.folder) params.set("folder", filters.folder);
-  if (filters.prompt.trim()) params.set("prompt", filters.prompt.trim());
-  if (filters.promptHash) params.set("prompt_hash", filters.promptHash);
-  if (filters.hasPrompt !== "any") params.set("has_prompt", String(filters.hasPrompt === "yes"));
-  filters.paths.forEach((p) => params.append("paths", p));
-  if (filters.camera) params.set("camera", filters.camera);
-  if (filters.lens) params.set("lens", filters.lens);
-  if (filters.stackSeries) params.set("stack", "true");
-  if (filters.series) params.set("series", String(filters.series.id));
-  if (filters.cluster) params.set("cluster", String(filters.cluster.id));
-  const range = dateRange(filters);
-  if (range.taken_from) params.set("taken_from", range.taken_from);
-  if (range.taken_to) params.set("taken_to", range.taken_to);
-  params.set("offset", String(offset));
-  params.set("limit", String(limit));
-  return params.toString();
-}
-
 /** The installed YAMM version (from the git tag, e.g. `0.2.0` or `0.2.1.dev3+g1a2b3c4`). */
 export const versionApi = {
   get: () => request<{ version: string }>("/api/version"),
@@ -210,19 +174,30 @@ function pasteChunk(imageIds: number[], copied: MetadataClipboard, options: Past
 }
 
 export const catalogApi = {
+  // The filter goes in a POST body: a long list of files (`paths`) does not fit a URL.
   /** One page of the filtered images; the next pages are not counted again. */
   images: (filters: Filters, offset: number, limit: number) =>
-    request<ImagePage>(`/api/catalog/images?${searchParams(filters, offset, limit)}${offset > 0 ? "&count=false" : ""}`),
+    request<ImagePage>("/api/catalog/images", {
+      method: "POST",
+      body: JSON.stringify({ filter: filterBody(filters), order: filters.order, limit, offset, count: offset === 0 }),
+    }),
   /** The ids of all images matching the filter (to select them all). */
   imageIds: (filters: Filters) =>
-    request<{ ids: number[] }>(`/api/catalog/images/ids?${searchParams(filters, 0, 1)}`).then((r) => r.ids),
+    request<{ ids: number[] }>("/api/catalog/images/ids", {
+      method: "POST",
+      body: JSON.stringify(filterBody(filters)),
+    }).then((r) => r.ids),
   /** One page of the filtered images nearest to `filters.content` or to `filters.contentLike`. */
   semantic: (filters: Filters, offset: number, limit: number) =>
-    request<SemanticPage>(
-      `/api/catalog/images/semantic?${searchParams(filters, offset, limit)}&${
-        filters.contentLike ? `like=${filters.contentLike.id}` : `q=${encodeURIComponent(filters.content.trim())}`
-      }`,
-    ),
+    request<SemanticPage>("/api/catalog/images/semantic", {
+      method: "POST",
+      body: JSON.stringify({
+        filter: filterBody(filters),
+        ...(filters.contentLike ? { like: filters.contentLike.id } : { q: filters.content.trim() }),
+        limit,
+        offset,
+      }),
+    }),
   similar: (id: number, maxDistance: number) =>
     request<SimilarPage>(`/api/catalog/images/${id}/similar?max_distance=${maxDistance}`),
   tags: () => request<Tag[]>("/api/catalog/tags"),

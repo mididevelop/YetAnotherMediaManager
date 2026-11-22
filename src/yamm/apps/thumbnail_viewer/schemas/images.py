@@ -306,6 +306,28 @@ class FilterIn(BaseModel):
     cluster_id: int | None = None
 
 
+class ImageSearchRequest(BaseModel):
+    """``POST /images``: the filter as a body (a long ``paths`` list does not fit a URL)."""
+
+    filter: FilterIn = Field(default_factory=FilterIn)
+    #: a :class:`~yamm.apps.thumbnail_viewer.catalog.SortOrder` value
+    order: Literal["taken", "taken_desc", "rating", "name"] = "taken_desc"
+    limit: int = Field(200, ge=1, le=500)
+    offset: int = Field(0, ge=0)
+    #: ``False`` leaves ``total`` out (the next pages)
+    count: bool = True
+
+
+class SemanticSearchRequest(BaseModel):
+    """``POST /images/semantic``: a search text (``q``) or an image (``like``), filtered."""
+
+    filter: FilterIn = Field(default_factory=FilterIn)
+    q: str | None = Field(default=None, max_length=500)
+    like: int | None = Field(default=None, ge=1)
+    limit: int = Field(200, ge=1, le=500)
+    offset: int = Field(0, ge=0)
+
+
 class ExportRequest(BaseModel):
     """Images to export: explicit ids (e.g. the selection) or a filter (all matches)."""
 

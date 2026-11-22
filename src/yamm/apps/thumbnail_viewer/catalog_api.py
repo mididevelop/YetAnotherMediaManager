@@ -49,10 +49,12 @@ from yamm.apps.thumbnail_viewer.catalog import (
     unreachable_folders,
 )
 from yamm.apps.thumbnail_viewer.deps import (
+    AppState,
     SessionDep,
     StateDep,
 )
 from yamm.apps.thumbnail_viewer.editing import MetadataPaste, paste_metadata
+from yamm.apps.thumbnail_viewer.filters import to_filter
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
     DAMAGE_UNREADABLE,
@@ -65,15 +67,18 @@ from yamm.apps.thumbnail_viewer.schemas import (
     CamerasOut,
     CatalogImageOut,
     CatalogStatsOut,
+    FilterIn,
     FolderOut,
     ImageIdsOut,
     ImagePageOut,
+    ImageSearchRequest,
     ImageTagsOut,
     MetadataPasteRequest,
     OriginalOut,
     PastedImageOut,
     PasteResultOut,
     SemanticPageOut,
+    SemanticSearchRequest,
     SeriesOut,
     SimilarPageOut,
     TagCreate,
@@ -244,6 +249,25 @@ async def images(
     ``prompt`` searches the images' prompts (words, "phrases", ``or``, ``-word``).
     ``count=false`` leaves ``total`` out (``null``), e.g. for the next pages.
     """
+    return await _image_page(session, image_filter, order, limit, offset, count)
+
+
+@router.post("/images")
+async def images_by_body(body: ImageSearchRequest, session: SessionDep) -> ImagePageOut:
+    """Like ``GET /images`` with the filter in the body (long ``paths`` lists fit)."""
+    return await _image_page(
+        session, to_filter(body.filter), SortOrder(body.order), body.limit, body.offset, body.count
+    )
+
+
+async def _image_page(
+    session: AsyncSession,
+    image_filter: ImageFilter,
+    order: SortOrder,
+    limit: int,
+    offset: int,
+    count: bool,
+) -> ImagePageOut:
     result = await search_images(
         session, image_filter, order=order, limit=limit, offset=offset, with_total=count
     )
@@ -268,6 +292,28 @@ async def semantic_images(
     (loaded on the first search); the filter restricts the images, only analysed ones
     are found.
     """
+    return await _semantic_page(state, session, image_filter, q, like, limit, offset)
+
+
+@router.post("/images/semantic")
+async def semantic_images_by_body(
+    body: SemanticSearchRequest, state: StateDep, session: SessionDep
+) -> SemanticPageOut:
+    """Like ``GET /images/semantic`` with the filter in the body (long ``paths`` lists fit)."""
+    return await _semantic_page(
+        state, session, to_filter(body.filter), body.q, body.like, body.limit, body.offset
+    )
+
+
+async def _semantic_page(
+    state: AppState,
+    session: AsyncSession,
+    image_filter: ImageFilter,
+    q: str | None,
+    like: int | None,
+    limit: int,
+    offset: int,
+) -> SemanticPageOut:
     search = state.search
     model = search.settings.model
     query = (q or "").strip()
@@ -323,6 +369,16 @@ async def _text_vector(search: SemanticSearch, query: str) -> list[float]:
 @router.get("/images/ids")
 async def image_ids(session: SessionDep, image_filter: FilterDep) -> ImageIdsOut:
     """Return the ids of *all* images matching the filter (e.g. to select them all)."""
+    return await _image_ids(session, image_filter)
+
+
+@router.post("/images/ids")
+async def image_ids_by_body(body: FilterIn, session: SessionDep) -> ImageIdsOut:
+    """Like ``GET /images/ids`` with the filter in the body (long ``paths`` lists fit)."""
+    return await _image_ids(session, to_filter(body))
+
+
+async def _image_ids(session: AsyncSession, image_filter: ImageFilter) -> ImageIdsOut:
     ids = await matching_image_ids(session, image_filter, limit=MAX_IDS + 1)
     if len(ids) > MAX_IDS:
         raise HTTPException(
