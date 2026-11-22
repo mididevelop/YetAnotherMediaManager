@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.49.1] – 2026-11-22
+
+Showing many files at once works again
+
 ### Fixed
 
 - Showing the taste profile's probable rejects or favourites (up to 1000 files) failed: the
@@ -1040,7 +1044,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.49.1...HEAD
+[0.49.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.49.0...v0.49.1
 [0.49.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.48.0...v0.49.0
 [0.48.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.47.1...v0.48.0
 [0.47.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.47.0...v0.47.1
