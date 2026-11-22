@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Internal: the largest modules are split up without changing behaviour:
+  `thumbnail_viewer.schemas` (images, tags, jobs, folders, admin, series) and
+  `thumbnail_viewer.series` (detection, editing, overview) are packages that re-export
+  everything as before; the catalog grid's series, removal and busy handling are hooks of
+  their own (`useSeriesActions`, `useRemovalActions`, `useBusy`).
+
 ## [0.47.0] – 2026-11-22
 
 Rebuilding worn HNSW indexes and compacting tables
