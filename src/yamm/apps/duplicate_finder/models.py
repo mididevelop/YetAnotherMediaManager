@@ -21,6 +21,8 @@ class ImageEmbedding(Base):
             "embedding",
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
+            # pgvector's defaults, written down so a rebuild is reproducible
+            postgresql_with={"m": 16, "ef_construction": 64},
         ),
     )
 

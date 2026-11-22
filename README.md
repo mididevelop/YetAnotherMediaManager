@@ -181,7 +181,14 @@ catalogs every ten minutes, also of those not in use, and runs a due one on its 
 queue "Wartung" (in the job overview, cancellable between two tables): it deletes the
 CNN embeddings of images removed from the catalog more than `<Maintenance> PruneAfterDays`
 ago (default 30; an image added again within that time needs no new analysis), then runs
-`VACUUM (ANALYZE)` on every table. Neither blocks the catalog. The CNN embeddings stay
+`VACUUM (ANALYZE)` on every table and rebuilds the HNSW index of a vector table once a
+fifth of its vectors were deleted or replaced since the last rebuild (`<Maintenance>
+ReindexThreshold 0.2`, `0`: never; deleted vectors stay in an HNSW graph as dead entries
+until then). None of it blocks the catalog: the rebuild runs `REINDEX INDEX
+CONCURRENTLY`, the old index serves until the new one is ready (`<Maintenance>
+ReindexMemory`, e.g. `2GB`, gives it more `maintenance_work_mem` than the server's). Both
+indexes are built with `m = 16, ef_construction = 64`; triggers count the changed vectors
+in the table `vector_index_churn`, which survives a crash. The CNN embeddings stay
 bound to the file path, not to the catalog image: embeddings of files that were never in
 the catalog are never pruned, so `yamm-reset` keeps them and a new catalog can copy them. A server that was off at that hour catches up when it runs again.
 "Jetzt warten" starts a run at once (`POST /api/maintenance/{database}`). The schedule,
@@ -208,8 +215,15 @@ none of its commands blocks a running server:
   embeddings of images removed more than N days ago (`<Maintenance> PruneAfterDays`) and
   finished jobs older than `<Jobs> KeepDays`. It needs a backup younger than a day and
   writes one when there is none; `--dry-run` only counts.
-* `yamm-db maintain`: the scheduled run (prune the embeddings, vacuum), recorded as the
-  catalog's last maintenance.
+* `yamm-db reindex [--dry-run] [--force]`: shows the HNSW indexes with the share of their
+  vectors changed since the last rebuild and rebuilds the due ones online (`--force`: all).
+* `yamm-db compact [--table T] [--dry-run] [--no-backup]`: rewrites tables with
+  `VACUUM FULL` (default: those with at least a fifth of dead rows) and gives the space
+  back to the disk, e.g. after deleting many images. It locks each table completely, so
+  it refuses while a server uses the catalog (stop it first), and needs a backup younger
+  than a day like `prune`.
+* `yamm-db maintain`: the scheduled run (prune the embeddings, vacuum, rebuild worn
+  indexes), recorded as the catalog's last maintenance.
 
 ### Catalogs
 

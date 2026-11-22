@@ -1021,6 +1021,10 @@ export interface MaintenanceResult {
   size_before: number;
   size_after: number;
   seconds: number;
+  /** Embeddings of removed images still within the grace period. */
+  waiting_embeddings?: number;
+  /** Vector tables whose HNSW index was rebuilt. */
+  reindexed?: string[];
 }
 
 export interface CatalogsState {

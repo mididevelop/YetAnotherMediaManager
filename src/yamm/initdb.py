@@ -30,6 +30,7 @@ MODEL_MODULES = (
     "yamm.apps.thumbnail_viewer.models",
     "yamm.apps.upscaler.models",
     "yamm.shared.catalogs",
+    "yamm.shared.vector_indexes",
     "yamm.shared.job_store",
 )
 

@@ -20,8 +20,14 @@ two tables. Neither blocks reading or writing. The embeddings stay bound to the 
 path, not to the catalog image: ``yamm-reset`` keeps them on purpose and a new catalog
 can copy them, so a new import of the same files needs no new analysis; an image
 removed by mistake and added again within the grace period keeps its embedding too.
-Embeddings of files that were never in the catalog are never pruned. The outcome is
-stored in the catalog's ``catalog_info`` (it travels with backups).
+Embeddings of files that were never in the catalog are never pruned. Last, it rebuilds
+the HNSW index of a vector table once a fifth of its vectors were deleted or replaced
+since the last rebuild (:mod:`yamm.shared.vector_indexes`). The outcome is stored in the
+catalog's ``catalog_info`` (it travels with backups).
+
+:func:`compact` rewrites tables with ``VACUUM FULL`` after large deletions (gives the
+space back to the disk); it locks each table completely while it runs, so ``yamm-db
+compact`` refuses while a server uses the catalog.
 
 :func:`database_status` reports what ``yamm-db status`` shows: sizes, dead rows, the
 last (auto)vacuum and analysis per table, unused indexes, the embeddings waiting to be
@@ -31,9 +37,9 @@ pruned and the memory settings of the server.
 import json
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Self
 
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -41,6 +47,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from yamm.shared.database import DatabaseSettings, create_engine
 from yamm.shared.logging import get_logger
+from yamm.shared.vector_indexes import (
+    DEFAULT_REINDEX_THRESHOLD,
+    VECTOR_INDEXES,
+    IndexChurn,
+    index_churn,
+    rebuild,
+    reset_churn,
+)
 
 log = get_logger(__name__)
 
@@ -159,6 +173,11 @@ _ESTIMATED = text(
     "SELECT count(*) FROM pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid"
     " WHERE s.schemaname = 'public' AND c.reltuples > 0"
 )
+_INVALID = text(
+    "SELECT i.relname FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid"
+    " JOIN pg_namespace n ON n.oid = i.relnamespace"
+    " WHERE n.nspname = 'public' AND NOT x.indisvalid ORDER BY 1"
+)
 _STATS_RESET = text("SELECT stats_reset FROM pg_stat_database WHERE datname = current_database()")
 _SETTING = text(
     "SELECT current_setting(:name), setting::text, unit FROM pg_settings WHERE name = :name"
@@ -166,10 +185,33 @@ _SETTING = text(
 _UNITS = {"8kB": 8 * 1024, "kB": 1024, "MB": 1024**2, "GB": 1024**3}
 
 
-def prune_after_days(config: dict[str, Any]) -> int:
-    """Return ``<Maintenance> PruneAfterDays`` of the config (default 30)."""
-    value = config.get("Maintenance", {}).get("PruneAfterDays", DEFAULT_PRUNE_AFTER_DAYS)
-    return max(int(value), 0)
+@dataclass(frozen=True, slots=True)
+class MaintenanceOptions:
+    """``<Maintenance>`` settings of a run: grace period, rebuild threshold and memory."""
+
+    #: embeddings of images removed longer ago are pruned
+    prune_after_days: int = DEFAULT_PRUNE_AFTER_DAYS
+    #: share of changed vectors from which an HNSW index is rebuilt (0: never)
+    reindex_threshold: float = DEFAULT_REINDEX_THRESHOLD
+    #: ``maintenance_work_mem`` of a rebuild, e.g. ``"2GB"`` (``None``: the server's)
+    reindex_memory: str | None = None
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> Self:
+        """Read ``PruneAfterDays``, ``ReindexThreshold`` and ``ReindexMemory``."""
+        section: dict[str, Any] = config.get("Maintenance", {})
+        memory = str(section.get("ReindexMemory") or "").strip() or None
+        return cls(
+            prune_after_days=max(int(section.get("PruneAfterDays", DEFAULT_PRUNE_AFTER_DAYS)), 0),
+            reindex_threshold=max(
+                float(section.get("ReindexThreshold", DEFAULT_REINDEX_THRESHOLD)), 0.0
+            ),
+            reindex_memory=memory,
+        )
+
+
+#: the options of a run when the config says nothing
+DEFAULT_OPTIONS = MaintenanceOptions()
 
 
 def _before(after_days: int) -> datetime:
@@ -190,6 +232,8 @@ class MaintenanceResult:
     seconds: float
     #: embeddings of removed images still within the grace period
     waiting_embeddings: int = 0
+    #: vector tables whose HNSW index was rebuilt
+    reindexed: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -279,9 +323,9 @@ async def maintain(
     progress: MaintenanceProgress | None = None,
     check: Callable[[], None] = lambda: None,
     *,
-    prune_after_days: int = DEFAULT_PRUNE_AFTER_DAYS,
+    options: MaintenanceOptions = DEFAULT_OPTIONS,
 ) -> MaintenanceResult:
-    """Prune removed images' embeddings, then vacuum and analyse every table.
+    """Prune removed images' embeddings, vacuum every table, rebuild worn HNSW indexes.
 
     ``check`` is called between the steps (raises to cancel); the outcome is recorded
     in ``catalog_info``.
@@ -289,9 +333,21 @@ async def maintain(
     progress = progress or MaintenanceProgress()
     started = time.monotonic()
     size_before = await database_size(engine)
-    pruned = await prune_embeddings(engine, prune_after_days)
-    _, waiting = await prunable_embeddings(engine, prune_after_days)
+    pruned = await prune_embeddings(engine, options.prune_after_days)
+    _, waiting = await prunable_embeddings(engine, options.prune_after_days)
     tables = await vacuum_tables(engine, progress, check)
+    reindexed: list[str] = []
+    if options.reindex_threshold > 0:
+        due = [c for c in await index_churn(engine) if c.due(options.reindex_threshold)]
+        if due:
+            progress.phase, progress.total, progress.done = "reindex", len(due), 0
+        for churn in due:
+            check()
+            progress.current = churn.index
+            await rebuild(engine, churn.table, memory=options.reindex_memory)
+            reindexed.append(churn.table)
+            progress.done += 1
+        progress.current = None
     progress.phase = "done"
     result = MaintenanceResult(
         pruned,
@@ -300,6 +356,7 @@ async def maintain(
         await database_size(engine),
         round(time.monotonic() - started, 1),
         waiting,
+        reindexed,
     )
     await record_maintenance(engine, result)
     log.info("%s maintained: %s", engine.url.database, result)
@@ -317,14 +374,53 @@ async def maintain_catalog(
     progress: MaintenanceProgress | None = None,
     check: Callable[[], None] = lambda: None,
     *,
-    prune_after_days: int = DEFAULT_PRUNE_AFTER_DAYS,
+    options: MaintenanceOptions = DEFAULT_OPTIONS,
 ) -> dict[str, Any]:
     """Run :func:`maintain` on the database of ``db`` with an engine of its own."""
     engine = create_engine(db)
     try:
-        return asdict(await maintain(engine, progress, check, prune_after_days=prune_after_days))
+        return asdict(await maintain(engine, progress, check, options=options))
     finally:
         await engine.dispose()
+
+
+_BLOATED = text(
+    "SELECT relname FROM pg_stat_user_tables WHERE schemaname = 'public'"
+    " AND n_dead_tup >= :min_dead AND n_dead_tup >= :share * (n_live_tup + n_dead_tup)"
+    " ORDER BY n_dead_tup DESC"
+)
+
+
+async def bloated_tables(
+    engine: AsyncEngine, *, share: float = 0.2, min_dead: int = 1000
+) -> list[str]:
+    """Return the tables with at least ``share`` dead rows by the server's counters."""
+    async with engine.connect() as conn:
+        rows = await conn.execute(_BLOATED, {"share": share, "min_dead": min_dead})
+        return list(rows.scalars())
+
+
+async def compact(engine: AsyncEngine, tables: list[str]) -> int:
+    """Rewrite ``tables`` with ``VACUUM (FULL, ANALYZE)``; return the bytes given back.
+
+    Each table is locked completely while it is rewritten (no reads, no writes): only
+    with no server on the catalog. A vector table's HNSW index is rebuilt with it.
+    """
+    before = await database_size(engine)
+    async with engine.connect() as conn:
+        present = set((await conn.execute(_TABLES)).scalars())
+    for table in tables:
+        if table not in present:
+            raise ValueError(f"no table {table!r}")
+    for table in tables:
+        async with engine.connect() as conn:
+            conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+            quoted = conn.dialect.identifier_preparer.quote(table)
+            await conn.execute(text(f"VACUUM (FULL, ANALYZE) {quoted}"))
+        if table in VECTOR_INDEXES:
+            await reset_churn(engine, table)
+        log.info("%s: compacted %s", engine.url.database, table)
+    return before - await database_size(engine)
 
 
 # --- status ----------------------------------------------------------------------------
@@ -384,6 +480,10 @@ class DatabaseStatus:
     #: the server lost its counters (stopped uncleanly): dead rows, last runs and index
     #: use mean nothing until autovacuum or ``ANALYZE`` has run
     stats_lost: bool = False
+    #: the HNSW indexes with the vectors changed since their rebuild
+    vector_indexes: list[IndexChurn] = field(default_factory=list)
+    #: invalid indexes (an interrupted ``REINDEX CONCURRENTLY``)
+    invalid_indexes: list[str] = field(default_factory=list)
 
 
 def _bytes(setting: str, unit: str | None) -> int | None:
@@ -467,6 +567,7 @@ async def database_status(
         unused = [IndexStatus(*row) for row in (await conn.execute(_UNUSED_INDEXES)).all()]
         stats_reset = await conn.scalar(_STATS_RESET)
         lost = await _statistics_lost(conn)
+        invalid = list((await conn.execute(_INVALID)).scalars())
         settings = await _settings(conn)
         days, at = await _schedule(conn)
     return DatabaseStatus(
@@ -481,4 +582,6 @@ async def database_status(
         days,
         at,
         stats_lost=lost,
+        vector_indexes=await index_churn(engine),
+        invalid_indexes=invalid,
     )

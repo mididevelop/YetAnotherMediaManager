@@ -9,9 +9,10 @@ from sqlalchemy import text
 from yamm import db_cli
 from yamm.backup import BackupFile, BackupOptions, BackupSettings
 from yamm.shared.database import DatabaseSettings, create_engine
-from yamm.shared.db_maintenance import DatabaseStatus, Setting, TableStatus
+from yamm.shared.db_maintenance import DatabaseStatus, MaintenanceOptions, Setting, TableStatus
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
+OPTIONS = MaintenanceOptions(prune_after_days=30)
 
 
 async def _jobs(db: DatabaseSettings, *rows: tuple[str, str, int]) -> None:
@@ -40,13 +41,13 @@ async def test_prune_counts_first_then_deletes_old_finished_jobs(
     await _jobs(test_database, ("old", "done", 40), ("new", "failed", 2), ("run", "running", 40))
     try:
         counted = await db_cli.run(
-            "prune", test_database, after_days=30, jobs_days=30, dry_run=True
+            "prune", test_database, options=OPTIONS, jobs_days=30, dry_run=True
         )
         assert counted == {"embeddings": 0, "waiting": 0, "jobs": 1}
         assert "would delete 0 embeddings" in capsys.readouterr().out
-        done = await db_cli.run("prune", test_database, after_days=30, jobs_days=30)
+        done = await db_cli.run("prune", test_database, options=OPTIONS, jobs_days=30)
         assert done == {"embeddings": 0, "jobs": 1}
-        assert await db_cli.run("prune", test_database, after_days=30, jobs_days=0) == {
+        assert await db_cli.run("prune", test_database, options=OPTIONS, jobs_days=0) == {
             "embeddings": 0,
             "jobs": 0,
         }
@@ -57,7 +58,7 @@ async def test_prune_counts_first_then_deletes_old_finished_jobs(
 async def test_status_prints_every_table(
     test_database: DatabaseSettings, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    result = await db_cli.run("status", test_database, after_days=30, jobs_days=30)
+    result = await db_cli.run("status", test_database, options=OPTIONS, jobs_days=30)
     out = capsys.readouterr().out
     assert result["size"] > 0
     assert "catalog_images" in out and "shared_buffers=" in out

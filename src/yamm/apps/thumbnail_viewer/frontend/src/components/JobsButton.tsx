@@ -97,6 +97,8 @@ const LABELS: Record<string, string> = {
   database: "Datenbank",
   pruned_embeddings: "verwaiste Embeddings gelöscht",
   tables: "Tabellen",
+  waiting_embeddings: "Embeddings in der Frist",
+  reindexed: "Index neu aufgebaut",
   size_before: "Bytes vorher",
   size_after: "Bytes nachher",
 };

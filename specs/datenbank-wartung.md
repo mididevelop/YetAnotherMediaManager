@@ -200,7 +200,7 @@ in `tests/conftest.py` droppt am Ende alle `yamm_*_test`/`*_e2e`, die der Lauf a
 | 4 | `yamm-db` mit `status`/`analyze`/`vacuum`/`prune` | mittel | gering | ✅ 2026-11-22, dazu `maintain`; verlorene Statistik wird erkannt und beim Serverstart per `ANALYZE` wiederhergestellt (B2) |
 | 5 | R1 (FK für CNN-Embeddings) | mittel | mittel – Migration mit Datenumbau | ✅ 2026-11-22 als Frist statt FK (siehe R1) |
 | 6 | geplante Wartung + Statusseite 3.4.2/3 | mittel | gering | ✅ 2026-11-16 je Katalog planbar (ohne `reindex`, ohne Größenanzeige) |
-| 7 | `reindex`/`compact`, R3 | klein | gering | |
+| 7 | `reindex`/`compact`, R3 | klein | gering | ✅ 2026-11-22: Zähler per Trigger in `vector_index_churn` statt `catalog_info` (je Tabelle, übersteht Absturz und Reset), Neuaufbau in der geplanten Wartung ab 20 %; `compact` mit Instanz-Sperre; `reindex` ohne Backup-Pflicht (ändert keine Daten) |
 | 8 | R2 (`halfvec`) nach Vergleichstest | mittel | mittel – Suchergebnisse ändern sich minimal | |
 
 Schritte 1–3 bringen den größten Nutzen für wenig Aufwand; 5 und 8 sind die eigentliche

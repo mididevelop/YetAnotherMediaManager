@@ -6,6 +6,23 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Worn HNSW indexes are rebuilt: triggers count the vectors deleted or replaced since an
+  index's last rebuild (table `vector_index_churn`, survives a crash), and the scheduled
+  maintenance rebuilds an index online (`REINDEX INDEX CONCURRENTLY`) once a fifth of its
+  table changed (`<Maintenance> ReindexThreshold 0.2`, `ReindexMemory` for more memory).
+  `yamm-db reindex` shows the counts and rebuilds by hand (`--force`: all).
+- `yamm-db compact` rewrites tables with `VACUUM FULL` after large deletions (default:
+  those with a fifth of dead rows, `--table`) and gives the space back to the disk; it
+  refuses while a server uses the catalog and needs a recent backup.
+
+### Changed
+
+- Both HNSW indexes have their parameters written down (`m = 16, ef_construction = 64`,
+  pgvector's defaults they were built with), so rebuilds are reproducible (migration;
+  `yamm-initdb`).
+
 ## [0.46.0] – 2026-11-22
 
 yamm-db and a grace period for the embeddings of removed images

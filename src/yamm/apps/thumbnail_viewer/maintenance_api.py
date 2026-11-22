@@ -76,7 +76,7 @@ def submit_maintenance(state: AppState, catalog: Catalog) -> Job:
 
     async def work() -> dict[str, object]:
         result = await maintain_catalog(
-            settings, progress, token.check, prune_after_days=state.settings.prune_after_days
+            settings, progress, token.check, options=state.settings.maintenance_options
         )
         await _refresh_active(state, catalog.database)
         return result
