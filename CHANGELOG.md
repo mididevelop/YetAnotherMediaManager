@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.48.0] – 2026-11-22
+
+Renaming topics
+
 ### Added
 
 - Topics can be renamed (✎ on a topic in the "Themen" tab, `PATCH /api/search/clusters/{id}`);
@@ -1018,7 +1022,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.47.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.48.0...HEAD
+[0.48.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.47.1...v0.48.0
 [0.47.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.47.0...v0.47.1
 [0.47.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.45.0...v0.46.0
