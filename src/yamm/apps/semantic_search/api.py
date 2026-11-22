@@ -16,10 +16,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.duplicate_finder.api import job_out
 from yamm.apps.duplicate_finder.schemas import JobOut
 from yamm.apps.semantic_search.analysis import CLIP_ANALYSIS, CLIP_MISSING, SemanticSearch
-from yamm.apps.semantic_search.clusters import Cluster, list_clusters, rebuild_clusters
+from yamm.apps.semantic_search.clusters import (
+    Cluster,
+    list_clusters,
+    rebuild_clusters,
+    rename_cluster,
+)
 from yamm.apps.semantic_search.outliers import series_outliers
 from yamm.apps.semantic_search.schemas import (
     ClusterOut,
+    ClusterRenameRequest,
     ClusterRequest,
     ClustersOut,
     ImageTagSuggestionsIn,
@@ -100,16 +106,21 @@ def create_router(
             raise HTTPException(status.HTTP_409_CONFLICT, f"job is {job.status.value}")
         return job_out(job)
 
+    def cluster_out(c: Cluster) -> ClusterOut:
+        return ClusterOut(
+            id=c.id,
+            name=c.name,
+            size=c.size,
+            cover_id=c.cover_id,
+            created_at=c.created_at,
+            renamed=c.renamed,
+        )
+
     async def clusters_out(
         session: AsyncSession, search: SemanticSearch, found: Sequence[Cluster]
     ) -> ClustersOut:
         return ClustersOut(
-            clusters=[
-                ClusterOut(
-                    id=c.id, name=c.name, size=c.size, cover_id=c.cover_id, created_at=c.created_at
-                )
-                for c in found
-            ],
+            clusters=[cluster_out(c) for c in found],
             analysed=await analysed_images(session, search.settings.model),
         )
 
@@ -135,6 +146,18 @@ def create_router(
         async with rebuilding:
             found = await rebuild_clusters(session, search.settings.model, body.count)
             return await clusters_out(session, search, found)
+
+    @router.patch("/clusters/{cluster_id}")
+    async def rename(
+        cluster_id: int, body: ClusterRenameRequest, session: session_dep
+    ) -> ClusterOut:
+        """Rename a topic (blank: named from its tags again); a rebuild keeps the name."""
+        if rebuilding.locked():
+            raise HTTPException(status.HTTP_409_CONFLICT, "topics are being calculated")
+        renamed = await rename_cluster(session, cluster_id, body.name)
+        if renamed is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no such topic")
+        return cluster_out(renamed)
 
     @router.get("/series/{series_id}/outliers")
     async def outliers(

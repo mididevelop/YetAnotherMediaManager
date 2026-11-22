@@ -27,6 +27,7 @@ import type {
   TagSuggestions,
   ImageTagSuggestions,
   Taste,
+  Topic,
   Topics,
   SeriesOutliers,
   CaptionStatus,
@@ -514,6 +515,9 @@ export const searchApi = {
   /** Cluster the analysed images again (`count`: topics to look for, default by size). */
   rebuildTopics: (count: number | null) =>
     request<Topics>("/api/search/clusters", { method: "POST", body: JSON.stringify({ count }) }),
+  /** Rename a topic (blank: named from the tags of its images again). */
+  renameTopic: (id: number, name: string) =>
+    request<Topic>(`/api/search/clusters/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
   /** Learn the taste profile from ratings and rejects; probable rejects and favourites. */
   taste: () => request<Taste>("/api/search/taste"),
   /** Tags worth adding to these images: from similar tagged images and the content. */

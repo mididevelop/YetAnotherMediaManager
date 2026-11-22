@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Topics can be renamed (✎ on a topic in the "Themen" tab, `PATCH /api/search/clusters/{id}`);
+  ↺ names it from its tags again. A rebuild keeps a name given by hand for the new topic that
+  shares at least half of the images (of the bigger of both) with the renamed one.
+  Migration `a6c8e0f2b357` adds `image_clusters.renamed`.
+
 ## [0.47.1] – 2026-11-22
 
 Large modules split up, no behaviour change

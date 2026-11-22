@@ -1155,6 +1155,8 @@ export interface Topic {
   size: number;
   cover_id: number | null;
   created_at: string;
+  /** the name was given by hand (a rebuild keeps it for the topic with mostly its images) */
+  renamed: boolean;
 }
 
 export interface Topics {

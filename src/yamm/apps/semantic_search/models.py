@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.database import Base
@@ -43,8 +43,10 @@ class ImageCluster(Base):
     __tablename__ = "image_clusters"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    #: from the most common tags of its images (``Thema N`` without)
+    #: from the most common tags of its images (``Thema N`` without), or given by hand
     name: Mapped[str] = mapped_column(String(200))
+    #: the name was given by hand (a rebuild hands it on, see ``clusters``)
+    renamed: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     size: Mapped[int] = mapped_column(Integer)
     #: the image nearest to the centre of the cluster
     cover_id: Mapped[int | None] = mapped_column(

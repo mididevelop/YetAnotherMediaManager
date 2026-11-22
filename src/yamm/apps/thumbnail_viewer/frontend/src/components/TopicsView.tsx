@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { catalogThumbnailUrl, searchApi } from "../api";
 import type { Topic, Topics } from "../types";
+import { promptDialog } from "./Dialogs";
 
 interface Props {
   /** Open the topic in the catalog. */
@@ -33,6 +34,28 @@ export function TopicsView({ onOpen }: Props) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Rename `topic`; `automatic`: name it from the tags of its images again. */
+  async function rename(topic: Topic, automatic = false) {
+    let name = "";
+    if (!automatic) {
+      const answer = await promptDialog(
+        "Neuer Name des Themas. Eine Neuberechnung behält ihn für das Thema mit größtenteils denselben Bildern.",
+        { title: "Thema umbenennen", defaultValue: topic.name, confirmLabel: "Umbenennen" },
+      );
+      if (answer === null || answer === topic.name) return;
+      name = answer;
+    }
+    setError(null);
+    try {
+      const renamed = await searchApi.renameTopic(topic.id, name);
+      setTopics((current) =>
+        current && { ...current, clusters: current.clusters.map((t) => (t.id === renamed.id ? renamed : t)) },
+      );
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
 
@@ -78,7 +101,7 @@ export function TopicsView({ onOpen }: Props) {
       )}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
         {items.map((topic) => (
-          <li key={topic.id}>
+          <li key={topic.id} className="group/topic relative">
             <button
               type="button"
               onClick={() => onOpen({ id: topic.id, name: topic.name })}
@@ -95,6 +118,28 @@ export function TopicsView({ onOpen }: Props) {
                 <span className="text-xs text-neutral-400">{fmt(topic.size)} Bilder</span>
               </span>
             </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void rename(topic)}
+              title="Thema umbenennen"
+              aria-label={`Thema „${topic.name}“ umbenennen`}
+              className="absolute right-1.5 top-1.5 rounded-md bg-neutral-950/80 px-2 py-0.5 text-sm text-neutral-200 opacity-0 hover:text-white focus:opacity-100 group-hover/topic:opacity-100 disabled:opacity-0"
+            >
+              ✎
+            </button>
+            {topic.renamed && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void rename(topic, true)}
+                title="Wieder automatisch benennen (nach den Stichwörtern seiner Bilder)"
+                aria-label={`Thema „${topic.name}“ wieder automatisch benennen`}
+                className="absolute right-9 top-1.5 rounded-md bg-neutral-950/80 px-2 py-0.5 text-sm text-neutral-200 opacity-0 hover:text-white focus:opacity-100 group-hover/topic:opacity-100 disabled:opacity-0"
+              >
+                ↺
+              </button>
+            )}
           </li>
         ))}
       </ul>

@@ -121,6 +121,8 @@ class ClusterOut(BaseModel):
     #: the image nearest to the centre (the thumbnail of the topic)
     cover_id: int | None
     created_at: datetime
+    #: the name was given by hand (a rebuild keeps it for the topic with mostly its images)
+    renamed: bool
 
 
 class ClustersOut(BaseModel):
@@ -136,3 +138,10 @@ class ClusterRequest(BaseModel):
 
     #: clusters to look for (``None``: about √(n/2) of the images, 4 to 60)
     count: int | None = Field(default=None, ge=2, le=200)
+
+
+class ClusterRenameRequest(BaseModel):
+    """Rename a topic."""
+
+    #: the new name (blank: named from the tags of its images again)
+    name: str = Field(max_length=200)

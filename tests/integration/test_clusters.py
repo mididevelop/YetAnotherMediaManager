@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import FakeEncoder
-from yamm.apps.semantic_search.clusters import MIN_SIZE, default_count, kmeans
+from yamm.apps.semantic_search.clusters import MIN_SIZE, default_count, keep_names, kmeans
 from yamm.apps.semantic_search.models import ImageCluster, ImageClusterMember
 
 from .test_tag_suggestions import client_for, ids
@@ -31,6 +31,16 @@ def test_kmeans_finds_two_clouds_and_drops_tiny_clusters() -> None:
 
 def test_the_default_count_follows_the_catalog() -> None:
     assert default_count(10) == 4 and default_count(800) == 20 and default_count(10**6) == 60
+
+
+def test_names_given_by_hand_pass_to_the_cluster_with_mostly_their_images() -> None:
+    old = [("Strand", {1, 2, 3, 4}), ("Berge", {5, 6, 7}), ("Wald", {8, 9})]
+    new = {10: [1, 2, 3], 11: [5, 6, 7, 8, 9, 20], 12: [8, 9, 21]}
+    # Strand: 3 of 4 shared; Berge: 3 of 6 (just enough); Wald: 2 of 3 beats 2 of 6
+    assert keep_names(old, new) == {10: "Strand", 11: "Berge", 12: "Wald"}
+    # too little overlap: the name is gone; each name goes to one cluster only
+    assert keep_names([("Strand", {1, 2, 3, 4})], {10: [1], 11: [2, 3, 30, 31, 32]}) == {}
+    assert keep_names([("A", {1, 2})], {10: [1, 2], 11: [1, 2, 3]}) == {10: "A"}
 
 
 async def test_rebuild_names_and_filter(session: AsyncSession, ids, client_for) -> None:
@@ -61,3 +71,36 @@ async def test_rebuild_names_and_filter(session: AsyncSession, ids, client_for) 
         assert sum(c["size"] for c in again["clusters"]) <= 7
         assert not {c["id"] for c in again["clusters"]} & {red["id"], blue["id"]}
         assert (await client.post("/api/search/clusters", json={"count": 1})).status_code == 422
+
+
+async def test_rename_survives_a_rebuild(session: AsyncSession, ids, client_for) -> None:
+    async with client_for(lambda _: FakeEncoder()) as client:
+        red, blue = (await client.post("/api/search/clusters", json={"count": 2})).json()[
+            "clusters"
+        ]
+        assert not red["renamed"]
+        response = await client.patch(
+            f"/api/search/clusters/{red['id']}", json={"name": "  Rote   Sachen "}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["name"] == "Rote Sachen" and response.json()["renamed"]
+        assert (
+            await client.patch("/api/search/clusters/999999", json={"name": "x"})
+        ).status_code == 404
+
+        # the same images again: the new red topic keeps the name, blue is named from tags
+        again = (await client.post("/api/search/clusters", json={"count": 2})).json()["clusters"]
+        assert [(c["name"], c["renamed"]) for c in again] == [
+            ("Rote Sachen", True),
+            ("Blau", False),
+        ]
+
+        # blank: named from the tags again
+        reset = (
+            await client.patch(f"/api/search/clusters/{again[0]['id']}", json={"name": " "})
+        ).json()
+        assert (reset["name"], reset["renamed"]) == ("Rot · Farbe", False)
+        stored = await session.scalar(
+            select(ImageCluster.renamed).where(ImageCluster.id == again[0]["id"])
+        )
+        assert stored is False

@@ -4,7 +4,9 @@ Spherical k-means (numpy) on the unit vectors groups the analysed images; cluste
 fewer than :data:`MIN_SIZE` images are dropped. A cluster is named after the tags most of
 its images share (``Thema N`` if there are none) and shown with the image nearest to its
 centre. Rebuilding replaces all clusters; nothing else is changed. New images join only
-the next rebuild.
+the next rebuild. A name given by hand (:func:`rename_cluster`) survives a rebuild: the new
+cluster sharing at least :data:`KEEP_OVERLAP` of its images with the renamed one (of the
+bigger of both) takes it over.
 """
 
 import asyncio
@@ -32,6 +34,8 @@ MIN_COUNT, MAX_COUNT = 2, 200
 NAME_SHARE = 0.3
 #: tags named at most
 NAME_TAGS = 2
+#: overlap (shared images / bigger cluster) for a new cluster to keep a name given by hand
+KEEP_OVERLAP = 0.5
 _ITERATIONS = 30
 _CHUNK = 4096
 
@@ -45,6 +49,8 @@ class Cluster:
     size: int
     cover_id: int | None
     created_at: datetime
+    #: the name was given by hand
+    renamed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +167,7 @@ async def rebuild_clusters(
             .order_by(CatalogImage.id)
         )
     ).all()
+    kept_names = await _renamed_members(session)
     await session.execute(delete(ImageCluster))
     if len(rows) < MIN_SIZE:
         return []
@@ -196,10 +203,80 @@ async def rebuild_clusters(
         for c, (members, _) in zip(clusters, found.groups, strict=True)
     }
     names = await _names(session, by_cluster)
+    handed_on = keep_names(kept_names, by_cluster)
     for number, cluster in enumerate(clusters, start=1):
-        cluster.name = names[cluster.id] or f"Thema {number}"
+        if cluster.id in handed_on:
+            cluster.name, cluster.renamed = handed_on[cluster.id], True
+        else:
+            cluster.name = names[cluster.id] or f"Thema {number}"
     await session.flush()
     return await list_clusters(session)
+
+
+async def _renamed_members(session: AsyncSession) -> list[tuple[str, set[int]]]:
+    """Return the clusters named by hand: (name, image ids)."""
+    rows = await session.execute(
+        select(ImageCluster.id, ImageCluster.name, ImageClusterMember.image_id)
+        .join(ImageClusterMember, ImageClusterMember.cluster_id == ImageCluster.id)
+        .where(ImageCluster.renamed)
+    )
+    found: dict[int, tuple[str, set[int]]] = {}
+    for cluster_id, name, image_id in rows:
+        found.setdefault(cluster_id, (name, set()))[1].add(image_id)
+    return list(found.values())
+
+
+def keep_names(old: list[tuple[str, set[int]]], new: dict[int, list[int]]) -> dict[int, str]:
+    """Map new cluster ids to the hand-given names of the old clusters they mostly continue.
+
+    Pairs share at least :data:`KEEP_OVERLAP` of the bigger cluster's images; the best
+    overlapping pairs are matched first, each old and new cluster once.
+    """
+    pairs: list[tuple[float, int, int]] = []
+    for index, (_, images) in enumerate(old):
+        for cluster_id, members in new.items():
+            shared = len(images.intersection(members))
+            overlap = shared / max(len(images), len(members), 1)
+            if shared and overlap >= KEEP_OVERLAP:
+                pairs.append((overlap, index, cluster_id))
+    kept: dict[int, str] = {}
+    used: set[int] = set()
+    for _, index, cluster_id in sorted(pairs, key=lambda p: (-p[0], p[1], p[2])):
+        if index not in used and cluster_id not in kept:
+            used.add(index)
+            kept[cluster_id] = old[index][0]
+    return kept
+
+
+async def rename_cluster(session: AsyncSession, cluster_id: int, name: str) -> Cluster | None:
+    """Give a cluster ``name`` (blank: the name from its tags again); ``None``: unknown.
+
+    The caller commits.
+    """
+    cluster = await session.get(ImageCluster, cluster_id)
+    if cluster is None:
+        return None
+    name = " ".join(name.split())
+    if name:
+        cluster.name, cluster.renamed = name, True
+    else:
+        members = await session.scalars(
+            select(ImageClusterMember.image_id).where(ImageClusterMember.cluster_id == cluster_id)
+        )
+        tags = (await _names(session, {cluster_id: list(members)}))[cluster_id]
+        if not tags:
+            order = [c.id for c in await list_clusters(session)]
+            tags = f"Thema {order.index(cluster_id) + 1}"
+        cluster.name, cluster.renamed = tags, False
+    await session.flush()
+    return Cluster(
+        cluster.id,
+        cluster.name,
+        cluster.size,
+        cluster.cover_id,
+        cluster.created_at,
+        cluster.renamed,
+    )
 
 
 async def list_clusters(session: AsyncSession) -> Sequence[Cluster]:
@@ -207,4 +284,4 @@ async def list_clusters(session: AsyncSession) -> Sequence[Cluster]:
     rows = await session.scalars(
         select(ImageCluster).order_by(ImageCluster.size.desc(), ImageCluster.id)
     )
-    return [Cluster(c.id, c.name, c.size, c.cover_id, c.created_at) for c in rows]
+    return [Cluster(c.id, c.name, c.size, c.cover_id, c.created_at, c.renamed) for c in rows]
