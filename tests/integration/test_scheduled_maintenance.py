@@ -19,7 +19,8 @@ from yamm.apps.thumbnail_viewer.api import create_app
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.catalogs import CatalogSettings
-from yamm.shared.database import DatabaseSettings
+from yamm.shared.database import DatabaseSettings, create_engine
+from yamm.shared.db_maintenance import analyze_database
 
 DEFAULT_DB = "yamm_mt_test"
 PRIVAT_DB = f"{DEFAULT_DB}_privat_test"
@@ -139,3 +140,22 @@ async def test_maintenance_on_demand_and_on_the_status_page(client: httpx2.Async
 
     missing = await client.post("/api/maintenance/yamm_mt_test_nope_test")
     assert missing.status_code == 404
+
+
+async def test_lost_statistics_of_any_catalog_are_restored_at_the_start(
+    client: httpx2.AsyncClient, catalogs: CatalogSettings
+) -> None:
+    await client.post("/api/catalogs", json={"name": "Privat"})
+    for database in (DEFAULT_DB, PRIVAT_DB):
+        engine = create_engine(catalogs.settings_for(database))
+        try:
+            await analyze_database(engine)
+            if database == PRIVAT_DB:  # only this one crashed
+                async with engine.connect() as conn:
+                    await conn.execute(text("SELECT pg_stat_reset()"))
+                    await conn.commit()
+        finally:
+            await engine.dispose()
+    state = client.state  # type: ignore[attr-defined]
+    assert await maintenance_api.restore_all_statistics(state) == [PRIVAT_DB]
+    assert await maintenance_api.restore_all_statistics(state) == []

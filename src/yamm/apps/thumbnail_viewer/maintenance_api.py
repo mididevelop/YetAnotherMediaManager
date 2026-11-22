@@ -7,6 +7,9 @@ run (job kind ``db_maintenance``) on its own queue "Wartung", one catalog after 
 see :mod:`yamm.shared.db_maintenance` for what a run does. Runs are not stored: one
 interrupted by a shutdown is simply due again. A run can be cancelled between two tables
 and started at once from the catalog dialog.
+
+At server start the scheduler first analyses every catalog whose statistics PostgreSQL
+lost by stopping without a clean shutdown (:func:`restore_all_statistics`).
 """
 
 import asyncio
@@ -22,6 +25,7 @@ from yamm.shared.db_maintenance import (
     MaintenanceProgress,
     maintain_catalog,
     maintenance_due,
+    restore_statistics,
 )
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobStatus
 from yamm.shared.logging import get_logger
@@ -71,7 +75,9 @@ def submit_maintenance(state: AppState, catalog: Catalog) -> Job:
     token = CancelToken()
 
     async def work() -> dict[str, object]:
-        result = await maintain_catalog(settings, progress, token.check)
+        result = await maintain_catalog(
+            settings, progress, token.check, prune_after_days=state.settings.prune_after_days
+        )
         await _refresh_active(state, catalog.database)
         return result
 
@@ -114,8 +120,33 @@ async def check_schedules(state: AppState, now: datetime | None = None) -> list[
     return started
 
 
+async def restore_all_statistics(state: AppState) -> list[str]:
+    """Analyse every catalog whose statistics the server lost; return their databases.
+
+    PostgreSQL forgets its counters when it is not shut down cleanly (Docker or WSL
+    stopped); autovacuum would then wait for thousands of changes before it analyses
+    again. Checked once at server start, one catalog after another.
+    """
+    restored: list[str] = []
+    for catalog in await _catalogs(state):
+        if state.catalogs is not None:
+            settings = state.catalogs.settings.settings_for(catalog.database)
+        else:
+            settings = state.database
+        try:
+            if await restore_statistics(settings):
+                restored.append(catalog.database)
+        except Exception:
+            log.exception("could not check the statistics of %s", catalog.database)
+    return restored
+
+
 async def run_scheduler(state: AppState, check_seconds: float = CHECK_SECONDS) -> None:
-    """Check the schedules at server start, then every ``check_seconds``."""
+    """Restore lost statistics, then check the schedules now and every ``check_seconds``."""
+    try:
+        await restore_all_statistics(state)
+    except Exception:
+        log.exception("could not check the statistics")
     while True:
         try:
             await check_schedules(state)

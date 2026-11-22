@@ -12,6 +12,7 @@ from yamm.backup import BackupSettings
 from yamm.shared.catalogs import CatalogSettings, catalog_database
 from yamm.shared.config import PROJECT_ROOT, as_bool, as_list, resolve_path
 from yamm.shared.database import DatabaseSettings
+from yamm.shared.db_maintenance import DEFAULT_PRUNE_AFTER_DAYS, prune_after_days
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
 
@@ -67,6 +68,9 @@ class ThumbnailViewerSettings:
     #: run each catalog's scheduled maintenance (``<Maintenance> Enabled``; on only when
     #: built from the config)
     maintenance: bool = False
+    #: embeddings of removed images are pruned after this many days (``<Maintenance>
+    #: PruneAfterDays``)
+    prune_after_days: int = DEFAULT_PRUNE_AFTER_DAYS
 
     @property
     def media(self) -> MediaSettings:
@@ -90,7 +94,8 @@ class ThumbnailViewerSettings:
         ``<GifJoin> Enabled`` (experimental, default off),
         ``<Watch> IntervalMinutes`` (folder watch, 0: only on demand),
         ``<Jobs> KeepDays`` (finished jobs kept in the database, 0: for ever),
-        ``<Maintenance> Enabled`` (scheduled database maintenance, default on);
+        ``<Maintenance> Enabled`` (scheduled database maintenance, default on) and
+        ``PruneAfterDays`` (grace period of removed images' embeddings, default 30);
         ``<ThumbnailViewer>`` provides ``Host``, ``Port``, ``PregenSizes``,
         ``MaintenanceWorkers``, ``User`` and ``Password`` (login, see
         :mod:`~yamm.apps.thumbnail_viewer.auth`), ``TrashDir`` (default: the old
@@ -138,4 +143,5 @@ class ThumbnailViewerSettings:
             ),
             job_keep_days=int(config.get("Jobs", {}).get("KeepDays", DEFAULT_JOB_KEEP_DAYS)),
             maintenance=as_bool(config.get("Maintenance", {}).get("Enabled"), default=True),
+            prune_after_days=prune_after_days(config),
         )

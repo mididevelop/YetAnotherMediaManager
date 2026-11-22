@@ -12,7 +12,12 @@ from yamm.shared.db_maintenance import (
     MaintenanceProgress,
     analyze_changed,
     analyze_database,
+    database_status,
     maintain,
+    prunable_embeddings,
+    prune_embeddings,
+    restore_statistics,
+    statistics_lost,
 )
 from yamm.shared.jobs import JobCancelledError
 
@@ -129,7 +134,12 @@ async def test_maintain_prunes_removed_images_embeddings_vacuums_and_records(
     engine = pruning
     vector = "[" + ",".join(["0.1"] * 1024) + "]"
     async with engine.begin() as conn:
-        for path in ("/m/removed.jpg", "/m/dt_removed.jpg", "/m/never_imported.jpg"):
+        for path in (
+            "/m/removed.jpg",
+            "/m/dt_removed.jpg",
+            "/m/recently_removed.jpg",
+            "/m/never_imported.jpg",
+        ):
             await conn.execute(
                 text(
                     "INSERT INTO image_embeddings (file_path, embedding, model_name)"
@@ -138,20 +148,26 @@ async def test_maintain_prunes_removed_images_embeddings_vacuums_and_records(
                 {"p": path, "v": vector},
             )
         await conn.execute(
-            text("INSERT INTO catalog_removed_files (path) VALUES ('/m/removed.jpg')")
+            text(
+                "INSERT INTO catalog_removed_files (path, removed_at) VALUES"
+                " ('/m/removed.jpg', now() - interval '40 days'),"
+                " ('/m/recently_removed.jpg', now() - interval '3 days')"
+            )
         )
         await conn.execute(
             text(
-                "INSERT INTO catalog_removed (darktable_id, path, action)"
-                " VALUES (1, '/m/dt_removed.jpg', 'remove')"
+                "INSERT INTO catalog_removed (darktable_id, path, action, removed_at)"
+                " VALUES (1, '/m/dt_removed.jpg', 'remove', now() - interval '31 days')"
             )
         )
+    assert await prunable_embeddings(engine) == (2, 1)
     progress = MaintenanceProgress()
     result = await maintain(engine, progress)
 
-    # yamm-reset keeps the embeddings of files never (or no longer) in the catalog
-    assert await _paths(engine) == {"/m/never_imported.jpg"}
-    assert result.pruned_embeddings == 2
+    # yamm-reset keeps the embeddings of files never in the catalog; a recently removed
+    # image keeps its embedding for the grace period
+    assert await _paths(engine) == {"/m/never_imported.jpg", "/m/recently_removed.jpg"}
+    assert (result.pruned_embeddings, result.waiting_embeddings) == (2, 1)
     assert result.tables == progress.total == progress.done > 10
     assert progress.phase == "done"
     async with engine.connect() as conn:
@@ -168,6 +184,23 @@ async def test_maintain_prunes_removed_images_embeddings_vacuums_and_records(
     assert row.maintenance_result["pruned_embeddings"] == 2
     assert vacuumed
 
+    # without a grace period the recently removed image goes too
+    assert await prune_embeddings(engine, after_days=0) == 1
+    assert await _paths(engine) == {"/m/never_imported.jpg"}
+
+
+async def test_database_status_reports_tables_settings_and_schedule(engine: AsyncEngine) -> None:
+    await _insert(engine, 50)
+    await analyze_database(engine)
+    status = await database_status(engine)
+    tables = {t.name: t for t in status.tables}
+    assert tables[PROBE].live_rows == 50
+    assert tables[PROBE].last_analyze is not None
+    assert status.size > 0 and not status.stats_lost
+    names = {s.name for s in status.settings}
+    assert {"shared_buffers", "maintenance_work_mem"} <= names
+    assert status.maintenance_days == 7
+
 
 async def test_maintain_stops_between_tables_when_cancelled(engine: AsyncEngine) -> None:
     progress = MaintenanceProgress()
@@ -182,3 +215,21 @@ async def test_maintain_stops_between_tables_when_cancelled(engine: AsyncEngine)
     with pytest.raises(JobCancelledError):
         await maintain(engine, progress, check)
     assert progress.done == 2
+
+
+async def test_lost_statistics_are_noticed_and_restored(
+    engine: AsyncEngine, test_database: DatabaseSettings
+) -> None:
+    await _insert(engine, 30)
+    await analyze_database(engine)
+    assert not await statistics_lost(engine)
+    # what a crash does: the counters (and the record of past runs) start from zero
+    async with engine.connect() as conn:
+        await conn.execute(text("SELECT pg_stat_reset()"))
+        await conn.commit()
+    assert await statistics_lost(engine)
+    assert (await database_status(engine)).stats_lost
+
+    assert await restore_statistics(test_database)
+    assert not await statistics_lost(engine)
+    assert not await restore_statistics(test_database)

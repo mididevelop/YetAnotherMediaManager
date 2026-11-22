@@ -157,6 +157,12 @@ Regeln:
 ### 3.5 Reorganisation des Schemas (Alembic-Migrationen)
 
 **R1 – `image_embeddings` an das Katalogbild binden (behebt B1 dauerhaft).**
+*Entschieden 2026-11-22: nicht umgesetzt.* Ein Fremdschlüssel mit `ON DELETE CASCADE`
+widerspricht zwei gewollten Funktionen: `yamm-reset` behält die CNN-Embeddings, und ein
+neuer Katalog kopiert die Embeddings eines anderen, bevor er Bilder hat. Stattdessen bleiben
+die Embeddings am Dateipfad; die Wartung löscht die entfernter Bilder nach einer Frist
+(`<Maintenance> PruneAfterDays`, 30 Tage), Embeddings nie katalogisierter Dateien nie.
+Ursprünglicher Vorschlag:
 Neue Spalte `image_id` (`ForeignKey catalog_images.id ON DELETE CASCADE`) plus `role`
 (`current` | `original`), weil heute auch Embeddings der hochskalierten Originale über
 `original_path` existieren. Migration: über `path`/`original_path` zuordnen, Unzugeordnetes
@@ -191,8 +197,8 @@ in `tests/conftest.py` droppt am Ende alle `yamm_*_test`/`*_e2e`, die der Lauf a
 | 1 | Sofortmaßnahmen 3.1 | 15 min | gering (Backup vorher) | ✅ 2026-11-15 |
 | 2 | Postgres-Konfiguration 3.2 | klein | gering, Neustart des Containers | ✅ Compose angepasst, Neustart offen |
 | 3 | `ANALYZE` nach Massenänderungen 3.4.1, R4 | klein | gering | ✅ 2026-11-15 |
-| 4 | `yamm-db` mit `status`/`analyze`/`vacuum`/`prune` | mittel | gering | |
-| 5 | R1 (FK für CNN-Embeddings) | mittel | mittel – Migration mit Datenumbau | |
+| 4 | `yamm-db` mit `status`/`analyze`/`vacuum`/`prune` | mittel | gering | ✅ 2026-11-22, dazu `maintain`; verlorene Statistik wird erkannt und beim Serverstart per `ANALYZE` wiederhergestellt (B2) |
+| 5 | R1 (FK für CNN-Embeddings) | mittel | mittel – Migration mit Datenumbau | ✅ 2026-11-22 als Frist statt FK (siehe R1) |
 | 6 | geplante Wartung + Statusseite 3.4.2/3 | mittel | gering | ✅ 2026-11-16 je Katalog planbar (ohne `reindex`, ohne Größenanzeige) |
 | 7 | `reindex`/`compact`, R3 | klein | gering | |
 | 8 | R2 (`halfvec`) nach Vergleichstest | mittel | mittel – Suchergebnisse ändern sich minimal | |
@@ -204,8 +210,9 @@ wiederhergestellten Alt-Daten laufen).
 
 ## 5. Offene Fragen
 
-- Sollen Embeddings entfernter Bilder bewusst erhalten bleiben (schnellere Wiederaufnahme)? Dann
-  statt R1 nur `prune` mit Frist (z. B. 30 Tage nach Entfernen).
+- ~~Sollen Embeddings entfernter Bilder bewusst erhalten bleiben (schnellere Wiederaufnahme)? Dann
+  statt R1 nur `prune` mit Frist (z. B. 30 Tage nach Entfernen).~~ Ja, Frist 30 Tage
+  (entschieden 2026-11-22).
 - Wie viel RAM hat das WSL? Davon hängen die Werte in 3.2 ab.
 - ~~Wartung über alle Kataloge in einem Job oder je Katalog einzeln planbar?~~ Je Katalog
   (entschieden 2026-11-16).

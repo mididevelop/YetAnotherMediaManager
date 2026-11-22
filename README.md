@@ -179,14 +179,37 @@ rows instead of 20 % / 10 %).
 days from 03:00, `0` days: only by hand). The server checks the schedules of *all*
 catalogs every ten minutes, also of those not in use, and runs a due one on its own job
 queue "Wartung" (in the job overview, cancellable between two tables): it deletes the
-CNN embeddings of images removed from the catalog (embeddings of files that were never
-in it stay, e.g. after `yamm-reset`), then runs `VACUUM (ANALYZE)` on every table. Neither
-blocks the catalog. A server that was off at that hour catches up when it runs again.
+CNN embeddings of images removed from the catalog more than `<Maintenance> PruneAfterDays`
+ago (default 30; an image added again within that time needs no new analysis), then runs
+`VACUUM (ANALYZE)` on every table. Neither blocks the catalog. The CNN embeddings stay
+bound to the file path, not to the catalog image: embeddings of files that were never in
+the catalog are never pruned, so `yamm-reset` keeps them and a new catalog can copy them. A server that was off at that hour catches up when it runs again.
 "Jetzt warten" starts a run at once (`POST /api/maintenance/{database}`). The schedule,
 the time of the last run and what it did are stored in the catalog (`catalog_info`, they
 travel with backups); the status page shows the last run of the catalog in use.
-`<Maintenance> Enabled false` switches the schedule off for this server. The hour is the
+At every start the server also checks whether PostgreSQL lost its statistics (it keeps
+its counters in memory and writes them only on a clean shutdown, so stopping WSL or
+Docker abruptly wipes them, and autovacuum then waits for thousands of new changes)
+and analyses each catalog concerned in the background.
+`<Maintenance> Enabled false` switches the schedule and this check off for this server. The hour is the
 server's local time: the container takes the host's time zone (`/etc/localtime`).
+
+**`yamm-db`** does the same by hand, for the catalog in use, `--catalog NAME` or `--all`;
+none of its commands blocks a running server:
+
+* `uv run yamm-db status`: size, rows, dead rows and the last (auto)vacuum/analysis of
+  every table, indexes never used, the embeddings of removed images (due for pruning /
+  within the grace period), the server's memory settings (a warning when they are low)
+  and the catalog's schedule. A server stopped without a clean shutdown (e.g. WSL shut
+  down) forgets its counters; the report says so, and `yamm-db analyze` gives the
+  planner its estimates back.
+* `yamm-db analyze` / `yamm-db vacuum`: `ANALYZE` / `VACUUM (ANALYZE)` of every table.
+* `yamm-db prune [--dry-run] [--after-days N] [--jobs-days N] [--no-backup]`: deletes the
+  embeddings of images removed more than N days ago (`<Maintenance> PruneAfterDays`) and
+  finished jobs older than `<Jobs> KeepDays`. It needs a backup younger than a day and
+  writes one when there is none; `--dry-run` only counts.
+* `yamm-db maintain`: the scheduled run (prune the embeddings, vacuum), recorded as the
+  catalog's last maintenance.
 
 ### Catalogs
 
@@ -214,7 +237,7 @@ uv run yamm-catalog delete Test                  # asks for the name, safety bac
 
 The server and all tools (`yamm-backup`, `yamm-restore`, `yamm-reset`,
 `yamm-darktable-import`, `yamm-prompts-import`, `yamm-catalog-check`,
-`yamm-catalog-audit`, `yamm-catalog-export`, `yamm-analyse`, `yamm-upscale`) work on the catalog in use; `--catalog NAME`
+`yamm-catalog-audit`, `yamm-catalog-export`, `yamm-analyse`, `yamm-upscale`, `yamm-db`) work on the catalog in use; `--catalog NAME`
 picks another one. `yamm-initdb` migrates all catalogs. A catalog in use by a server
 cannot be deleted. "File protection" is meant for test catalogs whose images belong to
 other catalogs too: no XMP export and no deleting into the trash (removing images from

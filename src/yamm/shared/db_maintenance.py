@@ -14,11 +14,18 @@ seconds late; autovacuum covers those.
 
 Scheduled maintenance (:func:`maintain`, per catalog: every ``maintenance_days`` from
 ``maintenance_hour`` on, see :func:`next_maintenance`) deletes the CNN embeddings of
-images removed from the catalog and runs ``VACUUM (ANALYZE)`` on every table, one after
-another, so it can be cancelled between two tables. Neither blocks reading or writing.
-Embeddings of files that were never in the catalog stay: ``yamm-reset`` keeps them on
-purpose, a new import of the same files then needs no new analysis. The outcome is
+images removed from the catalog more than ``<Maintenance> PruneAfterDays`` ago and runs
+``VACUUM (ANALYZE)`` on every table, one after another, so it can be cancelled between
+two tables. Neither blocks reading or writing. The embeddings stay bound to the file
+path, not to the catalog image: ``yamm-reset`` keeps them on purpose and a new catalog
+can copy them, so a new import of the same files needs no new analysis; an image
+removed by mistake and added again within the grace period keeps its embedding too.
+Embeddings of files that were never in the catalog are never pruned. The outcome is
 stored in the catalog's ``catalog_info`` (it travels with backups).
+
+:func:`database_status` reports what ``yamm-db status`` shows: sizes, dead rows, the
+last (auto)vacuum and analysis per table, unused indexes, the embeddings waiting to be
+pruned and the memory settings of the server.
 """
 
 import json
@@ -29,6 +36,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from yamm.shared.database import DatabaseSettings, create_engine
@@ -38,6 +46,18 @@ log = get_logger(__name__)
 
 #: tables with fewer changed rows since their last analysis are left to autovacuum
 MIN_CHANGED_ROWS = 500
+#: embeddings of removed images are kept this many days (re-adding them needs no analysis)
+DEFAULT_PRUNE_AFTER_DAYS = 30
+#: server settings shown by :func:`database_status`, with the least value advised
+#: for a large catalog (bytes; ``None``: only shown)
+SETTINGS: dict[str, int | None] = {
+    "shared_buffers": 256 * 1024**2,
+    "maintenance_work_mem": 256 * 1024**2,
+    "effective_cache_size": None,
+    "work_mem": None,
+    "random_page_cost": None,
+    "jit": None,
+}
 
 _CHANGED = text(
     "SELECT relname FROM pg_stat_user_tables"
@@ -82,13 +102,27 @@ async def analyze_catalog(db: DatabaseSettings, *, everything: bool = True) -> l
         await engine.dispose()
 
 
-#: embeddings of images removed from the catalog (never those of other files, see above)
+#: removed paths with the time of their latest removal (Darktable images and files)
+_REMOVED = (
+    "WITH removed AS ("
+    " SELECT path, max(removed_at) AS at FROM ("
+    "  SELECT path, removed_at FROM catalog_removed"
+    "  UNION ALL SELECT path, removed_at FROM catalog_removed_files) r"
+    " GROUP BY path)"
+)
+#: embeddings of removed images that are not in the catalog (again)
+_ORPHAN = (
+    " NOT EXISTS (SELECT 1 FROM catalog_images c"
+    "  WHERE c.path = e.file_path OR c.original_path = e.file_path)"
+)
 _PRUNE_EMBEDDINGS = text(
-    "DELETE FROM image_embeddings e"
-    " WHERE NOT EXISTS (SELECT 1 FROM catalog_images c"
-    "                   WHERE c.path = e.file_path OR c.original_path = e.file_path)"
-    " AND (EXISTS (SELECT 1 FROM catalog_removed r WHERE r.path = e.file_path)"
-    "      OR EXISTS (SELECT 1 FROM catalog_removed_files r WHERE r.path = e.file_path))"
+    f"{_REMOVED} DELETE FROM image_embeddings e USING removed r"
+    f" WHERE r.path = e.file_path AND r.at < :before AND{_ORPHAN}"
+)
+_PRUNABLE = text(
+    f"{_REMOVED} SELECT count(*) FILTER (WHERE r.at < :before),"
+    " count(*) FILTER (WHERE r.at >= :before)"
+    f" FROM image_embeddings e JOIN removed r ON r.path = e.file_path WHERE{_ORPHAN}"
 )
 _TABLES = text(
     "SELECT relname FROM pg_stat_user_tables WHERE schemaname = 'public' ORDER BY relname"
@@ -98,6 +132,48 @@ _RECORD = text(
     "UPDATE catalog_info SET maintenance_at = :at,"
     " maintenance_result = CAST(:result AS jsonb) WHERE id = 1"
 )
+_TABLE_STATUS = text(
+    "SELECT s.relname, pg_total_relation_size(s.relid), pg_indexes_size(s.relid),"
+    " greatest(c.reltuples, 0)::bigint, s.n_dead_tup,"
+    " greatest(s.last_vacuum, s.last_autovacuum), greatest(s.last_analyze, s.last_autoanalyze)"
+    " FROM pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid"
+    " WHERE s.schemaname = 'public'"
+    " ORDER BY pg_total_relation_size(s.relid) DESC, s.relname"
+)
+_UNUSED_INDEXES = text(
+    "SELECT s.indexrelname, s.relname, pg_relation_size(s.indexrelid)"
+    " FROM pg_stat_user_indexes s JOIN pg_index i ON i.indexrelid = s.indexrelid"
+    " WHERE s.schemaname = 'public' AND s.idx_scan = 0"
+    " AND NOT i.indisunique AND NOT i.indisprimary"
+    " ORDER BY pg_relation_size(s.indexrelid) DESC, s.indexrelname"
+)
+#: tables ever (auto)vacuumed or analysed according to the counters: none after a crash,
+#: although the planner's estimates (kept on disk) show that they were analysed once
+_MAINTAINED = text(
+    "SELECT count(*) FILTER (WHERE coalesce(last_vacuum, last_autovacuum,"
+    " last_analyze, last_autoanalyze) IS NOT NULL)"
+    " FROM pg_stat_user_tables WHERE schemaname = 'public'"
+)
+#: tables with an estimate of their rows: they were analysed once (kept on disk)
+_ESTIMATED = text(
+    "SELECT count(*) FROM pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid"
+    " WHERE s.schemaname = 'public' AND c.reltuples > 0"
+)
+_STATS_RESET = text("SELECT stats_reset FROM pg_stat_database WHERE datname = current_database()")
+_SETTING = text(
+    "SELECT current_setting(:name), setting::text, unit FROM pg_settings WHERE name = :name"
+)
+_UNITS = {"8kB": 8 * 1024, "kB": 1024, "MB": 1024**2, "GB": 1024**3}
+
+
+def prune_after_days(config: dict[str, Any]) -> int:
+    """Return ``<Maintenance> PruneAfterDays`` of the config (default 30)."""
+    value = config.get("Maintenance", {}).get("PruneAfterDays", DEFAULT_PRUNE_AFTER_DAYS)
+    return max(int(value), 0)
+
+
+def _before(after_days: int) -> datetime:
+    return datetime.now(UTC) - timedelta(days=max(after_days, 0))
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +188,8 @@ class MaintenanceResult:
     size_before: int
     size_after: int
     seconds: float
+    #: embeddings of removed images still within the grace period
+    waiting_embeddings: int = 0
 
 
 @dataclass(slots=True)
@@ -145,6 +223,23 @@ def maintenance_due(last: datetime | None, days: int, hour: int, now: datetime) 
     return due is not None and now >= due
 
 
+async def prunable_embeddings(
+    engine: AsyncEngine, after_days: int = DEFAULT_PRUNE_AFTER_DAYS
+) -> tuple[int, int]:
+    """Count the removed images' embeddings: due for pruning, and still waiting."""
+    async with engine.connect() as conn:
+        due, waiting = (await conn.execute(_PRUNABLE, {"before": _before(after_days)})).one()
+    return int(due), int(waiting)
+
+
+async def prune_embeddings(engine: AsyncEngine, after_days: int = DEFAULT_PRUNE_AFTER_DAYS) -> int:
+    """Delete the embeddings of images removed more than ``after_days`` ago."""
+    async with engine.begin() as conn:
+        pruned = (await conn.execute(_PRUNE_EMBEDDINGS, {"before": _before(after_days)})).rowcount
+    log.info("%s: deleted %d embeddings of removed images", engine.url.database, pruned)
+    return pruned
+
+
 async def _vacuum(engine: AsyncEngine, table: str) -> None:
     # VACUUM cannot run inside a transaction
     async with engine.connect() as conn:
@@ -153,10 +248,38 @@ async def _vacuum(engine: AsyncEngine, table: str) -> None:
         await conn.execute(text(f"VACUUM (ANALYZE) {quoted}"))
 
 
+async def vacuum_tables(
+    engine: AsyncEngine,
+    progress: MaintenanceProgress | None = None,
+    check: Callable[[], None] = lambda: None,
+) -> int:
+    """Vacuum and analyse every table, one after another; return their number."""
+    progress = progress or MaintenanceProgress()
+    async with engine.connect() as conn:
+        tables = list((await conn.execute(_TABLES)).scalars())
+    progress.phase, progress.total, progress.done = "vacuum", len(tables), 0
+    for table in tables:
+        check()
+        progress.current = table
+        await _vacuum(engine, table)
+        progress.done += 1
+    progress.current = None
+    log.info("%s: vacuumed and analysed %d tables", engine.url.database, len(tables))
+    return len(tables)
+
+
+async def database_size(engine: AsyncEngine) -> int:
+    """Return the size of the database (bytes)."""
+    async with engine.connect() as conn:
+        return int(await conn.scalar(_SIZE) or 0)
+
+
 async def maintain(
     engine: AsyncEngine,
     progress: MaintenanceProgress | None = None,
     check: Callable[[], None] = lambda: None,
+    *,
+    prune_after_days: int = DEFAULT_PRUNE_AFTER_DAYS,
 ) -> MaintenanceResult:
     """Prune removed images' embeddings, then vacuum and analyse every table.
 
@@ -165,22 +288,18 @@ async def maintain(
     """
     progress = progress or MaintenanceProgress()
     started = time.monotonic()
-    async with engine.begin() as conn:
-        size_before = int(await conn.scalar(_SIZE) or 0)
-        pruned = (await conn.execute(_PRUNE_EMBEDDINGS)).rowcount
-        tables = list((await conn.execute(_TABLES)).scalars())
-    log.info("%s: deleted %d embeddings of removed images", engine.url.database, pruned)
-    progress.phase, progress.total = "vacuum", len(tables)
-    for table in tables:
-        check()
-        progress.current = table
-        await _vacuum(engine, table)
-        progress.done += 1
-    progress.phase, progress.current = "done", None
-    async with engine.connect() as conn:
-        size_after = int(await conn.scalar(_SIZE) or 0)
+    size_before = await database_size(engine)
+    pruned = await prune_embeddings(engine, prune_after_days)
+    _, waiting = await prunable_embeddings(engine, prune_after_days)
+    tables = await vacuum_tables(engine, progress, check)
+    progress.phase = "done"
     result = MaintenanceResult(
-        pruned, len(tables), size_before, size_after, round(time.monotonic() - started, 1)
+        pruned,
+        tables,
+        size_before,
+        await database_size(engine),
+        round(time.monotonic() - started, 1),
+        waiting,
     )
     await record_maintenance(engine, result)
     log.info("%s maintained: %s", engine.url.database, result)
@@ -197,10 +316,169 @@ async def maintain_catalog(
     db: DatabaseSettings,
     progress: MaintenanceProgress | None = None,
     check: Callable[[], None] = lambda: None,
+    *,
+    prune_after_days: int = DEFAULT_PRUNE_AFTER_DAYS,
 ) -> dict[str, Any]:
     """Run :func:`maintain` on the database of ``db`` with an engine of its own."""
     engine = create_engine(db)
     try:
-        return asdict(await maintain(engine, progress, check))
+        return asdict(await maintain(engine, progress, check, prune_after_days=prune_after_days))
     finally:
         await engine.dispose()
+
+
+# --- status ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class TableStatus:
+    """Size and upkeep of one table."""
+
+    name: str
+    #: table, indexes and TOAST (bytes)
+    total_bytes: int
+    index_bytes: int
+    #: the planner's estimate (kept on disk, survives a crash; 0: never analysed)
+    live_rows: int
+    dead_rows: int
+    #: latest of the manual and the automatic run (``None``: never, or statistics lost)
+    last_vacuum: datetime | None
+    last_analyze: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class IndexStatus:
+    """An index never used since the statistics were reset (a candidate to drop)."""
+
+    name: str
+    table: str
+    bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class Setting:
+    """A server setting, its value as PostgreSQL shows it and a hint if it is low."""
+
+    name: str
+    value: str
+    warning: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseStatus:
+    """What ``yamm-db status`` shows for one catalog (read-only)."""
+
+    database: str
+    size: int
+    tables: list[TableStatus]
+    unused_indexes: list[IndexStatus]
+    #: removed images' embeddings: due for pruning, still within the grace period
+    prunable_embeddings: int
+    waiting_embeddings: int
+    settings: list[Setting]
+    #: since when the server counts (index use, dead rows); ``None``: unknown
+    stats_reset: datetime | None
+    #: the catalog's schedule and last run (``None``: not migrated yet)
+    maintenance_days: int | None = None
+    maintenance_at: datetime | None = None
+    #: the server lost its counters (stopped uncleanly): dead rows, last runs and index
+    #: use mean nothing until autovacuum or ``ANALYZE`` has run
+    stats_lost: bool = False
+
+
+def _bytes(setting: str, unit: str | None) -> int | None:
+    if unit not in _UNITS:
+        return None
+    try:
+        return int(setting) * _UNITS[unit]
+    except ValueError:
+        return None
+
+
+async def _settings(conn: Any) -> list[Setting]:
+    found: list[Setting] = []
+    for name, least in SETTINGS.items():
+        row = (await conn.execute(_SETTING, {"name": name})).first()
+        if row is None:
+            continue
+        shown, raw, unit = row
+        warning = None
+        value = _bytes(raw, unit)
+        if least is not None and value is not None and value < least:
+            warning = f"below {least // 1024**2} MB: slow index builds / cache misses"
+        found.append(Setting(name, shown, warning))
+    return found
+
+
+async def _schedule(conn: Any) -> tuple[int | None, datetime | None]:
+    try:
+        row = (
+            await conn.execute(
+                text("SELECT maintenance_days, maintenance_at FROM catalog_info WHERE id = 1")
+            )
+        ).first()
+    except DBAPIError:
+        await conn.rollback()
+        return None, None
+    return (row[0], row[1]) if row else (None, None)
+
+
+async def _statistics_lost(conn: Any) -> bool:
+    maintained = int(await conn.scalar(_MAINTAINED) or 0)
+    return maintained == 0 and int(await conn.scalar(_ESTIMATED) or 0) > 0
+
+
+async def statistics_lost(engine: AsyncEngine) -> bool:
+    """Whether the server forgot this database's counters (stopped without a clean shutdown).
+
+    The counters (dead rows, changed rows, last runs) live in memory and are written to
+    disk only on a clean shutdown; after a crash they start from zero, so autovacuum
+    waits until thousands of rows changed again. Tables the planner has estimates for
+    (kept on disk, set by an analysis) but no run on record tell that they were lost.
+    """
+    async with engine.connect() as conn:
+        return await _statistics_lost(conn)
+
+
+async def restore_statistics(db: DatabaseSettings) -> bool:
+    """Analyse the database of ``db`` if its counters were lost; return whether it did."""
+    engine = create_engine(db)
+    try:
+        if not await statistics_lost(engine):
+            return False
+        log.warning(
+            "%s: the server lost its statistics (no clean shutdown); analysing",
+            engine.url.database,
+        )
+        await analyze_database(engine)
+        return True
+    finally:
+        await engine.dispose()
+
+
+async def database_status(
+    engine: AsyncEngine, prune_after_days: int = DEFAULT_PRUNE_AFTER_DAYS
+) -> DatabaseStatus:
+    """Collect the status of the database behind ``engine`` (read-only)."""
+    due, waiting = await prunable_embeddings(engine, prune_after_days)
+    async with engine.connect() as conn:
+        size = int(await conn.scalar(_SIZE) or 0)
+        tables = [TableStatus(*row) for row in (await conn.execute(_TABLE_STATUS)).all()]
+        unused = [IndexStatus(*row) for row in (await conn.execute(_UNUSED_INDEXES)).all()]
+        stats_reset = await conn.scalar(_STATS_RESET)
+        lost = await _statistics_lost(conn)
+        settings = await _settings(conn)
+        days, at = await _schedule(conn)
+    return DatabaseStatus(
+        engine.url.database or "",
+        size,
+        tables,
+        unused,
+        due,
+        waiting,
+        settings,
+        stats_reset,
+        days,
+        at,
+        stats_lost=lost,
+    )

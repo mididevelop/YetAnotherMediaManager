@@ -6,6 +6,27 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `yamm-db` maintains the catalog databases by hand (catalog in use, `--catalog` or
+  `--all`): `status` (size, rows, dead rows and last vacuum/analysis per table, unused
+  indexes, embeddings of removed images, memory settings with warnings, the schedule; it
+  notices when the server lost its statistics after an unclean shutdown), `analyze`,
+  `vacuum`, `prune` (embeddings of removed images and old finished jobs; `--dry-run`,
+  needs a backup younger than a day and writes one otherwise) and `maintain` (the
+  scheduled run).
+- At its start the server notices when PostgreSQL lost its statistics (stopped without
+  a clean shutdown, e.g. WSL or Docker stopped) and analyses every catalog concerned in
+  the background, so the planner and autovacuum do not work blind until thousands of
+  rows changed again (`<Maintenance> Enabled`).
+
+### Changed
+
+- The maintenance keeps the CNN embeddings of removed images for a grace period
+  (`<Maintenance> PruneAfterDays`, default 30): an image removed by mistake and added
+  again needs no new analysis. The embeddings stay bound to the file path, so
+  `yamm-reset` keeps them and new catalogs can copy them as before.
+
 ## [0.45.0] – 2026-11-16
 
 Database maintenance scheduled per catalog
