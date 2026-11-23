@@ -2,7 +2,7 @@
 # Build: YAMM_VERSION=$(uv run yamm-version) docker compose --profile app build   |   see README "Docker".
 
 # --- 1. frontend (React + Tailwind) --------------------------------------------------------
-FROM node:22-bookworm-slim AS frontend
+FROM node:26-bookworm-slim AS frontend
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY src/yamm/shared/frontend/package.json src/yamm/shared/frontend/
