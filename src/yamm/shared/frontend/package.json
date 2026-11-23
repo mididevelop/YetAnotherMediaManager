@@ -9,6 +9,6 @@
   },
   "types": "./src/index.ts",
   "peerDependencies": {
-    "react": "^19.0.0"
+    "react": "^19.3.1"
   }
 }
