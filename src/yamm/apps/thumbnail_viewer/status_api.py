@@ -165,6 +165,8 @@ def maintenance_check(
         result = catalog.maintenance_result or {}
         if pruned := result.get("pruned_embeddings"):
             detail += f", {pruned} verwaiste Embeddings gelöscht"
+        if forgotten := result.get("pruned_removed_files"):
+            detail += f", {forgotten} Einträge verschwundener Dateien vergessen"
     if not scheduled or catalog.maintenance_days <= 0:
         return Check("maintenance", label, Level.OFF, f"{detail} (nicht geplant)")
     due = next_maintenance(done, catalog.maintenance_days, catalog.maintenance_hour, now)

@@ -127,10 +127,13 @@ def test_maintenance_check() -> None:
         "yamm",
         "Standard",
         maintenance_at=NOW - timedelta(days=2),
-        maintenance_result={"pruned_embeddings": 12},
+        maintenance_result={"pruned_embeddings": 12, "pruned_removed_files": 3},
     )
     assert check(recent).level is Level.OK
-    assert "vor 2.0 Tagen, 12 verwaiste Embeddings gelöscht" in check(recent).detail
+    assert (
+        "vor 2.0 Tagen, 12 verwaiste Embeddings gelöscht,"
+        " 3 Einträge verschwundener Dateien vergessen" in check(recent).detail
+    )
     overdue = Catalog("yamm", "Standard", maintenance_at=NOW - timedelta(days=9))
     assert check(overdue).level is Level.WARN
     assert check(recent, _job("db_maintenance", JobStatus.FAILED)).level is Level.WARN

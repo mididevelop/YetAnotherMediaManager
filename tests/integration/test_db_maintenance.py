@@ -15,6 +15,7 @@ from yamm.shared.db_maintenance import (
     database_status,
     maintain,
     prunable_embeddings,
+    prunable_removed_files,
     prune_embeddings,
     restore_statistics,
     statistics_lost,
@@ -161,6 +162,7 @@ async def test_maintain_prunes_removed_images_embeddings_vacuums_and_records(
             )
         )
     assert await prunable_embeddings(engine) == (2, 1)
+    assert await prunable_removed_files(engine) == 1  # /m is gone; only after the grace
     progress = MaintenanceProgress()
     result = await maintain(engine, progress)
 
@@ -168,6 +170,12 @@ async def test_maintain_prunes_removed_images_embeddings_vacuums_and_records(
     # image keeps its embedding for the grace period
     assert await _paths(engine) == {"/m/never_imported.jpg", "/m/recently_removed.jpg"}
     assert (result.pruned_embeddings, result.waiting_embeddings) == (2, 1)
+    # the file of the long removed image is gone: its entry is forgotten after the
+    # embeddings were pruned; the recent one stays for the grace period
+    assert result.pruned_removed_files == 1
+    async with engine.connect() as conn:
+        left = set((await conn.execute(text("SELECT path FROM catalog_removed_files"))).scalars())
+    assert left == {"/m/recently_removed.jpg"}
     assert result.tables == progress.total == progress.done > 10
     assert progress.phase == "done"
     async with engine.connect() as conn:

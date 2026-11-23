@@ -1030,6 +1030,8 @@ export interface MaintenanceResult {
   waiting_embeddings?: number;
   /** Vector tables whose HNSW index was rebuilt. */
   reindexed?: string[];
+  /** Entries of removed files that are gone for good, forgotten. */
+  pruned_removed_files?: number;
 }
 
 export interface CatalogsState {

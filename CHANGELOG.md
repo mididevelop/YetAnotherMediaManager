@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Database maintenance (scheduled and `yamm-db prune`) forgets removed files that are gone
+  for good once they are older than `<Maintenance> PruneAfterDays`, after their embeddings
+  were pruned: `catalog_removed_files` only keeps the folder watch away from files that
+  still exist. A file counts as gone when its folder exists without it, or when its folder
+  was moved or deleted (no catalog image or watched folder left below the topmost missing
+  folder); an unreachable folder (drive not connected) keeps its entries. The count shows
+  in the job overview, the catalog dialog and the status page.
+
 ## [0.50.1] – 2026-11-23
 
 Dependencies brought up to date

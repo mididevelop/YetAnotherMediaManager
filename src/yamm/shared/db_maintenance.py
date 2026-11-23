@@ -20,8 +20,10 @@ two tables. Neither blocks reading or writing. The embeddings stay bound to the 
 path, not to the catalog image: ``yamm-reset`` keeps them on purpose and a new catalog
 can copy them, so a new import of the same files needs no new analysis; an image
 removed by mistake and added again within the grace period keeps its embedding too.
-Embeddings of files that were never in the catalog are never pruned. Last, it rebuilds
-the HNSW index of a vector table once a fifth of its vectors were deleted or replaced
+Embeddings of files that were never in the catalog are never pruned. Then it forgets the
+removed files of that age that are gone for good (``catalog_removed_files`` only keeps
+the folder watch away from files that still exist; see :func:`gone_files`). Last, it
+rebuilds the HNSW index of a vector table once a fifth of its vectors were deleted or replaced
 since the last rebuild (:mod:`yamm.shared.vector_indexes`). The outcome is stored in the
 catalog's ``catalog_info`` (it travels with backups).
 
@@ -34,11 +36,14 @@ last (auto)vacuum and analysis per table, unused indexes, the embeddings waiting
 pruned and the memory settings of the server.
 """
 
+import asyncio
 import json
 import time
+from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Self
 
 from sqlalchemy import text
@@ -234,6 +239,8 @@ class MaintenanceResult:
     waiting_embeddings: int = 0
     #: vector tables whose HNSW index was rebuilt
     reindexed: list[str] = field(default_factory=list)
+    #: entries of removed files that are gone for good, forgotten
+    pruned_removed_files: int = 0
 
 
 @dataclass(slots=True)
@@ -282,6 +289,100 @@ async def prune_embeddings(engine: AsyncEngine, after_days: int = DEFAULT_PRUNE_
         pruned = (await conn.execute(_PRUNE_EMBEDDINGS, {"before": _before(after_days)})).rowcount
     log.info("%s: deleted %d embeddings of removed images", engine.url.database, pruned)
     return pruned
+
+
+_REMOVED_FILES = text("SELECT path FROM catalog_removed_files WHERE removed_at < :before")
+#: folders the catalog still knows: those of its images (and their originals) and the
+#: watched ones; a missing folder above one of them is unreachable, not gone
+_KNOWN_FOLDERS = text(
+    "SELECT folder FROM catalog_images UNION SELECT path FROM catalog_watch_folders"
+)
+_KNOWN_ORIGINALS = text(
+    "SELECT DISTINCT original_path FROM catalog_images WHERE original_path IS NOT NULL"
+)
+_DROP_REMOVED_FILES = text("DELETE FROM catalog_removed_files WHERE path = ANY(:paths)")
+
+
+def gone_files(paths: list[str], known_folders: list[str]) -> list[str]:
+    """Return the ``paths`` whose file is gone for good (blocking, reads the file system).
+
+    A path counts as gone when its folder exists but the file does not, or when its
+    folder is missing and no folder in ``known_folders`` (catalog images, watched
+    folders) lies in the topmost missing folder: that folder was moved or deleted. A
+    missing folder above known ones is unreachable instead (a drive not connected, a
+    folder not mounted into the container), and its files may come back.
+    """
+    known = sorted(known_folders)
+    is_dir: dict[Path, bool] = {}
+
+    def exists(folder: Path) -> bool:
+        if folder not in is_dir:
+            is_dir[folder] = folder.is_dir()
+        return is_dir[folder]
+
+    def holds_known(folder: Path) -> bool:
+        name = str(folder)
+        prefix = name.rstrip("/") + "/"
+        index = bisect_left(known, prefix)  # the first folder below it, if any
+        below = index < len(known) and known[index].startswith(prefix)
+        return below or name in known_set
+
+    known_set = set(known)
+
+    gone: list[str] = []
+    for raw in paths:
+        path = Path(raw)
+        if not path.is_absolute():
+            continue
+        if exists(path.parent):
+            if not path.exists(follow_symlinks=False):
+                gone.append(raw)
+            continue
+        top = path.parent
+        for parent in path.parent.parents:
+            if exists(parent):
+                break
+            top = parent
+        if not holds_known(top):
+            gone.append(raw)
+    return gone
+
+
+async def _gone_removed_files(engine: AsyncEngine, after_days: int) -> list[str]:
+    async with engine.connect() as conn:
+        due = {"before": _before(after_days)}
+        paths = list((await conn.execute(_REMOVED_FILES, due)).scalars())
+        if not paths:
+            return []
+        folders = list((await conn.execute(_KNOWN_FOLDERS)).scalars())
+        originals = (await conn.execute(_KNOWN_ORIGINALS)).scalars()
+    folders += [str(Path(original).parent) for original in originals]
+    return await asyncio.to_thread(gone_files, paths, folders)
+
+
+async def prunable_removed_files(
+    engine: AsyncEngine, after_days: int = DEFAULT_PRUNE_AFTER_DAYS
+) -> int:
+    """Count the removed files that are gone and were removed more than ``after_days`` ago."""
+    return len(await _gone_removed_files(engine, after_days))
+
+
+async def prune_removed_files(
+    engine: AsyncEngine, after_days: int = DEFAULT_PRUNE_AFTER_DAYS
+) -> int:
+    """Forget removed files that are gone for good (see :func:`gone_files`).
+
+    ``catalog_removed_files`` keeps the folder watch from adding a removed file again;
+    for a file that no longer exists the entry is of no use. Only entries older than
+    ``after_days`` go: until then they still lead :func:`prune_embeddings` to the
+    embeddings of their files, so run that first.
+    """
+    gone = await _gone_removed_files(engine, after_days)
+    if gone:
+        async with engine.begin() as conn:
+            await conn.execute(_DROP_REMOVED_FILES, {"paths": gone})
+    log.info("%s: forgot %d removed files that are gone", engine.url.database, len(gone))
+    return len(gone)
 
 
 async def _vacuum(engine: AsyncEngine, table: str) -> None:
@@ -335,6 +436,7 @@ async def maintain(
     size_before = await database_size(engine)
     pruned = await prune_embeddings(engine, options.prune_after_days)
     _, waiting = await prunable_embeddings(engine, options.prune_after_days)
+    forgotten = await prune_removed_files(engine, options.prune_after_days)
     tables = await vacuum_tables(engine, progress, check)
     reindexed: list[str] = []
     if options.reindex_threshold > 0:
@@ -357,6 +459,7 @@ async def maintain(
         round(time.monotonic() - started, 1),
         waiting,
         reindexed,
+        forgotten,
     )
     await record_maintenance(engine, result)
     log.info("%s maintained: %s", engine.url.database, result)

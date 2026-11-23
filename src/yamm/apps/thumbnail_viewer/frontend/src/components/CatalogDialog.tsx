@@ -80,6 +80,7 @@ function MaintenanceRow({ catalog, onSave }: { catalog: CatalogInfo; onSave: (pa
         title={
           result
             ? `${result.tables} Tabellen in ${Math.round(result.seconds)} s, ${result.pruned_embeddings} verwaiste Embeddings gelöscht` +
+              (result.pruned_removed_files ? `, ${result.pruned_removed_files} Einträge verschwundener Dateien vergessen` : "") +
               (result.reindexed?.length ? `, Index neu aufgebaut: ${result.reindexed.join(", ")}` : "")
             : undefined
         }

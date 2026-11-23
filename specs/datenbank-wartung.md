@@ -70,7 +70,9 @@ durch `RESERVED_SUFFIXES` keine Kataloge (werden also nicht gesichert), aber Bal
 
 ### B7 – Kleinkram
 - `catalog_removed_files` wächst unbegrenzt (heute 1054 Zeilen; Einträge zu Dateien, die es
-  nicht mehr gibt, sind nutzlos).
+  nicht mehr gibt, sind nutzlos). ✅ 2026-11-23: Wartung und `yamm-db prune` vergessen nach
+  der Frist Einträge, deren Datei endgültig weg ist (`gone_files`; ein nur unerreichbarer
+  Ordner behält sie).
 - 16 von 37 Tags ohne Zuordnung (nur melden, nicht automatisch löschen – Tags können bewusst
   vorbereitet sein).
 

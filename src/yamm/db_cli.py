@@ -7,7 +7,9 @@
 * ``vacuum``: ``VACUUM (ANALYZE)`` of every table
 * ``prune``: delete the CNN embeddings of images removed more than ``--after-days``
   (``<Maintenance> PruneAfterDays``, 30) ago and finished jobs older than ``--jobs-days``
-  (``<Jobs> KeepDays``, 30); needs a backup younger than a day (one is written otherwise,
+  (``<Jobs> KeepDays``, 30), and forgets removed files of that age that are gone for good
+  (their folder holds them no more, or it was moved or deleted; a folder that is only
+  unreachable keeps them); needs a backup younger than a day (one is written otherwise,
   ``--no-backup`` goes without), ``--dry-run`` only counts
 * ``reindex``: rebuild the HNSW indexes whose vectors changed by ``<Maintenance>
   ReindexThreshold`` (20 %) since their last rebuild (``--force``: all of them) with
@@ -16,8 +18,8 @@
   least a fifth of dead rows) to give the space back to the disk; it locks each table
   completely, so it refuses while a server uses the catalog, and needs a recent backup
   like ``prune``
-* ``maintain``: what the server's schedule runs (prune the embeddings, vacuum, rebuild
-  worn indexes), recorded as the catalog's last maintenance
+* ``maintain``: what the server's schedule runs (prune the embeddings and removed files,
+  vacuum, rebuild worn indexes), recorded as the catalog's last maintenance
 
 All but ``compact`` work online while a server runs, one table after another.
 """
@@ -61,7 +63,9 @@ from yamm.shared.db_maintenance import (
     database_status,
     maintain,
     prunable_embeddings,
+    prunable_removed_files,
     prune_embeddings,
+    prune_removed_files,
     statistics_lost,
     vacuum_tables,
 )
@@ -235,19 +239,22 @@ async def run(
                 before = datetime.now(UTC) - timedelta(days=jobs_days)
                 if dry_run:
                     due, waiting = await prunable_embeddings(engine, after_days)
+                    files = await prunable_removed_files(engine, after_days)
                     jobs = await _count_jobs(engine, before) if jobs_days > 0 else 0
                     print(
                         f"{database_of(db)}: would delete {due} embeddings of removed images"
-                        f" ({waiting} within the grace period) and {jobs} finished jobs"
+                        f" ({waiting} within the grace period), forget {files} removed files"
+                        f" that are gone and delete {jobs} finished jobs"
                     )
-                    return {"embeddings": due, "waiting": waiting, "jobs": jobs}
+                    return {"embeddings": due, "waiting": waiting, "files": files, "jobs": jobs}
                 pruned = await prune_embeddings(engine, after_days)
+                files = await prune_removed_files(engine, after_days)
                 jobs = await _delete_jobs(engine, before) if jobs_days > 0 else 0
                 print(
-                    f"{database_of(db)}: deleted {pruned} embeddings of removed images"
-                    f" and {jobs} finished jobs"
+                    f"{database_of(db)}: deleted {pruned} embeddings of removed images,"
+                    f" forgot {files} removed files that are gone and deleted {jobs} finished jobs"
                 )
-                return {"embeddings": pruned, "jobs": jobs}
+                return {"embeddings": pruned, "files": files, "jobs": jobs}
             case "reindex":
                 return await _reindex(engine, options, force=force, dry_run=dry_run)
             case "compact":
@@ -257,11 +264,13 @@ async def run(
                 rebuilt = f", rebuilt {', '.join(result.reindexed)}" if result.reindexed else ""
                 print(
                     f"{database_of(db)}: {result.pruned_embeddings} embeddings pruned,"
+                    f" {result.pruned_removed_files} removed files forgotten,"
                     f" {result.tables} tables vacuumed{rebuilt}, {size(result.size_before)}"
                     f" → {size(result.size_after)} in {result.seconds:.0f} s"
                 )
                 return {
                     "embeddings": result.pruned_embeddings,
+                    "files": result.pruned_removed_files,
                     "tables": result.tables,
                     "reindexed": result.reindexed,
                 }
