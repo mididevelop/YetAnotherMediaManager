@@ -8,6 +8,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # only update uv.lock; the lower bounds in pyproject.toml stay loose on purpose
+    # (no upper bounds, so every new version still arrives through the lock)
+    versioning-strategy: lockfile-only
     groups:
       python:
         update-types: [minor, patch]

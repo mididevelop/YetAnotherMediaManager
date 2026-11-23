@@ -8,11 +8,12 @@ All notable changes to YAMM. The format follows
 
 ### Changed
 
-- Dependencies brought up to date: Python packages (incl. SQLAlchemy 2.1.9, Playwright),
+- Dependencies brought up to date: Python packages (incl. Pillow 13, SQLAlchemy 2.1.9, Playwright),
   frontend on Vite 8, `@vitejs/plugin-react` 6 and TypeScript 7; the image and CI build
   the frontend with Node 26. The frontend uses Vite's client types (TypeScript 7 checks
   side-effect imports such as `index.css`). Dependabot no longer proposes new Python
-  versions (YAMM targets 3.14).
+  versions (YAMM targets 3.14) and updates only `uv.lock`, not the lower bounds in
+  `pyproject.toml`.
 
 ## [0.50.0] – 2026-11-22
 

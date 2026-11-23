@@ -195,7 +195,7 @@ in `tests/conftest.py` droppt am Ende alle `yamm_*_test`/`*_e2e`, die der Lauf a
 | Schritt | Inhalt | Aufwand | Risiko | Stand |
 |---|---|---|---|---|
 | 1 | Sofortmaßnahmen 3.1 | 15 min | gering (Backup vorher) | ✅ 2026-11-15 |
-| 2 | Postgres-Konfiguration 3.2 | klein | gering, Neustart des Containers | ✅ Compose angepasst, Neustart offen |
+| 2 | Postgres-Konfiguration 3.2 | klein | gering, Neustart des Containers | ✅ Compose angepasst, aktiv seit dem Container-Neustart (geprüft 2026-11-23) |
 | 3 | `ANALYZE` nach Massenänderungen 3.4.1, R4 | klein | gering | ✅ 2026-11-15 |
 | 4 | `yamm-db` mit `status`/`analyze`/`vacuum`/`prune` | mittel | gering | ✅ 2026-11-22, dazu `maintain`; verlorene Statistik wird erkannt und beim Serverstart per `ANALYZE` wiederhergestellt (B2) |
 | 5 | R1 (FK für CNN-Embeddings) | mittel | mittel – Migration mit Datenumbau | ✅ 2026-11-22 als Frist statt FK (siehe R1) |
@@ -213,6 +213,7 @@ wiederhergestellten Alt-Daten laufen).
 - ~~Sollen Embeddings entfernter Bilder bewusst erhalten bleiben (schnellere Wiederaufnahme)? Dann
   statt R1 nur `prune` mit Frist (z. B. 30 Tage nach Entfernen).~~ Ja, Frist 30 Tage
   (entschieden 2026-11-22).
-- Wie viel RAM hat das WSL? Davon hängen die Werte in 3.2 ab.
+- ~~Wie viel RAM hat das WSL? Davon hängen die Werte in 3.2 ab.~~ Rund 15 GB; die Werte
+  aus 3.2 (1 GB / 4 GB / 1 GB) passen (geprüft 2026-11-23).
 - ~~Wartung über alle Kataloge in einem Job oder je Katalog einzeln planbar?~~ Je Katalog
   (entschieden 2026-11-16).
