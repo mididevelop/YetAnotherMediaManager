@@ -44,7 +44,7 @@ jobs:
             exit 1
           fi
 
-      - uses: astral-sh/setup-uv@v10.2.0  # publishes no major-version tag
+      - uses: astral-sh/setup-uv@v10.4.0  # publishes no major-version tag
         with:
           enable-cache: true
       - name: YAMM version
