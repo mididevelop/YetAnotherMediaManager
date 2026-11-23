@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.50.1] – 2026-11-23
+
+Dependencies brought up to date
+
 ### Changed
 
 - Dependencies brought up to date: Python packages (incl. Pillow 13, SQLAlchemy 2.1.9, Playwright),
@@ -1065,7 +1069,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.50.1...HEAD
+[0.50.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.50.0...v0.50.1
 [0.50.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.49.1...v0.50.0
 [0.49.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.49.0...v0.49.1
 [0.49.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.48.0...v0.49.0
