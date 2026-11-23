@@ -5,10 +5,10 @@ description = "YetAnotherMediaManager – prompt, Darktable, thumbnail, upscalin
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "alembic>=1.20.0",
-    "asyncpg>=0.31.0",
-    "fastapi>=0.115",
-    "pgvector>=0.5.0",
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "fastapi>=0.165.0",
+    "pgvector>=0.5.1",
     "pillow>=12.3.0",
     "psycopg[binary]>=3.2",
     "pypdfium2>=4.30",
@@ -42,14 +42,14 @@ yamm-prompts-import = "yamm.apps.prompt_manager.cli:main"
 ml = [
     "imagededup>=0.3.3.post2",
     # Declared directly so uv can pin them to the CPU-only index below.
-    "torch>=2.14",
-    "torchvision>=0.29",
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
 ]
 # Semantic search (SigLIP 2): torch again, so the extra works without `ml` (CPU index).
 clip = [
-    "torch>=2.14",
-    "torchvision>=0.29",
-    "transformers>=5.20.1",
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
+    "transformers>=5.23.0",
 ]
 # Videos in the catalog: metadata and poster frames (PyAV bundles ffmpeg).
 video = [
@@ -90,14 +90,14 @@ packages = ["src/yamm"]
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.13.1",
-    "pre-commit>=4.6.2",
-    "pytest>=9.1.1",
-    "pytest-asyncio>=1.4.0",
-    "ruff>=0.16.10",
+    "httpx2>=2.16.2",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
 ]
 e2e = [
-    "playwright>=1.63.0",
+    "playwright>=1.65.2",
 ]
 
 [tool.ruff]
