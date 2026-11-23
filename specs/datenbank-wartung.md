@@ -189,6 +189,8 @@ per `ALTER TABLE … SET (…)` in einer Migration – gilt dann für alle beste
 **R5 – Test-Datenbanken.**
 Test-Fixtures räumen ihre Datenbanken im `finally` ab (einige tun es schon); ein Session-Fixture
 in `tests/conftest.py` droppt am Ende alle `yamm_*_test`/`*_e2e`, die der Lauf angelegt hat.
+✅ 2026-11-23: `_drop_test_databases` (Vergleich vorher/nachher, `YAMM_KEEP_TEST_DATABASES=1`
+behält sie); die liegengebliebenen Datenbanken sind gelöscht.
 
 ## 4. Reihenfolge und Aufwand
 

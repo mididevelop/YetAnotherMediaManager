@@ -1,14 +1,16 @@
 """Suite-wide hooks."""
 
 import os
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from sqlalchemy import make_url
+from sqlalchemy.exc import SQLAlchemyError
 
 import yamm.shared.database
-from tests.db import DISPOSABLE_SUFFIXES
+from tests.db import DISPOSABLE_SUFFIXES, disposable_databases, drop_databases, run_async
 
 E2E_DIR = Path(__file__).parent / "e2e"
 
@@ -40,6 +42,29 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> pytes
         report.outcome = "failed"
         report.longrepr = f"skipped although YAMM_NO_SKIP=1: {report.longrepr}"
     return report
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _drop_test_databases() -> Iterator[None]:
+    """Drop the test databases this run created, once it ends.
+
+    Databases with a disposable suffix that did not exist at the start are dropped (the
+    ones of ``recreate_database`` as well as catalogs the apps under test create). Set
+    ``YAMM_KEEP_TEST_DATABASES=1`` to keep them for a look after a failure. Without a
+    reachable server there is nothing to clean up.
+    """
+    url = os.environ.get("YAMM_TEST_DATABASE_URL", yamm.shared.database.DatabaseSettings().url)
+    try:
+        before = run_async(disposable_databases(url))
+    except OSError, SQLAlchemyError:
+        before = None
+    yield
+    if before is None or os.environ.get("YAMM_KEEP_TEST_DATABASES") == "1":
+        return
+    try:
+        run_async(drop_databases(url, run_async(disposable_databases(url)) - before))
+    except (OSError, SQLAlchemyError) as error:
+        warnings.warn(f"test databases not dropped: {error}", stacklevel=1)
 
 
 @pytest.fixture(autouse=True, scope="session")

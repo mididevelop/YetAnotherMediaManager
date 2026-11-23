@@ -50,5 +50,32 @@ async def recreate_database(url: str) -> DatabaseSettings:
     return settings
 
 
+async def disposable_databases(url: str) -> set[str]:
+    """Return the databases with a disposable suffix on the server of ``url``."""
+    admin = create_async_engine(make_url(url).set(database="postgres"))
+    try:
+        async with admin.connect() as conn:
+            names = (await conn.execute(text("SELECT datname FROM pg_database"))).scalars()
+            return {name for name in names if name.endswith(DISPOSABLE_SUFFIXES)}
+    finally:
+        await admin.dispose()
+
+
+async def drop_databases(url: str, names: set[str]) -> None:
+    """Drop the databases ``names`` on the server of ``url`` (disposable names only)."""
+    refused = {name for name in names if not name.endswith(DISPOSABLE_SUFFIXES)}
+    if refused:
+        raise ValueError(f"refusing to drop {sorted(refused)}: not disposable")
+    admin = create_async_engine(
+        make_url(url).set(database="postgres"), isolation_level="AUTOCOMMIT"
+    )
+    try:
+        async with admin.connect() as conn:
+            for name in sorted(names):
+                await conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    finally:
+        await admin.dispose()
+
+
 #: settings for apps under test that never touch the database (engines connect lazily)
 UNUSED_DATABASE = DatabaseSettings(url=with_database(DatabaseSettings().url, "yamm_test"))
