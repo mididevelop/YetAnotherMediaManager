@@ -129,6 +129,8 @@ convention = "pep257"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# a test stuck this long dumps the stacks of all threads (finds hangs in CI)
+faulthandler_timeout = 300
 markers = [
     "e2e: browser tests (Playwright/Chromium, built frontends, PostgreSQL)",
     "clip_model: runs the real SigLIP model (clip extra, ~1.5 GB download); only with YAMM_CLIP_MODEL=1",
