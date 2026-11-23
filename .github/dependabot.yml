@@ -30,6 +30,10 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # YAMM targets Python 3.14; a new Python version is a deliberate decision
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
 
   - package-ecosystem: github-actions
     directory: /
