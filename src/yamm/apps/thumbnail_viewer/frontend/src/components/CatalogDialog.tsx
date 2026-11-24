@@ -100,7 +100,33 @@ function MaintenanceRow({ catalog, onSave }: { catalog: CatalogInfo; onSave: (pa
   );
 }
 
-/** One catalog: name, colour, file protection, folder split, maintenance; tags, switching and deleting. */
+/** The folders the catalog's folder view hides; each can be shown again. */
+function HiddenDirsRow({ catalog, onSave }: { catalog: CatalogInfo; onSave: (patch: CatalogUpdate) => void }) {
+  if (catalog.hidden_dirs.length === 0) return null;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-400">
+      <span title="In der Ordneransicht dieses Katalogs nicht gezeigt (samt Unterordnern); ein- und ausblenden auch direkt im Ordnerbaum">
+        ⊘ Ausgeblendete Ordner:
+      </span>
+      {catalog.hidden_dirs.map((path) => (
+        <span key={path} className="flex items-center gap-1 rounded bg-neutral-800 py-0.5 pr-1 pl-2 font-mono">
+          {path}
+          <button
+            type="button"
+            onClick={() => onSave({ hidden_dirs: catalog.hidden_dirs.filter((h) => h !== path) })}
+            className="rounded px-1 text-neutral-500 hover:bg-neutral-700 hover:text-neutral-100"
+            title="Wieder einblenden"
+            aria-label={`${path} einblenden`}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** One catalog: name, colour, options, maintenance, hidden folders; tags, switching and deleting. */
 function CatalogRow({
   catalog,
   onSaved,
@@ -221,6 +247,7 @@ function CatalogRow({
         )}
       </div>
       <MaintenanceRow catalog={catalog} onSave={save} />
+      <HiddenDirsRow catalog={catalog} onSave={save} />
       {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
     </li>
   );

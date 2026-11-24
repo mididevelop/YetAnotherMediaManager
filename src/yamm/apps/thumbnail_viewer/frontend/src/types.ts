@@ -1022,6 +1022,8 @@ export interface CatalogInfo {
   maintenance_result: MaintenanceResult | null;
   /** When the next scheduled run is due (null: none). */
   maintenance_next: string | null;
+  /** Folders (and everything below) the folder view hides in this catalog (absolute paths). */
+  hidden_dirs: string[];
   /** The database of `<Database> Url`: cannot be deleted. */
   default: boolean;
   active: boolean;
@@ -1069,6 +1071,8 @@ export interface CatalogUpdate {
   folder_limit?: number;
   maintenance_days?: number;
   maintenance_hour?: number;
+  /** Replaces the list of hidden folders. */
+  hidden_dirs?: string[];
 }
 
 /** A tag of the source catalog; `exists`: the target has it already. */

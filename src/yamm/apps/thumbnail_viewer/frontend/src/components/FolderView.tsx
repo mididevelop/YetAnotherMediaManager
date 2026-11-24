@@ -1,15 +1,16 @@
 import {
   fileItems,
   formatBytes,
+  hiddenBy,
   formatDimensions,
   Lightbox,
   mediaApi,
   thumbnailUrl,
   type FileInfo,
 } from "@yamm/ui";
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useContext, useEffect, useState, type MouseEvent } from "react";
 import { filesApi } from "../api";
-import { useFolderSplit } from "../catalog";
+import { ActiveCatalog, useFolderSplit } from "../catalog";
 import { gridColumns } from "../grid";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob, MoveTarget, SplitRequest } from "../types";
@@ -44,6 +45,8 @@ interface Props {
   onImported: (job: CatalogJob) => void;
   /** folders or files changed: show `folder` (where the shown one went, or a new one) */
   onChanged: (folder: string) => void;
+  /** show a folder hidden in this catalog again (absent: the catalogs cannot be changed) */
+  onUnhide?: (hidden: string) => void;
 }
 
 /**
@@ -52,7 +55,7 @@ interface Props {
  * catalog follows every change. Editing, upscaling and the other catalog features need
  * the folder in the catalog ("In Katalog aufnehmen").
  */
-export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged }: Props) {
+export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged, onUnhide }: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -82,6 +85,7 @@ export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged 
   );
   const split = useJob("folder-split", onSplitDone);
   const canSplit = useFolderSplit();
+  const hiddenDirs = useContext(ActiveCatalog)?.hidden_dirs;
 
   useEffect(() => {
     mediaApi
@@ -124,6 +128,7 @@ export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged 
   const current = folder;
   const totalBytes = images?.reduce((sum, f) => sum + f.size, 0) ?? 0;
   const isRoot = roots.includes(current);
+  const hiddenUnder = hiddenBy(current, hiddenDirs);
   const busy = move.running || split.running;
 
   function startSplit(body: SplitRequest) {
@@ -190,6 +195,19 @@ export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged 
             {images && inCatalog < images.length
               ? `${fmt(inCatalog)} von ${fmt(images.length)} im Katalog`
               : "✓ Im Katalog"}
+          </span>
+        )}
+        {hiddenUnder && (
+          <span
+            className="flex shrink-0 items-center gap-2 rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300"
+            title={hiddenUnder}
+          >
+            ⊘ In diesem Katalog ausgeblendet{hiddenUnder !== current && ` (über ${baseName(hiddenUnder)})`}
+            {onUnhide && (
+              <button type="button" onClick={() => onUnhide(hiddenUnder)} className="text-sky-300 hover:underline">
+                Einblenden
+              </button>
+            )}
           </span>
         )}
         <span className="ml-auto flex items-center gap-3">

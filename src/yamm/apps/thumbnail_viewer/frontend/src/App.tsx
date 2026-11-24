@@ -1,6 +1,6 @@
 import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { upscaleApi } from "./api";
+import { catalogsApi, upscaleApi } from "./api";
 import { ActiveCatalog } from "./catalog";
 import { AdminMenu } from "./components/AdminMenu";
 import { CatalogSidebar } from "./components/CatalogSidebar";
@@ -150,8 +150,25 @@ export default function App() {
       setTreeKey((k) => k + 1);
       reloadMeta();
       reloadImages();
+      // moved folders take their entry among the hidden ones along
+      catalogsApi.state().then(setCatalogs).catch(() => undefined);
     },
-    [reloadMeta, reloadImages],
+    [reloadMeta, reloadImages, setCatalogs],
+  );
+
+  // folders hidden in the folder view of the catalog in use (spec: ordner-ausblenden)
+  const hiddenDirs = catalogs?.active.hidden_dirs;
+  const activeDatabase = catalogs?.active.database;
+  const hideFolder = useCallback(
+    (path: string, hide: boolean) => {
+      if (!activeDatabase || !hiddenDirs) return;
+      const next = hide ? [...hiddenDirs, path] : hiddenDirs.filter((h) => h !== path);
+      catalogsApi
+        .update(activeDatabase, { hidden_dirs: next })
+        .then(setCatalogs)
+        .catch((e: Error) => setError(e.message));
+    },
+    [activeDatabase, hiddenDirs, setCatalogs],
   );
 
   const onPromptsImported = useCallback(() => {
@@ -276,7 +293,14 @@ export default function App() {
             onSeriesMade={onImported}
           />
         ) : mode === "topics" ? null : (
-          <DirectoryPicker selected={folder} onSelect={chooseFolder} reloadKey={treeKey} catalog={catalogFolders} />
+          <DirectoryPicker
+            selected={folder}
+            onSelect={chooseFolder}
+            reloadKey={treeKey}
+            catalog={catalogFolders}
+            hidden={hiddenDirs}
+            onHide={catalogs?.manageable ? hideFolder : undefined}
+          />
         )}
       </Suspense>
     </>
@@ -447,6 +471,7 @@ export default function App() {
                 tileSize={tileSize}
                 onImported={onImported}
                 onChanged={onFilesChanged}
+                onUnhide={catalogs?.manageable ? (path) => hideFolder(path, false) : undefined}
               />
             )}
             {view.promptsOpened && (

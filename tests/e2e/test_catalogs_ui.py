@@ -195,3 +195,41 @@ def test_create_switch_protect_and_delete(
     expect(dialog.get_by_text("Katalog „Test“ gelöscht.")).to_be_visible()
     expect(dialog.get_by_role("listitem", name="Katalog Test")).to_have_count(0)
     assert len(list((tmp_path / "backups").glob(f"{TEST_DB}-*.dump"))) == 1
+
+
+def test_folder_view_hides_folders_per_catalog(
+    page: Page, server: LiveServer, catalogs: CatalogSettings, tmp_path: Path
+) -> None:
+    for name in ("arbeit", "privat"):
+        (tmp_path / name).mkdir()
+    privat = str(tmp_path / "privat")
+    page.goto(server.url)
+    page.get_by_role("tab", name="Ordner").click()
+    picker = page.get_by_role("navigation", name="Ordner")
+    picker.get_by_role("button", name="Aufklappen").first.click()
+    expect(picker.get_by_title(privat, exact=True)).to_be_visible()
+
+    picker.get_by_title(privat, exact=True).hover()
+    picker.get_by_role("button", name="privat ausblenden").click()
+    expect(picker.get_by_title(privat, exact=True)).to_have_count(0)
+    expect(picker.get_by_title(str(tmp_path / "arbeit"), exact=True)).to_be_visible()
+    assert run_async(CatalogManager(catalogs).find(DEFAULT_DB)).hidden_dirs == (privat,)
+
+    # switched on, hidden folders show dimmed and can be shown again
+    picker.get_by_role("button", name="Ausgeblendete (1)").click()
+    expect(picker.get_by_title(privat, exact=True)).to_be_visible()
+    picker.get_by_role("button", name="Ausgeblendete (1)").click()
+    expect(picker.get_by_title(privat, exact=True)).to_have_count(0)
+
+    # the catalog dialog lists it; × shows it again
+    page.get_by_role("button", name="Katalog wechseln").click()
+    page.get_by_role("menuitem", name="Kataloge verwalten …").click()
+    row = page.get_by_role("dialog", name="Kataloge").get_by_role(
+        "listitem", name="Katalog Standard"
+    )
+    expect(row.get_by_text(privat)).to_be_visible()
+    row.get_by_role("button", name=f"{privat} einblenden").click()
+    expect(row.get_by_text(privat)).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(picker.get_by_title(privat, exact=True)).to_be_visible()
+    assert run_async(CatalogManager(catalogs).find(DEFAULT_DB)).hidden_dirs == ()

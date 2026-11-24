@@ -1,6 +1,7 @@
 import { DirectoryPicker } from "@yamm/ui";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { filesApi } from "../api";
+import { ActiveCatalog } from "../catalog";
 import type { MovePreview } from "../types";
 import { promptDialog } from "./Dialogs";
 
@@ -36,6 +37,7 @@ function summary(preview: MovePreview): string {
  */
 export function MoveDialog({ sources, start, onMove, onClose }: Props) {
   const [target, setTarget] = useState<string | null>(start);
+  const hidden = useContext(ActiveCatalog)?.hidden_dirs;
   const [preview, setPreview] = useState<MovePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [treeKey, setTreeKey] = useState(0);
@@ -92,7 +94,7 @@ export function MoveDialog({ sources, start, onMove, onClose }: Props) {
       >
         <h2 className="text-base font-semibold">„{what}“ verschieben nach …</h2>
         <div className="flex h-72 min-h-0 flex-col overflow-hidden rounded-md border border-neutral-800">
-          <DirectoryPicker selected={target} onSelect={setTarget} title="Ziel" reloadKey={treeKey} />
+          <DirectoryPicker selected={target} onSelect={setTarget} title="Ziel" reloadKey={treeKey} hidden={hidden} />
         </div>
         <button
           type="button"

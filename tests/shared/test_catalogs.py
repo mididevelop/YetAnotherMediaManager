@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from yamm.shared.catalogs import CatalogError, CatalogSettings
+from yamm.shared.catalogs import CatalogError, CatalogSettings, normalise_hidden_dirs
 from yamm.shared.config import BASE_DIR_KEY
 from yamm.shared.database import DatabaseSettings
 
@@ -65,3 +65,13 @@ def test_from_config(tmp_path: Path) -> None:
     assert CatalogSettings.from_config({BASE_DIR_KEY: str(tmp_path)}).state_file == (
         tmp_path / "var" / "catalog.json"
     )
+
+
+def test_hidden_dirs_are_normalised() -> None:
+    assert normalise_hidden_dirs([" /b/ ", "/a", "/b", "/a//c"]) == ["/a", "/a/c", "/b"]
+    assert normalise_hidden_dirs([]) == []
+    for bad in ("relative/dir", "/", ""):
+        with pytest.raises(CatalogError, match="absolute"):
+            normalise_hidden_dirs([bad])
+    with pytest.raises(CatalogError, match="at most"):
+        normalise_hidden_dirs([f"/d/{i}" for i in range(1001)])

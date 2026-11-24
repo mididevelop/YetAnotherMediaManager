@@ -16,9 +16,10 @@ import asyncio
 import json
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Self
 
 from sqlalchemy import (
@@ -34,7 +35,7 @@ from sqlalchemy import (
     make_url,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.orm import Mapped, mapped_column
@@ -63,6 +64,8 @@ DEFAULT_FOLDER_LIMIT = 2500
 DEFAULT_MAINTENANCE_DAYS = 7
 #: hour of the day (server time) from which a due maintenance run may start
 DEFAULT_MAINTENANCE_HOUR = 3
+#: most folders a catalog may hide in the folder view
+MAX_HIDDEN_DIRS = 1000
 #: columns of ``catalog_info`` and their value in a catalog not migrated to them yet
 _OPTIONS: dict[str, object] = {
     "folder_split": False,
@@ -72,6 +75,7 @@ _OPTIONS: dict[str, object] = {
     "maintenance_hour": DEFAULT_MAINTENANCE_HOUR,
     "maintenance_at": None,
     "maintenance_result": None,
+    "hidden_dirs": (),
 }
 _UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
@@ -106,6 +110,8 @@ class CatalogInfo(Base):
     #: end of the last maintenance run and what it did
     maintenance_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     maintenance_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    #: folders (and everything below) the folder view does not show in this catalog
+    hidden_dirs: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -133,6 +139,8 @@ class Catalog:
     maintenance_at: datetime | None = None
     #: what the last run did (see :class:`yamm.shared.db_maintenance.MaintenanceResult`)
     maintenance_result: dict[str, Any] | None = None
+    #: folders the folder view hides in this catalog (absolute, sorted; only display)
+    hidden_dirs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +244,7 @@ async def read_catalog(engine: AsyncEngine, database: str, *, default: bool) -> 
     if row is None:
         return Catalog(database, DEFAULT_NAME, default=True) if default else None
     values = dict(row._mapping)
+    values["hidden_dirs"] = tuple(values.get("hidden_dirs") or ())
     return Catalog(
         database,
         values["name"],
@@ -258,6 +267,19 @@ def _check_maintenance(days: int | None, hour: int | None) -> None:
         raise CatalogError(f"maintenance interval must be between 0 and 365 days, not {days}")
     if hour is not None and not 0 <= hour <= 23:
         raise CatalogError(f"maintenance hour must be between 0 and 23, not {hour}")
+
+
+def normalise_hidden_dirs(paths: Sequence[str]) -> list[str]:
+    """Return ``paths`` as absolute folders without trailing slash, sorted, no duplicates."""
+    folders = set()
+    for raw in paths:
+        path = PurePosixPath(raw.strip())
+        if not path.is_absolute() or str(path) == "/":
+            raise CatalogError(f"a hidden folder must be an absolute path below /, not {raw!r}")
+        folders.add(str(path))
+    if len(folders) > MAX_HIDDEN_DIRS:
+        raise CatalogError(f"at most {MAX_HIDDEN_DIRS} folders can be hidden, not {len(folders)}")
+    return sorted(folders)
 
 
 def _quote(database: str) -> str:
@@ -400,8 +422,12 @@ class CatalogManager:
         folder_limit: int | None = None,
         maintenance_days: int | None = None,
         maintenance_hour: int | None = None,
+        hidden_dirs: Sequence[str] | None = None,
     ) -> Catalog:
-        """Change name, colour or options (file protection, folders, maintenance)."""
+        """Change name, colour or options (file protection, folders, maintenance).
+
+        ``hidden_dirs`` replaces the list of folders the folder view hides.
+        """
         values: dict[str, object] = {}
         if name is not None:
             name = _check_name(name)
@@ -426,6 +452,8 @@ class CatalogManager:
             values["maintenance_days"] = maintenance_days
         if maintenance_hour is not None:
             values["maintenance_hour"] = maintenance_hour
+        if hidden_dirs is not None:
+            values["hidden_dirs"] = normalise_hidden_dirs(hidden_dirs)
         if values:
             await self._get(database)
             await self._write(database, **values)

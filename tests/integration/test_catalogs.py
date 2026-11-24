@@ -142,6 +142,12 @@ async def test_create_list_find_change(settings: CatalogSettings) -> None:
         settings.settings_for(PRIVAT_DB),
         text("ALTER TABLE catalog_info ADD COLUMN folder_split boolean NOT NULL DEFAULT false"),
     )
+    hidden = await manager.update(PRIVAT_DB, hidden_dirs=["/mnt/e/archiv/", "/mnt/d/a"])
+    assert hidden.hidden_dirs == ("/mnt/d/a", "/mnt/e/archiv")
+    assert (await manager.find(PRIVAT_DB)).hidden_dirs == ("/mnt/d/a", "/mnt/e/archiv")
+    assert (await manager.update(PRIVAT_DB, hidden_dirs=[])).hidden_dirs == ()
+    with pytest.raises(CatalogError, match="absolute"):
+        await manager.update(PRIVAT_DB, hidden_dirs=["stuff"])
     with pytest.raises(CatalogError, match="colour"):
         await manager.update(PRIVAT_DB, color="blau")
     with pytest.raises(CatalogError, match="exists already"):

@@ -160,6 +160,8 @@ class CatalogOut(BaseModel):
     maintenance_result: dict[str, Any] | None
     #: when the next scheduled run is due (``None``: no schedule or no scheduler)
     maintenance_next: datetime | None
+    #: folders (and everything below) the folder view hides in this catalog
+    hidden_dirs: list[str]
     default: bool
     active: bool
     created_at: datetime | None
@@ -201,6 +203,8 @@ class CatalogUpdateIn(BaseModel):
     folder_limit: int | None = Field(None, ge=1, le=1_000_000)
     maintenance_days: int | None = Field(None, ge=0, le=365)
     maintenance_hour: int | None = Field(None, ge=0, le=23)
+    #: replaces the list of hidden folders (absolute paths)
+    hidden_dirs: list[str] | None = Field(None, max_length=1000)
 
 
 class CatalogSwitchIn(BaseModel):

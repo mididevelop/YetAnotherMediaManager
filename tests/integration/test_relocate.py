@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
@@ -140,3 +140,22 @@ async def test_relocate_refuses_overlapping_or_invalid_folders(
 ) -> None:
     with pytest.raises(RelocateError):
         await relocate(catalog, old, new)
+
+
+async def test_relocate_moves_hidden_folders(catalog: AsyncSession) -> None:
+    root: Path = catalog.info["root"]
+    old, new = root / "old", root / "new"
+    hidden = [str(old / "sub"), str(old), str(root / "old2"), "/elsewhere"]
+    await catalog.execute(
+        text(
+            "INSERT INTO catalog_info (id, name, protect_files, hidden_dirs)"
+            " VALUES (1, 'T', false, :dirs)"
+            " ON CONFLICT (id) DO UPDATE SET hidden_dirs = EXCLUDED.hidden_dirs"
+        ),
+        {"dirs": hidden},
+    )
+    await relocate(catalog, str(old), str(new))
+
+    moved = await catalog.scalar(text("SELECT hidden_dirs FROM catalog_info WHERE id = 1"))
+    # same prefix (old2) and other folders stay; the result is sorted
+    assert moved == sorted(["/elsewhere", str(new), str(new / "sub"), str(root / "old2")])

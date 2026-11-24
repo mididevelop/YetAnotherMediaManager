@@ -14,6 +14,20 @@ interface Props {
    * marked as imported, their ancestors as holding imported folders.
    */
   catalog?: ReadonlyMap<string, number>;
+  /** Folders hidden (with everything below) unless "Ausgeblendete" is switched on. */
+  hidden?: readonly string[];
+  /** Hide or show a folder again (button on hover); absent: the list is not changed here. */
+  onHide?: (path: string, hide: boolean) => void;
+}
+
+/** Whether `path` is `folder` or lies below it (whole path components). */
+function within(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(`${folder}/`);
+}
+
+/** The entry of `hidden` that hides `path` (the folder itself or an ancestor), if any. */
+export function hiddenBy(path: string, hidden: readonly string[] | undefined): string | null {
+  return hidden?.find((folder) => within(path, folder)) ?? null;
 }
 
 /** Ancestors of `path` below `root`, including both, e.g. /r, /r/a, /r/a/b. */
@@ -65,12 +79,21 @@ function CountBadge({ images, inCatalog }: { images: number; inCatalog: number }
   );
 }
 
-export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKey = 0, catalog }: Props) {
+export function DirectoryPicker({
+  selected,
+  onSelect,
+  title = "Ordner",
+  reloadKey = 0,
+  catalog,
+  hidden,
+  onHide,
+}: Props) {
   const [roots, setRoots] = useState<DirEntry[] | null>(null);
   const [children, setChildren] = useState<Record<string, DirEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [showHidden, setShowHidden] = useState(false);
   // Read the selection through a ref so `reload` stays stable and selecting a folder
   // never collapses the tree; reload re-opens the path to the current selection.
   const selectedRef = useRef(selected);
@@ -130,17 +153,28 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKe
     if (!open && !children[entry.path]) await loadChildren(entry.path);
   }
 
+  /**
+   * Hidden folders are left out unless switched on; the way to the selected folder stays
+   * (dimmed) so it can be found.
+   */
+  function visible(entries: DirEntry[]): DirEntry[] {
+    if (showHidden || !hidden?.length) return entries;
+    return entries.filter((e) => !hiddenBy(e.path, hidden) || (selected !== null && within(selected, e.path)));
+  }
+
   function renderNode(entry: DirEntry, depth: number, isRoot = false) {
     const open = expanded.has(entry.path);
     const active = entry.path === selected;
     const kids = children[entry.path];
     const inCatalog = catalog?.get(entry.path) ?? 0;
+    const dimmed = hiddenBy(entry.path, hidden) !== null;
+    const exact = hidden?.includes(entry.path) ?? false;
     return (
       <li key={entry.path}>
         <div
-          className={`flex items-center gap-1 rounded-md pr-2 text-sm ${
+          className={`group flex items-center gap-1 rounded-md pr-2 text-sm ${
             active ? "bg-sky-600/30 text-white" : "text-neutral-300 hover:bg-neutral-800"
-          }`}
+          } ${dimmed ? "opacity-50" : ""}`}
           style={{ paddingLeft: `${depth * 14 + 4}px` }}
         >
           <button
@@ -172,6 +206,19 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKe
             )}
             <CountBadge images={entry.image_count} inCatalog={inCatalog} />
           </button>
+          {onHide && (exact || !dimmed) && (
+            <button
+              type="button"
+              onClick={() => onHide(entry.path, !exact)}
+              className={`shrink-0 rounded px-1 text-xs text-neutral-500 hover:bg-neutral-700 hover:text-neutral-100 focus:visible ${
+                exact ? "" : "invisible group-hover:visible"
+              }`}
+              title={exact ? "In diesem Katalog wieder einblenden" : "In diesem Katalog ausblenden"}
+              aria-label={exact ? `${entry.name} einblenden` : `${entry.name} ausblenden`}
+            >
+              {exact ? "👁" : "⊘"}
+            </button>
+          )}
         </div>
         {open && (
           <ul>
@@ -180,7 +227,7 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKe
                 lädt …
               </li>
             )}
-            {kids?.map((child) => renderNode(child, depth + 1))}
+            {kids && visible(kids).map((child) => renderNode(child, depth + 1))}
           </ul>
         )}
       </li>
@@ -189,8 +236,21 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKe
 
   return (
     <nav className="flex min-h-0 flex-1 flex-col" aria-label={title}>
-      <header className="flex items-center justify-between border-b border-neutral-800 px-3 py-3">
+      <header className="flex items-center justify-between gap-1 border-b border-neutral-800 px-3 py-3">
         <h2 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">{title}</h2>
+        {hidden && hidden.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowHidden((s) => !s)}
+            aria-pressed={showHidden}
+            className={`ml-auto rounded px-2 py-0.5 text-xs hover:bg-neutral-800 hover:text-neutral-100 ${
+              showHidden ? "text-sky-300" : "text-neutral-400"
+            }`}
+            title={showHidden ? "Ausgeblendete Ordner wieder verbergen" : "Ausgeblendete Ordner anzeigen (abgeschwächt)"}
+          >
+            {showHidden ? "👁" : "⊘"} Ausgeblendete ({hidden.length})
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void reload()}
@@ -209,7 +269,7 @@ export function DirectoryPicker({ selected, onSelect, title = "Ordner", reloadKe
             <code>Media</code> einen <code>Root</code> ein.
           </p>
         )}
-        <ul>{roots?.map((root) => renderNode(root, 0, true))}</ul>
+        <ul>{roots && visible(roots).map((root) => renderNode(root, 0, true))}</ul>
       </div>
       {selected && (
         <footer className="border-t border-neutral-800 px-3 py-2">

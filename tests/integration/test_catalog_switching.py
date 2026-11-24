@@ -119,6 +119,16 @@ async def test_create_switch_protect_delete(
     allowed = await client.post("/api/catalog/images/delete/preview", json={"image_ids": [1]})
     assert allowed.status_code == 200
 
+    # hidden folders of the folder view: per catalog, normalised
+    hidden = await client.patch(
+        f"/api/catalogs/{PRIVAT_DB}", json={"hidden_dirs": ["/mnt/e/archiv/", "/mnt/d"]}
+    )
+    assert hidden.json()["active"]["hidden_dirs"] == ["/mnt/d", "/mnt/e/archiv"]
+    others = [c for c in hidden.json()["catalogs"] if c["database"] != PRIVAT_DB]
+    assert all(c["hidden_dirs"] == [] for c in others)
+    bad = await client.patch(f"/api/catalogs/{PRIVAT_DB}", json={"hidden_dirs": ["rel"]})
+    assert bad.status_code == 422
+
     gone = await client.delete(f"/api/catalogs/{PRIVAT_DB}", params={"backup": "false"})
     assert gone.status_code == 409 and "switch to another catalog" in gone.json()["detail"]
     back = await client.post("/api/catalogs/switch", json={"database": DEFAULT_DB})

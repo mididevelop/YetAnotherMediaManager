@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The folder view can hide folders per catalog (e.g. the private folders in the catalog
+  "Arbeit"): "⊘" next to a folder in the tree hides it with everything below,
+  "Ausgeblendete (n)" shows them again dimmed, "Kataloge verwalten …" lists them. Display
+  only: imports, watched folders and moving still reach them; moving or renaming a folder
+  takes its entry along. New column `catalog_info.hidden_dirs` (run `yamm-initdb`).
+
 ## [0.52.0] – 2026-11-24
 
 The status page shows catalog and table sizes

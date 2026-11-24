@@ -231,7 +231,8 @@ Several separate catalogs (e.g. private, work, a test catalog) are separate Post
 databases on the same server: the database of `<Database> Url` is the catalog
 "Standard", further ones are named after it (`yamm_privat`, `yamm_arbeit`). Names ending
 in `_test`/`_e2e` belong to the test suite, so a catalog "Test" gets `yamm_test_cat`.
-Each catalog keeps its name, colour, file protection and folder splitting in its table `catalog_info`
+Each catalog keeps its name, colour, file protection, folder splitting and the folders its
+folder view hides in its table `catalog_info`
 (part of its backups); the catalog in use is stored in `var/catalog.json`
 (`<Database> CatalogStateFile`). Tags, metadata, collections, prompts, jobs and CNN
 embeddings belong to one catalog, and so does its folder in the thumbnail cache; trash
@@ -529,6 +530,14 @@ reject state, color labels, folder (optionally recursive) and date range.
   in a catalog with file protection, for a `<Media> Root` itself and for the trash folder.
   Unlike the command it writes no safety backup: each folder or image is moved back if the
   catalog refuses.
+  Folders of other catalogs can be hidden per catalog: "⊘" next to a folder in the tree
+  (on hover, also for a `<Media> Root`) hides it with everything below in this catalog,
+  "⊘ Ausgeblendete (n)" in the tree's header shows them dimmed with "👁" to show one again;
+  "Kataloge verwalten …" lists them with × (`catalog_info.hidden_dirs`, `PATCH
+  /api/catalogs/{db}` with `hidden_dirs`). Hiding is display only: imports, watched
+  folders, moving and the checks still reach them; a hidden folder opened from the catalog
+  says so ("Einblenden"), and moving or renaming takes the entry along
+  (`specs/ordner-ausblenden.md`).
   "⇶ Ordner aufteilen …" (when the catalog allows it, see *Catalogs*; shown for a folder
   holding numbered folders `NN_name`, e.g.
   `to_upscale/01_general` … `26_general`) brings them to at most *Bilder je Ordner* images
