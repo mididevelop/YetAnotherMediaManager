@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The status page shows the size of the catalog in use and of all catalogs together;
+  "Details" lists each catalog and the catalog's tables (size, indexes, estimated rows),
+  as `yamm-db status` does. `/api/status` returns them as `storage`.
+
 ## [0.51.1] – 2026-11-24
 
 Smaller web UI bundle: rarely used views and dialogs load on first use

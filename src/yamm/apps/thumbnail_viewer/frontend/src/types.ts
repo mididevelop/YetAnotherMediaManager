@@ -953,6 +953,13 @@ export interface JobsOverview {
   finished: JobDetail[];
 }
 
+/** Size of a catalog's database and of the active catalog's tables (status page). */
+export interface Storage {
+  catalogs: { database: string; name: string; bytes: number; active: boolean }[];
+  /** Largest first; `rows` is the planner's estimate (0: never analysed). */
+  tables: { name: string; total_bytes: number; index_bytes: number; rows: number }[];
+}
+
 export interface Status {
   version: string;
   catalog: string;
@@ -960,6 +967,8 @@ export interface Status {
   level: "ok" | "warn" | "error";
   checked_at: string;
   checks: StatusCheck[];
+  /** null: the sizes could not be read. */
+  storage: Storage | null;
 }
 
 /** A folder checked regularly for new images (`/api/catalog/watch`). */

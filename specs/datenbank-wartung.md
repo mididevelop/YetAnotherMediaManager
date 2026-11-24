@@ -203,7 +203,7 @@ behält sie); die liegengebliebenen Datenbanken sind gelöscht.
 | 3 | `ANALYZE` nach Massenänderungen 3.4.1, R4 | klein | gering | ✅ 2026-11-15 |
 | 4 | `yamm-db` mit `status`/`analyze`/`vacuum`/`prune` | mittel | gering | ✅ 2026-11-22, dazu `maintain`; verlorene Statistik wird erkannt und beim Serverstart per `ANALYZE` wiederhergestellt (B2) |
 | 5 | R1 (FK für CNN-Embeddings) | mittel | mittel – Migration mit Datenumbau | ✅ 2026-11-22 als Frist statt FK (siehe R1) |
-| 6 | geplante Wartung + Statusseite 3.4.2/3 | mittel | gering | ✅ 2026-11-16 je Katalog planbar (ohne `reindex`, ohne Größenanzeige) |
+| 6 | geplante Wartung + Statusseite 3.4.2/3 | mittel | gering | ✅ 2026-11-16 je Katalog planbar (ohne `reindex`); Größenanzeige (je Katalog, Tabellen des aktiven) 2026-11-24 |
 | 7 | `reindex`/`compact`, R3 | klein | gering | ✅ 2026-11-22: Zähler per Trigger in `vector_index_churn` statt `catalog_info` (je Tabelle, übersteht Absturz und Reset), Neuaufbau in der geplanten Wartung ab 20 %; `compact` mit Instanz-Sperre; `reindex` ohne Backup-Pflicht (ändert keine Daten) |
 | 8 | R2 (`halfvec`) nach Vergleichstest | mittel | mittel – Suchergebnisse ändern sich minimal | |
 

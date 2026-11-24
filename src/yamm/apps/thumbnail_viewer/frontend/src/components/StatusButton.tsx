@@ -1,7 +1,8 @@
+import { formatBytes } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { statusApi } from "../api";
-import type { Status, StatusCheck } from "../types";
+import type { Status, StatusCheck, Storage } from "../types";
 import type { AdminStatus } from "./AdminMenu";
 import { JOBS_HASH } from "./JobsButton";
 
@@ -21,6 +22,58 @@ const SUMMARY: Record<Status["level"], string> = {
   error: "Es gibt Fehler",
 };
 
+const countFormat = new Intl.NumberFormat("de-DE");
+
+/** Sizes of the catalogs and of the active catalog's tables, as `yamm-db status` shows them. */
+function StorageDetails({ storage }: { storage: Storage }) {
+  const cell = "px-2 py-0.5 text-right tabular-nums";
+  return (
+    <div className="mt-2 flex flex-col gap-3 text-xs text-neutral-300">
+      {storage.catalogs.length > 1 && (
+        <table className="w-full" aria-label="Größe der Kataloge">
+          <thead className="text-neutral-500">
+            <tr>
+              <th className="px-2 py-0.5 text-left font-normal">Katalog</th>
+              <th className={`${cell} font-normal`}>Größe</th>
+            </tr>
+          </thead>
+          <tbody>
+            {storage.catalogs.map((c) => (
+              <tr key={c.database} className={c.active ? "text-neutral-100" : undefined}>
+                <td className="px-2 py-0.5" title={c.database}>
+                  {c.name}
+                  {c.active && <span className="text-neutral-500"> (aktiv)</span>}
+                </td>
+                <td className={cell}>{formatBytes(c.bytes)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <table className="w-full" aria-label="Tabellen dieses Katalogs">
+        <thead className="text-neutral-500">
+          <tr>
+            <th className="px-2 py-0.5 text-left font-normal">Tabelle</th>
+            <th className={`${cell} font-normal`}>Größe</th>
+            <th className={`${cell} font-normal`}>davon Indizes</th>
+            <th className={`${cell} font-normal`}>Zeilen (ca.)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {storage.tables.map((t) => (
+            <tr key={t.name}>
+              <td className="px-2 py-0.5 break-all">{t.name}</td>
+              <td className={cell}>{formatBytes(t.total_bytes)}</td>
+              <td className={cell}>{formatBytes(t.index_bytes)}</td>
+              <td className={cell}>{countFormat.format(t.rows)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function StatusDialog({
   status,
   loading,
@@ -32,6 +85,7 @@ function StatusDialog({
   onRefresh: () => void;
   onClose: () => void;
 }) {
+  const [sizesOpen, setSizesOpen] = useState(false);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
@@ -68,10 +122,21 @@ function StatusDialog({
                 aria-label={LEVEL[check.level].label}
                 title={LEVEL[check.level].label}
               />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-neutral-100">{check.label}</div>
                 <div className={`text-xs break-words ${LEVEL[check.level].text}`}>{check.detail}</div>
+                {check.key === "size" && sizesOpen && status.storage && <StorageDetails storage={status.storage} />}
               </div>
+              {check.key === "size" && status.storage && (
+                <button
+                  type="button"
+                  onClick={() => setSizesOpen(!sizesOpen)}
+                  aria-expanded={sizesOpen}
+                  className="shrink-0 self-start rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:bg-neutral-800"
+                >
+                  {sizesOpen ? "▾ Details" : "▸ Details"}
+                </button>
+              )}
               {check.key === "jobs" && (
                 <a
                   href={JOBS_HASH}

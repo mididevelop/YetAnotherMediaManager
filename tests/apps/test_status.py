@@ -6,18 +6,22 @@ from types import SimpleNamespace
 
 from yamm.apps.thumbnail_viewer import status_api
 from yamm.apps.thumbnail_viewer.status_api import (
+    CatalogSize,
     Check,
     Level,
+    Storage,
     agent_check,
     backup_check,
     disk_check,
     jobs_check,
     maintenance_check,
+    size_check,
     watch_check,
     worst,
 )
 from yamm.backup import BackupFile, BackupInfo, BackupOptions
 from yamm.shared.catalogs import Catalog
+from yamm.shared.db_maintenance import TableStatus
 from yamm.shared.jobs import Job, JobStatus
 
 NOW = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
@@ -138,3 +142,19 @@ def test_maintenance_check() -> None:
     assert check(overdue).level is Level.WARN
     assert check(recent, _job("db_maintenance", JobStatus.FAILED)).level is Level.WARN
     assert check(recent, _job("db_maintenance", JobStatus.RUNNING)).detail == "Wartung läuft"
+
+
+def test_size_check() -> None:
+    mib = 1024**2
+    tables = [TableStatus("image_embeddings", 300 * mib, 120 * mib, 9000, 0, None, None)]
+    one = Storage([CatalogSize("yamm", "Standard", 512 * mib, active=True)], tables)
+    check = size_check(one)
+    assert check.level is Level.OK
+    assert check.detail == "Dieser Katalog 512,0 MB, größte Tabelle image_embeddings (300,0 MB)"
+
+    other = CatalogSize("yamm_privat", "Privat", 1536 * mib, active=False)
+    two = Storage([*one.catalogs, other], [])
+    assert size_check(two).detail == "Dieser Katalog 512,0 MB, alle 2 Kataloge 2,0 GB"
+
+    broken = size_check(None, "OperationalError: weg")
+    assert broken.level is Level.WARN and "weg" in broken.detail

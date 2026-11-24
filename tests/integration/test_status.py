@@ -32,6 +32,7 @@ async def test_status_lists_all_checks(test_database: DatabaseSettings, tmp_path
             "database",
             "backup",
             "maintenance",
+            "size",
             "agent",
             "jobs",
             "watch",
@@ -44,5 +45,13 @@ async def test_status_lists_all_checks(test_database: DatabaseSettings, tmp_path
         assert checks["agent"]["level"] == "off"  # no AgentUrl
         assert checks["watch"]["level"] == "off"
         assert checks["maintenance"]["level"] == "off"  # no schedule in apps built in tests
+        assert checks["size"]["level"] == "ok" and "Dieser Katalog" in checks["size"]["detail"]
+        storage = status["storage"]
+        assert [c["active"] for c in storage["catalogs"]] == [True]
+        assert storage["catalogs"][0]["bytes"] > 0
+        tables = {t["name"]: t for t in storage["tables"]}
+        assert "catalog_images" in tables and "alembic_version" in tables
+        sizes = [t["total_bytes"] for t in storage["tables"]]
+        assert sizes == sorted(sizes, reverse=True)
         assert status["level"] in {"ok", "warn", "error"} and status["version"]
         await app.state.yamm.jobs.wait_idle()

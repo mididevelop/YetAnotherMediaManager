@@ -89,6 +89,34 @@ class CheckOut(BaseModel):
     detail: str
 
 
+class CatalogSizeOut(BaseModel):
+    """Size of one catalog's database (status page)."""
+
+    database: str
+    name: str
+    bytes: int
+    #: the catalog this server shows
+    active: bool
+
+
+class TableSizeOut(BaseModel):
+    """Size of one table of the active catalog (status page)."""
+
+    name: str
+    #: table, indexes and TOAST
+    total_bytes: int
+    index_bytes: int
+    #: the planner's estimate (0: never analysed)
+    rows: int
+
+
+class StorageOut(BaseModel):
+    """Sizes of the catalogs and of the active catalog's tables (largest first)."""
+
+    catalogs: list[CatalogSizeOut]
+    tables: list[TableSizeOut]
+
+
 class StatusOut(BaseModel):
     """Health of the installation (``/api/status``)."""
 
@@ -98,6 +126,8 @@ class StatusOut(BaseModel):
     level: str
     checked_at: datetime
     checks: list[CheckOut]
+    #: ``None``: the sizes could not be read
+    storage: StorageOut | None = None
 
 
 class BackupDirsOut(BaseModel):

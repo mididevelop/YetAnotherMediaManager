@@ -1203,6 +1203,9 @@ probe of the container) lists what YAMM depends on, each with a level (ok, hint,
 * the database (answer time, schema revision, newer than this YAMM is an error),
 * the newest backup (age against the schedule, failed last backup, tested or not),
 * the catalog's last database maintenance (a hint when it failed or is overdue by a day),
+* the size of this catalog and of all catalogs together; "Details" lists each catalog and
+  this catalog's tables with their indexes and estimated rows, largest first (as
+  `yamm-db status` does),
 * the upscale agent (`<Upscaler> AgentUrl`: reachable and ready),
 * background jobs (running now, failed within 24 h),
 * watched folders whose last check failed,

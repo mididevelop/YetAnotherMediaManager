@@ -3,8 +3,9 @@
 ``/api/health`` stays the plain liveness probe of the container. This page answers
 "is everything that YAMM depends on in order?": the database, the newest backup, the
 catalog's last database maintenance, the upscale agent, the job queues, the watched
-folders, the free space of the cache, trash and backup folders, and the catalog files
-the last check found missing or damaged. Each check returns a level (``ok``, ``warn``,
+folders, the free space of the cache, trash and backup folders, the catalog files the
+last check found missing or damaged, and the size of the catalogs and of this catalog's
+tables (as ``yamm-db status`` shows them). Each check returns a level (``ok``, ``warn``,
 ``error`` or ``off`` for something not configured); the overall level is the worst one.
 """
 
@@ -30,14 +31,25 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogImage,
     CatalogWatchFolder,
 )
-from yamm.apps.thumbnail_viewer.schemas import CheckOut, StatusOut
+from yamm.apps.thumbnail_viewer.schemas import (
+    CatalogSizeOut,
+    CheckOut,
+    StatusOut,
+    StorageOut,
+    TableSizeOut,
+)
 from yamm.apps.thumbnail_viewer.watch import list_watch_folders
 from yamm.apps.upscaler.remote import AgentClient
 from yamm.apps.upscaler.runner import UpscaleError
 from yamm.backup import BackupFile, BackupOptions, database_of
 from yamm.initdb import SchemaAge, schema_age
 from yamm.shared.catalogs import Catalog
-from yamm.shared.db_maintenance import next_maintenance
+from yamm.shared.db_maintenance import (
+    TableStatus,
+    database_sizes,
+    next_maintenance,
+    table_sizes,
+)
 from yamm.shared.jobs import ACTIVE, Job, JobStatus
 
 router = APIRouter(prefix="/api/status", tags=["status"])
@@ -277,8 +289,75 @@ async def files_check(session: AsyncSession) -> Check:
     return Check("files", label, Level.OK, detail)
 
 
-async def collect(state: AppState, session: AsyncSession) -> list[Check]:
-    """Run all checks (the blocking ones in threads)."""
+@dataclass(frozen=True, slots=True)
+class CatalogSize:
+    """Size of one catalog's database."""
+
+    database: str
+    name: str
+    bytes: int
+    active: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Storage:
+    """Sizes of the catalogs and of the active catalog's tables (largest first)."""
+
+    catalogs: list[CatalogSize]
+    tables: list[TableStatus]
+
+
+async def read_storage(state: AppState, session: AsyncSession) -> Storage:
+    """Read the size of every catalog and of the active catalog's tables."""
+    listed = await state.catalogs.list_catalogs() if state.catalogs else [state.catalog]
+    if all(c.database != state.catalog.database for c in listed):
+        listed = [state.catalog, *listed]
+    sizes = await database_sizes(session, [c.database for c in listed])
+    catalogs = [
+        CatalogSize(c.database, c.name, sizes[c.database], c.database == state.catalog.database)
+        for c in listed
+        if c.database in sizes
+    ]
+    return Storage(catalogs, await table_sizes(session))
+
+
+def size_check(storage: Storage | None, error: str | None = None) -> Check:
+    """Summarise the sizes: this catalog, all catalogs together and the largest table."""
+    label = "Datenbank-Größe"
+    if storage is None:
+        return Check("size", label, Level.WARN, f"Nicht lesbar: {error}")
+    active = next((c for c in storage.catalogs if c.active), None)
+    parts = [f"Dieser Katalog {format_bytes(active.bytes)}" if active else "Katalog unbekannt"]
+    if len(storage.catalogs) > 1:
+        total = sum(c.bytes for c in storage.catalogs)
+        parts.append(f"alle {len(storage.catalogs)} Kataloge {format_bytes(total)}")
+    if storage.tables:
+        largest = storage.tables[0]
+        parts.append(f"größte Tabelle {largest.name} ({format_bytes(largest.total_bytes)})")
+    return Check("size", label, Level.OK, ", ".join(parts))
+
+
+def storage_out(storage: Storage) -> StorageOut:
+    """Return ``storage`` as the API shows it."""
+    return StorageOut(
+        catalogs=[
+            CatalogSizeOut(database=c.database, name=c.name, bytes=c.bytes, active=c.active)
+            for c in storage.catalogs
+        ],
+        tables=[
+            TableSizeOut(
+                name=t.name,
+                total_bytes=t.total_bytes,
+                index_bytes=t.index_bytes,
+                rows=t.live_rows,
+            )
+            for t in storage.tables
+        ],
+    )
+
+
+async def collect(state: AppState, session: AsyncSession) -> tuple[list[Check], Storage | None]:
+    """Run all checks (the blocking ones in threads); also return the sizes read."""
     settings = state.settings
     options = settings.backup.options()
     now = datetime.now(UTC)
@@ -296,7 +375,14 @@ async def collect(state: AppState, session: AsyncSession) -> list[Check]:
         ),
         None,
     )
-    return [
+    storage: Storage | None = None
+    storage_error: str | None = None
+    try:
+        storage = await read_storage(state, session)
+    except Exception as exc:  # noqa: BLE001 - a status page reports, it does not fail
+        await session.rollback()
+        storage_error = f"{type(exc).__name__}: {exc}"
+    checks = [
         await database_check(state, session),
         backup_check(options, backups, last_backup, now),
         maintenance_check(
@@ -305,6 +391,7 @@ async def collect(state: AppState, session: AsyncSession) -> list[Check]:
             maintenance_api.local_now(),
             scheduled=settings.maintenance,
         ),
+        size_check(storage, storage_error),
         agent,
         jobs_check(jobs, now),
         watch_check(await list_watch_folders(session), settings.watch_minutes),
@@ -313,12 +400,13 @@ async def collect(state: AppState, session: AsyncSession) -> list[Check]:
         disk_check("disk_trash", "Platz: Papierkorb", settings.trash_dir),
         disk_check("disk_backup", "Platz: Sicherungen", options.directory),
     ]
+    return checks, storage
 
 
 @router.get("")
 async def status(state: StateDep, session: SessionDep) -> StatusOut:
     """Return the checks of this installation and the worst level among them."""
-    checks = await collect(state, session)
+    checks, storage = await collect(state, session)
     return StatusOut(
         version=__version__,
         catalog=state.catalog.name,
@@ -327,4 +415,5 @@ async def status(state: StateDep, session: SessionDep) -> StatusOut:
         checks=[
             CheckOut(key=c.key, label=c.label, level=c.level.value, detail=c.detail) for c in checks
         ],
+        storage=storage_out(storage) if storage else None,
     )

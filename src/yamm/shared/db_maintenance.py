@@ -40,7 +40,7 @@ import asyncio
 import json
 import time
 from bisect import bisect_left
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -48,7 +48,7 @@ from typing import Any, Self
 
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from yamm.shared.database import DatabaseSettings, create_engine
 from yamm.shared.logging import get_logger
@@ -147,6 +147,9 @@ _TABLES = text(
     "SELECT relname FROM pg_stat_user_tables WHERE schemaname = 'public' ORDER BY relname"
 )
 _SIZE = text("SELECT pg_database_size(current_database())")
+_SIZES = text(
+    "SELECT datname, pg_database_size(datname) FROM pg_database WHERE datname = ANY(:names)"
+)
 _RECORD = text(
     "UPDATE catalog_info SET maintenance_at = :at,"
     " maintenance_result = CAST(:result AS jsonb) WHERE id = 1"
@@ -659,6 +662,22 @@ async def restore_statistics(db: DatabaseSettings) -> bool:
         await engine.dispose()
 
 
+async def table_sizes(conn: AsyncConnection | AsyncSession) -> list[TableStatus]:
+    """Return the tables of the database behind ``conn``, the largest first."""
+    return [TableStatus(*row) for row in (await conn.execute(_TABLE_STATUS)).all()]
+
+
+async def database_sizes(
+    conn: AsyncConnection | AsyncSession, databases: Sequence[str]
+) -> dict[str, int]:
+    """Return the size (bytes) of each of ``databases`` on the server of ``conn``.
+
+    Databases that do not exist are left out.
+    """
+    rows = await conn.execute(_SIZES, {"names": list(databases)})
+    return {name: int(size) for name, size in rows.all()}
+
+
 async def database_status(
     engine: AsyncEngine, prune_after_days: int = DEFAULT_PRUNE_AFTER_DAYS
 ) -> DatabaseStatus:
@@ -666,7 +685,7 @@ async def database_status(
     due, waiting = await prunable_embeddings(engine, prune_after_days)
     async with engine.connect() as conn:
         size = int(await conn.scalar(_SIZE) or 0)
-        tables = [TableStatus(*row) for row in (await conn.execute(_TABLE_STATUS)).all()]
+        tables = await table_sizes(conn)
         unused = [IndexStatus(*row) for row in (await conn.execute(_UNUSED_INDEXES)).all()]
         stats_reset = await conn.scalar(_STATS_RESET)
         lost = await _statistics_lost(conn)
