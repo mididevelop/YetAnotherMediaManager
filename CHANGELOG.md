@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.53.0] – 2026-11-24
+
+The folder view hides folders per catalog
+
 ### Added
 
 - The folder view can hide folders per catalog (e.g. the private folders in the catalog
@@ -1112,7 +1116,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.53.0...HEAD
+[0.53.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.50.1...v0.51.0
