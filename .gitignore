@@ -25,3 +25,4 @@ node_modules/
 
 # Local Darktable database copies (private, large)
 darktable/
+filelist_media_20261124_variants.tsv
