@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { catalogsApi } from "../api";
 import { reloadInto } from "../catalog";
 import type { CatalogsState } from "../types";
-import { CatalogDialog } from "./CatalogDialog";
+import { lazyNamed } from "../lazyNamed";
+
+// loaded on first use (keeps the main bundle small)
+const CatalogDialog = lazyNamed(() => import("./CatalogDialog"), "CatalogDialog");
 
 interface Props {
   state: CatalogsState;
@@ -107,13 +110,15 @@ export function CatalogSwitcher({ state, onState }: Props) {
       {/* in <body>: the header's backdrop blur would confine a fixed overlay to the header */}
       {dialog &&
         createPortal(
-          <CatalogDialog
-            state={state}
-            creating={dialog === "create"}
-            onState={onState}
-            onSwitch={(database) => void switchTo(database)}
-            onClose={() => setDialog(null)}
-          />,
+          <Suspense fallback={null}>
+            <CatalogDialog
+              state={state}
+              creating={dialog === "create"}
+              onState={onState}
+              onSwitch={(database) => void switchTo(database)}
+              onClose={() => setDialog(null)}
+            />
+          </Suspense>,
           document.body,
         )}
     </div>

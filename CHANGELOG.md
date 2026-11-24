@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The web UI loads rarely used views (folders, prompts, duplicates, series, topics) and
+  dialogs on first use, React comes as a chunk of its own: the main bundle shrank from
+  ~540 kB to ~190 kB. A page left open across an update reloads itself when it can no
+  longer load a part of the old build.
+
 ## [0.51.0] – 2026-11-23
 
 Maintenance forgets removed files that are gone

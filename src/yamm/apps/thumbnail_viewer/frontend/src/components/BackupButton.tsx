@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { backupApi } from "../api";
 import type { BackupState } from "../types";
 import type { AdminStatus } from "./AdminMenu";
-import { BackupDialog } from "./BackupDialog";
+import { lazyNamed } from "../lazyNamed";
+
+// loaded on first use (keeps the main bundle small)
+const BackupDialog = lazyNamed(() => import("./BackupDialog"), "BackupDialog");
 
 const POLL_MS = 1500;
 /** Refresh the age shown in the menu now and then (scheduled backups). */
@@ -106,13 +109,15 @@ export function BackupButton({ onStatus, onOpened }: Props) {
       {open &&
         state &&
         createPortal(
-          <BackupDialog
-            state={state}
-            onState={setState}
-            onStart={start}
-            onVerify={verify}
-            onClose={() => setOpen(false)}
-          />,
+          <Suspense fallback={null}>
+            <BackupDialog
+              state={state}
+              onState={setState}
+              onStart={start}
+              onVerify={verify}
+              onClose={() => setOpen(false)}
+            />
+          </Suspense>,
           document.body,
         )}
     </>

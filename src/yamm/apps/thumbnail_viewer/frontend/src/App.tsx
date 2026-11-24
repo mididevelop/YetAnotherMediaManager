@@ -1,5 +1,5 @@
 import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { upscaleApi } from "./api";
 import { ActiveCatalog } from "./catalog";
 import { AdminMenu } from "./components/AdminMenu";
@@ -8,20 +8,11 @@ import { CatalogCounts, UnreachableNotice } from "./components/CatalogStatus";
 import { CatalogSwitcher } from "./components/CatalogSwitcher";
 import { CatalogView } from "./components/CatalogView";
 import { DialogHost } from "./components/Dialogs";
-import { DuplicateSidebar } from "./components/DuplicateSidebar";
-import { DuplicateView } from "./components/DuplicateView";
 import { ExportMenu } from "./components/ExportMenu";
 import { FilterBar } from "./components/FilterBar";
-import { FolderView } from "./components/FolderView";
 import { JobsButton } from "./components/JobsButton";
 import { ModeTabs } from "./components/ModeTabs";
-import { PromptSidebar } from "./components/PromptSidebar";
-import { PromptView } from "./components/PromptView";
 import { TasteButton } from "./components/TasteButton";
-import { TopicsView } from "./components/TopicsView";
-import { SeriesDetectDialog } from "./components/SeriesDetectDialog";
-import { SeriesSidebar } from "./components/SeriesSidebar";
-import { SeriesView } from "./components/SeriesView";
 import { TileSizeSlider } from "./components/TileSizeSlider";
 import { UpscaleQueue } from "./components/UpscaleQueue";
 import { restore } from "./filters";
@@ -41,6 +32,18 @@ import {
   type SeriesQuery,
   type UpscaleOptions,
 } from "./types";
+import { lazyNamed } from "./lazyNamed";
+
+// loaded on first use (keeps the main bundle small)
+const DuplicateSidebar = lazyNamed(() => import("./components/DuplicateSidebar"), "DuplicateSidebar");
+const DuplicateView = lazyNamed(() => import("./components/DuplicateView"), "DuplicateView");
+const FolderView = lazyNamed(() => import("./components/FolderView"), "FolderView");
+const PromptSidebar = lazyNamed(() => import("./components/PromptSidebar"), "PromptSidebar");
+const PromptView = lazyNamed(() => import("./components/PromptView"), "PromptView");
+const TopicsView = lazyNamed(() => import("./components/TopicsView"), "TopicsView");
+const SeriesDetectDialog = lazyNamed(() => import("./components/SeriesDetectDialog"), "SeriesDetectDialog");
+const SeriesSidebar = lazyNamed(() => import("./components/SeriesSidebar"), "SeriesSidebar");
+const SeriesView = lazyNamed(() => import("./components/SeriesView"), "SeriesView");
 
 const DEFAULT_PROMPT_QUERY: PromptQuery = { q: "", favorites: false, linkedOnly: false, order: "newest" };
 
@@ -241,39 +244,41 @@ export default function App() {
   const sidebar = (
     <>
       <ModeTabs mode={mode} onChange={changeMode} topics={stats?.semantic_search ?? false} />
-      {mode === "duplicates" ? (
-        <DuplicateSidebar folders={meta.folders} tags={tags} scope={duplicates.scope} onChange={duplicates.change} />
-      ) : mode === "prompts" ? (
-        <PromptSidebar onImported={onPromptsImported} />
-      ) : mode === "series" ? (
-        <SeriesSidebar query={seriesQuery} onChange={updateSeriesQuery} total={seriesTotal}
-          issues={seriesIssues}
-          onDetect={() => setDetectOpen(true)}
-        />
-      ) : mode === "catalog" ? (
-        <CatalogSidebar
-          tags={tags}
-          folders={meta.folders}
-          selectedTags={filters.tags}
-          folder={filters.folder}
-          onToggleTag={catalog.toggleTag}
-          onFolder={(f) => updateFilters({ folder: f })}
-          onCreateTag={tagActions.create}
-          onRenameTag={tagActions.rename}
-          onDeleteTag={(tag) => void tagActions.remove(tag)}
-          onTagSynonyms={tagActions.synonyms}
-          onMergeTag={tagActions.merge}
-          onImported={onImported}
-          darktableLibrary={stats?.darktable_library ?? null}
-          filters={filters}
-          recentFilters={catalog.recent}
-          onApplyFilters={(saved) => updateFilters(restore(saved))}
-          onFiltersChange={updateFilters}
-          onSeriesMade={onImported}
-        />
-      ) : mode === "topics" ? null : (
-        <DirectoryPicker selected={folder} onSelect={chooseFolder} reloadKey={treeKey} catalog={catalogFolders} />
-      )}
+      <Suspense fallback={null}>
+        {mode === "duplicates" ? (
+          <DuplicateSidebar folders={meta.folders} tags={tags} scope={duplicates.scope} onChange={duplicates.change} />
+        ) : mode === "prompts" ? (
+          <PromptSidebar onImported={onPromptsImported} />
+        ) : mode === "series" ? (
+          <SeriesSidebar query={seriesQuery} onChange={updateSeriesQuery} total={seriesTotal}
+            issues={seriesIssues}
+            onDetect={() => setDetectOpen(true)}
+          />
+        ) : mode === "catalog" ? (
+          <CatalogSidebar
+            tags={tags}
+            folders={meta.folders}
+            selectedTags={filters.tags}
+            folder={filters.folder}
+            onToggleTag={catalog.toggleTag}
+            onFolder={(f) => updateFilters({ folder: f })}
+            onCreateTag={tagActions.create}
+            onRenameTag={tagActions.rename}
+            onDeleteTag={(tag) => void tagActions.remove(tag)}
+            onTagSynonyms={tagActions.synonyms}
+            onMergeTag={tagActions.merge}
+            onImported={onImported}
+            darktableLibrary={stats?.darktable_library ?? null}
+            filters={filters}
+            recentFilters={catalog.recent}
+            onApplyFilters={(saved) => updateFilters(restore(saved))}
+            onFiltersChange={updateFilters}
+            onSeriesMade={onImported}
+          />
+        ) : mode === "topics" ? null : (
+          <DirectoryPicker selected={folder} onSelect={chooseFolder} reloadKey={treeKey} catalog={catalogFolders} />
+        )}
+      </Suspense>
     </>
   );
 
@@ -382,88 +387,92 @@ export default function App() {
         </header>
 
         <main className="px-3 py-4 sm:px-6 sm:py-5">
-          {mode === "catalog" && backToPrompts && filters.promptHash && (
-            <button
-              type="button"
-              onClick={() => {
-                setBackToPrompts(false);
-                changeMode("prompts");
-              }}
-              className="mb-3 rounded-md border border-sky-800 px-3 py-1.5 text-sm text-sky-200 hover:bg-sky-900/50"
-            >
-              ← Zurück zu den Prompts
-            </button>
-          )}
-          {mode === "catalog" ? (
-            <CatalogView
-              filters={filters}
-              tileSize={tileSize}
-              reloadKey={reloadKey}
-              tags={tags}
-              onTag={(path) => !filters.tags.includes(path) && catalog.toggleTag(path)}
-              onTagsChanged={meta.setTags}
-              upscaleOptions={upscaleOptions}
-              onUpscaleStarted={() => setUpscaleKey((k) => k + 1)}
-              upscaleDoneKey={upscaleDoneKey}
-              onShowPromptImages={showPromptImages}
-              onSimilar={catalog.showSimilar}
-              onSimilarContent={stats?.semantic_search ? catalog.showSimilarContent : undefined}
-              onScanDuplicates={(f) => scanDuplicates({ folder: f })}
-              onCatalogChanged={reloadMeta}
-              onOpenSeries={(series) => {
-                setBackToSeries(false);
-                catalog.openSeries(series);
-              }}
-              onCloseSeries={closeSeries}
-            />
-          ) : mode === "duplicates" ? (
-            <DuplicateView
-              scope={duplicates.scope}
-              onShowGroup={catalog.showFiles}
-              onSimilar={catalog.showSimilarFile}
-              onCatalogChanged={onMaintenanceChanged}
-            />
-          ) : mode === "series" ? (
-            <SeriesView
-              query={seriesQuery}
-              reloadKey={seriesKey}
-              onTotal={setSeriesTotal}
-              onIssues={setSeriesIssues}
-              onOpen={openSeriesImages}
-              onChanged={onMaintenanceChanged}
-            />
-          ) : mode === "topics" ? (
-            <TopicsView onOpen={openTopicImages} onTagged={meta.reload} />
-          ) : mode === "prompts" ? null : (
-            <FolderView
-              folder={folder}
-              inCatalog={folder ? (catalogFolders.get(folder) ?? 0) : 0}
-              tileSize={tileSize}
-              onImported={onImported}
-              onChanged={onFilesChanged}
-            />
-          )}
-          {view.promptsOpened && (
-            <div hidden={mode !== "prompts"}>
-              <PromptView
-                query={promptQuery}
-                onQuery={updatePromptQuery}
-                reloadKey={promptKey}
-                onShowImages={(hash, label) => showPromptImages(hash, label, true)}
+          <Suspense fallback={<p className="text-sm text-neutral-500">Lädt …</p>}>
+            {mode === "catalog" && backToPrompts && filters.promptHash && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBackToPrompts(false);
+                  changeMode("prompts");
+                }}
+                className="mb-3 rounded-md border border-sky-800 px-3 py-1.5 text-sm text-sky-200 hover:bg-sky-900/50"
+              >
+                ← Zurück zu den Prompts
+              </button>
+            )}
+            {mode === "catalog" ? (
+              <CatalogView
+                filters={filters}
+                tileSize={tileSize}
+                reloadKey={reloadKey}
+                tags={tags}
+                onTag={(path) => !filters.tags.includes(path) && catalog.toggleTag(path)}
+                onTagsChanged={meta.setTags}
+                upscaleOptions={upscaleOptions}
+                onUpscaleStarted={() => setUpscaleKey((k) => k + 1)}
+                upscaleDoneKey={upscaleDoneKey}
+                onShowPromptImages={showPromptImages}
+                onSimilar={catalog.showSimilar}
+                onSimilarContent={stats?.semantic_search ? catalog.showSimilarContent : undefined}
+                onScanDuplicates={(f) => scanDuplicates({ folder: f })}
+                onCatalogChanged={reloadMeta}
+                onOpenSeries={(series) => {
+                  setBackToSeries(false);
+                  catalog.openSeries(series);
+                }}
+                onCloseSeries={closeSeries}
               />
-            </div>
-          )}
+            ) : mode === "duplicates" ? (
+              <DuplicateView
+                scope={duplicates.scope}
+                onShowGroup={catalog.showFiles}
+                onSimilar={catalog.showSimilarFile}
+                onCatalogChanged={onMaintenanceChanged}
+              />
+            ) : mode === "series" ? (
+              <SeriesView
+                query={seriesQuery}
+                reloadKey={seriesKey}
+                onTotal={setSeriesTotal}
+                onIssues={setSeriesIssues}
+                onOpen={openSeriesImages}
+                onChanged={onMaintenanceChanged}
+              />
+            ) : mode === "topics" ? (
+              <TopicsView onOpen={openTopicImages} onTagged={meta.reload} />
+            ) : mode === "prompts" ? null : (
+              <FolderView
+                folder={folder}
+                inCatalog={folder ? (catalogFolders.get(folder) ?? 0) : 0}
+                tileSize={tileSize}
+                onImported={onImported}
+                onChanged={onFilesChanged}
+              />
+            )}
+            {view.promptsOpened && (
+              <div hidden={mode !== "prompts"}>
+                <PromptView
+                  query={promptQuery}
+                  onQuery={updatePromptQuery}
+                  reloadKey={promptKey}
+                  onShowImages={(hash, label) => showPromptImages(hash, label, true)}
+                />
+              </div>
+            )}
+          </Suspense>
         </main>
       </SidebarLayout>
       {detectOpen && (
-        <SeriesDetectDialog
-          filters={mode === "series" ? { ...DEFAULT_FILTERS, ...ANY_RATING } : filters}
-          onClose={() => setDetectOpen(false)}
-          onApplied={() => {
-            reloadImages();
-            setSeriesKey((k) => k + 1);
-          }}
-        />
+        <Suspense fallback={null}>
+          <SeriesDetectDialog
+            filters={mode === "series" ? { ...DEFAULT_FILTERS, ...ANY_RATING } : filters}
+            onClose={() => setDetectOpen(false)}
+            onApplied={() => {
+              reloadImages();
+              setSeriesKey((k) => k + 1);
+            }}
+          />
+        </Suspense>
       )}
       <DialogHost />
     </ActiveCatalog.Provider>

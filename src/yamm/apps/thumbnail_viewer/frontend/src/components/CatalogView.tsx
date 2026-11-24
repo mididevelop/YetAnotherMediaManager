@@ -1,5 +1,5 @@
 import { Lightbox, type LightboxItem } from "@yamm/ui";
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { catalogApi, gifJoinApi, seriesApi } from "../api";
 import { gridColumns } from "../grid";
 import { useBusy } from "../hooks/useBusy";
@@ -24,21 +24,24 @@ import type {
   UpscaleOptions,
 } from "../types";
 import { catalogLightboxItem } from "./catalogLightbox";
-import { CompareView } from "./CompareView";
 import { describeCopied } from "./CopyPasteControls";
 import { ImageInfoPanel } from "./ImageInfoPanel";
-import { MetadataDialog } from "./MetadataDialog";
 import { SelectionBar } from "./SelectionBar";
 import { LoadMore } from "./LoadMore";
 import { SimilarBanner } from "./SimilarBanner";
 import { ContentBanner } from "./ContentBanner";
 import { GridTile, type TileActions } from "./GridTile";
 import { SeriesBanner } from "./SeriesBanner";
-import { TagReviewDialog } from "./TagReviewDialog";
-import { CaptionDialog } from "./CaptionDialog";
-import { GifJoinDialog } from "./GifJoinDialog";
-import { ConvertDialog } from "./ConvertDialog";
 import { CaptionBanner } from "./CaptionBanner";
+import { lazyNamed } from "../lazyNamed";
+
+// loaded on first use (keeps the main bundle small)
+const CompareView = lazyNamed(() => import("./CompareView"), "CompareView");
+const MetadataDialog = lazyNamed(() => import("./MetadataDialog"), "MetadataDialog");
+const TagReviewDialog = lazyNamed(() => import("./TagReviewDialog"), "TagReviewDialog");
+const CaptionDialog = lazyNamed(() => import("./CaptionDialog"), "CaptionDialog");
+const GifJoinDialog = lazyNamed(() => import("./GifJoinDialog"), "GifJoinDialog");
+const ConvertDialog = lazyNamed(() => import("./ConvertDialog"), "ConvertDialog");
 
 const PAGE_SIZE = 120;
 
@@ -632,56 +635,58 @@ export function CatalogView({
           onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
         />
       )}
-      {fieldIds !== null && (
-        <MetadataDialog
-          images={images.filter((img) => fieldIds.includes(img.id))}
-          busy={busy}
-          onSave={(change) => void editImages(fieldIds, change).then((ok) => ok && setFieldIds(null))}
-          onClose={() => setFieldIds(null)}
-        />
-      )}
-      {reviewIds !== null && (
-        <TagReviewDialog
-          ids={reviewIds}
-          onClose={(done) => {
-            setReviewIds(null);
-            if (!done) return;
-            applyResult(done.result);
-            setNotice(done.summary);
-          }}
-        />
-      )}
-      {captionIds !== null && captions && (
-        <CaptionDialog
-          ids={captionIds}
-          status={captions}
-          onClose={(job) => {
-            setCaptionIds(null);
-            if (job) setCaptionJob(job);
-          }}
-        />
-      )}
-      {convertImages !== null && (
-        <ConvertDialog images={convertImages} onConverted={onConverted} onClose={() => setConvertImages(null)} />
-      )}
-      {gifJoinIds !== null && (
-        <GifJoinDialog
-          ids={gifJoinIds}
-          onClose={(job) => {
-            setGifJoinIds(null);
-            if (!job) return;
-            setNotice(`${job.filename} wurde angelegt.`);
-            void load(0);
-          }}
-        />
-      )}
-      {compareIds !== null && (
-        <CompareView
-          images={compareIds.map((id) => images.find((img) => img.id === id)).filter((img) => img !== undefined)}
-          onEdit={(ids, change) => void editImages(ids, change)}
-          onClose={() => setCompareIds(null)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {fieldIds !== null && (
+          <MetadataDialog
+            images={images.filter((img) => fieldIds.includes(img.id))}
+            busy={busy}
+            onSave={(change) => void editImages(fieldIds, change).then((ok) => ok && setFieldIds(null))}
+            onClose={() => setFieldIds(null)}
+          />
+        )}
+        {reviewIds !== null && (
+          <TagReviewDialog
+            ids={reviewIds}
+            onClose={(done) => {
+              setReviewIds(null);
+              if (!done) return;
+              applyResult(done.result);
+              setNotice(done.summary);
+            }}
+          />
+        )}
+        {captionIds !== null && captions && (
+          <CaptionDialog
+            ids={captionIds}
+            status={captions}
+            onClose={(job) => {
+              setCaptionIds(null);
+              if (job) setCaptionJob(job);
+            }}
+          />
+        )}
+        {convertImages !== null && (
+          <ConvertDialog images={convertImages} onConverted={onConverted} onClose={() => setConvertImages(null)} />
+        )}
+        {gifJoinIds !== null && (
+          <GifJoinDialog
+            ids={gifJoinIds}
+            onClose={(job) => {
+              setGifJoinIds(null);
+              if (!job) return;
+              setNotice(`${job.filename} wurde angelegt.`);
+              void load(0);
+            }}
+          />
+        )}
+        {compareIds !== null && (
+          <CompareView
+            images={compareIds.map((id) => images.find((img) => img.id === id)).filter((img) => img !== undefined)}
+            onEdit={(ids, change) => void editImages(ids, change)}
+            onClose={() => setCompareIds(null)}
+          />
+        )}
+      </Suspense>
       {lightbox !== null && (
         <Lightbox items={items} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />
       )}

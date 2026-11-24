@@ -1,5 +1,5 @@
 import { formatBytes, formatDimensions, isPdfName, isVideoName, Lightbox, parentDir, type LightboxItem } from "@yamm/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogApi, catalogDisplayUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { confirmDelete, describeFiles } from "../deletion";
@@ -18,8 +18,11 @@ import {
   type ScanMatch,
   type ScanResult,
 } from "../types";
-import { CompareView } from "./CompareView";
 import { isActive, JobBanner, usePolling } from "./JobBanner";
+import { lazyNamed } from "../lazyNamed";
+
+// loaded on first use (keeps the main bundle small)
+const CompareView = lazyNamed(() => import("./CompareView"), "CompareView");
 
 /** The compare view shows at most this many images side by side. */
 const COMPARE_MAX = 4;
@@ -505,7 +508,11 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
         </section>
       ))}
 
-      {compare && <CompareView images={compare} onEdit={(ids, change) => void editCompared(ids, change)} onClose={() => setCompare(null)} />}
+      {compare && (
+        <Suspense fallback={null}>
+          <CompareView images={compare} onEdit={(ids, change) => void editCompared(ids, change)} onClose={() => setCompare(null)} />
+        </Suspense>
+      )}
       {lightbox && (
         <Lightbox
           items={items}
