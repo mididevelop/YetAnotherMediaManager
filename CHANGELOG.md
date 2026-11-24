@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.51.1] – 2026-11-24
+
+Smaller web UI bundle: rarely used views and dialogs load on first use
+
 ### Changed
 
 - The web UI loads rarely used views (folders, prompts, duplicates, series, topics) and
@@ -1090,7 +1094,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.51.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.51.1...HEAD
+[0.51.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.50.1...v0.51.0
 [0.50.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.50.0...v0.50.1
 [0.50.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.49.1...v0.50.0
