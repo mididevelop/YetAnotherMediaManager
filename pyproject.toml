@@ -129,6 +129,8 @@ convention = "pep257"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# explicit (the future default): every async fixture gets its own event loop
+asyncio_default_fixture_loop_scope = "function"
 # a test stuck this long dumps the stacks of all threads (finds hangs in CI)
 faulthandler_timeout = 300
 markers = [
