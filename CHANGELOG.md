@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Catalog: the folder list ("Katalog-Ordner") has a quick filter like the tags
+  ("Ordner filtern …"): it shows the folders whose name contains the text, with their
+  parents opened and their sub-folders; Esc clears it.
+- Folder view: "Ordner als Serie" (optionally one series per sub-folder) turns the
+  folder's catalog images into a series named after the folder, as in the catalog's
+  folder list.
+
 ## [0.54.0] – 2026-11-26
 
 The catalog names the folder images its filter hides

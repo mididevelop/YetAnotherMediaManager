@@ -1278,6 +1278,33 @@ def test_folder_names_images_the_filter_hides(app: Page, media_root: Path) -> No
     expect(app.get_by_label("Vergleich der Sterne")).to_have_value("ge")
 
 
+def test_catalog_folders_quick_filter(app: Page, media_root: Path) -> None:
+    folders = app.get_by_role("region", name="Katalog-Ordner")
+    filter_box = folders.get_by_placeholder("Ordner filtern …")
+    expect(folders.get_by_title(str(media_root / "a"), exact=True)).to_be_visible()
+    filter_box.fill("B")  # case does not matter
+    expect(folders.get_by_title(str(media_root / "b"), exact=True)).to_be_visible()
+    expect(folders.get_by_title(str(media_root / "a"), exact=True)).to_have_count(0)
+    filter_box.fill("zzz")
+    expect(folders.get_by_text("Kein Ordner passt zu „zzz“.")).to_be_visible()
+    filter_box.press("Escape")
+    expect(folders.get_by_title(str(media_root / "a"), exact=True)).to_be_visible()
+
+
+def test_folder_view_makes_a_folder_a_series(app: Page, media_root: Path) -> None:
+    app.get_by_role("tab", name="Ordner").click()
+    picker = app.get_by_role("navigation", name="Ordner")
+    picker.get_by_role("button", name="Aufklappen").first.click()
+    picker.get_by_title(str(media_root / "a"), exact=True).click()
+    app.get_by_role("button", name="Ordner als Serie").click()
+    assert "als Serie „a“ zusammenfassen" in answer(app)
+    expect(app.get_by_text("1 Serie(n) angelegt.")).to_be_visible()
+
+    app.get_by_role("tab", name="Serien").click()
+    expect(app.get_by_role("button", name="„a“ im Katalog öffnen")).to_be_visible()
+    expect(app.get_by_text("2 Bilder · Serie")).to_be_visible()
+
+
 def test_save_apply_rename_and_delete_collections(app: Page) -> None:
     panel = app.get_by_role("region", name="Sammlungen")
     _tag_checkbox(app, "Beach").check()

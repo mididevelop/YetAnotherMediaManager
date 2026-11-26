@@ -15,6 +15,7 @@ import { gridColumns } from "../grid";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob, MoveTarget, SplitRequest } from "../types";
 import { promptDialog } from "./Dialogs";
+import { FolderSeries } from "./FolderSeries";
 import { FolderImport } from "./ImportControls";
 import { MoveDialog } from "./MoveDialog";
 import { SplitDialog } from "./SplitDialog";
@@ -47,6 +48,8 @@ interface Props {
   onChanged: (folder: string) => void;
   /** show a folder hidden in this catalog again (absent: the catalogs cannot be changed) */
   onUnhide?: (hidden: string) => void;
+  /** the folder's catalog images became a series: reload the catalog */
+  onSeriesMade?: () => void;
 }
 
 /**
@@ -55,7 +58,7 @@ interface Props {
  * catalog follows every change. Editing, upscaling and the other catalog features need
  * the folder in the catalog ("In Katalog aufnehmen").
  */
-export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged, onUnhide }: Props) {
+export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged, onUnhide, onSeriesMade }: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -246,6 +249,9 @@ export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged,
           >
             ⇶ Ordner aufteilen …
           </button>
+        )}
+        {inCatalog > 0 && (
+          <FolderSeries folder={current} onMade={() => onSeriesMade?.()} disabled={busy} className="border-l border-neutral-800 pl-2" />
         )}
         {images && images.length > 0 && (
           <span className="flex items-center gap-2 border-l border-neutral-800 pl-2 text-xs text-neutral-400">

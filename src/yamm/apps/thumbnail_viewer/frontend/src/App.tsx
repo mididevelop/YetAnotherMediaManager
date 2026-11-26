@@ -472,6 +472,7 @@ export default function App() {
                 tileSize={tileSize}
                 onImported={onImported}
                 onChanged={onFilesChanged}
+                onSeriesMade={onImported}
                 onUnhide={catalogs?.manageable ? (path) => hideFolder(path, false) : undefined}
               />
             )}

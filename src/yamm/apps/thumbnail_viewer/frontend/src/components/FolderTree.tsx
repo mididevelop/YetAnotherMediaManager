@@ -22,9 +22,18 @@ interface Props {
   label?: string;
   hidden?: boolean;
   className?: string;
+  /** a quick filter above the tree (like the tags'): finds folders by name */
+  filterable?: boolean;
 }
 
 const OPEN_KEY = "yamm.thumbnails.openFolders";
+
+const lower = (text: string) => text.toLocaleLowerCase("de");
+
+/** Whether `node` or one below it matches `needle` (a match shows its sub-folders too). */
+function hasMatch(node: FolderNode, needle: string): boolean {
+  return lower(node.label).includes(needle) || node.children.some((child) => hasMatch(child, needle));
+}
 
 /**
  * The catalog's folders like the Explorer's navigation pane: the parent folders first;
@@ -33,10 +42,15 @@ const OPEN_KEY = "yamm.thumbnails.openFolders";
  *
  * With `choice` every folder gets a box to add it to the chosen ones; a click on a name
  * still chooses only that folder.
+ *
+ * With `filterable` a quick filter shows only the folders whose name contains the text,
+ * with their parents (opened) and sub-folders.
  */
-export function FolderTree({ folders, selected, onSelect, choice, label, hidden, className = "" }: Props) {
+export function FolderTree({ folders, selected, onSelect, choice, label, hidden, className = "", filterable }: Props) {
   const tree = useMemo(() => buildFolderTree(folders), [folders]);
   const [open, setOpen] = useState<Set<string>>(() => new Set(loadValue<string[]>(OPEN_KEY, [])));
+  const [query, setQuery] = useState("");
+  const needle = lower(query.trim());
   const all = folders.reduce((sum, f) => sum + f.images, 0);
   const picked = choice?.chosen;
   const chosen = useMemo(() => new Set(picked ?? (selected ? [selected] : [])), [picked, selected]);
@@ -60,9 +74,13 @@ export function FolderTree({ folders, selected, onSelect, choice, label, hidden,
     // biome-ignore lint/correctness/useExhaustiveDependencies: only a new choice or tree opens parents
   }, [tree, chosen]);
 
-  function row(node: FolderNode, depth: number) {
+  /** `shown`: a parent matched the filter, so the whole branch is shown */
+  function row(node: FolderNode, depth: number, shown = false) {
+    const matched = shown || !needle || lower(node.label).includes(needle);
+    if (!matched && !hasMatch(node, needle)) return null;
     const expandable = node.children.length > 0;
-    const isOpen = open.has(node.path);
+    // filtering opens the parents of the matches (a match itself keeps its state)
+    const isOpen = needle && !matched ? true : open.has(node.path);
     const active = chosen.has(node.path);
     const selectable = node.images > 0 || (choice?.recursive ?? false);
     return (
@@ -110,13 +128,16 @@ export function FolderTree({ folders, selected, onSelect, choice, label, hidden,
             </span>
           </button>
         </div>
-        {expandable && isOpen && <ul>{node.children.map((child) => row(child, depth + 1))}</ul>}
+        {expandable && isOpen && (
+          <ul>{node.children.map((child) => row(child, depth + 1, matched && needle !== ""))}</ul>
+        )}
       </li>
     );
   }
 
-  return (
-    <ul className={`text-sm ${className}`} aria-label={label} hidden={hidden}>
+  const rows = tree.map((node) => row(node, 0));
+  const list = (
+    <ul className={`text-sm ${filterable ? "" : className}`} aria-label={label} hidden={filterable ? undefined : hidden}>
       <li>
         <button
           type="button"
@@ -128,7 +149,25 @@ export function FolderTree({ folders, selected, onSelect, choice, label, hidden,
           <span className="ml-auto font-mono text-xs text-neutral-500">{all}</span>
         </button>
       </li>
-      {tree.map((node) => row(node, 0))}
+      {rows}
+      {needle && rows.every((r) => r === null) && (
+        <li className="px-2 py-1 text-neutral-500">Kein Ordner passt zu „{query.trim()}“.</li>
+      )}
     </ul>
+  );
+  if (!filterable) return list;
+  return (
+    <div className={className} hidden={hidden}>
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+        placeholder="Ordner filtern …"
+        aria-label="Ordner filtern"
+        className="mb-1 w-full rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm outline-none focus:border-sky-500"
+      />
+      {list}
+    </div>
   );
 }

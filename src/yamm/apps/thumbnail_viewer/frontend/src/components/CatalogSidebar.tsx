@@ -1,9 +1,7 @@
-import { useState } from "react";
-import { seriesApi } from "../api";
 import { useWatch } from "../hooks/useWatch";
 import type { CatalogFolder, CatalogJob, Filters, Tag } from "../types";
 import { CollectionsPanel } from "./CollectionsPanel";
-import { confirmDialog } from "./Dialogs";
+import { FolderSeries } from "./FolderSeries";
 import { FolderTree } from "./FolderTree";
 import { FoldHeading, useFolded } from "./Fold";
 import { DarktableImport } from "./ImportControls";
@@ -58,23 +56,6 @@ export function CatalogSidebar({
   onSeriesMade,
 }: Props) {
   const watch = useWatch(onImported);
-  const [subfolders, setSubfolders] = useState(false);
-  const [seriesNote, setSeriesNote] = useState<string | null>(null);
-
-  async function folderAsSeries(path: string) {
-    const what = subfolders ? "und jeden Unterordner jeweils" : "";
-    const ok = await confirmDialog(
-      `Die Bilder von ${path} ${what} als Serie zusammenfassen? Sie verlassen ihre bisherigen Serien; die Reihenfolge folgt dem Dateinamen.`,
-    );
-    if (!ok) return;
-    try {
-      const { count } = await seriesApi.fromFolder(path, subfolders);
-      setSeriesNote(count === 0 ? "Keine Serie angelegt (weniger als zwei Bilder)." : `${count} Serie(n) angelegt.`);
-      onSeriesMade();
-    } catch (err) {
-      setSeriesNote(err instanceof Error ? err.message : String(err));
-    }
-  }
   const [foldersFolded, toggleFolders] = useFolded("folders");
   const [tagsFolded, toggleTags] = useFolded("tags");
   // a folded section gives its room to the others: with the tags folded, the folders
@@ -96,23 +77,9 @@ export function CatalogSidebar({
           </FoldHeading>
         </div>
         <div hidden={foldersFolded}>
-          <FolderTree folders={folders} selected={folder} onSelect={onFolder} />
+          <FolderTree folders={folders} selected={folder} onSelect={onFolder} filterable />
           {folder && (
-            <div className="mt-2 space-y-1 border-t border-neutral-800 px-1 pt-2 text-xs text-neutral-400">
-              <button
-                type="button"
-                onClick={() => void folderAsSeries(folder)}
-                title="Alle Bilder des gewählten Ordners zu einer Serie zusammenfassen"
-                className="rounded-md border border-neutral-700 px-2 py-1 text-neutral-200 hover:bg-neutral-800"
-              >
-                Ordner als Serie
-              </button>
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={subfolders} onChange={(e) => setSubfolders(e.target.checked)} />
-                je Unterordner eine Serie
-              </label>
-              {seriesNote && <p role="status">{seriesNote}</p>}
-            </div>
+            <FolderSeries folder={folder} onMade={onSeriesMade} className="mt-2 border-t border-neutral-800 px-1 pt-2" />
           )}
         </div>
       </section>
