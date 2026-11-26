@@ -7,6 +7,9 @@ refused while upscales run (they write next to the originals). Nothing is overwr
 media roots and the trash folder stay where they are, and a catalog with file protection
 refuses all of it. An interrupted move is not resumed (the next try plans afresh).
 
+Deleting a folder with everything in it (:mod:`.folder_deletion`) is a catalog job too:
+its catalog images go into the trash with their sidecars, then the rest of the folder.
+
 Converting PSD images into JPEG files (:mod:`.converting`) is a catalog job too.
 
 Splitting numbered folders (:mod:`.splitting`) works the same way: a preview, then a
@@ -16,18 +19,27 @@ catalog job that plans again when it starts. It is an option of each catalog
 
 import asyncio
 from dataclasses import dataclass
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, status
 
 from yamm.apps.thumbnail_viewer.converting import ConvertProgress, convert_images
-from yamm.apps.thumbnail_viewer.deps import AppState, StateDep
-from yamm.apps.thumbnail_viewer.manage_api import check_files_writable, job_out
+from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
+from yamm.apps.thumbnail_viewer.folder_deletion import (
+    FolderDeleteError,
+    FolderDeleteProgress,
+    delete_folder,
+    folder_contents,
+)
+from yamm.apps.thumbnail_viewer.manage_api import check_files_writable, drop_thumbnails_of, job_out
 from yamm.apps.thumbnail_viewer.moving import Move, MoveError, plan_moves, preview, run_moves
 from yamm.apps.thumbnail_viewer.relocate import RelocateError
 from yamm.apps.thumbnail_viewer.schemas import (
     ConvertRequest,
     CreatedFolderOut,
     FolderCreate,
+    FolderDeletePreviewOut,
+    FolderDeleteRequest,
     JobOut,
     MovePreviewItem,
     MovePreviewOut,
@@ -51,6 +63,7 @@ router = APIRouter(prefix="/api/files", tags=["file manager"])
 
 FILE_MOVE = "file-move"
 FOLDER_SPLIT = "folder-split"
+FOLDER_DELETE = "folder-delete"
 PSD_CONVERT = "psd-convert"
 
 
@@ -84,6 +97,22 @@ def _refuse_while_upscaling(state: AppState) -> None:
         )
 
 
+def _check_source(state: AppState, source: Path) -> None:
+    """Refuse a missing source, a media root (or a folder holding one) and the trash."""
+    roots = [r.expanduser().resolve() for r in state.settings.media.roots]
+    trash = state.settings.trash_dir.expanduser().resolve()
+    if not source.exists():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{source} does not exist")
+    if any(root.is_relative_to(source) for root in roots):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"{source} is or holds a media root"
+        )
+    if trash.is_relative_to(source) or source.is_relative_to(trash):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"{source}: the trash folder stays"
+        )
+
+
 def _plan(state: AppState, body: MoveRequest) -> list[Move]:
     """Check the request and plan its moves (blocking), raising the matching HTTP error."""
     settings = state.settings
@@ -92,20 +121,10 @@ def _plan(state: AppState, body: MoveRequest) -> list[Move]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give target or name")
     if not body.sources:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "nothing to move")
-    roots = [r.expanduser().resolve() for r in media.roots]
     trash = settings.trash_dir.expanduser().resolve()
     sources = [allowed_path(media, s) for s in body.sources]
     for source in sources:
-        if not source.exists():
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{source} does not exist")
-        if any(root.is_relative_to(source) for root in roots):
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, f"{source} is or holds a media root"
-            )
-        if trash.is_relative_to(source) or source.is_relative_to(trash):
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, f"{source}: the trash folder stays"
-            )
+        _check_source(state, source)
     if body.name is not None:
         if len(sources) != 1 or not sources[0].is_dir():
             raise HTTPException(
@@ -201,6 +220,66 @@ async def move(body: MoveRequest, state: StateDep) -> JobOut:
         return progress
 
     return job_out(state.jobs.submit(FILE_MOVE, params, work, progress=progress))
+
+
+def _folder_to_delete(state: AppState, body: FolderDeleteRequest) -> Path:
+    """Check the folder to delete (blocking), raising the matching HTTP error."""
+    folder = allowed_path(state.settings.media, body.folder)
+    _check_source(state, folder)
+    if not folder.is_dir() or folder.is_symlink():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"no directory: {folder}")
+    return folder
+
+
+@router.post("/delete-folder/preview")
+async def delete_folder_preview(
+    body: FolderDeleteRequest, state: StateDep, session: SessionDep
+) -> FolderDeletePreviewOut:
+    """Count what deleting the folder would move into the trash; nothing changes."""
+    check_files_writable(state)
+    folder = await asyncio.to_thread(_folder_to_delete, state, body)
+    contents = await folder_contents(session, folder)
+    return FolderDeletePreviewOut(
+        folder=str(folder),
+        images=contents.images,
+        files=contents.files,
+        size=contents.size,
+        folders=contents.folders,
+        trash_dir=str(state.settings.trash_dir),
+    )
+
+
+@router.post("/delete-folder", status_code=status.HTTP_202_ACCEPTED)
+async def delete_folder_job(body: FolderDeleteRequest, state: StateDep) -> JobOut:
+    """Move the folder with everything in it into the trash folder (see :mod:`.folder_deletion`).
+
+    Its catalog images leave the catalog (sidecars, prompt JSON and originals go with
+    them); the job checks the folder again when it starts.
+    """
+    check_files_writable(state)
+    _refuse_while_upscaling(state)
+    await asyncio.to_thread(_folder_to_delete, state, body)
+    params = body.model_dump()
+    progress = FolderDeleteProgress()
+
+    async def work() -> FolderDeleteProgress:
+        if _upscaling(state):
+            raise FolderDeleteError("upscales are running: delete folders when they are done")
+        try:
+            folder = await asyncio.to_thread(
+                _folder_to_delete, state, FolderDeleteRequest.model_validate(params)
+            )
+        except HTTPException as exc:
+            raise FolderDeleteError(str(exc.detail)) from exc
+        return await delete_folder(
+            state.session_factory,
+            folder,
+            state.settings.trash_dir,
+            progress=progress,
+            on_images=lambda ids: drop_thumbnails_of(state, ids),
+        )
+
+    return job_out(state.jobs.submit(FOLDER_DELETE, params, work, progress=progress))
 
 
 def check_split_allowed(state: AppState) -> None:
@@ -303,5 +382,6 @@ def resumers() -> dict[str, Resumer]:
     return {
         FILE_MOVE: lambda job: None,
         FOLDER_SPLIT: lambda job: None,
+        FOLDER_DELETE: lambda job: None,
         PSD_CONVERT: lambda job: None,
     }

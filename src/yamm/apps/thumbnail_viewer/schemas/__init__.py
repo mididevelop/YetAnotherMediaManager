@@ -21,6 +21,8 @@ from yamm.apps.thumbnail_viewer.schemas.admin import (
 from yamm.apps.thumbnail_viewer.schemas.folders import (
     CreatedFolderOut,
     FolderCreate,
+    FolderDeletePreviewOut,
+    FolderDeleteRequest,
     FolderImportRequest,
     FolderOut,
     MovePreviewItem,
@@ -143,6 +145,8 @@ __all__ = [
     "FilterIn",
     "ImageSearchRequest",
     "FolderCreate",
+    "FolderDeletePreviewOut",
+    "FolderDeleteRequest",
     "FolderImportRequest",
     "FolderOut",
     "ImageEditRequest",

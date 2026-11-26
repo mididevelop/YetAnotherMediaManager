@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Catalog and folder view: "🗑 Ordner löschen …" moves a whole folder with its
+  sub-folders and every file in it into the trash folder (`TrashDir/<date>/<path>`). Its
+  catalog images leave the catalog like deleted images (with sidecars, prompt JSON and
+  originals), the catalog forgets prompts, embeddings, watched and hidden folders below
+  it. The question names images, files, size and sub-folders first; the deletion runs
+  as a catalog job (`folder-delete`). Refused with file protection, while upscales run,
+  for a media root and for the trash folder.
+
 ## [0.55.0] – 2026-11-26
 
 The catalog folders get a quick filter, the folder view makes a folder a series

@@ -1305,6 +1305,37 @@ def test_folder_view_makes_a_folder_a_series(app: Page, media_root: Path) -> Non
     expect(app.get_by_text("2 Bilder · Serie")).to_be_visible()
 
 
+def test_catalog_view_deletes_a_folder_with_everything_in_it(app: Page, media_root: Path) -> None:
+    folder = media_root / "alt"
+    (folder / "sub").mkdir(parents=True)
+    for name, color in (("one.png", "red"), ("two.png", "blue")):
+        Image.new("RGB", (30, 20), color).save(folder / name)
+    (folder / "sub" / "notes.txt").write_text("not an image")
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("2 neu · 0 schon im Katalog")).to_be_visible()
+        app.get_by_role("tab", name="Katalog").click()
+        expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
+
+        folders = app.get_by_role("region", name="Katalog-Ordner")
+        folders.get_by_title(str(folder), exact=True).click()
+        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+        folders.get_by_role("button", name="🗑 Ordner löschen …").click()
+        message = answer(app)
+        assert "2 Katalogbilder (verlassen den Katalog), 3 Dateien" in message
+        assert "1 Unterordner" in message
+        expect(folders.get_by_role("status")).to_contain_text("Gelöscht: alt · 2 Katalogbilder")
+        expect(folders.get_by_title(str(folder), exact=True)).to_have_count(0)
+        expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+        assert not folder.exists()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def test_save_apply_rename_and_delete_collections(app: Page) -> None:
     panel = app.get_by_role("region", name="Sammlungen")
     _tag_checkbox(app, "Beach").check()

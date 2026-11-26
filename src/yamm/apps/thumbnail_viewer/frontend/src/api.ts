@@ -73,6 +73,7 @@ import type {
   WatchState,
   MoveTarget,
   MovePreview,
+  FolderDeletePreview,
   SplitPreview,
   SplitRequest,
 } from "./types";
@@ -593,6 +594,15 @@ export const filesApi = {
   /** Split in the background: a catalog job of kind `folder-split`. */
   split: (body: SplitRequest) =>
     request<CatalogJob>("/api/files/split", { method: "POST", body: JSON.stringify(body) }),
+  /** What deleting `folder` with everything in it would move into the trash (nothing changes). */
+  deleteFolderPreview: (folder: string) =>
+    request<FolderDeletePreview>("/api/files/delete-folder/preview", {
+      method: "POST",
+      body: JSON.stringify({ folder }),
+    }),
+  /** Delete `folder` with everything in it in the background: a catalog job of kind `folder-delete`. */
+  deleteFolder: (folder: string) =>
+    request<CatalogJob>("/api/files/delete-folder", { method: "POST", body: JSON.stringify({ folder }) }),
   /** Convert the PSD files of these images into JPEG files: a catalog job of kind `psd-convert`. */
   convert: (imageIds: number[], trash: boolean) =>
     request<CatalogJob>("/api/files/convert", {

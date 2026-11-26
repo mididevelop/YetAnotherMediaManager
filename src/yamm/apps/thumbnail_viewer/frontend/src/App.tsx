@@ -156,6 +156,25 @@ export default function App() {
     [reloadMeta, reloadImages, setCatalogs],
   );
 
+  // a folder was deleted with everything in it: the catalog filter lets go of it, the
+  // folder view shows its parent, everything else reloads as after an import (also
+  // after a failed deletion, which may have taken some images along)
+  const filteredFolder = filters.folder;
+  const onFolderDeleted = useCallback(
+    (path: string, gone: boolean) => {
+      if (!gone) {
+        onImported();
+        return;
+      }
+      if (filteredFolder && (filteredFolder === path || filteredFolder.startsWith(`${path}/`))) {
+        updateFilters({ folder: null });
+      }
+      onFilesChanged(path.slice(0, path.lastIndexOf("/")) || "/");
+      onImported();
+    },
+    [filteredFolder, updateFilters, onFilesChanged, onImported],
+  );
+
   // folders hidden in the folder view of the catalog in use (spec: ordner-ausblenden)
   const hiddenDirs = catalogs?.active.hidden_dirs;
   const activeDatabase = catalogs?.active.database;
@@ -291,6 +310,7 @@ export default function App() {
             onApplyFilters={(saved) => updateFilters(restore(saved))}
             onFiltersChange={updateFilters}
             onSeriesMade={onImported}
+            onFolderDeleted={onFolderDeleted}
           />
         ) : mode === "topics" ? null : (
           <DirectoryPicker
@@ -473,6 +493,7 @@ export default function App() {
                 onImported={onImported}
                 onChanged={onFilesChanged}
                 onSeriesMade={onImported}
+                onFolderDeleted={onFolderDeleted}
                 onUnhide={catalogs?.manageable ? (path) => hideFolder(path, false) : undefined}
               />
             )}

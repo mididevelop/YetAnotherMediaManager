@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer import api as tv_api
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogWatchFolder
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
@@ -164,3 +164,69 @@ async def test_file_protection_refuses(client: httpx2.AsyncClient) -> None:
     assert response.status_code == 403
     moved = await client.post("/api/files/move", json={"sources": [str(data / "A")], "name": "Z"})
     assert moved.status_code == 403
+
+
+async def _delete_folder(client: httpx2.AsyncClient, folder: Path) -> dict:
+    started = await client.post("/api/files/delete-folder", json={"folder": str(folder)})
+    assert started.status_code == 202, started.text
+    await client.state.jobs.wait_idle()  # type: ignore[attr-defined]
+    return (await client.get(f"/api/catalog/jobs/{started.json()['id']}")).json()
+
+
+async def test_delete_a_folder_with_everything_in_it(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    folder = root / "daten" / "A"
+    (folder / "notes.txt").write_text("not in the catalog")
+    (folder / "sub").mkdir()
+    (folder / "sub" / "x.txt").write_text("x")
+    (folder / "leer").mkdir()
+    session.add(CatalogWatchFolder(path=str(folder / "sub")))
+    session.add(CatalogWatchFolder(path=str(root / "daten" / "B")))
+    await session.flush()
+
+    shown = await client.post("/api/files/delete-folder/preview", json={"folder": str(folder)})
+    assert shown.status_code == 200, shown.text
+    preview = shown.json()
+    assert (preview["images"], preview["files"], preview["folders"]) == (1, 4, 2)
+    assert folder.is_dir()  # the preview deletes nothing
+
+    job = await _delete_folder(client, folder)
+    assert job["status"] == JobStatus.DONE, job
+    assert job["result"]["images"] == 1 and job["result"]["files"] == 4
+    assert not folder.exists()
+    (day,) = (root / "trash").iterdir()
+    kept = day / folder.relative_to(folder.anchor)
+    assert sorted(str(p.relative_to(kept)) for p in kept.rglob("*") if p.is_file()) == [
+        "a.jpg",
+        "a.jpg.xmp",
+        "notes.txt",
+        "sub/x.txt",
+    ]
+    session.expire_all()
+    assert await _paths(session) == {str(root / "daten" / "B" / "b.jpg")}
+    watched = set(await session.scalars(select(CatalogWatchFolder.path)))
+    assert watched == {str(root / "daten" / "B")}
+
+
+async def test_delete_folder_refused(client: httpx2.AsyncClient) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    data = root / "daten"
+    (root / "trash").mkdir()
+    (data / "A" / "a.jpg.xmp").unlink()
+    for folder, code in [
+        (root, 422),  # a media root
+        (root / "trash", 422),
+        (data / "nope", 404),
+        (data / "A" / "a.jpg", 422),  # no folder
+        (Path("/etc"), 403),
+    ]:
+        for url in ("/api/files/delete-folder/preview", "/api/files/delete-folder"):
+            response = await client.post(url, json={"folder": str(folder)})
+            assert response.status_code == code, (folder, response.text)
+    state = client.state  # type: ignore[attr-defined]
+    state.context.catalog = replace(state.catalog, protect_files=True)
+    protected = await client.post("/api/files/delete-folder", json={"folder": str(data / "A")})
+    assert protected.status_code == 403
+    assert (data / "A" / "a.jpg").is_file()

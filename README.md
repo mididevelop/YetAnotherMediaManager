@@ -626,6 +626,17 @@ editor):
   file (every Darktable version), its embedding and its prompt go. Missing files can be
   deleted too (their sidecars are moved). `<ThumbnailViewer> TrashDir` sets the folder
   (default: an old `<DuplicateViewer> TrashDir`, else `var/trash`).
+* **🗑 Ordner löschen …** (below the catalog folders with a folder chosen, and in the
+  folder view) moves a whole folder with its sub-folders and every file in it into the
+  trash folder. Its catalog images go first, the way 🗑 Löschen deletes them (sidecars,
+  prompt JSON, originals of upscaled images), then the rest (files that are not in the
+  catalog, empty folders) to the same `TrashDir/<date>/<path>`, so the folder can be
+  moved back as a whole. The question names the catalog images, files, size and
+  sub-folders (`POST /api/files/delete-folder/preview`); the deletion is a catalog job
+  (`folder-delete`). The catalog then forgets what still pointed into the folder
+  (prompts, embeddings, watched and hidden folders). Refused with file protection, while
+  upscales run, for a `<Media> Root` and for the trash folder; only the catalog in use
+  follows. If an image cannot be moved, the folder stays.
 
 **Export** (in the ⚙ menu of the catalog for the current filter, under "⋯ Mehr" in the
 bottom bar for the selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--tag T]`):

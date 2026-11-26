@@ -15,6 +15,7 @@ import { gridColumns } from "../grid";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob, MoveTarget, SplitRequest } from "../types";
 import { promptDialog } from "./Dialogs";
+import { FolderDelete } from "./FolderDelete";
 import { FolderSeries } from "./FolderSeries";
 import { FolderImport } from "./ImportControls";
 import { MoveDialog } from "./MoveDialog";
@@ -50,6 +51,8 @@ interface Props {
   onUnhide?: (hidden: string) => void;
   /** the folder's catalog images became a series: reload the catalog */
   onSeriesMade?: () => void;
+  /** a folder was deleted with everything in it */
+  onFolderDeleted?: (folder: string, gone: boolean) => void;
 }
 
 /**
@@ -58,7 +61,16 @@ interface Props {
  * catalog follows every change. Editing, upscaling and the other catalog features need
  * the folder in the catalog ("In Katalog aufnehmen").
  */
-export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged, onUnhide, onSeriesMade }: Props) {
+export function FolderView({
+  folder,
+  inCatalog,
+  tileSize,
+  onImported,
+  onChanged,
+  onUnhide,
+  onSeriesMade,
+  onFolderDeleted,
+}: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -239,6 +251,11 @@ export function FolderView({ folder, inCatalog, tileSize, onImported, onChanged,
         >
           ➜ Ordner verschieben …
         </button>
+        <FolderDelete
+          folder={isRoot ? null : current}
+          onDeleted={(job) => onFolderDeleted?.(String(job.params.folder), job.status === "done")}
+          disabled={busy}
+        />
         {numbered && canSplit && (
           <button
             type="button"

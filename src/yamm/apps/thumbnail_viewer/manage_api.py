@@ -412,7 +412,7 @@ async def edit(body: ImageEditRequest, session: SessionDep) -> dict[int, ImageMe
 async def remove(body: ImageIdsRequest, state: StateDep, session: SessionDep) -> RemoveResultOut:
     """Remove images from the catalog; the files (and sidecars) stay where they are."""
     removed = await remove_images(session, body.image_ids)
-    await _drop_thumbnails(state, body.image_ids)
+    await drop_thumbnails_of(state, body.image_ids)
     return RemoveResultOut(removed=removed)
 
 
@@ -423,11 +423,11 @@ async def remove_all_missing(state: StateDep, session: SessionDep) -> RemoveResu
     Images in folders that cannot be reached count as missing too (see ``stats``).
     """
     ids = await remove_missing(session)
-    await _drop_thumbnails(state, ids)
+    await drop_thumbnails_of(state, ids)
     return RemoveResultOut(removed=len(ids))
 
 
-async def _drop_thumbnails(state: AppState, image_ids: Sequence[int]) -> None:
+async def drop_thumbnails_of(state: AppState, image_ids: Sequence[int]) -> None:
     """Delete the thumbnails of images that left the catalog."""
     await asyncio.to_thread(
         drop_thumbnails, state.settings.cache_dir, state.catalog.database, image_ids
@@ -480,7 +480,7 @@ async def delete(body: DeleteRequest, state: StateDep, session: SessionDep) -> D
     report = await delete_images(
         session, body.image_ids, trash_dir, with_originals=body.with_originals
     )
-    await _drop_thumbnails(state, report.image_ids)
+    await drop_thumbnails_of(state, report.image_ids)
     return DeleteResultOut(
         images=report.images,
         moved=report.moved,

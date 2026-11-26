@@ -489,6 +489,19 @@ export interface CatalogJob {
 /** Into the folder `target`, or rename a single folder to `name`. */
 export type MoveTarget = { target: string } | { name: string };
 
+/** What deleting a folder would move into the trash (`/api/files/delete-folder/preview`). */
+export interface FolderDeletePreview {
+  folder: string;
+  /** catalog images below the folder (sub-folders included) */
+  images: number;
+  /** files on disk below it (any kind) and their bytes */
+  files: number;
+  size: number;
+  /** sub-folders at any depth */
+  folders: number;
+  trash_dir: string;
+}
+
 export interface MovePreview {
   moves: {
     source: string;

@@ -71,6 +71,26 @@ class CreatedFolderOut(BaseModel):
     path: str
 
 
+class FolderDeleteRequest(BaseModel):
+    """Delete ``folder`` with everything in it (into the trash folder)."""
+
+    folder: str
+
+
+class FolderDeletePreviewOut(BaseModel):
+    """What deleting a folder would take along."""
+
+    folder: str
+    #: catalog images below the folder (sub-folders included)
+    images: int
+    #: files on disk below it (any kind) and their bytes
+    files: int
+    size: int
+    #: sub-folders at any depth
+    folders: int
+    trash_dir: str
+
+
 class MoveRequest(BaseModel):
     """Move ``sources`` into the folder ``target``, or rename one folder to ``name``."""
 

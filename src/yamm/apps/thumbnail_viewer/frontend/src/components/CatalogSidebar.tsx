@@ -1,6 +1,7 @@
 import { useWatch } from "../hooks/useWatch";
 import type { CatalogFolder, CatalogJob, Filters, Tag } from "../types";
 import { CollectionsPanel } from "./CollectionsPanel";
+import { FolderDelete } from "./FolderDelete";
 import { FolderSeries } from "./FolderSeries";
 import { FolderTree } from "./FolderTree";
 import { FoldHeading, useFolded } from "./Fold";
@@ -31,6 +32,8 @@ interface Props {
   onFiltersChange: (patch: Partial<Filters>) => void;
   /** Series were made of a folder: reload the images. */
   onSeriesMade: () => void;
+  /** A folder was deleted with everything in it. */
+  onFolderDeleted: (folder: string, gone: boolean) => void;
 }
 
 const shortFolder = (folder: string) => folder.split("/").filter(Boolean).slice(-2).join("/");
@@ -54,6 +57,7 @@ export function CatalogSidebar({
   onApplyFilters,
   onFiltersChange,
   onSeriesMade,
+  onFolderDeleted,
 }: Props) {
   const watch = useWatch(onImported);
   const [foldersFolded, toggleFolders] = useFolded("folders");
@@ -81,6 +85,11 @@ export function CatalogSidebar({
           {folder && (
             <FolderSeries folder={folder} onMade={onSeriesMade} className="mt-2 border-t border-neutral-800 px-1 pt-2" />
           )}
+          <FolderDelete
+            folder={folder}
+            onDeleted={(job) => onFolderDeleted(String(job.params.folder), job.status === "done")}
+            className="mt-1 px-1"
+          />
         </div>
       </section>
       <WatchPanel watch={watch} />

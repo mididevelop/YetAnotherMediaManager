@@ -21,6 +21,7 @@ const KINDS: Record<string, string> = {
   "xmp-export": "XMP-Export",
   "file-move": "Dateien verschieben",
   "folder-split": "Ordner aufteilen",
+  "folder-delete": "Ordner löschen",
   "psd-convert": "PSD → JPEG",
   hotfolder: "Hotfolder",
   backup: "Sicherung",
