@@ -445,6 +445,7 @@ export default function App() {
                   catalog.openSeries(series);
                 }}
                 onCloseSeries={closeSeries}
+                onShowFilters={updateFilters}
               />
             ) : mode === "duplicates" ? (
               <DuplicateView

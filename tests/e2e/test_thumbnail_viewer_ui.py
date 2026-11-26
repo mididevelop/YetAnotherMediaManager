@@ -1261,6 +1261,23 @@ def test_date_range_filter(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
 
 
+def test_folder_names_images_the_filter_hides(app: Page, media_root: Path) -> None:
+    # folder a: beach1 (3 stars) and beach2 (1 star)
+    folders = app.get_by_role("region", name="Katalog-Ordner")
+    folders.get_by_title(str(media_root / "a"), exact=True).click()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    expect(app.get_by_text(re.compile("durch den Filter ausgeblendet"))).to_be_hidden()
+
+    # the start filter "genau 0 Sterne" hides both rated images of the folder
+    app.get_by_label("Vergleich der Sterne").select_option("eq")
+    expect(_count(app)).to_have_text(re.compile(r"^0 Bilder"))
+    expect(_count(app)).to_contain_text("2 von 2 im Ordner durch den Filter ausgeblendet")
+    app.get_by_role("button", name="alle zeigen").click()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    expect(app.get_by_text(re.compile("durch den Filter ausgeblendet"))).to_be_hidden()
+    expect(app.get_by_label("Vergleich der Sterne")).to_have_value("ge")
+
+
 def test_save_apply_rename_and_delete_collections(app: Page) -> None:
     panel = app.get_by_role("region", name="Sammlungen")
     _tag_checkbox(app, "Beach").check()

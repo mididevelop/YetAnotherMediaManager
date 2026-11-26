@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Catalog: with a catalog folder chosen, the image count names how many of the folder's
+  images the filter hides ("4 von 44 im Ordner durch den Filter ausgeblendet"), e.g. the
+  rated ones under the start filter "genau 0 Sterne"; "alle zeigen" shows the whole folder
+  (any rating, rejected and missing ones too).
+
 ## [0.53.0] – 2026-11-24
 
 The folder view hides folders per catalog

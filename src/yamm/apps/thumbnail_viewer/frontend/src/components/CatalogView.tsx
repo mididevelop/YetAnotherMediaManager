@@ -9,6 +9,7 @@ import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
 import { useRemovalActions } from "../hooks/useRemovalActions";
 import { useSeriesActions } from "../hooks/useSeriesActions";
 import { useStableActions } from "../hooks/useStableActions";
+import { wholeFolder } from "../filters";
 import { editForKey, isTyping } from "../keys";
 import type {
   CaptionJob,
@@ -71,6 +72,8 @@ interface Props {
   onOpenSeries: (series: { id: number; name: string }) => void;
   /** Leave the opened series (back to the filter before). */
   onCloseSeries: () => void;
+  /** Show these filters instead (e.g. everything in the folder the filter hides images of). */
+  onShowFilters: (filters: Filters) => void;
 }
 
 export function CatalogView({
@@ -90,9 +93,12 @@ export function CatalogView({
   onCatalogChanged,
   onOpenSeries,
   onCloseSeries,
+  onShowFilters,
 }: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
+  // the shown folder without the filter: how many of its images the filter hides
+  const [folderAll, setFolderAll] = useState<{ filters: Filters; total: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -156,11 +162,15 @@ export function CatalogView({
         setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
         return;
       }
-      const [page, opened] = await Promise.all([
+      const all = offset === 0 ? wholeFolder(filters) : null;
+      const [page, opened, allPage] = await Promise.all([
         catalogApi.images(filters, offset, PAGE_SIZE),
         filters.series && offset === 0 ? seriesApi.get(filters.series.id).catch(() => null) : Promise.resolve(undefined),
+        // only the count matters; a failure just leaves the hint out
+        all ? catalogApi.images(all, 0, 1).catch(() => null) : Promise.resolve(null),
       ]);
       if (id !== requestId.current) return; // a newer filter state won the race
+      if (offset === 0) setFolderAll(all && allPage?.total != null ? { filters: all, total: allPage.total } : null);
       if (opened !== undefined) setSeries(opened);
       if (!filters.series) setSeries(null);
       setSimilar(null);
@@ -177,6 +187,7 @@ export function CatalogView({
   useEffect(() => {
     setImages([]);
     setTotal(null);
+    setFolderAll(null);
     setLightbox(null);
     setSelected(new Set());
     setNotice(null);
@@ -490,6 +501,21 @@ export function CatalogView({
       <p className="mb-3 text-sm text-neutral-400">
         {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Bilder`}
         {total !== null && images.length < total && ` · ${images.length} geladen`}
+        {total !== null && folderAll && folderAll.total > total && (
+          <span className="text-amber-300/90">
+            {" "}
+            · {(folderAll.total - total).toLocaleString("de-DE")} von {folderAll.total.toLocaleString("de-DE")} im Ordner
+            durch den Filter ausgeblendet{" "}
+            <button
+              type="button"
+              onClick={() => onShowFilters(folderAll.filters)}
+              className="text-sky-400 hover:text-sky-300"
+              title="Alle Bilder dieses Ordners zeigen: jede Bewertung, auch abgelehnte und fehlende; die übrigen Filter zurückgesetzt"
+            >
+              alle zeigen
+            </button>
+          </span>
+        )}
         {images.length > 0 && selected.size === 0 && (
           <span
             className="hidden text-neutral-600 md:inline"

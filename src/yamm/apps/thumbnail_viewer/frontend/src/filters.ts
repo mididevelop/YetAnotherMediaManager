@@ -1,5 +1,5 @@
 import { COLOR_LABELS } from "./components/labels";
-import { DEFAULT_FILTERS, type Filters } from "./types";
+import { ANY_RATING, DEFAULT_FILTERS, type Filters } from "./types";
 
 /** Filter fields that only make sense for the moment (not saved, not remembered). */
 type Transient = "paths" | "similarTo" | "contentLike" | "series" | "cluster";
@@ -36,6 +36,25 @@ export function filterKey(filters: Partial<Filters>): string {
 /** Whether the filter shows everything (only the sort order may differ). */
 export function isUnfiltered(filters: Filters): boolean {
   return filterKey({ ...filters, order: DEFAULT_FILTERS.order }) === filterKey(DEFAULT_FILTERS);
+}
+
+/**
+ * Everything in the filter's catalog folder (any rating, rejected and missing ones too), or
+ * `null` when no folder is shown or nothing of it can be filtered away. Its count tells how
+ * many images of the folder the filter hides.
+ */
+export function wholeFolder(filters: Filters): Filters | null {
+  if (!filters.folder || filters.series || filters.cluster || filters.similarTo || filters.paths.length) return null;
+  const all: Filters = {
+    ...DEFAULT_FILTERS,
+    ...ANY_RATING,
+    folder: filters.folder,
+    order: filters.order,
+    stackSeries: filters.stackSeries,
+    rejected: true,
+    missing: "show",
+  };
+  return filterKey(all) === filterKey(filters) ? null : all;
 }
 
 const formatDay = (day: string) => day.split("-").reverse().join(".");
