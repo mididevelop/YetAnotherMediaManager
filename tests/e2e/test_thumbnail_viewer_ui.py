@@ -1324,12 +1324,24 @@ def test_catalog_view_deletes_a_folder_with_everything_in_it(app: Page, media_ro
         folders = app.get_by_role("region", name="Katalog-Ordner")
         folders.get_by_title(str(folder), exact=True).click()
         expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
-        folders.get_by_role("button", name="🗑 Ordner löschen …").click()
+        note = app.get_by_role("status", name="Ordner")
+
+        # the folder menu on the catalog page: a series named after the folder ...
+        menu = app.get_by_role("button", name="📁 alt ▾")
+        menu.click()
+        app.get_by_role("menuitem", name=re.compile("Ordner als Serie")).click()
+        assert "als Serie „alt“ zusammenfassen" in answer(app)
+        expect(note).to_contain_text("1 Serie(n) angelegt.")
+
+        # ... and deleting it with everything in it
+        menu.click()
+        app.get_by_role("menuitem", name=re.compile("Ordner löschen")).click()
         message = answer(app)
         assert "2 Katalogbilder (verlassen den Katalog), 3 Dateien" in message
         assert "1 Unterordner" in message
-        expect(folders.get_by_role("status")).to_contain_text("Gelöscht: alt · 2 Katalogbilder")
+        expect(note).to_contain_text("Gelöscht: alt · 2 Katalogbilder")
         expect(folders.get_by_title(str(folder), exact=True)).to_have_count(0)
+        expect(app.get_by_role("button", name="📁 alt ▾")).to_have_count(0)
         expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
         assert not folder.exists()
     finally:

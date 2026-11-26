@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Catalog: "Ordner als Serie" and "🗑 Ordner löschen …" moved from below the folder list
+  (out of sight in a long list) into the menu "📁 <Ordner> ▾" at the right of the catalog
+  page, shown while a catalog folder is chosen; the outcome stays above the images until
+  closed.
+
 ## [0.56.0] – 2026-11-26
 
 Delete a whole folder with everything in it

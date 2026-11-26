@@ -26,6 +26,7 @@ import type {
 } from "../types";
 import { catalogLightboxItem } from "./catalogLightbox";
 import { describeCopied } from "./CopyPasteControls";
+import { FolderActions } from "./FolderActions";
 import { ImageInfoPanel } from "./ImageInfoPanel";
 import { SelectionBar } from "./SelectionBar";
 import { LoadMore } from "./LoadMore";
@@ -74,6 +75,10 @@ interface Props {
   onCloseSeries: () => void;
   /** Show these filters instead (e.g. everything in the folder the filter hides images of). */
   onShowFilters: (filters: Filters) => void;
+  /** Series were made of the filtered folder ("📁 Ordner" menu). */
+  onSeriesMade: () => void;
+  /** The filtered folder was deleted with everything in it (`gone`: it worked). */
+  onFolderDeleted: (folder: string, gone: boolean) => void;
 }
 
 export function CatalogView({
@@ -94,6 +99,8 @@ export function CatalogView({
   onOpenSeries,
   onCloseSeries,
   onShowFilters,
+  onSeriesMade,
+  onFolderDeleted,
 }: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -106,6 +113,9 @@ export function CatalogView({
   const [filterSelection, setFilterSelection] = useState<number | null>(null);
   const { busy, error, setError, run } = useBusy();
   const [notice, setNotice] = useState<string | null>(null);
+  // outcome of the folder menu: kept across filter changes (a deleted folder leaves the filter)
+  const [folderNote, setFolderNote] = useState<{ text: string; failed: boolean } | null>(null);
+  const onFolderNote = useCallback((text: string, failed: boolean) => setFolderNote({ text, failed }), []);
   // keyboard cursor of the grid (also follows the mouse, like Darktable's hover)
   const [cursor, setCursor] = useState<number | null>(null);
   const [compareIds, setCompareIds] = useState<number[] | null>(null);
@@ -498,37 +508,63 @@ export function CatalogView({
 
   return (
     <>
-      <p className="mb-3 text-sm text-neutral-400">
-        {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Bilder`}
-        {total !== null && images.length < total && ` · ${images.length} geladen`}
-        {total !== null && folderAll && folderAll.total > total && (
-          <span className="text-amber-300/90">
-            {" "}
-            · {(folderAll.total - total).toLocaleString("de-DE")} von {folderAll.total.toLocaleString("de-DE")} im Ordner
-            durch den Filter ausgeblendet{" "}
-            <button
-              type="button"
-              onClick={() => onShowFilters(folderAll.filters)}
-              className="text-sky-400 hover:text-sky-300"
-              title="Alle Bilder dieses Ordners zeigen: jede Bewertung, auch abgelehnte und fehlende; die übrigen Filter zurückgesetzt"
+      <div className="mb-3 flex items-start gap-3">
+        <p className="min-w-0 text-sm text-neutral-400">
+          {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Bilder`}
+          {total !== null && images.length < total && ` · ${images.length} geladen`}
+          {total !== null && folderAll && folderAll.total > total && (
+            <span className="text-amber-300/90">
+              {" "}
+              · {(folderAll.total - total).toLocaleString("de-DE")} von {folderAll.total.toLocaleString("de-DE")} im Ordner
+              durch den Filter ausgeblendet{" "}
+              <button
+                type="button"
+                onClick={() => onShowFilters(folderAll.filters)}
+                className="text-sky-400 hover:text-sky-300"
+                title="Alle Bilder dieses Ordners zeigen: jede Bewertung, auch abgelehnte und fehlende; die übrigen Filter zurückgesetzt"
+              >
+                alle zeigen
+              </button>
+            </span>
+          )}
+          {images.length > 0 && selected.size === 0 && (
+            <span
+              className="hidden text-neutral-600 md:inline"
+              title={
+                "Pfeiltasten: Cursor (Shift: Auswahl erweitern) · Leertaste: auswählen · Strg+A: alle\n" +
+                "Enter: Vollbild · Esc: Auswahl aufheben · 0–5 / R / F1–F5: Auswahl oder Bild unter dem Cursor"
+              }
             >
-              alle zeigen
-            </button>
-          </span>
+              {" "}
+              · Strg/Shift+Klick oder ☐ wählt Bilder zum Taggen aus · ⌨ Tasten wie in Darktable
+            </span>
+          )}
+        </p>
+        {filters.folder && !filters.series && (
+          <FolderActions
+            folder={filters.folder}
+            onSeriesMade={onSeriesMade}
+            onFolderDeleted={onFolderDeleted}
+            onNote={onFolderNote}
+          />
         )}
-        {images.length > 0 && selected.size === 0 && (
-          <span
-            className="hidden text-neutral-600 md:inline"
-            title={
-              "Pfeiltasten: Cursor (Shift: Auswahl erweitern) · Leertaste: auswählen · Strg+A: alle\n" +
-              "Enter: Vollbild · Esc: Auswahl aufheben · 0–5 / R / F1–F5: Auswahl oder Bild unter dem Cursor"
-            }
-          >
-            {" "}
-            · Strg/Shift+Klick oder ☐ wählt Bilder zum Taggen aus · ⌨ Tasten wie in Darktable
-          </span>
-        )}
-      </p>
+      </div>
+      {folderNote && (
+        <p
+          className={`mb-3 flex items-center gap-3 rounded-lg border px-4 py-2 text-sm ${
+            folderNote.failed
+              ? "border-red-900 bg-red-950/60 text-red-200"
+              : "border-emerald-900 bg-emerald-950/40 text-emerald-200"
+          }`}
+          role="status"
+          aria-label="Ordner"
+        >
+          {folderNote.text}
+          <button type="button" onClick={() => setFolderNote(null)} className="ml-auto opacity-70 hover:opacity-100" aria-label="Meldung schließen">
+            ✕
+          </button>
+        </p>
+      )}
       {notice && (
         <p className="mb-3 flex items-center gap-3 rounded-lg border border-emerald-900 bg-emerald-950/40 px-4 py-2 text-sm text-emerald-200" role="status">
           {notice}

@@ -512,6 +512,10 @@ reject state, color labels, folder (optionally recursive) and date range.
   (hide / show / only), missing images and sort order; filters are remembered per
   browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
   so their folders need not be listed under `<Media> Root`.
+  With a catalog folder chosen, the menu "📁 <Ordner> ▾" at the right of the image count
+  makes a series of it ("▤ Ordner als Serie", optionally one per sub-folder, named after
+  the folder, by file name) or deletes it (see *Removing and deleting*); its outcome
+  stays above the images until closed.
   **Sammlungen** at the top of the column, like Darktable's collections: "+ Filter
   speichern" stores the current filter under a name (table `catalog_collections`, so it
   is available in every browser); a click applies it again, ✎ renames, 🗑 deletes. The
@@ -626,8 +630,8 @@ editor):
   file (every Darktable version), its embedding and its prompt go. Missing files can be
   deleted too (their sidecars are moved). `<ThumbnailViewer> TrashDir` sets the folder
   (default: an old `<DuplicateViewer> TrashDir`, else `var/trash`).
-* **🗑 Ordner löschen …** (below the catalog folders with a folder chosen, and in the
-  folder view) moves a whole folder with its sub-folders and every file in it into the
+* **🗑 Ordner löschen …** (in the "📁 <Ordner> ▾" menu at the right of the catalog page
+  while a catalog folder is chosen, and in the folder view) moves a whole folder with its sub-folders and every file in it into the
   trash folder. Its catalog images go first, the way 🗑 Löschen deletes them (sidecars,
   prompt JSON, originals of upscaled images), then the rest (files that are not in the
   catalog, empty folders) to the same `TrashDir/<date>/<path>`, so the folder can be

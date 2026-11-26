@@ -309,8 +309,6 @@ export default function App() {
             recentFilters={catalog.recent}
             onApplyFilters={(saved) => updateFilters(restore(saved))}
             onFiltersChange={updateFilters}
-            onSeriesMade={onImported}
-            onFolderDeleted={onFolderDeleted}
           />
         ) : mode === "topics" ? null : (
           <DirectoryPicker
@@ -466,6 +464,8 @@ export default function App() {
                 }}
                 onCloseSeries={closeSeries}
                 onShowFilters={updateFilters}
+                onSeriesMade={onImported}
+                onFolderDeleted={onFolderDeleted}
               />
             ) : mode === "duplicates" ? (
               <DuplicateView
