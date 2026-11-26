@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.56.1] – 2026-11-26
+
+The folder actions move into a menu on the catalog page
+
 ### Changed
 
 - Catalog: "Ordner als Serie" and "🗑 Ordner löschen …" moved from below the folder list
@@ -1161,7 +1165,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.56.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.56.1...HEAD
+[0.56.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.56.0...v0.56.1
 [0.56.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.55.0...v0.56.0
 [0.55.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.53.0...v0.54.0
