@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.57.0] – 2026-11-27
+
+"Über YAMM" shows the versions of everything in use
+
 ### Added
 
 - "ⓘ" next to the version opens "Über YAMM" (`/api/about`): YAMM, Python and system,
@@ -1172,7 +1176,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.56.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.56.1...v0.57.0
 [0.56.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.56.0...v0.56.1
 [0.56.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.55.0...v0.56.0
 [0.55.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.54.0...v0.55.0
