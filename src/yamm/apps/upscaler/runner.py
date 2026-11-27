@@ -46,7 +46,11 @@ def resolve_binary(binary: Path) -> Path:
 def windows_path(path: Path) -> str:
     """Translate a WSL path into a Windows path via ``wslpath -w``."""
     proc = subprocess.run(
-        ["wslpath", "-w", str(path.absolute())], capture_output=True, text=True, check=False
+        ["wslpath", "-w", str(path.absolute())],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
     )
     if proc.returncode != 0:
         raise UpscaleError(f"wslpath failed for {path}: {proc.stderr.strip()}")
@@ -88,7 +92,16 @@ def run_upscale(command: UpscaleCommand, timeout: float | None = None) -> Upscal
     """Run ``command`` synchronously and capture its result."""
     args = _prepare(command)
     try:
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+        # The binary prints UTF-8 (paths, progress); the Windows default (cp1252)
+        # cannot decode every byte and would crash subprocess's reader thread.
+        proc = subprocess.run(
+            args,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
     except subprocess.TimeoutExpired as exc:
         raise UpscaleError(f"upscaler timed out after {timeout}s") from exc
     return _finish(command, proc.returncode, proc.stdout, proc.stderr)

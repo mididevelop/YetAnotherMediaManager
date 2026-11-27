@@ -261,7 +261,14 @@ def find_tools(settings: BackupSettings) -> PgTools:
             continue
         probe = [docker, "exec", settings.container, "pg_dump", "--version"]
         try:
-            done = subprocess.run(probe, capture_output=True, text=True, timeout=30, check=False)
+            done = subprocess.run(
+                probe,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
         except (OSError, subprocess.TimeoutExpired) as exc:
             errors.append(f"{docker}: {exc}")
             continue
