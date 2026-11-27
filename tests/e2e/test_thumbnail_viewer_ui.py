@@ -1348,6 +1348,19 @@ def test_catalog_view_deletes_a_folder_with_everything_in_it(app: Page, media_ro
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def test_about_dialog_names_versions_and_models(app: Page) -> None:
+    app.get_by_role("button", name="Über YAMM").click()
+    dialog = app.get_by_role("dialog", name="Über YAMM")
+    expect(dialog.get_by_role("region", name="Programm")).to_contain_text("Python")
+    expect(dialog.get_by_role("region", name="Datenbank")).to_contain_text("PostgreSQL")
+    models = dialog.get_by_role("region", name="KI-Modelle")
+    expect(models).to_contain_text("Qwen/Qwen3-VL-2B-Instruct")
+    expect(models).to_contain_text("google/siglip2-base-patch16-224")
+    expect(dialog.get_by_role("region", name="Bibliotheken")).to_contain_text("fastapi")
+    dialog.get_by_role("button", name="Schließen").click()
+    expect(dialog).to_be_hidden()
+
+
 def test_save_apply_rename_and_delete_collections(app: Page) -> None:
     panel = app.get_by_role("region", name="Sammlungen")
     _tag_checkbox(app, "Beach").check()

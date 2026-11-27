@@ -1,4 +1,4 @@
-"""Administration: catalogs, backups and the status page."""
+"""Administration: catalogs, backups, the status page and the "Über YAMM" dialog."""
 
 from datetime import datetime
 from typing import Any
@@ -211,3 +211,52 @@ class CatalogSwitchIn(BaseModel):
     """The catalog to switch to (its database)."""
 
     database: str
+
+
+class DatabaseInfoOut(BaseModel):
+    """The database server and the catalog in use (``/api/about``)."""
+
+    #: PostgreSQL version (``None``: not readable)
+    server: str | None
+    #: version of the ``vector`` extension in this catalog
+    pgvector: str | None
+    catalog: str
+    database: str
+    #: Alembic revision of the catalog's schema
+    schema_revision: str | None
+
+
+class ModelInfoOut(BaseModel):
+    """One AI model of the installation (``/api/about``)."""
+
+    key: str
+    #: what YAMM uses it for
+    purpose: str
+    #: model id (Hugging Face id, network or Upscayl model name)
+    model: str
+    #: the version downloaded (Hugging Face commit, weights file); ``None``: not yet
+    revision: str | None
+    details: str
+    #: whether the optional extra it needs is installed
+    installed: bool
+    #: that extra (``clip``, ``ml``), ``None`` if none is needed
+    extra: str | None
+
+
+class LibraryOut(BaseModel):
+    """An installed library and its version (``None``: not installed)."""
+
+    name: str
+    version: str | None
+
+
+class AboutOut(BaseModel):
+    """What the installation consists of (``/api/about``)."""
+
+    version: str
+    python: str
+    platform: str
+    executable: str
+    database: DatabaseInfoOut
+    models: list[ModelInfoOut]
+    libraries: list[LibraryOut]

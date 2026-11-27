@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "ⓘ" next to the version opens "Über YAMM" (`/api/about`): YAMM, Python and system,
+  PostgreSQL, pgvector and the catalog's schema revision, the AI models with their use
+  and the version downloaded (Hugging Face commit of Qwen3-VL and SigLIP 2, the ResNet-50
+  weights file; the Upscayl model), and the versions of the main libraries.
+
 ## [0.56.1] – 2026-11-26
 
 The folder actions move into a menu on the catalog page

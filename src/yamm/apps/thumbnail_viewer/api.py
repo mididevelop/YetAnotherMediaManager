@@ -38,6 +38,7 @@ from yamm.apps.prompt_manager.api import create_router as create_prompt_router
 from yamm.apps.semantic_search.analysis import EncoderFactory, default_encoder_factory
 from yamm.apps.semantic_search.api import create_router as create_search_router
 from yamm.apps.thumbnail_viewer import (
+    about_api,
     backup_api,
     catalog_api,
     catalogs_api,
@@ -171,6 +172,7 @@ def create_app(
     app.include_router(series_api.router)
     app.include_router(backup_api.router)
     app.include_router(status_api.router)
+    app.include_router(about_api.router)
     app.include_router(maintenance_api.router)
     app.include_router(jobs_api.router)
     app.include_router(watch_api.router)

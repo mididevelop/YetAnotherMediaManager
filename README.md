@@ -58,6 +58,15 @@ container: `docker compose logs yamm`). A catalog migrated by a newer YAMM stops
 `yamm-initdb` with a message naming this version and the fix (update the image or
 restore a backup of this version) instead of an Alembic traceback.
 
+"ⓘ" next to the version opens **"Über YAMM"** (`GET /api/about`): the YAMM, Python and
+system versions; PostgreSQL, pgvector, the catalog and its schema revision (Alembic);
+the AI models in use with what they are for and the version actually downloaded (the
+commit in the Hugging Face cache for the captioner and the semantic search, the weights
+file of the duplicate finder's ResNet-50; "noch nicht heruntergeladen" before the first
+use, a missing extra is named) and the Upscayl model; and the versions of the main
+libraries (FastAPI, SQLAlchemy, torch, transformers, imagededup, PyAV, …). Nothing is
+loaded or downloaded for it.
+
 | Change | Bump | Examples |
 |---|---|---|
 | Needs action on update / incompatible | MAJOR | config key renamed, CLI option removed, JSON/XMP export format changed, irreversible migration |

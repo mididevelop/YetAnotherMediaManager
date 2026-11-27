@@ -1,6 +1,7 @@
 """Pydantic models of the thumbnail viewer catalog API, one module per area."""
 
 from yamm.apps.thumbnail_viewer.schemas.admin import (
+    AboutOut,
     BackupDirsOut,
     BackupFileOut,
     BackupOptionsIn,
@@ -14,6 +15,9 @@ from yamm.apps.thumbnail_viewer.schemas.admin import (
     CatalogSwitchIn,
     CatalogUpdateIn,
     CheckOut,
+    DatabaseInfoOut,
+    LibraryOut,
+    ModelInfoOut,
     StatusOut,
     StorageOut,
     TableSizeOut,
@@ -116,6 +120,10 @@ from yamm.apps.thumbnail_viewer.schemas.tags import (
 )
 
 __all__ = [
+    "AboutOut",
+    "DatabaseInfoOut",
+    "LibraryOut",
+    "ModelInfoOut",
     "BackupDirsOut",
     "BackupFileOut",
     "BackupOptionsIn",

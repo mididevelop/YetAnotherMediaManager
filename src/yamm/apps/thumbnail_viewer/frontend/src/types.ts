@@ -973,6 +973,37 @@ export interface Storage {
   tables: { name: string; total_bytes: number; index_bytes: number; rows: number }[];
 }
 
+/** One AI model of the installation (`/api/about`). */
+export interface AboutModel {
+  key: string;
+  /** what YAMM uses it for */
+  purpose: string;
+  model: string;
+  /** the version downloaded (Hugging Face commit, weights file); null: not yet */
+  revision: string | null;
+  details: string;
+  /** whether the optional extra it needs is installed */
+  installed: boolean;
+  extra: string | null;
+}
+
+/** What the installation consists of (`/api/about`, "Über YAMM"). */
+export interface About {
+  version: string;
+  python: string;
+  platform: string;
+  executable: string;
+  database: {
+    server: string | null;
+    pgvector: string | null;
+    catalog: string;
+    database: string;
+    schema_revision: string | null;
+  };
+  models: AboutModel[];
+  libraries: { name: string; version: string | null }[];
+}
+
 export interface Status {
   version: string;
   catalog: string;

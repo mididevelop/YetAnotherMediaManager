@@ -1,5 +1,6 @@
 import { request } from "@yamm/ui";
 import type {
+  About,
   JobDetail,
   JobsOverview,
   Playback,
@@ -140,6 +141,8 @@ function exportBody(target: ExportTarget) {
 /** The installed YAMM version (from the git tag, e.g. `0.2.0` or `0.2.1.dev3+g1a2b3c4`). */
 export const versionApi = {
   get: () => request<{ version: string }>("/api/version"),
+  /** Versions of YAMM, Python, the database, the AI models and libraries ("Über YAMM"). */
+  about: () => request<About>("/api/about"),
 };
 
 /** Ids per request of the bulk actions (the server takes at most 10 000). */

@@ -20,6 +20,7 @@ import { useCatalogFilters } from "./hooks/useCatalogFilters";
 import { useCatalogMeta, useTagActions } from "./hooks/useCatalogMeta";
 import { DEFAULT_SCOPE, useDuplicateScope } from "./hooks/useDuplicateScope";
 import { useCatalogs, useVersion } from "./hooks/useServerInfo";
+import { AboutButton } from "./components/AboutButton";
 import { type Mode, useViewMode } from "./hooks/useViewMode";
 import { load, loadValue, save } from "./storage";
 import {
@@ -338,6 +339,7 @@ export default function App() {
             <h1 className="flex items-baseline gap-2 text-xl font-semibold">
               YAMM
               {version && <span className="text-xs font-normal text-neutral-500">{version}</span>}
+              <AboutButton />
             </h1>
             {catalogs && <CatalogSwitcher state={catalogs} onState={setCatalogs} />}
             {mode === "catalog" && stats && <CatalogCounts stats={stats} onFilter={updateFilters} onRemoved={onMaintenanceChanged} />}
