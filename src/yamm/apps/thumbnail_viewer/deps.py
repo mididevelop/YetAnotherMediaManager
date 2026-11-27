@@ -11,7 +11,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Annotated, Any
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from yamm.apps.captioner.jobs import (
@@ -34,6 +34,7 @@ from yamm.apps.semantic_search.analysis import (
 from yamm.apps.semantic_search.settings import SearchSettings
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.backup import database_of
+from yamm.shared.catalog_profile import Feature, has_feature, refusal
 from yamm.shared.catalogs import DEFAULT_NAME, Catalog, CatalogManager, read_catalog
 from yamm.shared.database import (
     DatabaseSettings,
@@ -313,6 +314,33 @@ async def get_session(
 
 
 StateDep = Annotated[AppState, Depends(get_state)]
+
+
+def check_feature(state: AppState, feature: Feature) -> None:
+    """Refuse (403) unless the catalog in use offers ``feature`` (by its type)."""
+    catalog = state.catalog
+    if not has_feature(catalog, feature):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, refusal(catalog.name, catalog.kind, feature))
+
+
+def require_feature(feature: Feature) -> Callable[[AppState], None]:
+    """Refuse the request (403) unless the catalog in use has ``feature``."""
+
+    def require(state: StateDep) -> None:
+        check_feature(state, feature)
+
+    return require
+
+
+def offers_feature(feature: Feature) -> Callable[[AppState], bool]:
+    """Return whether the catalog in use has ``feature`` (a dependency, never refuses)."""
+
+    def offers(state: StateDep) -> bool:
+        return has_feature(state.catalog, feature)
+
+    return offers
+
+
 # scope="function": commit before the response is sent, so a client reading right
 # after a change (e.g. a page reload) sees it
 SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]

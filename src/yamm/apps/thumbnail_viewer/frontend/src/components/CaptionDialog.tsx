@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { captionApi } from "../api";
 import type { CaptionField, CaptionJob, CaptionStatus } from "../types";
+import { useFeature } from "../catalog";
 
 interface Props {
   /** the images to describe */
@@ -27,6 +28,8 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
   const [fields, setFields] = useState<Set<CaptionField>>(new Set(["title", "description"]));
   const [overwrite, setOverwrite] = useState(false);
   const [usePrompt, setUsePrompt] = useState(true);
+  // the catalog type may offer no prompts: then there is no hint to give
+  const prompts = useFeature("prompts");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +54,7 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
     setBusy(true);
     setError(null);
     try {
-      onClose(await captionApi.start(ids, { fields: [...fields], overwrite, use_prompt: usePrompt }));
+      onClose(await captionApi.start(ids, { fields: [...fields], overwrite, use_prompt: usePrompt && prompts }));
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -109,7 +112,7 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
             </span>
           </span>
         </label>
-        <label className="flex items-start gap-2">
+        {prompts && <label className="flex items-start gap-2">
           <input type="checkbox" checked={usePrompt} onChange={(e) => setUsePrompt(e.target.checked)} className="mt-0.5" />
           <span>
             Prompt als Hinweis verwenden
@@ -118,7 +121,7 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
               sehen ist.
             </span>
           </span>
-        </label>
+        </label>}
         {error && <p className="text-red-300">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={() => onClose(null)} className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800">

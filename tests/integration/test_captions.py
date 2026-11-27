@@ -5,6 +5,7 @@ The fake captioner names the dominant colour of an image (``Rot``, ``Blau``).
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import httpx2
@@ -24,6 +25,7 @@ from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.jobs import Job, JobStatus
 
@@ -275,3 +277,18 @@ async def test_prompt_conversion_needs_a_prompt(ids, make_app) -> None:
     app = make_app(lambda _: FakeCaptioner())
     job = await _convert(app, {"image_id": ids["blue.jpg"], "targets": ["flux"]})
     assert job["status"] == "failed" and "no prompt" in job["error"] and job["saved"] == []
+
+
+async def test_a_photo_catalog_gives_no_prompt_hint(ids, make_app) -> None:
+    captioner = FakeCaptioner()
+    app = make_app(lambda _: captioner)
+    state = app.state.yamm
+    state.context.catalog = replace(state.catalog, kind=CatalogKind.PHOTO)
+    job = await _run(app, {"image_ids": [ids["red.jpg"]], "use_prompt": True})
+    assert job["result"]["written"] == 1
+    assert captioner.hints == [None]  # the red image has a prompt, but no hint is given
+    assert job["params"]["use_prompt"] is False
+    async with _client(app) as client:
+        body = {"image_id": ids["red.jpg"], "targets": ["sdxl"]}
+        refused = await client.post("/api/captions/prompts", json=body)
+    assert refused.status_code == 403 and "does not offer prompts" in refused.text

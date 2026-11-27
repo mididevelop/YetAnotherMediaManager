@@ -18,6 +18,7 @@ from yamm.apps.thumbnail_viewer.relocate import RelocateError, relocate_files
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.splitting import SplitError, groups_of, plan_split
 from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.jobs import JobStatus
 
@@ -185,6 +186,14 @@ async def test_split_is_an_option_of_the_catalog(client: httpx2.AsyncClient) -> 
     state.context.catalog = replace(state.catalog, folder_split=True, protect_files=True)
     response = await client.post("/api/files/split/preview", json={"parent": str(pile)})
     assert response.status_code == 403
+    # the option only counts where the catalog type offers splitting folders
+    state.context.catalog = replace(state.catalog, protect_files=False, kind=CatalogKind.PHOTO)
+    assert state.catalog.folder_split and not state.catalog.splits_folders
+    response = await client.post("/api/files/split/preview", json={"parent": str(pile)})
+    assert response.status_code == 403
+    state.context.catalog = replace(state.catalog, kind=CatalogKind.GENERATIVE)
+    response = await client.post("/api/files/split/preview", json={"parent": str(pile)})
+    assert response.status_code == 200
 
 
 async def test_relocate_files_refuses_a_taken_path(session: AsyncSession, tmp_path: Path) -> None:

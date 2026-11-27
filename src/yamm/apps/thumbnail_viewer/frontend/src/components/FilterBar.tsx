@@ -13,6 +13,7 @@ import { cameraName } from "../camera";
 import { loadValue, save } from "../storage";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
+import { useFeature } from "../catalog";
 
 interface Props {
   filters: Filters;
@@ -189,6 +190,9 @@ export function FilterBar({
   contentSearch = false,
 }: Props) {
   const [more, setMore] = useState(() => loadValue(MORE_KEY, false));
+  // hidden by the catalog type; chips of a saved filter stay so they can be removed
+  const prompts = useFeature("prompts");
+  const exifFilters = useFeature("exif_filters");
   const chips = moreChips(filters);
   const active =
     filters.tags.length > 0 ||
@@ -441,7 +445,7 @@ export function FilterBar({
             />
           </span>
 
-          {cameras && cameras.cameras.length > 0 && (
+          {exifFilters && cameras && cameras.cameras.length > 0 && (
             <select
               value={filters.camera ?? ""}
               onChange={(e) => onChange({ camera: e.target.value || null })}
@@ -456,7 +460,7 @@ export function FilterBar({
               ))}
             </select>
           )}
-          {cameras && cameras.lenses.length > 0 && (
+          {exifFilters && cameras && cameras.lenses.length > 0 && (
             <select
               value={filters.lens ?? ""}
               onChange={(e) => onChange({ lens: e.target.value || null })}
@@ -472,6 +476,7 @@ export function FilterBar({
             </select>
           )}
 
+          {prompts && <>
           <SearchInput
             value={filters.prompt}
             onChange={(prompt) => onChange({ prompt })}
@@ -504,6 +509,7 @@ export function FilterBar({
               </option>
             ))}
           </select>
+          </>}
         </div>
       )}
 

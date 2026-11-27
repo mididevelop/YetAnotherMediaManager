@@ -46,6 +46,7 @@ from yamm.shared.catalog_profile import (
     Feature,
     UnknownKindError,
     features_of,
+    has_feature,
     parse_kind,
 )
 from yamm.shared.config import ConfigDict, resolve_path
@@ -164,6 +165,16 @@ class Catalog:
     def features(self) -> frozenset[Feature]:
         """Return the features the catalog offers (by its type)."""
         return features_of(self.kind)
+
+    @property
+    def splits_folders(self) -> bool:
+        """Whether "Ordner aufteilen" is in effect: switched on and offered by the type."""
+        return self.folder_split and has_feature(self, Feature.FOLDER_SPLIT)
+
+    @property
+    def uses_hotfolder(self) -> bool:
+        """Whether the hotfolder is in effect: switched on and offered by the type."""
+        return self.hotfolder and has_feature(self, Feature.FOLDER_SPLIT)
 
 
 @dataclass(frozen=True, slots=True)

@@ -66,10 +66,22 @@ def conversion_out(job: Job) -> ConversionJobOut:
     )
 
 
-def create_router(get_captioner: Callable[..., ImageCaptioner]) -> APIRouter:
-    """Build the ``/api/captions`` router on the host app's dependency."""
+def _always() -> bool:
+    return True
+
+
+def create_router(
+    get_captioner: Callable[..., ImageCaptioner],
+    prompts_offered: Callable[..., bool] = _always,
+) -> APIRouter:
+    """Build the ``/api/captions`` router on the host app's dependencies.
+
+    ``prompts_offered`` tells whether the catalog in use offers prompts: without them the
+    prompt is no hint for the captions and prompts cannot be converted (403).
+    """
     router = APIRouter(prefix="/api/captions", tags=["captions"])
     captioner_dep = Annotated[ImageCaptioner, Depends(get_captioner)]
+    prompts_dep = Annotated[bool, Depends(prompts_offered)]
 
     def captioning(captioner: ImageCaptioner, job_id: str) -> Job:
         """Return a captioning or tag proposal job or raise 404."""
@@ -88,11 +100,15 @@ def create_router(get_captioner: Callable[..., ImageCaptioner]) -> APIRouter:
         )
 
     @router.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
-    async def start(body: CaptionRequest, captioner: captioner_dep) -> CaptionJobOut:
+    async def start(
+        body: CaptionRequest, captioner: captioner_dep, prompts: prompts_dep
+    ) -> CaptionJobOut:
         """Caption catalog images in the background (one after another, on the CPU)."""
         if not captioner.available:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
-        options = CaptionOptions(tuple(dict.fromkeys(body.fields)), body.overwrite, body.use_prompt)
+        options = CaptionOptions(
+            tuple(dict.fromkeys(body.fields)), body.overwrite, body.use_prompt and prompts
+        )
         return job_out(captioner.submit(body.image_ids, options))
 
     @router.post("/tags", status_code=status.HTTP_202_ACCEPTED)
@@ -103,8 +119,14 @@ def create_router(get_captioner: Callable[..., ImageCaptioner]) -> APIRouter:
         return job_out(captioner.submit_tag_proposals(body.image_ids, body.overwrite))
 
     @router.post("/prompts", status_code=status.HTTP_202_ACCEPTED)
-    async def convert_prompt(body: ConversionRequest, captioner: captioner_dep) -> ConversionJobOut:
+    async def convert_prompt(
+        body: ConversionRequest, captioner: captioner_dep, prompts: prompts_dep
+    ) -> ConversionJobOut:
         """Convert the prompt of an image for other generators; saved as proposals."""
+        if not prompts:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, "the catalog does not offer prompts (catalog type)"
+            )
         if not captioner.available:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
         targets = [Target(t) for t in body.targets]

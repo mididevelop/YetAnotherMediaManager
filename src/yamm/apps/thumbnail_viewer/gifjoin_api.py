@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
+from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep, check_feature
 from yamm.apps.thumbnail_viewer.folder_import import import_folder
 from yamm.apps.thumbnail_viewer.manage_api import queue_analysis
 from yamm.apps.thumbnail_viewer.models import (
@@ -27,6 +27,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogImage,
     CatalogImageTag,
 )
+from yamm.shared.catalog_profile import Feature, has_feature
 from yamm.shared.gifjoin import (
     Edges,
     GifJoinError,
@@ -39,9 +40,13 @@ from yamm.shared.jobs import CancelToken, Job, JobStatus
 
 
 def _require_enabled(state: StateDep) -> None:
-    """Answer 404 while the experimental feature is switched off (``<GifJoin> Enabled``)."""
+    """Answer 404 while the experimental feature is switched off (``<GifJoin> Enabled``).
+
+    In a catalog type without GIF joining the answer is 403.
+    """
     if not state.settings.gifjoin:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "GIF joining is switched off")
+    check_feature(state, Feature.GIFJOIN)
 
 
 router = APIRouter(prefix="/api/catalog/gifjoin", tags=["gifjoin"])
@@ -50,8 +55,8 @@ enabled = [Depends(_require_enabled)]
 
 @router.get("/status")
 async def gifjoin_status(state: StateDep) -> dict[str, bool]:
-    """Tell whether the experimental GIF joining is switched on."""
-    return {"enabled": state.settings.gifjoin}
+    """Tell whether the experimental GIF joining is on (and offered by the catalog type)."""
+    return {"enabled": state.settings.gifjoin and has_feature(state.catalog, Feature.GIFJOIN)}
 
 
 #: job kind of joining GIFs

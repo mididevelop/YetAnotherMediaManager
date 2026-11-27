@@ -38,15 +38,26 @@ const tabClass = (active: boolean) =>
 /**
  * The views of the app, on top of the sidebar.
  *
- * `topics`: the "Themen" tab is offered (the search by content is available).
+ * `topics`: the "Themen" tab is offered (the search by content is available);
+ * `prompts`: the "Prompts" tab is offered (the catalog type has prompts).
  */
-export function ModeTabs({ mode, onChange, topics }: { mode: Mode; onChange: (mode: Mode) => void; topics: boolean }) {
+export function ModeTabs({
+  mode,
+  onChange,
+  topics,
+  prompts = true,
+}: {
+  mode: Mode;
+  onChange: (mode: Mode) => void;
+  topics: boolean;
+  prompts?: boolean;
+}) {
   return (
     <div className="flex flex-col gap-1 border-b border-neutral-800 p-2" role="tablist" aria-label="Ansicht">
       {ROWS.map((row, index) => (
         <div key={index} className="flex gap-1">
           {row
-            .filter((tab) => topics || tab.mode !== "topics")
+            .filter((tab) => (topics || tab.mode !== "topics") && (prompts || tab.mode !== "prompts"))
             .map((tab) => (
               <button
                 key={tab.mode}

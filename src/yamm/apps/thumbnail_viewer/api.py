@@ -62,9 +62,12 @@ from yamm.apps.thumbnail_viewer.deps import (
     get_media,
     get_search,
     get_session,
+    offers_feature,
+    require_feature,
 )
 from yamm.apps.thumbnail_viewer.lifecycle import open_initial, preflight
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.shared.catalog_profile import Feature
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config, resolve_path
@@ -177,10 +180,14 @@ def create_app(
     app.include_router(jobs_api.router)
     app.include_router(watch_api.router)
     app.include_router(files_api.router)
-    app.include_router(create_prompt_router(get_session, manage_api.writable_trash_dir))
+    app.include_router(
+        create_prompt_router(
+            get_session, manage_api.writable_trash_dir, require_feature(Feature.PROMPTS)
+        )
+    )
     app.include_router(create_duplicate_router(get_session, get_duplicates))
     app.include_router(create_search_router(get_session, get_search))
-    app.include_router(create_caption_router(get_captioner))
+    app.include_router(create_caption_router(get_captioner, offers_feature(Feature.PROMPTS)))
     app.include_router(playback.router)
     app.include_router(gifjoin_api.router)
     app.include_router(upscale_api.router)

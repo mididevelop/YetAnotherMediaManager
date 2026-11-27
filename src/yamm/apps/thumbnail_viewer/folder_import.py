@@ -221,8 +221,11 @@ async def import_folder(
     workers: int | None = None,
     progress: FolderImportProgress | None = None,
     cancel: CancelToken | None = None,
+    prompts: bool = True,
 ) -> FolderImportProgress:
     """Add all images below ``folder`` that are not in the catalog yet.
+
+    Without ``prompts`` (a catalog type without prompts) no prompt sidecars are read.
 
     With ``files`` only these images are imported (without looking for variants) and
     only their folders' prompt sidecars are read. Every chunk is committed on its own, so
@@ -284,12 +287,13 @@ async def import_folder(
             progress.seconds = round(time.perf_counter() - start, 1)
     async with session_factory() as session:
         progress.variants_removed = await remove_variants(session)
-    progress.current = "Prompts"
-    prompts = await import_prompts(
-        session_factory, prompt_roots, recursive=prompt_recursive, cancel=cancel
-    )
-    progress.prompts = prompts.files - prompts.ignored
-    progress.with_prompt = prompts.linked
+    if prompts:
+        progress.current = "Prompts"
+        read = await import_prompts(
+            session_factory, prompt_roots, recursive=prompt_recursive, cancel=cancel
+        )
+        progress.prompts = read.files - read.ignored
+        progress.with_prompt = read.linked
     progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None
     log.info("folder import of %s done: %s", folder, progress)

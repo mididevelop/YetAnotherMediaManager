@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings
 
 from ..gifs import cut_gifs, moving_frames, write_gif
@@ -223,3 +224,11 @@ async def test_switched_off_the_endpoints_answer_404(client: httpx2.AsyncClient)
     assert (await client.get("/api/catalog/gifjoin/status")).json() == {"enabled": False}
     response = await client.post("/api/catalog/gifjoin/propose", json={"image_ids": [1, 2]})
     assert response.status_code == 404
+
+
+async def test_not_offered_by_a_photo_catalog(client: httpx2.AsyncClient) -> None:
+    state = client.state  # type: ignore[attr-defined]
+    state.context.catalog = replace(state.context.catalog, kind=CatalogKind.PHOTO)
+    assert (await client.get("/api/catalog/gifjoin/status")).json() == {"enabled": False}
+    response = await client.post("/api/catalog/gifjoin/propose", json={"image_ids": [1, 2]})
+    assert response.status_code == 403 and "does not offer gifjoin" in response.text

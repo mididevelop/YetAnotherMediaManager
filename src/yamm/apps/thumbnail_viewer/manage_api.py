@@ -11,12 +11,12 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 
 from yamm.apps.prompt_manager.importer import PromptImportProgress, import_prompts
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableImportProgress, run_import
-from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
+from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep, require_feature
 from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.exporting import XmpExportProgress, export_json, export_xmp
 from yamm.apps.thumbnail_viewer.filters import to_filter
@@ -59,6 +59,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
 from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
 from yamm.apps.thumbnail_viewer.upscaled import restore_originals
+from yamm.shared.catalog_profile import Feature, has_feature
 from yamm.shared.jobs import CancelToken, Job, Resumer, Work
 from yamm.shared.media_api import allowed_path
 
@@ -179,6 +180,7 @@ def _folder_work(
         workers=state.settings.maintenance_workers,
         progress=progress,
         cancel=cancel,
+        prompts=has_feature(state.catalog, Feature.PROMPTS),
     )
 
 
@@ -322,7 +324,8 @@ async def start_darktable_import(state: StateDep) -> JobOut:
         _darktable_work(state, progress),
         progress=progress,
     )
-    queue_prompt_import(state)
+    if has_feature(state.catalog, Feature.PROMPTS):
+        queue_prompt_import(state)
     queue_maintenance(state)
     return job_out(job)
 
@@ -336,11 +339,16 @@ async def start_folder_import(body: FolderImportRequest, state: StateDep) -> Job
     return job_out(queue_folder_import(state, folder, body.recursive))
 
 
-@router.post("/import/prompts", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/import/prompts",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_feature(Feature.PROMPTS))],
+)
 async def start_prompt_import(body: PromptImportRequest, state: StateDep) -> JobOut:
     """Read the prompt sidecars (``*.json`` next to the images) and link them.
 
-    Without ``folder`` every catalog folder is read.
+    Without ``folder`` every catalog folder is read. Refused (403) in a catalog type
+    without prompts.
     """
     folder = None
     if body.folder:

@@ -22,6 +22,7 @@ from yamm.apps.thumbnail_viewer.hotfolder import HotfolderError, classify, proce
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.jobs import JobStatus
 
@@ -210,3 +211,20 @@ async def test_hotfolder_only_with_the_catalog_option(client: httpx2.AsyncClient
     await state.jobs.wait_idle()
     assert (up / "hotfolder" / "Tornado_Img(4).zip").is_file()
     assert (await client.get("/api/catalog/jobs", params={"kind": "hotfolder"})).json() == []
+
+
+async def test_no_hotfolder_in_a_photo_catalog(client: httpx2.AsyncClient) -> None:
+    state = client.state  # type: ignore[attr-defined]
+    state.context.catalog = replace(state.catalog, kind=CatalogKind.PHOTO)
+    assert state.catalog.hotfolder and not state.catalog.uses_hotfolder
+    up: Path = client.root / "to_upscale"  # type: ignore[attr-defined]
+    _tornado(up / "hotfolder" / "Tornado_Img(5).zip", "t")
+    loose = _image(up / "hotfolder" / "loose.jpeg")
+    os.utime(loose, (time.time() - 3600, time.time() - 3600))  # settled
+    await client.post("/api/catalog/watch", json={"folder": str(up / "hotfolder")})
+    await state.jobs.wait_idle()
+    # imported like any watched folder: nothing unpacked, nothing sorted
+    assert (up / "hotfolder" / "Tornado_Img(5).zip").is_file()
+    assert (await client.get("/api/catalog/jobs", params={"kind": "hotfolder"})).json() == []
+    imports = (await client.get("/api/catalog/jobs", params={"kind": "folder-import"})).json()
+    assert imports and imports[0]["result"]["imported"] == 1, imports

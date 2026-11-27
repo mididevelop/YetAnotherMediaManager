@@ -12,8 +12,16 @@ All notable changes to YAMM. The format follows
   (`generative`), "Fotografie" (`photo`) or "Gemischt" (`mixed`), stored in
   `catalog_info.kind` (migration `catalog_kind`; existing catalogs become `mixed`).
   `yamm-catalog create|set --kind` sets it, `yamm-catalog list` shows it, `/api/catalogs`
-  returns `kind` and the catalog's `features` and accepts `kind`. The type does not hide
-  or refuse anything yet.
+  returns `kind` and the catalog's `features` and accepts `kind`.
+- The catalog type hides and refuses what it does not offer, without deleting anything
+  (step 2): without prompts ("Fotografie") the folder import and the folder watch read no
+  sidecars, "Prompts einlesen", converting prompts and marking favorites answer 403, the
+  captioner gets no prompt hint, `yamm-prompts-import` stops (`--force` reads anyway),
+  and the UI shows no "Prompts" tab, no prompt filters and no prompt panel; chips of a
+  saved prompt filter stay so they can be removed. Folder splitting and the hotfolder
+  work only in types that offer them (a `hotfolder` is imported like any folder there),
+  GIF joining likewise. The camera and lens filters are offered in "Fotografie" and
+  "Gemischt". Reading prompts and filtering by them stays allowed in every type.
 
 ## [0.61.0] – 2026-11-27
 

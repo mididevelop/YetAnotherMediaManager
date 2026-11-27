@@ -36,6 +36,7 @@ import { GridTile, type TileActions } from "./GridTile";
 import { SeriesBanner } from "./SeriesBanner";
 import { CaptionBanner } from "./CaptionBanner";
 import { lazyNamed } from "../lazyNamed";
+import { useFeature } from "../catalog";
 
 // loaded on first use (keeps the main bundle small)
 const CompareView = lazyNamed(() => import("./CompareView"), "CompareView");
@@ -147,6 +148,8 @@ export function CatalogView({
   const [convertImages, setConvertImages] = useState<CatalogImage[] | null>(null);
   // experimental, off unless `<GifJoin> Enabled`
   const [gifJoinEnabled, setGifJoinEnabled] = useState(false);
+  // and offered by the catalog type
+  const gifJoin = useFeature("gifjoin");
 
   async function load(offset: number) {
     const id = ++requestId.current;
@@ -697,7 +700,7 @@ export function CatalogView({
           }
           onSuggestTags={onSimilarContent ? () => setReviewIds([...selected]) : undefined}
           onDescribe={captions?.available ? () => setCaptionIds([...selected]) : undefined}
-          onJoinGifs={gifJoinEnabled ? () => setGifJoinIds([...selected]) : undefined}
+          onJoinGifs={gifJoinEnabled && gifJoin ? () => setGifJoinIds([...selected]) : undefined}
           onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
         />
       )}

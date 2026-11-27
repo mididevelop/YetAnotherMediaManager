@@ -283,9 +283,12 @@ async def delete_folder_job(body: FolderDeleteRequest, state: StateDep) -> JobOu
 
 
 def check_split_allowed(state: AppState) -> None:
-    """Refuse splitting folders unless the catalog in use allows it (and its files)."""
+    """Refuse splitting folders unless the catalog in use allows it (and its files).
+
+    The option counts only where the catalog type offers splitting folders.
+    """
     check_files_writable(state)
-    if not state.catalog.folder_split:
+    if not state.catalog.splits_folders:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             f"catalog {state.catalog.name!r} does not split folders (catalog settings)",

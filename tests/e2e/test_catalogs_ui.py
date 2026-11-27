@@ -239,3 +239,23 @@ def test_folder_view_hides_folders_per_catalog(
     page.keyboard.press("Escape")
     expect(picker.get_by_title(privat, exact=True)).to_be_visible()
     assert run_async(CatalogManager(catalogs).find(DEFAULT_DB)).hidden_dirs == ()
+
+
+def test_catalog_type_hides_the_prompts(page: Page, server: LiveServer) -> None:
+    tabs = page.get_by_role("tablist", name="Ansicht")
+    page.goto(server.url)
+    tabs.get_by_role("tab", name="Prompts").click()
+    expect(tabs.get_by_role("tab", name="Prompts")).to_have_attribute("aria-selected", "true")
+
+    # photography: no prompt tab, the open prompt list goes back to the catalog
+    changed = page.request.patch(f"{server.url}/api/catalogs/{DEFAULT_DB}", data={"kind": "photo"})
+    assert changed.ok, changed.text()
+    page.reload()
+    expect(tabs.get_by_role("tab", name="Prompts")).to_have_count(0)
+    expect(tabs.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
+
+    # mixed again: the prompts are back
+    changed = page.request.patch(f"{server.url}/api/catalogs/{DEFAULT_DB}", data={"kind": "mixed"})
+    assert changed.ok, changed.text()
+    page.reload()
+    expect(tabs.get_by_role("tab", name="Prompts")).to_be_visible()

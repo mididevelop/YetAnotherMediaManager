@@ -72,14 +72,19 @@ def group_out(group: PromptGroup) -> PromptGroupOut:
 
 
 def create_router(
-    get_session: SessionFactory, get_trash_dir: Callable[..., Path] | None = None
+    get_session: SessionFactory,
+    get_trash_dir: Callable[..., Path] | None = None,
+    require_prompts: Callable[..., None] | None = None,
 ) -> APIRouter:
     """Return the prompt router using the app's ``get_session`` dependency.
 
     ``get_trash_dir`` is a dependency returning the trash folder (raising if files must
-    not be moved); without it sidecars cannot be deleted.
+    not be moved); without it sidecars cannot be deleted. ``require_prompts`` raises if
+    the catalog in use offers no prompts: it guards what changes data or moves files
+    (marking favorites, trashing sidecars); reading and discarding stay allowed.
     """
     router = APIRouter(prefix="/api/prompts", tags=["prompts"])
+    guarded = [Depends(require_prompts)] if require_prompts is not None else []
     # commit before the response is sent (see the thumbnail viewer's ``SessionDep``)
     session_dep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
@@ -136,7 +141,7 @@ def create_router(
     if get_trash_dir is not None:
         trash_dep = Annotated[Path, Depends(get_trash_dir)]
 
-        @router.post("/unlinked/trash")
+        @router.post("/unlinked/trash", dependencies=guarded)
         async def trash_unlinked(
             body: OrphanTrashIn, session: session_dep, trash_dir: trash_dep
         ) -> OrphanTrashOut:
@@ -198,7 +203,7 @@ def create_router(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown prompt text")
         return FavoriteOut(effective_hash=effective_hash, favorite=favorite)
 
-    @router.put("/favorites/{effective_hash}")
+    @router.put("/favorites/{effective_hash}", dependencies=guarded)
     async def add_favorite(effective_hash: str, session: session_dep) -> FavoriteOut:
         """Mark a prompt text as favorite."""
         return await _favorite(effective_hash, True, session)

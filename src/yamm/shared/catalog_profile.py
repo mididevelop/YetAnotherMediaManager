@@ -71,3 +71,16 @@ def features_of(kind: CatalogKind) -> frozenset[Feature]:
 def has_feature(catalog: HasKind, feature: Feature) -> bool:
     """Whether ``catalog`` offers ``feature`` (by its type)."""
     return feature in features_of(catalog.kind)
+
+
+#: how messages and the UI name the catalog types
+KIND_LABELS: Final[Mapping[CatalogKind, str]] = {
+    CatalogKind.GENERATIVE: "KI-Bilder",
+    CatalogKind.PHOTO: "Fotografie",
+    CatalogKind.MIXED: "Gemischt",
+}
+
+
+def refusal(name: str, kind: CatalogKind, feature: Feature) -> str:
+    """Return why catalog ``name`` of type ``kind`` refuses ``feature``."""
+    return f"catalog {name!r} ({KIND_LABELS[kind]}) does not offer {feature} (catalog type)"

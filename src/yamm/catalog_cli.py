@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from yamm.backup import BackupError, BackupSettings, create_backup, find_tools
-from yamm.shared.catalog_profile import DEFAULT_KIND, CatalogKind
+from yamm.shared.catalog_profile import DEFAULT_KIND, KIND_LABELS, CatalogKind
 from yamm.shared.catalogs import Catalog, CatalogError, CatalogManager, CatalogSettings
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import config_path, load_config
@@ -20,12 +20,6 @@ from yamm.shared.logging import configure_logging
 
 SKIP_HELP = "leave out this tag with its sub-tags (repeat)"
 KIND_HELP = "catalog type: generative (AI images), photo (photography) or mixed (everything)"
-#: how ``list`` shows the catalog types
-KIND_LABELS = {
-    CatalogKind.GENERATIVE: "KI-Bilder",
-    CatalogKind.PHOTO: "Fotografie",
-    CatalogKind.MIXED: "Gemischt",
-}
 
 
 def _parser() -> argparse.ArgumentParser:

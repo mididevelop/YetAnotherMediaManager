@@ -107,7 +107,7 @@ async def check_watched(state: AppState) -> list[Job]:
         if any(j.status in ACTIVE for j in _watch_jobs(state)):
             return []
         settings = state.settings
-        hotfolders = state.catalog.hotfolder and not state.catalog.protect_files
+        hotfolders = state.catalog.uses_hotfolder and not state.catalog.protect_files
         checks = await check_folders(
             state.session_factory, skip=(settings.trash_dir,), hotfolders=hotfolders
         )

@@ -6,6 +6,7 @@ import type { CatalogImage, ImageEdit, Tag } from "../types";
 import { describeOriginal } from "../upscaled";
 import { MetaControls } from "./MetaControls";
 import { PromptPanel } from "./PromptPanel";
+import { useFeature } from "../catalog";
 
 interface Props {
   image: CatalogImage;
@@ -45,6 +46,8 @@ export function ImageInfoPanel({
   onPromptSuggestionsChanged,
   onRestoreOriginal,
 }: Props) {
+  // the catalog type may offer no prompts (they stay stored)
+  const prompts = useFeature("prompts");
   const [input, setInput] = useState("");
   const camera = cameraLine(image);
   const damage = describeDamage(image);
@@ -208,7 +211,7 @@ export function ImageInfoPanel({
         </section>
       )}
 
-      {image.prompt_id && <PromptPanel
+      {image.prompt_id && prompts && <PromptPanel
           promptId={image.prompt_id}
           imageId={image.id}
           onShowImages={onShowPromptImages}

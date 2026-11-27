@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import httpx2
@@ -17,6 +18,7 @@ from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar, render_sidecar
 from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings
 
 from .catalog_data import clear_catalog
@@ -87,6 +89,7 @@ async def client(
     transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url="http://t") as c:
         c.root = root  # type: ignore[attr-defined]
+        c.state = app.state.yamm  # type: ignore[attr-defined]
         yield c
     # queued follow-up jobs (check + thumbnails) still use the session: let them finish
     await app.state.yamm.jobs.wait_idle()
@@ -364,3 +367,26 @@ async def test_tornado_export_set(client: httpx2.AsyncClient, session: AsyncSess
     assert [(Path(i["source_path"]).name, i["reason"]) for i in unlinked] == [
         ("t4.json", "no_image")
     ]
+
+
+async def test_a_photo_catalog_reads_no_sidecars(client: httpx2.AsyncClient) -> None:
+    state = client.state  # type: ignore[attr-defined]
+    state.context.catalog = replace(state.catalog, kind=CatalogKind.PHOTO)
+    job = await _import(client)
+    assert job["result"]["imported"] == 4
+    assert (job["result"]["prompts"], job["result"]["with_prompt"]) == (0, 0)
+    assert set((await _images(client)).values()) == {None}
+
+    refused = await client.post("/api/catalog/import/prompts", json={})
+    assert refused.status_code == 403
+    assert "(Fotografie) does not offer prompts (catalog type)" in refused.json()["detail"]
+    assert (await client.put(f"/api/prompts/favorites/{'0' * 40}")).status_code == 403
+    # reading stays allowed: no saved filter and no open link breaks
+    assert (await client.get("/api/prompts")).status_code == 200
+    page = await client.post("/api/catalog/images", json={"filter": {"has_prompt": True}})
+    assert page.status_code == 200 and page.json()["images"] == []
+
+    # back to mixed: the sidecars are read again
+    state.context.catalog = replace(state.catalog, kind=CatalogKind.MIXED)
+    job = await _wait(client, (await client.post("/api/catalog/import/prompts", json={})).json())
+    assert sum(p is not None for p in (await _images(client)).values()) == 3

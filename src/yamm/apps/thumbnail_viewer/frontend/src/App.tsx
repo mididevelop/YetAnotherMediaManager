@@ -1,7 +1,7 @@
 import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogsApi, upscaleApi } from "./api";
-import { ActiveCatalog } from "./catalog";
+import { ActiveCatalog, hasFeature } from "./catalog";
 import { AdminMenu } from "./components/AdminMenu";
 import { CatalogSidebar } from "./components/CatalogSidebar";
 import { CatalogCounts, UnreachableNotice } from "./components/CatalogStatus";
@@ -176,6 +176,14 @@ export default function App() {
     [filteredFolder, updateFilters, onFilesChanged, onImported],
   );
 
+  // the catalog type may offer no prompts: no tab, an open prompt list goes to the catalog
+  const promptsOffered = hasFeature(catalogs?.active, "prompts");
+  const promptsHidden = catalogs !== null && !promptsOffered;
+  useEffect(() => {
+    if (promptsHidden && mode === "prompts") changeMode("catalog");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- changeMode is stable enough
+  }, [promptsHidden, mode]);
+
   // folders hidden in the folder view of the catalog in use (spec: ordner-ausblenden)
   const hiddenDirs = catalogs?.active.hidden_dirs;
   const activeDatabase = catalogs?.active.database;
@@ -280,7 +288,7 @@ export default function App() {
 
   const sidebar = (
     <>
-      <ModeTabs mode={mode} onChange={changeMode} topics={stats?.semantic_search ?? false} />
+      <ModeTabs mode={mode} onChange={changeMode} topics={stats?.semantic_search ?? false} prompts={!promptsHidden} />
       <Suspense fallback={null}>
         {mode === "duplicates" ? (
           <DuplicateSidebar folders={meta.folders} tags={tags} scope={duplicates.scope} onChange={duplicates.change} />
@@ -432,7 +440,7 @@ export default function App() {
 
         <main className="px-3 py-4 sm:px-6 sm:py-5">
           <Suspense fallback={<p className="text-sm text-neutral-500">Lädt …</p>}>
-            {mode === "catalog" && backToPrompts && filters.promptHash && (
+            {mode === "catalog" && backToPrompts && promptsOffered && filters.promptHash && (
               <button
                 type="button"
                 onClick={() => {
