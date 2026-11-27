@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.63.0] – 2026-11-27
+
+Remove a folder from the catalog, sub-folders included
+
 ### Added
 
 - "⊖ Ordner aus Katalog entfernen …" (folder menu of the catalog page, and in the folder
@@ -1299,7 +1303,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.62.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.63.0...HEAD
+[0.63.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.60.1...v0.61.0
 [0.60.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.60.0...v0.60.1
