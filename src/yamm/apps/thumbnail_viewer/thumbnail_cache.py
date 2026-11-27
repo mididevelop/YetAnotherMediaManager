@@ -5,7 +5,8 @@ A thumbnail is valid while its modification time equals the image file's
 (:func:`yamm.shared.thumbnails.ensure_thumbnail`), so a changed file or an image switched
 to its upscaled file is rendered again in place. Removing or deleting images drops their
 thumbnails, deleting or resetting a catalog drops its folder, and the maintenance job
-removes thumbnails of images that left the catalog any other way.
+removes thumbnails of images that left the catalog any other way, and every other file
+(e.g. the playable video copies older versions kept here).
 """
 
 import re
@@ -20,7 +21,7 @@ log = get_logger(__name__)
 
 #: images per sub-folder (keeps folders small: 1000 ids × a few sizes)
 BUCKET = 1000
-_NAME = re.compile(r"(?P<id>\d+)_(?:\d+\.webp|play\.mp4)")
+_NAME = re.compile(r"(?P<id>\d+)_\d+\.webp")
 #: database names of catalogs (``yamm``, ``yamm_privat``)
 _DATABASE = re.compile(r"[a-z0-9_]+")
 
@@ -49,10 +50,9 @@ def drop_thumbnails(cache_dir: Path, database: str, image_ids: Iterable[int]) ->
     removed = 0
     for image_id in set(image_ids):
         folder = catalog_dir(cache_dir, database) / str(image_id // BUCKET)
-        for thumb in [*folder.glob(f"{image_id}_*.webp"), folder / f"{image_id}_play.mp4"]:
-            if thumb.exists():
-                thumb.unlink(missing_ok=True)
-                removed += 1
+        for thumb in folder.glob(f"{image_id}_*.webp"):
+            thumb.unlink(missing_ok=True)
+            removed += 1
     return removed
 
 

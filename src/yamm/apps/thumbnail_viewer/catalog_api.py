@@ -7,7 +7,7 @@ Imports, edits, removal, exports and saved filters live in :mod:`manage_api`.
 """
 
 import asyncio
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
@@ -61,7 +61,6 @@ from yamm.apps.thumbnail_viewer.filters import to_filter
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
     DAMAGE_UNREADABLE,
-    MEDIA_IMAGE,
     TEXT_FIELDS,
     CatalogImage,
 )
@@ -120,14 +119,15 @@ log = get_logger(__name__)
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
 
-def _file_size(image: CatalogImage) -> int | None:
-    """Size of a video or PDF file (images are not statted, a page holds many of them)."""
-    if image.media_type == MEDIA_IMAGE:
-        return None
-    try:
-        return Path(image.path).stat().st_size
-    except OSError:
-        return None
+def file_sizes(paths: Iterable[Path]) -> dict[Path, int]:
+    """Return the sizes of the files that exist (blocking)."""
+    sizes: dict[Path, int] = {}
+    for path in paths:
+        try:
+            sizes[path] = path.stat().st_size
+        except OSError:
+            continue
+    return sizes
 
 
 def _image_out(
@@ -139,6 +139,7 @@ def _image_out(
     series: SeriesInfo | None = None,
     variants: Sequence[Path] = (),
     prompt_targets: Sequence[str] = (),
+    file_size: int | None = None,
 ) -> CatalogImageOut:
     return CatalogImageOut(
         id=image.id,
@@ -151,7 +152,7 @@ def _image_out(
         taken_source=image.taken_source,
         media_type=image.media_type,
         duration=image.duration,
-        file_size=_file_size(image),
+        file_size=file_size,
         rating=image.rating,
         rejected=image.rejected,
         color_labels=list(image.color_labels),
@@ -411,6 +412,7 @@ async def _images_out(
     series = await series_of_images(session, ids)
     files = {i.id: Path(i.original_path or i.path) for i in images}
     variants = await asyncio.to_thread(variants_of, files.values())
+    sizes = await asyncio.to_thread(file_sizes, {Path(i.path) for i in images})
     return {
         i.id: _image_out(
             i,
@@ -421,6 +423,7 @@ async def _images_out(
             series.get(i.id),
             variants.get(files[i.id], ()),
             targets.get(i.id, ()),
+            sizes.get(Path(i.path)),
         )
         for i in images
     }

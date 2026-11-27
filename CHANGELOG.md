@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- "▶ In Browser-Format umwandeln" in the lightbox replaces the video by a browser-playable
+  MP4 next to it (`clip.avi` → `clip.mp4`, H.264/AAC) instead of keeping a copy in the
+  thumbnail cache: the catalog image points to the new file and keeps all its data, the
+  old file goes into the trash with its own XMP sidecars. Refused with file protection.
+  The copies older versions left in the cache are removed by the next catalog maintenance.
+- Tiles, the lightbox and the info panel show the file size of every catalog file, not
+  only of videos and PDFs.
+
 ## [0.60.1] – 2026-11-27
 
 Upscale agent on Windows: output decoding fix

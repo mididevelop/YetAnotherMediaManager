@@ -627,12 +627,14 @@ def test_videos_get_a_poster_a_filter_and_a_player(app: Page, media_root: Path) 
         app.get_by_role("img", name="clip.wmv").click()
         expect(dialog).to_contain_text("Dieses Video kann der Browser nicht abspielen")
         expect(dialog.get_by_role("link", name="⬇ Datei herunterladen")).to_be_visible()
-        # a copy the browser can play is made on request (Playwright's Chromium has no H.264,
-        # so it may reject the copy; that it was made and offered is what counts)
+        # on request the video is replaced by an mp4 (Playwright's Chromium has no H.264,
+        # so it may reject the file; that it was made and offered is what counts)
         dialog.get_by_role("button", name="▶ In Browser-Format umwandeln").click()
-        offered = dialog.locator("video[src$='/playback/file'], :text('Auch die umgewandelte')")
+        offered = dialog.locator("video[src*='/file?f=clip.mp4'], :text('Auch die umgewandelte')")
         expect(offered.first).to_be_visible(timeout=30_000)
         app.keyboard.press("Escape")
+        expect(app.get_by_role("img", name="clip.mp4")).to_be_visible()
+        assert not (clips / "clip.wmv").exists() and (clips / "clip.mp4").is_file()
 
         app.get_by_label("Art der Dateien").select_option("image")
         expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))

@@ -80,7 +80,7 @@ class CatalogImageOut(TextFields, CameraFields):
     media_type: str = "image"
     #: length of a video in seconds
     duration: float | None = None
-    #: size of a video file in bytes (read from the file system)
+    #: size of the file in bytes (read from the file system; ``None``: not found)
     file_size: int | None = None
     rating: int
     rejected: bool

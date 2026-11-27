@@ -473,7 +473,11 @@ export function CatalogView({
   const selectedIds = useMemo(() => [...selected], [selected]);
   const allFiltered = filterSelection !== null && selected.size === filterSelection;
 
-  const baseItems: LightboxItem[] = useMemo(() => images.map(catalogLightboxItem), [images]);
+  // a video replaced by a browser-playable version has a new name, size and file type
+  const baseItems: LightboxItem[] = useMemo(
+    () => images.map((img) => catalogLightboxItem(img, (id) => onConverted([id]))),
+    [images, onConverted],
+  );
 
   // only the open image gets its (editable) side panel
   const current = lightbox === null ? null : images[lightbox];

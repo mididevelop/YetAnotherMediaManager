@@ -2,9 +2,9 @@
 
 import asyncio
 import logging
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import httpx2
@@ -131,12 +131,12 @@ async def test_extension_filter(client: httpx2.AsyncClient) -> None:
     assert (await client.get("/api/catalog/images", params={"extension": "a/b"})).status_code == 422
 
 
-async def test_a_video_reports_its_file_size(client: httpx2.AsyncClient) -> None:
+async def test_every_file_reports_its_size(client: httpx2.AsyncClient) -> None:
     images = await _import(client)
     folder: Path = client.folder  # type: ignore[attr-defined]
     assert images["clip.mp4"]["file_size"] == (folder / "clip.mp4").stat().st_size
     assert images["clip.mp4"]["duration"] > 0
-    assert images["photo.png"]["file_size"] is None
+    assert images["photo.png"]["file_size"] == (folder / "photo.png").stat().st_size
 
 
 async def test_thumbnail_is_a_poster_and_file_supports_ranges(client: httpx2.AsyncClient) -> None:
@@ -191,39 +191,74 @@ async def _playback(client: httpx2.AsyncClient, video: dict, wait: bool = True) 
     return state
 
 
-async def test_a_playable_copy_is_made_and_served(client: httpx2.AsyncClient) -> None:
+async def test_a_video_is_replaced_by_a_playable_version(client: httpx2.AsyncClient) -> None:
     video = (await _import(client))["clip.avi"]
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    (folder / "clip.avi.xmp").write_text("<x/>")
+    mtime = (folder / "clip.avi").stat().st_mtime_ns
+    rated = await client.patch(
+        "/api/catalog/images", json={"image_ids": [video["id"]], "rating": 4}
+    )
+    assert rated.status_code == 200
     url = f"/api/catalog/images/{video['id']}/playback"
     assert (await client.get(url)).json()["state"] == "none"
-    assert (await client.get(f"{url}/file")).status_code == 404
     state = await _playback(client, video)
-    assert state["state"] == "ready" and state["plan"] == "transcode"
-    assert state["url"] == f"{url}/file"
+    assert state["state"] == "ready" and state["plan"] == "transcode", state
+    # clip.mp4 is taken by another video
+    assert state["url"].startswith(f"/api/catalog/images/{video['id']}/file?f=clip_1.mp4&v=")
+    new = folder / "clip_1.mp4"
+    assert new.is_file() and new.stat().st_mtime_ns == mtime
+    assert not (folder / "clip.avi").exists() and not (folder / "clip.avi.xmp").exists()
+    assert not list(folder.glob("*.tmp"))
+    trashed = sorted(p.name for p in client.trash.rglob("*") if p.is_file())  # type: ignore[attr-defined]
+    assert trashed == ["clip.avi", "clip.avi.xmp"]
+    image = (await client.get("/api/catalog/images/by-id", params={"ids": video["id"]})).json()
+    image = image[str(video["id"])]
+    assert image["path"] == str(new) and image["filename"] == "clip_1.mp4"
+    assert image["file_size"] == new.stat().st_size and image["rating"] == 4
+    assert (image["width"], image["height"]) == (64, 48) and image["duration"] > 0
     whole = await client.get(state["url"])
     assert whole.status_code == 200 and whole.headers["content-type"] == "video/mp4"
-    part = await client.get(state["url"], headers={"Range": "bytes=0-99"})
-    assert part.status_code == 206 and len(part.content) == 100
     # asking again does not start a second job
     assert (await client.post(url)).json()["state"] == "ready"
     assert len(client.state.playback_jobs.list()) == 1  # type: ignore[attr-defined]
+    # the folder import does not bring the old file back, nor the new one twice
+    images = await _import(client)
+    assert "clip.avi" not in images and list(images).count("clip_1.mp4") == 1
 
 
-async def test_a_changed_original_makes_the_copy_stale(client: httpx2.AsyncClient) -> None:
-    video = (await _import(client))["clip.avi"]
-    assert (await _playback(client, video))["state"] == "ready"
-    source: Path = client.folder / "clip.avi"  # type: ignore[attr-defined]
-    stat = source.stat()
-    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
-    assert (await client.get(f"/api/catalog/images/{video['id']}/playback")).json()["state"] == (
-        "none"
-    )
-    assert (await _playback(client, video))["state"] == "ready"
+async def test_an_unplayable_mp4_is_replaced_under_its_name(
+    client: httpx2.AsyncClient,
+) -> None:
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    make_video(folder / "odd.mp4", seconds=1, codec="mpeg4")
+    (folder / "odd.mp4.xmp").write_text("<x/>")
+    video = (await _import(client))["odd.mp4"]
+    state = await _playback(client, video)
+    assert state["state"] == "ready" and state["plan"] == "transcode", state
+    assert (folder / "odd.mp4").is_file() and (folder / "odd.mp4.xmp").is_file()
+    trashed = [p.name for p in client.trash.rglob("*") if p.is_file()]  # type: ignore[attr-defined]
+    assert trashed == ["odd.mp4"]
+    again = await client.post(f"/api/catalog/images/{video['id']}/playback")
+    assert again.json()["state"] == "ready"
+    image = (await client.get("/api/catalog/images/by-id", params={"ids": video["id"]})).json()
+    assert image[str(video["id"])]["path"] == str(folder / "odd.mp4")
 
 
-async def test_a_native_video_gets_no_copy(client: httpx2.AsyncClient) -> None:
+async def test_a_native_video_is_left_alone(client: httpx2.AsyncClient) -> None:
     video = (await _import(client))["clip.mp4"]
     state = await _playback(client, video)
     assert state["state"] == "none" and state["plan"] == "native"
+    assert not list(client.trash.rglob("*"))  # type: ignore[attr-defined]
+
+
+async def test_file_protection_refuses_replacing(client: httpx2.AsyncClient) -> None:
+    video = (await _import(client))["clip.avi"]
+    state = client.state  # type: ignore[attr-defined]
+    state.context.catalog = replace(state.context.catalog, protect_files=True)
+    response = await client.post(f"/api/catalog/images/{video['id']}/playback")
+    assert response.status_code == 403
+    assert (client.folder / "clip.avi").is_file()  # type: ignore[attr-defined]
 
 
 async def test_playback_only_for_videos(client: httpx2.AsyncClient) -> None:
@@ -231,13 +266,3 @@ async def test_playback_only_for_videos(client: httpx2.AsyncClient) -> None:
     photo = await client.post(f"/api/catalog/images/{images['photo.png']['id']}/playback")
     assert photo.status_code == 409
     assert (await client.post("/api/catalog/images/99999/playback")).status_code == 404
-
-
-async def test_deleting_a_video_drops_its_copy(client: httpx2.AsyncClient) -> None:
-    video = (await _import(client))["clip.avi"]
-    await _playback(client, video)
-    cache = client.state.settings.cache_dir  # type: ignore[attr-defined]
-    assert list(cache.rglob(f"{video['id']}_play.mp4"))
-    response = await client.post("/api/catalog/images/delete", json={"image_ids": [video["id"]]})
-    assert response.status_code == 200
-    assert not list(cache.rglob(f"{video['id']}_play.mp4"))

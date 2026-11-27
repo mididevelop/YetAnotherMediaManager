@@ -159,12 +159,12 @@ export function ImageInfoPanel({
                 <dd className="text-neutral-200">{formatClock(image.duration)}</dd>
               </>
             )}
-            {image.file_size != null && (
-              <>
-                <dt className="text-neutral-500">Dateigröße</dt>
-                <dd className="text-neutral-200">{formatBytes(image.file_size)}</dd>
-              </>
-            )}
+          </>
+        )}
+        {image.file_size != null && (
+          <>
+            <dt className="text-neutral-500">Dateigröße</dt>
+            <dd className="text-neutral-200">{formatBytes(image.file_size)}</dd>
           </>
         )}
         {image.taken_at && (

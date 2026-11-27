@@ -222,7 +222,7 @@ export const catalogApi = {
       body: JSON.stringify({ folder, recursive }),
     }),
   playback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback`),
-  /** Make a browser-playable copy of a video (a background job). */
+  /** Replace a video by a browser-playable MP4 (a background job; the old file goes into the trash). */
   startPlayback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback`, { method: "POST" }),
   cancelPlayback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback/cancel`, { method: "POST" }),
   job: (id: string) => request<CatalogJob>(`/api/catalog/jobs/${id}`),

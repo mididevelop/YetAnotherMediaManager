@@ -48,7 +48,7 @@ export interface CatalogImage extends TextFields, CameraFields {
    */
   media_type: "image" | "video" | "pdf";
   duration: number | null;
-  /** Size of a video or PDF file in bytes. */
+  /** Size of the file in bytes (`null`: not found). */
   file_size: number | null;
   rating: number;
   rejected: boolean;
@@ -1134,7 +1134,7 @@ export interface TagTransferResult {
   excluded: number;
 }
 
-/** The browser-playable copy of a video (`state` ready: `url` plays). */
+/** Replacing a video by a browser-playable MP4 (`state` ready: `url` plays the new file). */
 export interface Playback {
   state: "none" | "queued" | "running" | "ready" | "failed";
   /** `native`: the file itself suits browsers, so the browser lacks the codec */

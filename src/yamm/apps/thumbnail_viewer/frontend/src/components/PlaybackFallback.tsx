@@ -1,17 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { catalogApi, catalogThumbnailUrl } from "../api";
+import { useProtectedFiles } from "../catalog";
 import type { CatalogImage, Playback } from "../types";
 
 const POLL_MS = 1000;
 
 /**
- * Shown in the lightbox when the browser cannot play a video: offers a playable copy
- * (repacked or encoded as H.264/AAC in the background) and plays it once it exists.
+ * Shown in the lightbox when the browser cannot play a video: offers to replace it by a
+ * browser-playable MP4 (repacked or encoded as H.264/AAC in the background; the old file
+ * goes into the trash) and plays the new file once it exists. `onReplaced` gets the id
+ * then, so the catalog reloads the image (name, size).
  */
-export function PlaybackFallback({ image }: { image: CatalogImage }) {
+export function PlaybackFallback({ image, onReplaced }: { image: CatalogImage; onReplaced?: (id: number) => void }) {
   const [playback, setPlayback] = useState<Playback | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const protectedFiles = useProtectedFiles();
+  const reported = useRef<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -29,6 +34,15 @@ export function PlaybackFallback({ image }: { image: CatalogImage }) {
     }, POLL_MS);
     return () => window.clearInterval(timer);
   }, [active, image.id]);
+
+  // tell the catalog once per finished job
+  const readyJob = playback?.state === "ready" ? playback.job_id : null;
+  useEffect(() => {
+    if (readyJob && reported.current !== readyJob) {
+      reported.current = readyJob;
+      onReplaced?.(image.id);
+    }
+  }, [readyJob, image.id, onReplaced]);
 
   const run = (call: (id: number) => Promise<Playback>) => {
     setError(null);
@@ -61,7 +75,7 @@ export function PlaybackFallback({ image }: { image: CatalogImage }) {
       />
       <p className="text-sm text-amber-200">
         {failed
-          ? "Auch die umgewandelte Kopie kann der Browser nicht abspielen."
+          ? "Auch die umgewandelte Datei kann der Browser nicht abspielen."
           : native
             ? "Das Format wäre browsertauglich, dieser Browser kann den Codec aber nicht abspielen."
             : "Dieses Video kann der Browser nicht abspielen."}
@@ -82,8 +96,15 @@ export function PlaybackFallback({ image }: { image: CatalogImage }) {
             Abbrechen
           </button>
         ) : (
-          !native && (
-            <button type="button" className={button} disabled={playback === null} onClick={() => run(catalogApi.startPlayback)}>
+          !native &&
+          !protectedFiles && (
+            <button
+              type="button"
+              className={button}
+              disabled={playback === null}
+              onClick={() => run(catalogApi.startPlayback)}
+              title="Ersetzt das Video durch eine MP4-Datei, die Browser abspielen; das Original kommt in den Papierkorb"
+            >
               ▶ In Browser-Format umwandeln
             </button>
           )
@@ -92,6 +113,9 @@ export function PlaybackFallback({ image }: { image: CatalogImage }) {
           ⬇ Datei herunterladen
         </a>
       </div>
+      {protectedFiles && !native && (
+        <p className="text-xs text-neutral-400">Der Katalog schützt seine Dateien: das Video kann nicht ersetzt werden.</p>
+      )}
       {playback?.state === "failed" && <p className="text-xs text-red-300">Umwandeln fehlgeschlagen: {playback.error}</p>}
       {error && <p className="text-xs text-red-300">{error}</p>}
     </div>

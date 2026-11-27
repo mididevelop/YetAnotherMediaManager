@@ -40,3 +40,10 @@ def test_prune_catalogs_only_touches_catalog_folders(tmp_path: Path) -> None:
 
     assert prune_catalogs(tmp_path, ["yamm"]) == ["yamm_alt"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["Notizen", "_folders", "other", "yamm"]
+
+
+def test_prune_removes_the_playable_copies_of_older_versions(tmp_path: Path) -> None:
+    kept = _touch(thumbnail_path(tmp_path, "yamm", 7, 256))
+    copy = _touch(tmp_path / "yamm" / "0" / "7_play.mp4")
+    assert prune_thumbnails(tmp_path, "yamm", {7}) == 1
+    assert kept.exists() and not copy.exists()

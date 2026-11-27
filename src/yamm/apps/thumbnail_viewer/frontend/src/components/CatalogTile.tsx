@@ -1,4 +1,4 @@
-import { formatClock, formatDimensions } from "@yamm/ui";
+import { formatBytes, formatClock, formatDimensions } from "@yamm/ui";
 import { useState, type MouseEvent } from "react";
 import { catalogThumbnailUrl } from "../api";
 import { DAMAGE_HINT, describeDamage } from "../damage";
@@ -260,7 +260,10 @@ export function CatalogTile({
           {image.color_labels.map((c) => (
             <span key={c} className={`size-2.5 rounded-full ${COLOR_LABELS[c]?.className ?? ""}`} />
           ))}
-          <span className="ml-auto truncate whitespace-nowrap text-neutral-500">{formatDimensions(image.width, image.height)}</span>
+          <span className="ml-auto truncate whitespace-nowrap text-neutral-500">
+            {formatDimensions(image.width, image.height)}
+            {image.file_size != null && ` · ${formatBytes(image.file_size)}`}
+          </span>
         </div>
         <div className="flex justify-between gap-2 text-neutral-500">
           <span className="truncate" title={image.filename}>
