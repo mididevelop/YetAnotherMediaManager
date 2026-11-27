@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.60.0] – 2026-11-27
+
+Upscale agent over HTTP, also natively on Windows
+
 ### Added
 
 - The upscale agent can run natively on Windows, e.g. for a YAMM on a Linux server:
@@ -1230,7 +1234,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.59.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.60.0...HEAD
+[0.60.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.59.0...v0.60.0
 [0.59.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.57.0...v0.58.0
 [0.57.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.56.1...v0.57.0
