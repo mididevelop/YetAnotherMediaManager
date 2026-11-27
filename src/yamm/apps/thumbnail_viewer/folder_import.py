@@ -46,6 +46,7 @@ from yamm.apps.thumbnail_viewer.removal import remove_variants
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.shared import pdf
+from yamm.shared.exif import exif_camera, exif_date
 from yamm.shared.export_sets import drop_variants
 from yamm.shared.files import is_pdf, is_video, iter_media
 from yamm.shared.jobs import CancelToken
@@ -55,17 +56,6 @@ from yamm.shared.video import VIDEO_MISSING, probe, video_installed
 log = get_logger(__name__)
 
 CHUNK = 200
-_EXIF_IFD = 0x8769
-_DATE_TIME_ORIGINAL = 36867
-_DATE_TIME = 306
-_MAKE, _MODEL = 0x010F, 0x0110
-_EXPOSURE_TIME, _F_NUMBER, _ISO, _FOCAL_LENGTH, _LENS_MODEL = (
-    0x829A,
-    0x829D,
-    0x8827,
-    0x920A,
-    0xA434,
-)
 
 
 @dataclass(slots=True)
@@ -101,51 +91,6 @@ class _FileMeta:
     sidecar: XmpMetadata | None = None
     error: str | None = None
     camera: dict[str, object] = field(default_factory=dict)
-
-
-def _exif_text(value: object) -> str | None:
-    text = value.strip().strip("\x00").strip() if isinstance(value, str) else ""
-    return text or None
-
-
-def _exif_number(value: object) -> float | None:
-    if isinstance(value, tuple):  # some files store a list of values
-        value = value[0] if value else None
-    try:
-        number = float(value)  # type: ignore[arg-type]  # IFDRational, int, float
-    except TypeError, ValueError, ZeroDivisionError:
-        return None
-    return number if number > 0 else None
-
-
-def exif_camera(img: Image.Image) -> dict[str, object]:
-    """Camera, lens and exposure from the EXIF data (``CAMERA_FIELDS`` keys)."""
-    exif = img.getexif()
-    ifd = exif.get_ifd(_EXIF_IFD)
-    iso = _exif_number(ifd.get(_ISO))
-    exposure = _exif_number(ifd.get(_EXPOSURE_TIME))
-    aperture = _exif_number(ifd.get(_F_NUMBER))
-    focal = _exif_number(ifd.get(_FOCAL_LENGTH))
-    return {
-        "camera_maker": _exif_text(exif.get(_MAKE)),
-        "camera_model": _exif_text(exif.get(_MODEL)),
-        "lens": _exif_text(ifd.get(_LENS_MODEL)),
-        "exposure_time": round(exposure, 6) if exposure else None,
-        "aperture": round(aperture, 2) if aperture else None,
-        "iso": round(iso) if iso else None,
-        "focal_length": round(focal, 1) if focal else None,
-    }
-
-
-def _exif_date(img: Image.Image) -> datetime | None:
-    exif = img.getexif()
-    raw = exif.get_ifd(_EXIF_IFD).get(_DATE_TIME_ORIGINAL) or exif.get(_DATE_TIME)
-    if not isinstance(raw, str):
-        return None
-    try:
-        return datetime.strptime(raw.strip().rstrip("\x00")[:19], "%Y:%m:%d %H:%M:%S")
-    except ValueError:
-        return None
 
 
 def _read_video_meta(path: Path) -> _FileMeta:
@@ -195,7 +140,7 @@ def read_file_meta(path: Path) -> _FileMeta:
     try:
         with Image.open(path) as img:
             width, height = img.size
-            taken = _exif_date(img)
+            taken = exif_date(img)
             camera = exif_camera(img)
         source = TAKEN_EXIF
         if taken is None:

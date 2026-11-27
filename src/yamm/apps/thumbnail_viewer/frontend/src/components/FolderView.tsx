@@ -3,6 +3,8 @@ import {
   formatBytes,
   hiddenBy,
   formatDimensions,
+  isPdfName,
+  isVideoName,
   Lightbox,
   mediaApi,
   thumbnailUrl,
@@ -15,6 +17,7 @@ import { gridColumns } from "../grid";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob, MoveTarget, SplitRequest } from "../types";
 import { promptDialog } from "./Dialogs";
+import { ExifOverlay } from "./ExifOverlay";
 import { FolderDelete } from "./FolderDelete";
 import { FolderSeries } from "./FolderSeries";
 import { FolderImport } from "./ImportControls";
@@ -81,6 +84,8 @@ export function FolderView({
   // the folder holds numbered folders (NN_name): it can be split
   const [numbered, setNumbered] = useState(false);
   const [splitting, setSplitting] = useState(false);
+  // the tile under the mouse shows the file's EXIF data
+  const [hovered, setHovered] = useState<string | null>(null);
 
   const onMoveDone = useCallback(
     (job: CatalogJob) => {
@@ -335,7 +340,12 @@ export function FolderView({
           {images.map((file, i) => {
             const chosen = selected.has(file.path);
             return (
-              <li key={file.path} className="group relative">
+              <li
+                key={file.path}
+                className="group relative"
+                onMouseEnter={() => setHovered(file.path)}
+                onMouseLeave={() => setHovered((h) => (h === file.path ? null : h))}
+              >
                 <button
                   type="button"
                   onClick={(e) => clickTile(e, file.path, i)}
@@ -346,7 +356,7 @@ export function FolderView({
                   aria-pressed={selected.size > 0 ? chosen : undefined}
                 >
                   <span
-                    className="flex aspect-square w-full items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
+                    className="relative flex aspect-square w-full items-center justify-center bg-[repeating-conic-gradient(#1c1c1c_0_25%,#141414_0_50%)] bg-[length:16px_16px]"
                     style={{ maxHeight: tileSize }}
                   >
                     <img
@@ -355,6 +365,9 @@ export function FolderView({
                       loading="lazy"
                       className="max-h-full max-w-full object-contain"
                     />
+                    {hovered === file.path && !isVideoName(file.name) && !isPdfName(file.name) && (
+                      <ExifOverlay path={file.path} />
+                    )}
                   </span>
                   <span className="flex flex-col gap-0.5 p-2 text-xs">
                     <span className="truncate text-neutral-100">{file.name}</span>

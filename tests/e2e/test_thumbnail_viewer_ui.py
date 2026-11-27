@@ -392,6 +392,26 @@ def test_folder_view_browses_media_root(app: Page, media_root: Path) -> None:
     expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
 
 
+def test_folder_view_shows_exif_on_hover(app: Page, media_root: Path) -> None:
+    folder = media_root / "exif"
+    folder.mkdir(exist_ok=True)
+    exif = Image.Exif()
+    exif[0x010F], exif[0x0110] = "Canon", "EOS R5"
+    exif.get_ifd(0x8769)[0x8827] = 400  # ISO
+    Image.new("RGB", (30, 20)).save(folder / "photo.jpg", exif=exif)
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("img", name="photo.jpg").hover()
+        overlay = app.get_by_label("EXIF-Daten")
+        expect(overlay).to_contain_text("Canon EOS R5")
+        expect(overlay).to_contain_text("ISO 400")
+    finally:
+        shutil.rmtree(folder)
+
+
 def test_upscale_switches_the_image_and_restores_it(app: Page, media_root: Path) -> None:
     folder = media_root / "a"
     try:

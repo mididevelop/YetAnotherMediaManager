@@ -13,3 +13,15 @@ export interface DirEntry {
   image_count: number;
   has_children: boolean;
 }
+
+/** The most important EXIF data of an image (`exposure_time` in s, `focal_length` in mm). */
+export interface ExifInfo {
+  taken_at: string | null;
+  camera_maker: string | null;
+  camera_model: string | null;
+  lens: string | null;
+  exposure_time: number | null;
+  aperture: number | null;
+  iso: number | null;
+  focal_length: number | null;
+}

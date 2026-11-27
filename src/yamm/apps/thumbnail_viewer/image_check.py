@@ -19,8 +19,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from yamm.apps.thumbnail_viewer.folder_import import exif_camera
 from yamm.shared.cli import friendly_errors
+from yamm.shared.exif import exif_camera
 from yamm.shared.files import is_image, iter_images
 from yamm.shared.thumbnails import is_truncated_error
 

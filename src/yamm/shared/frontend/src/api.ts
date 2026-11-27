@@ -1,4 +1,4 @@
-import type { DirEntry, FileInfo } from "./types";
+import type { DirEntry, ExifInfo, FileInfo } from "./types";
 
 /** Fetch JSON, turning FastAPI error responses into exceptions with their `detail`. */
 /** A failed API request; `status` is the HTTP status code. */
@@ -33,6 +33,7 @@ export const mediaApi = {
   roots: () => request<DirEntry[]>("/api/dirs"),
   dirs: (path: string) => request<DirEntry[]>(`/api/dirs?${query({ path })}`),
   images: (path: string) => request<FileInfo[]>(`/api/images?${query({ path })}`),
+  exif: (path: string) => request<ExifInfo>(`/api/exif?${query({ path })}`),
 };
 
 export const thumbnailUrl = (path: string, size = 320) =>

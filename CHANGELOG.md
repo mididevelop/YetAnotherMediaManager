@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Folder view: resting the mouse on an image shows its most important EXIF data over the
+  thumbnail (capture date, camera, lens, exposure time, aperture, ISO, focal length),
+  read from the file through the new shared endpoint `/api/exif`; nothing is shown when
+  the file has none.
+
 ## [0.57.0] – 2026-11-27
 
 "Über YAMM" shows the versions of everything in use
