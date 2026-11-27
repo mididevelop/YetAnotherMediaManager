@@ -44,7 +44,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - MUST NOT rely on direct PyTorch/ROCm execution due to AMD RX 5500 Vulkan execution model.
    - Command pattern wrapper around Vulkan executables (e.g., `-g 0` for RX 5500 GPU targeting).
    - Catalog images are upscaled next to their original (`bild_x2.jpeg`, same format); the catalog image then points to the result and remembers the original (`original_*`), which can be restored. Deleting keeps the original unless "Original mit löschen" is ticked. With file protection results go to `<Upscaler> OutputDir` instead.
-   - `yamm-upscale-agent`: a small HTTP service running natively in WSL that executes these commands for the YAMM container (which cannot start the Windows binary or reach the GPU); clients set `<Upscaler> AgentUrl`.
+   - `yamm-upscale-agent`: a small HTTP service running where the GPU is (natively in WSL, or natively on Windows: `docker/upscale-agent/install-windows.ps1`) that upscales for the YAMM container (which cannot start the Windows binary or reach the GPU); clients set `<Upscaler> AgentUrl` (container: `YAMM_AGENT_URL`), upload the image and get the result back over HTTP (no shared folders); `<Upscaler> AgentToken` on both sides secures it.
 5. `duplicate_finder`:
    - Finds visual image duplicates among catalog images; integrated into the `thumbnail_viewer` (Duplikate tab, `/api/duplicates`) like `prompt_manager`: the module provides the router and the scan service, the app hosts it under one address. Duplicates are deleted through the catalog (trash folder with sidecars).
    - Uses `imagededup` with CNN/ResNet-50 feature extraction (`CNNEval`).

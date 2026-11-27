@@ -145,7 +145,7 @@ def _agent_options(settings: UpscalerSettings, agent: AgentClient) -> UpscaleOpt
     except UpscaleError as exc:
         return UpscaleOptionsOut(
             available=False,
-            reason=f"{exc} (start it natively: uv run yamm-upscale-agent)",
+            reason=f"{exc} (start it where the GPU is: uv run yamm-upscale-agent)",
             models=[defaults.model],
             model=defaults.model,
             scale=defaults.scale,

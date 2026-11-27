@@ -5,9 +5,12 @@ from pathlib import Path
 from typing import Any, Self
 
 from yamm.apps.upscaler.commands import UpscaleCommand, command_from_config
-from yamm.apps.upscaler.remote import AgentClient, PathMap
+from yamm.apps.upscaler.remote import AgentClient
 from yamm.apps.upscaler.runner import UpscaleResult, run_upscale_async
-from yamm.shared.config import PROJECT_ROOT, ConfigError, resolve_path
+from yamm.shared.config import PROJECT_ROOT, resolve_path
+from yamm.shared.logging import get_logger
+
+log = get_logger(__name__)
 
 DEFAULT_OUTPUT_DIR = Path("var/upscaled")
 DEFAULT_TIMEOUT = 600.0
@@ -20,7 +23,7 @@ class UpscalerSettings:
     ``section`` holds the raw ``<Upscaler>`` keys understood by
     :func:`~yamm.apps.upscaler.commands.command_from_config`; ``OutputDir``, ``Timeout``
     (seconds per image), ``AgentUrl`` (run on the upscale agent instead of locally) and
-    ``AgentPathMap`` (folders as the agent sees them) are read here.
+    ``AgentToken`` (shared secret of client and agent) are read here.
     """
 
     section: dict[str, Any] = field(default_factory=dict)
@@ -28,8 +31,8 @@ class UpscalerSettings:
     timeout: float | None = DEFAULT_TIMEOUT
     #: upscale agent (``yamm-upscale-agent``) running the binary; ``None``: run locally
     agent_url: str | None = None
-    #: media folders as YAMM sees them → as the agent sees them (``AgentPathMap``)
-    agent_path_map: PathMap = ()
+    #: bearer token the agent requires and the client sends (``AgentToken``)
+    agent_token: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Self:
@@ -37,9 +40,9 @@ class UpscalerSettings:
         section: dict[str, Any] = dict(config.get("Upscaler", {}))
         timeout = section.pop("Timeout", None)
         agent_url = section.pop("AgentUrl", None)
-        raw_map = section.pop("AgentPathMap", None) or {}
-        if not isinstance(raw_map, dict):
-            raise ConfigError("<Upscaler> AgentPathMap must map YAMM folders to agent folders")
+        agent_token = section.pop("AgentToken", None)
+        if section.pop("AgentPathMap", None):
+            log.warning("<Upscaler> AgentPathMap is obsolete and ignored: images travel over HTTP")
         for key in ("AgentHost", "AgentPort"):  # the agent's own listen address
             section.pop(key, None)
         return cls(
@@ -47,13 +50,13 @@ class UpscalerSettings:
             output_dir=resolve_path(config, section.pop("OutputDir", DEFAULT_OUTPUT_DIR)),
             timeout=float(timeout) if timeout is not None else DEFAULT_TIMEOUT,
             agent_url=str(agent_url) if agent_url else None,
-            agent_path_map=tuple((str(old), str(new)) for old, new in raw_map.items()),
+            agent_token=str(agent_token) if agent_token else None,
         )
 
     @property
     def agent(self) -> AgentClient | None:
         """Return the client of the configured upscale agent, if any."""
-        return AgentClient(self.agent_url, self.agent_path_map) if self.agent_url else None
+        return AgentClient(self.agent_url, self.agent_token) if self.agent_url else None
 
     async def run_async(self, command: UpscaleCommand, timeout: float | None) -> UpscaleResult:
         """Run one command on the agent if configured, else locally."""

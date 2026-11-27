@@ -189,13 +189,14 @@ def maintenance_check(
     return Check("maintenance", label, Level.OK, detail)
 
 
-def agent_check(url: str | None) -> Check:
+def agent_check(agent: AgentClient | None) -> Check:
     """Ask the upscale agent whether it can upscale (blocking: HTTP)."""
     label = "Upscale-Agent"
-    if not url:
+    if agent is None:
         return Check("agent", label, Level.OFF, "Nicht eingerichtet (<Upscaler> AgentUrl)")
+    url = agent.url
     try:
-        answer = AgentClient(url).status()
+        answer = agent.status()
     except UpscaleError as exc:
         return Check("agent", label, Level.ERROR, str(exc))
     if not answer.get("available"):
@@ -363,7 +364,7 @@ async def collect(state: AppState, session: AsyncSession) -> tuple[list[Check], 
     now = datetime.now(UTC)
     backups, agent = await asyncio.gather(
         asyncio.to_thread(backup_api.list_backups, options.directory, database_of(state.database)),
-        asyncio.to_thread(agent_check, settings.upscaler.agent_url),
+        asyncio.to_thread(agent_check, settings.upscaler.agent),
     )
     jobs = [j for runner in state.context.runners for j in runner.list()]
     last_backup = backup_api.last_job(state)

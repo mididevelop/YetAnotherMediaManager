@@ -5,6 +5,7 @@ import socket
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx2
@@ -17,7 +18,7 @@ from tests.fakes import write_fake_upscayl
 from yamm.apps.thumbnail_viewer.api import create_app, get_session
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
-from yamm.apps.upscaler import UpscaleCommand, UpscalerSettings
+from yamm.apps.upscaler import UpscaleCommand, UpscaleError, UpscalerSettings
 from yamm.apps.upscaler.agent import create_app as create_agent
 from yamm.apps.upscaler.remote import AgentClient
 from yamm.shared.database import DatabaseSettings
@@ -32,15 +33,16 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture
-def agent_url(tmp_path: Path) -> Iterator[str]:
+@contextmanager
+def running_agent(tmp_path: Path, token: str | None = None) -> Iterator[str]:
     """A running agent with the fake binary and two models (its own settings)."""
     models = tmp_path / "models"
-    models.mkdir()
+    models.mkdir(exist_ok=True)
     for name in ("upscayl-standard-4x", "fast"):
         (models / f"{name}.param").touch()
     settings = UpscalerSettings(
-        section={"Binary": str(write_fake_upscayl(tmp_path)), "ModelsDir": str(models)}
+        section={"Binary": str(write_fake_upscayl(tmp_path)), "ModelsDir": str(models)},
+        agent_token=token,
     )
     port = _free_port()
     server = uvicorn.Server(
@@ -52,9 +54,17 @@ def agent_url(tmp_path: Path) -> Iterator[str]:
         if server.started:
             break
         time.sleep(0.02)
-    yield f"http://127.0.0.1:{port}"
-    server.should_exit = True
-    thread.join(5)
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(5)
+
+
+@pytest.fixture
+def agent_url(tmp_path: Path) -> Iterator[str]:
+    with running_agent(tmp_path) as url:
+        yield url
 
 
 def test_agent_runs_commands(agent_url: str, tmp_path: Path) -> None:
@@ -69,13 +79,37 @@ def test_agent_runs_commands(agent_url: str, tmp_path: Path) -> None:
     )
     result = client.run(command, timeout=30)
     assert result.ok and Image.open(command.output_path).size == (40, 20)
+    # the result came back over HTTP: nothing else was written next to it
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["in_x2.png"]
 
     Image.new("RGB", (5, 5)).save(tmp_path / "broken.png")
     failed = client.run(command.with_paths(tmp_path / "broken.png", tmp_path / "b.png"), None)
     assert not failed.ok and "decode image failed" in failed.stderr
+    assert not (tmp_path / "b.png").exists() and not (tmp_path / "b.png.part").exists()
 
-    with pytest.raises(Exception, match="not reachable"):
+    with pytest.raises(UpscaleError, match="input does not exist"):
+        client.run(command.with_paths(tmp_path / "missing.png", tmp_path / "m.png"), None)
+    with pytest.raises(UpscaleError, match="not reachable"):
         AgentClient("http://127.0.0.1:1").status()
+
+
+def test_agent_requires_its_token(tmp_path: Path) -> None:
+    Image.new("RGB", (4, 4)).save(tmp_path / "in.png")
+    command = UpscaleCommand(tmp_path / "in.png", tmp_path / "out.png", scale=2)
+    with running_agent(tmp_path, token="geheim") as url:
+        for wrong in (None, "falsch"):
+            with pytest.raises(UpscaleError, match="AgentToken"):
+                AgentClient(url, wrong).status()
+            with pytest.raises(UpscaleError, match="AgentToken"):
+                AgentClient(url, wrong).run(command, 30)
+        assert AgentClient(url, "geheim").run(command, 30).ok
+
+
+def test_agent_rejects_odd_models(agent_url: str, tmp_path: Path) -> None:
+    Image.new("RGB", (4, 4)).save(tmp_path / "in.png")
+    command = UpscaleCommand(tmp_path / "in.png", tmp_path / "out.png", model="../x", scale=2)
+    with pytest.raises(UpscaleError, match="invalid request"):
+        AgentClient(agent_url).run(command, 30)
 
 
 @pytest.fixture

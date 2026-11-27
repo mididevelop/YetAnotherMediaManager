@@ -318,8 +318,11 @@ und erzeugt die Vorschaubilder neu.
 ## 8. Hochskalieren mit Upscayl (optional)
 
 Upscayl rechnet mit der Grafikkarte (Vulkan). Der YAMM-Container kann das nicht
-selbst; er schickt die Bilder an den kleinen **Upscale-Agenten**, der direkt auf dem
-Rechner läuft.
+selbst; er schickt die Bilder an den kleinen **Upscale-Agenten** und bekommt das
+Ergebnis in der Antwort zurück. Der Agent läuft entweder direkt auf diesem Rechner
+(Schritte 1–6, braucht hier eine Grafikkarte) oder auf einem anderen Rechner mit
+Grafikkarte, z. B. nativ auf einem Windows-PC (Abschnitt 8.1). Er braucht keinen Zugriff
+auf die Bilderordner.
 
 1. **Vulkan-Treiber** (AMD/Intel; für NVIDIA den proprietären Treiber installieren):
 
@@ -381,6 +384,63 @@ Rechner läuft.
 6. `docker compose --profile app up -d`, dann im Katalog Bilder auswählen und unter
    **„⋯ Mehr“ → „Hochskalieren“** testen.
 
+### 8.1 Agent auf einem Windows-PC
+
+Hat der Server keine geeignete Grafikkarte, rechnet ein Windows-PC im Heimnetz. Die
+Bilder gehen per HTTP hin und zurück; es ist keine Freigabe und kein Laufwerk nötig.
+
+**Auf dem Windows-PC:**
+
+1. [Upscayl](https://upscayl.org) für Windows installieren (Standardpfad
+   `C:\Program Files\Upscayl`), dazu [uv](https://docs.astral.sh/uv/) und Git.
+2. Das Projekt in einen **Windows**-Ordner klonen (nicht nach `\\wsl$`), z. B.
+   `git clone https://github.com/mididevelop/YetAnotherMediaManager C:\YAMM`.
+3. In einer **Administrator-PowerShell**, mit der IP des Debian-Servers:
+
+   ```powershell
+   cd C:\YAMM
+   powershell -ExecutionPolicy Bypass -File docker\upscale-agent\install-windows.ps1 -AllowFrom 192.168.1.20
+   ```
+
+   Das Skript legt `config\upscale-agent.json` mit einem zufälligen `AgentToken` an
+   (liegt Upscayl woanders, dort `Binary`/`ModelsDir` anpassen und die Aufgabe „YAMM
+   Upscale-Agent“ in der Aufgabenplanung neu starten), richtet den Autostart bei der
+   Anmeldung ein, öffnet Port 8010 in der Windows-Firewall **nur** für den Server und
+   gibt am Ende `AgentUrl` und `AgentToken` aus.
+
+   Läuft auf dem PC schon ein Agent in WSL, diesen vorher abschalten
+   (`systemctl --user disable --now yamm-upscale-agent`): beide brauchen Port 8010.
+   Dem PC im Router eine feste IP geben, sonst stimmt `AgentUrl` irgendwann nicht mehr.
+
+**Auf dem Debian-Server:**
+
+4. In `.env` die Adresse des PCs eintragen:
+
+   ```bash
+   YAMM_AGENT_URL=http://192.168.1.10:8010
+   ```
+
+5. In `config/yamm.json` im Abschnitt `Upscaler` den Token vom PC eintragen:
+
+   ```json
+   "AgentToken": "<Token aus Schritt 3>"
+   ```
+
+6. Prüfen und YAMM neu starten:
+
+   ```bash
+   curl -H "Authorization: Bearer <Token>" http://192.168.1.10:8010/health
+   docker compose --profile app up -d
+   ```
+
+   `curl` muss `"available":true` und die Modelle zeigen; die Statusseite (⚙ → Status)
+   zeigt den Agenten dann als bereit. Die Schritte 1–5 aus Abschnitt 8 entfallen.
+
+Der Agent läuft, solange jemand am PC angemeldet ist. Sein Protokoll steht in
+`C:\YAMM\var\logs\upscale_agent.log`; `docker\upscale-agent\start-windows.ps1` startet
+ihn zum Zuschauen in einem Fenster. `install-windows.ps1 -Uninstall` entfernt Autostart
+und Firewall-Regel wieder.
+
 ## 9. Betrieb
 
 **Aktualisieren** (neues Release):
@@ -420,7 +480,8 @@ Sicherung auf derselben Platte hilft nicht, wenn die Platte ausfällt.
 | `pull` meldet `unauthorized` / `denied` | nicht bei `ghcr.io` angemeldet oder Token ohne `read:packages` bzw. abgelaufen: Schritt 5a wiederholen |
 | Bilder „fehlen“ / Ordner „nicht erreichbar“ | Ordner nicht in `docker-compose.override.yml` eingebunden oder unter einem anderen Pfad als auf dem alten Rechner |
 | Ordner unter `var/` gehören `root` | `var/` bzw. `darktable/` vor dem ersten Start nicht angelegt: `sudo chown -R "$USER": var darktable` |
-| „Hochskalieren“ gesperrt, Hinweis „… uv run yamm-upscale-agent“ | Agent läuft nicht (`systemctl --user status yamm-upscale-agent`), `extra_hosts` fehlt oder `AgentHost` passt nicht zu `docker0` |
+| „Hochskalieren“ gesperrt, Hinweis „… uv run yamm-upscale-agent“ | Agent läuft nicht (`systemctl --user status yamm-upscale-agent`), `extra_hosts` fehlt oder `AgentHost` passt nicht zu `docker0`; Agent auf Windows: Aufgabe „YAMM Upscale-Agent“ läuft nicht, PC nicht angemeldet, Firewall-Regel ohne die Server-IP oder `YAMM_AGENT_URL` falsch |
+| Hinweis „HTTP 401 … AgentToken“ | `AgentToken` in `config/yamm.json` stimmt nicht mit `config\upscale-agent.json` auf dem PC überein |
 | Im Netz nicht erreichbar | `YAMM_BIND=0.0.0.0` in `.env`, danach `up -d`; Firewall prüfen |
 
 Mehr Einzelheiten zu allen Funktionen stehen in der [README](../README.md).

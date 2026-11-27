@@ -6,6 +6,28 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The upscale agent can run natively on Windows, e.g. for a YAMM on a Linux server:
+  `docker/upscale-agent/install-windows.ps1` writes its config with a random token,
+  starts it at logon (scheduled task) and opens its port in the Windows firewall for
+  the given addresses only. The container takes another agent address from
+  `YAMM_AGENT_URL` in `.env`.
+- `<Upscaler> AgentToken`: with it set on both sides, every request to the agent must
+  carry the token (otherwise HTTP 401); the agent warns at start when it listens on
+  more than localhost without one.
+
+### Changed
+
+- YAMM uploads each image to the upscale agent and receives the result in the answer
+  instead of sending file paths, so the agent needs no access to the media folders.
+  Agent and YAMM must be updated together (an old agent answers "agent too old").
+
+### Removed
+
+- `<Upscaler> AgentPathMap` is no longer needed; an existing entry is ignored with a
+  warning.
+
 ## [0.59.0] – 2026-11-27
 
 Catalog dialog as a list and a detail view

@@ -359,7 +359,8 @@ docker compose logs -f yamm
   so written files belong to you and `~` in the config means the same folder.
 * **Upscaling runs on the upscale agent** (see *Upscaler*): the container cannot start the
   Windows Upscayl binary nor use the GPU via Vulkan, so it sends each image to
-  `yamm-upscale-agent` running natively in WSL (`http://host.docker.internal:8010`).
+  `yamm-upscale-agent` running natively in WSL (`http://host.docker.internal:8010`) or
+  on another computer (`YAMM_AGENT_URL` in `.env`).
   Without the agent the bottom bar says so and nothing else is affected.
 * On Windows run Docker Desktop with WSL integration for your distribution and use
   `docker compose` inside WSL: folders in the WSL file system are mounted without the
@@ -416,12 +417,15 @@ uv run yamm-upscale ordner/ --dry-run           # only print the commands
 **Upscale agent** (for the YAMM container): `uv run yamm-upscale-agent` starts a small
 HTTP service on `127.0.0.1:8010` (`<Upscaler> AgentHost`/`AgentPort`) that runs the
 configured binary with its own models and GPU; one image at a time. A YAMM with
-`<Upscaler> AgentUrl` (set in `docker-compose.yml`) sends the images there instead of
-starting the binary itself; inputs and results must have the same paths on both sides
-(see *YAMM in a container*), unless `<Upscaler> AgentPathMap` translates them, e.g.
-`"AgentPathMap": {"/srv/bilder": "/mnt/d/media"}` (folder as YAMM sees it → as the agent
-sees it; the longest matching folder wins). Containers reach it via `host.docker.internal` even though it
-only listens on localhost. To start it automatically with WSL (systemd):
+`<Upscaler> AgentUrl` (set in `docker-compose.yml`, or `YAMM_AGENT_URL` in `.env`) uploads
+each image to it and gets the result back in the answer, so the agent needs no access to
+YAMM's media folders and may run on another computer. With `<Upscaler> AgentToken` set
+on both sides every request must carry that token; set it whenever the agent listens on
+more than localhost (it warns at start otherwise). `AgentPathMap` of older versions is
+no longer needed and ignored.
+
+*In WSL*, next to YAMM: containers reach it via `host.docker.internal` even though it only
+listens on localhost. To start it automatically with WSL (systemd):
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -430,6 +434,22 @@ systemctl --user daemon-reload && systemctl --user enable --now yamm-upscale-age
 loginctl enable-linger "$USER"      # keep running without an open WSL terminal
 journalctl --user -u yamm-upscale-agent -f
 ```
+
+*Natively on Windows* (e.g. for a YAMM on another computer, such as a Linux server): clone
+the project to a Windows folder (not `\\wsl$`), install [uv](https://docs.astral.sh/uv/)
+and Upscayl, then in an administrator PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File docker\upscale-agent\install-windows.ps1 -AllowFrom 192.168.1.20
+```
+
+It writes `config\upscale-agent.json` (from `docker/upscale-agent/upscale-agent.windows.json`,
+with a random `AgentToken`), registers the scheduled task "YAMM Upscale-Agent" (starts at
+logon, restarts on failure), opens port 8010 in the Windows firewall for the given
+addresses only and prints `AgentUrl` and `AgentToken` for the YAMM side (`-Uninstall`
+removes task and rule). The agent then runs hidden; `start-windows.ps1` starts it in a
+console to watch it, its log is `var\logs\upscale_agent.log`. Stop a WSL agent on the
+same PC first (`systemctl --user disable --now yamm-upscale-agent`): both use port 8010.
 
 In the thumbnail viewer's catalog select images (☐ / Ctrl+click), pick model and factor
 in the bottom bar and click "Hochskalieren". Jobs queue up and run one image at a time;

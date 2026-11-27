@@ -1,0 +1,15 @@
+{
+  "LogLevel": "INFO",
+  "LogDir": "var/logs",
+  "Upscaler": {
+    "Binary": "C:/Program Files/Upscayl/resources/bin/upscayl-bin.exe",
+    "ModelsDir": "C:/Program Files/Upscayl/resources/models",
+    "Model": "upscayl-standard-4x",
+    "Scale": 4,
+    "GpuId": 0,
+    "TileSize": 0,
+    "AgentHost": "0.0.0.0",
+    "AgentPort": 8010,
+    "AgentToken": "@TOKEN@"
+  }
+}

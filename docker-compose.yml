@@ -103,8 +103,9 @@ services:
       YAMM__ThumbnailViewer__Port: "8001"
       # pg_dump is installed in the image and connects over the network
       YAMM__Backup__Container: ""
-      # Upscayl (Windows binary, Vulkan GPU) runs on the agent in WSL
-      YAMM__Upscaler__AgentUrl: http://host.docker.internal:${YAMM_AGENT_PORT:-8010}
+      # Upscayl (Vulkan GPU) runs on the upscale agent: on this computer (WSL, Linux) or,
+      # with YAMM_AGENT_URL in .env, on another one (e.g. natively on a Windows PC)
+      YAMM__Upscaler__AgentUrl: ${YAMM_AGENT_URL:-http://host.docker.internal:${YAMM_AGENT_PORT:-8010}}
     ports:
       # only this computer by default; YAMM_BIND=0.0.0.0 (in .env) opens it to the network.
       # YAMM has no login: everyone who reaches it can edit and delete images.

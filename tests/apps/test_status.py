@@ -19,6 +19,7 @@ from yamm.apps.thumbnail_viewer.status_api import (
     watch_check,
     worst,
 )
+from yamm.apps.upscaler.remote import AgentClient
 from yamm.backup import BackupFile, BackupInfo, BackupOptions
 from yamm.shared.catalogs import Catalog
 from yamm.shared.db_maintenance import TableStatus
@@ -93,7 +94,7 @@ def test_watched_folders_with_errors() -> None:
 
 def test_agent_not_configured_or_unreachable() -> None:
     assert agent_check(None).level is Level.OFF
-    down = agent_check("http://127.0.0.1:9")  # nothing listens on the discard port
+    down = agent_check(AgentClient("http://127.0.0.1:9"))  # nothing listens on the discard port
     assert down.level is Level.ERROR and "not reachable" in down.detail
 
 
