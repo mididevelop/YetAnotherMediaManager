@@ -137,6 +137,9 @@ async def test_create_switch_protect_delete(
     assert photo.json()["active"]["features"] == ["exif_filters", "raw"]
     bad = await client.patch(f"/api/catalogs/{PRIVAT_DB}", json={"kind": "foo"})
     assert bad.status_code == 422
+    counted = await client.get(f"/api/catalogs/{PRIVAT_DB}/prompts")
+    assert counted.json() == {"prompts": 0}
+    assert (await client.get("/api/catalogs/yamm_nowhere/prompts")).status_code == 404
 
     gone = await client.delete(f"/api/catalogs/{PRIVAT_DB}", params={"backup": "false"})
     assert gone.status_code == 409 and "switch to another catalog" in gone.json()["detail"]

@@ -649,6 +649,8 @@ export const catalogsApi = {
     request<CatalogsState>(`/api/catalogs/${db(database)}`, { method: "PATCH", body: JSON.stringify(body) }),
   remove: (database: string, backup = true) =>
     request<CatalogsState>(`/api/catalogs/${db(database)}?backup=${backup}`, { method: "DELETE" }),
+  /** Number of prompts stored in a catalog (asked before its type hides them). */
+  prompts: (database: string) => request<{ prompts: number }>(`/api/catalogs/${db(database)}/prompts`),
   switch: (database: string) =>
     request<CatalogsState>("/api/catalogs/switch", { method: "POST", body: JSON.stringify({ database }) }),
   tagPreview: (target: string, source: string) =>

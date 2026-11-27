@@ -1,8 +1,11 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { catalogsApi, dbMaintenanceApi } from "../api";
-import type { CatalogInfo, CatalogsState, CatalogUpdate } from "../types";
+import { hasFeature } from "../catalog";
+import { CATALOG_KINDS, kindInfo } from "../catalogKinds";
+import type { CatalogInfo, CatalogKind, CatalogsState, CatalogUpdate } from "../types";
+import { KindSign } from "./KindSign";
 import { TagTransferDialog } from "./TagTransferDialog";
-import { promptDialog } from "./Dialogs";
+import { confirmDialog, promptDialog } from "./Dialogs";
 
 interface Props {
   state: CatalogsState;
@@ -58,6 +61,34 @@ function Toggle({
         <span className="block text-xs text-neutral-500">{hint}</span>
       </span>
     </label>
+  );
+}
+
+/** The three catalog types as buttons, with a line on what the chosen one shows and hides. */
+function KindPicker({ value, onChange }: { value: CatalogKind; onChange: (kind: CatalogKind) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Katalogtyp">
+        <span className="mr-1 text-xs text-neutral-400">Katalogtyp</span>
+        {CATALOG_KINDS.map(({ kind, label, symbol }) => (
+          <button
+            key={kind}
+            type="button"
+            aria-pressed={value === kind}
+            onClick={() => value !== kind && onChange(kind)}
+            className={`rounded-md border px-2.5 py-1 text-xs ${
+              value === kind
+                ? "border-sky-500 bg-sky-600/30 text-white"
+                : "border-neutral-700 text-neutral-300 hover:bg-neutral-800"
+            }`}
+          >
+            {symbol && <span className="mr-1">{symbol}</span>}
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-neutral-500">{kindInfo(value).hint}</p>
+    </div>
   );
 }
 
@@ -153,41 +184,58 @@ function MaintenanceSection({ catalog, onSave }: { catalog: CatalogInfo; onSave:
 function FoldersTab({ catalog, onSave }: { catalog: CatalogInfo; onSave: (patch: CatalogUpdate) => void }) {
   const [limit, setLimit] = useState(String(catalog.folder_limit));
   const limitUsed = catalog.folder_split || catalog.hotfolder;
+  const offered = hasFeature(catalog, "folder_split");
+  const stored = [catalog.folder_split && "⇶ Ordner aufteilen", catalog.hotfolder && "📥 Hotfolder"].filter(Boolean);
   return (
     <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
       <Section title="Nummerierte Ordner">
-        <Toggle
-          checked={catalog.folder_split}
-          onChange={(folder_split) => onSave({ folder_split })}
-          label="⇶ Ordner aufteilen"
-          hint="Nummerierte Ordner (NN_name) in der Ordneransicht auf eine Höchstzahl Bilder aufteilen"
-        />
-        <Toggle
-          checked={catalog.hotfolder}
-          onChange={(hotfolder) => onSave({ hotfolder })}
-          label="📥 Hotfolder"
-          hint="Ein überwachter Ordner „hotfolder“ entpackt Zips und sortiert die Bilder in die nummerierten Ordner daneben"
-        />
-        <label
-          className={`flex items-center gap-1.5 pl-6 ${limitUsed ? "" : "text-neutral-500"}`}
-          title="Höchstzahl Bilder je nummeriertem Ordner (Hotfolder, Ordner aufteilen)"
-        >
-          <input
-            type="number"
-            min={1}
-            value={limit}
-            onChange={(e) => setLimit(e.target.value)}
-            onBlur={() => {
-              const value = Number.parseInt(limit, 10);
-              if (Number.isInteger(value) && value >= 1 && value !== catalog.folder_limit) onSave({ folder_limit: value });
-              else setLimit(String(catalog.folder_limit));
-            }}
-            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-            className="w-20 rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-neutral-100"
-            aria-label="Bilder je Ordner"
-          />
-          Bilder je Ordner
-        </label>
+        {!offered ? (
+          <>
+            <p className="text-xs text-neutral-500">
+              Der Katalogtyp „{kindInfo(catalog.kind).label}“ teilt keine Ordner auf und hat keinen Hotfolder.
+            </p>
+            {stored.length > 0 && (
+              <p className="text-xs text-amber-300">
+                {stored.join(", ")}: Bleibt gespeichert, wirkt in diesem Katalogtyp nicht.
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <Toggle
+              checked={catalog.folder_split}
+              onChange={(folder_split) => onSave({ folder_split })}
+              label="⇶ Ordner aufteilen"
+              hint="Nummerierte Ordner (NN_name) in der Ordneransicht auf eine Höchstzahl Bilder aufteilen"
+            />
+            <Toggle
+              checked={catalog.hotfolder}
+              onChange={(hotfolder) => onSave({ hotfolder })}
+              label="📥 Hotfolder"
+              hint="Ein überwachter Ordner „hotfolder“ entpackt Zips und sortiert die Bilder in die nummerierten Ordner daneben"
+            />
+            <label
+              className={`flex items-center gap-1.5 pl-6 ${limitUsed ? "" : "text-neutral-500"}`}
+              title="Höchstzahl Bilder je nummeriertem Ordner (Hotfolder, Ordner aufteilen)"
+            >
+              <input
+                type="number"
+                min={1}
+                value={limit}
+                onChange={(e) => setLimit(e.target.value)}
+                onBlur={() => {
+                  const value = Number.parseInt(limit, 10);
+                  if (Number.isInteger(value) && value >= 1 && value !== catalog.folder_limit) onSave({ folder_limit: value });
+                  else setLimit(String(catalog.folder_limit));
+                }}
+                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                className="w-20 rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-neutral-100"
+                aria-label="Bilder je Ordner"
+              />
+              Bilder je Ordner
+            </label>
+          </>
+        )}
       </Section>
       <Section title="Ausgeblendete Ordner">
         <p className="text-xs text-neutral-500">
@@ -294,6 +342,8 @@ function CatalogListItem({
   onSelect: () => void;
 }) {
   const hidden = catalog.hidden_dirs.length;
+  // switched on but not offered by the type: not shown as an active option
+  const splits = hasFeature(catalog, "folder_split");
   return (
     <li>
       <button
@@ -306,7 +356,10 @@ function CatalogListItem({
         }`}
       >
         <span className="h-3 w-3 rounded-sm" style={{ background: catalog.color ?? FALLBACK_COLOR }} />
-        <span className="truncate">{catalog.name}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate">{catalog.name}</span>
+          <KindSign kind={catalog.kind} />
+        </span>
         {catalog.active ? (
           <span className="h-2 w-2 rounded-full bg-emerald-400" title="in Benutzung" />
         ) : (
@@ -314,8 +367,8 @@ function CatalogListItem({
         )}
         <span className="col-start-2 col-end-4 flex gap-1.5 text-[11px] text-neutral-500">
           {catalog.protect_files && <span title="Dateischutz">🔒</span>}
-          {catalog.folder_split && <span title="Ordner aufteilen">⇶</span>}
-          {catalog.hotfolder && <span title="Hotfolder">📥</span>}
+          {catalog.folder_split && splits && <span title="Ordner aufteilen">⇶</span>}
+          {catalog.hotfolder && splits && <span title="Hotfolder">📥</span>}
           {hidden > 0 && <span title={`${hidden} ausgeblendete Ordner`}>⊘{hidden}</span>}
           {catalog.maintenance_next && (
             <span className="ml-auto" title={`nächste Wartung ab ${when(catalog.maintenance_next)}`}>
@@ -357,6 +410,29 @@ function CatalogDetail({
       .update(catalog.database, patch)
       .then(onSaved)
       .catch((e: Error) => setError(e.message));
+  }
+
+  /** Change the type; ask once before prompts disappear from view. */
+  async function changeKind(kind: CatalogKind) {
+    setError(null);
+    if (hasFeature(catalog, "prompts") && kind === "photo") {
+      try {
+        const { prompts } = await catalogsApi.prompts(catalog.database);
+        if (
+          prompts > 0 &&
+          !(await confirmDialog(
+            `Der Katalog enthält ${prompts.toLocaleString("de-DE")} Prompts. Sie bleiben gespeichert, werden aber ` +
+              "nicht mehr angezeigt und neue Sidecars nicht mehr gelesen.",
+            { title: `Katalogtyp „${kindInfo(kind).label}“`, confirmLabel: "Typ ändern" },
+          ))
+        )
+          return;
+      } catch (e) {
+        setError((e as Error).message);
+        return;
+      }
+    }
+    save({ kind });
   }
 
   return (
@@ -404,6 +480,7 @@ function CatalogDetail({
           )}
         </span>
       </div>
+      <KindPicker value={catalog.kind} onChange={(kind) => void changeKind(kind)} />
       <div className="flex gap-1 overflow-x-auto border-b border-neutral-800" role="tablist" aria-label="Katalog-Einstellungen">
         {TABS.map(({ id, label }) => (
           <button
@@ -444,6 +521,7 @@ function CreateForm({
   onCancel: () => void;
 }) {
   const [name, setName] = useState("");
+  const [kind, setKind] = useState<CatalogKind>("mixed");
   const [protect, setProtect] = useState(false);
   const [embeddingsFrom, setEmbeddingsFrom] = useState("");
   const [tagsFrom, setTagsFrom] = useState("");
@@ -459,6 +537,7 @@ function CreateForm({
       // switching reloads the page: when tags are copied first, switch afterwards
       const next = await catalogsApi.create({
         name: name.trim(),
+        kind,
         protect_files: protect,
         embeddings_from: embeddingsFrom || null,
         switch: switchTo && !tagsFrom,
@@ -505,6 +584,9 @@ function CreateForm({
         className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm md:col-span-3"
         aria-label="Name des neuen Katalogs"
       />
+      <div className="md:col-span-4">
+        <KindPicker value={kind} onChange={setKind} />
+      </div>
       <span>Tags übernehmen von</span>
       {select(tagsFrom, setTagsFrom, "Tags übernehmen von")}
       <span title="Die Duplikat-Merkmale gleicher Dateien müssen dann nicht neu berechnet werden">

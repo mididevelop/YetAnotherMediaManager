@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from tests.db import recreate_database, run_async, with_database
 from tests.e2e.conftest import LiveServer, require_frontend
 from tests.e2e.dialogs import answer
+from yamm.apps.prompt_manager.models import Prompt
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.thumbnail_viewer.models import CatalogTag
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -111,6 +112,9 @@ def test_create_switch_protect_and_delete(
     form.get_by_label("Name des neuen Katalogs").fill("Test")
     form.get_by_label("Tags übernehmen von").select_option(DEFAULT_DB)
     form.get_by_text("🔒 Dateischutz").click()
+    kinds = form.get_by_role("group", name="Katalogtyp")
+    expect(kinds.get_by_role("button", name="Gemischt")).to_have_attribute("aria-pressed", "true")
+    kinds.get_by_role("button", name="KI-Bilder").click()
     form.get_by_role("button", name="Anlegen").click()
 
     transfer = page.get_by_role("dialog", name="Tags übernehmen")
@@ -122,7 +126,9 @@ def test_create_switch_protect_and_delete(
     # then switched (the page reloads into the new catalog)
     expect(switcher).to_contain_text("Test")
     expect(switcher).to_contain_text("🔒")
+    expect(switcher.get_by_label("Katalogtyp KI-Bilder")).to_be_visible()
     assert run_async(_tag_paths(catalogs.settings_for(TEST_DB))) == ["Orte", "Orte|Berlin"]
+    assert run_async(CatalogManager(catalogs).find(TEST_DB)).kind == "generative"
     assert catalogs.active() == TEST_DB
 
     # file protection: no XMP export (the catalog's export sits in the ⚙ menu)
@@ -241,21 +247,61 @@ def test_folder_view_hides_folders_per_catalog(
     assert run_async(CatalogManager(catalogs).find(DEFAULT_DB)).hidden_dirs == ()
 
 
-def test_catalog_type_hides_the_prompts(page: Page, server: LiveServer) -> None:
+async def _seed_prompt(db: DatabaseSettings) -> None:
+    engine = create_engine(db)
+    try:
+        async with AsyncSession(engine) as session:
+            session.add(
+                Prompt(
+                    source_path="/pics/a.json",
+                    folder="/pics",
+                    key="a",
+                    format="canonical",
+                    content_hash="0" * 40,
+                    core="a fox",
+                    effective="a fox",
+                    effective_hash="1" * 40,
+                    raw={},
+                )
+            )
+            await session.commit()
+    finally:
+        await engine.dispose()
+
+
+def test_catalog_type_in_the_dialog(
+    page: Page, server: LiveServer, catalogs: CatalogSettings
+) -> None:
+    run_async(_seed_prompt(catalogs.settings_for(DEFAULT_DB)))
     tabs = page.get_by_role("tablist", name="Ansicht")
     page.goto(server.url)
     tabs.get_by_role("tab", name="Prompts").click()
-    expect(tabs.get_by_role("tab", name="Prompts")).to_have_attribute("aria-selected", "true")
+    page.get_by_role("button", name="Katalog wechseln").click()
+    page.get_by_role("menuitem", name="Kataloge verwalten …").click()
+    dialog = page.get_by_role("dialog", name="Kataloge")
+    row = dialog.get_by_role("region", name="Einstellungen Standard")
+    kinds = row.get_by_role("group", name="Katalogtyp")
+    row.get_by_role("tab", name="Ordner").click()
+    row.get_by_label("⇶ Ordner aufteilen").click()
+    expect(row.get_by_label("⇶ Ordner aufteilen")).to_be_checked()
 
-    # photography: no prompt tab, the open prompt list goes back to the catalog
-    changed = page.request.patch(f"{server.url}/api/catalogs/{DEFAULT_DB}", data={"kind": "photo"})
-    assert changed.ok, changed.text()
-    page.reload()
+    # photography: asked once (the prompts stay stored), then the prompt tab is gone
+    kinds.get_by_role("button", name="Fotografie").click()
+    assert "1 Prompts" in answer(page, accept=False)
+    expect(kinds.get_by_role("button", name="Gemischt")).to_have_attribute("aria-pressed", "true")
+    kinds.get_by_role("button", name="Fotografie").click()
+    assert "Sie bleiben gespeichert" in answer(page)
+    expect(kinds.get_by_role("button", name="Fotografie")).to_have_attribute("aria-pressed", "true")
+    expect(row.get_by_text("Bleibt gespeichert, wirkt in diesem Katalogtyp nicht.")).to_be_visible()
+    expect(row.get_by_label("⇶ Ordner aufteilen")).to_have_count(0)
+    expect(dialog.get_by_role("button", name="Katalog Standard")).to_contain_text("◉")
     expect(tabs.get_by_role("tab", name="Prompts")).to_have_count(0)
     expect(tabs.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
+    standard = run_async(CatalogManager(catalogs).find(DEFAULT_DB))
+    assert standard.kind == "photo" and standard.folder_split
 
-    # mixed again: the prompts are back
-    changed = page.request.patch(f"{server.url}/api/catalogs/{DEFAULT_DB}", data={"kind": "mixed"})
-    assert changed.ok, changed.text()
-    page.reload()
+    # mixed again: no question, the prompts and the option are back
+    kinds.get_by_role("button", name="Gemischt").click()
+    expect(kinds.get_by_role("button", name="Gemischt")).to_have_attribute("aria-pressed", "true")
+    expect(row.get_by_label("⇶ Ordner aufteilen")).to_be_checked()
     expect(tabs.get_by_role("tab", name="Prompts")).to_be_visible()

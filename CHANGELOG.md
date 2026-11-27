@@ -22,6 +22,12 @@ All notable changes to YAMM. The format follows
   work only in types that offer them (a `hotfolder` is imported like any folder there),
   GIF joining likewise. The camera and lens filters are offered in "Fotografie" and
   "Gemischt". Reading prompts and filtering by them stays allowed in every type.
+- The catalog dialog chooses the type (step 3): three buttons "KI-Bilder", "Fotografie",
+  "Gemischt" with a line on what each shows and hides, also when creating a catalog
+  (preset "Gemischt"). Switching to "Fotografie" asks once how many prompts stay stored
+  but hidden (`GET /api/catalogs/{database}/prompts`). Without folder splitting in the
+  type its options are hidden; switched on, they are noted as kept but without effect.
+  The catalog list and the catalog switcher mark the type (✦ KI-Bilder, ◉ Fotografie).
 
 ## [0.61.0] – 2026-11-27
 

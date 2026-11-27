@@ -14,6 +14,7 @@ from yamm.apps.thumbnail_viewer.maintenance_api import local_now
 from yamm.apps.thumbnail_viewer.schemas import (
     CatalogCreateIn,
     CatalogOut,
+    CatalogPromptsOut,
     CatalogsOut,
     CatalogSwitchIn,
     CatalogUpdateIn,
@@ -168,6 +169,17 @@ async def delete_catalog(database: str, state: StateDep, backup: bool = Query(Tr
             detail = f"safety backup failed, nothing was deleted: {exc}"
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail) from exc
     return await _state(state)
+
+
+@router.get("/{database}/prompts")
+async def prompt_count(database: str, state: StateDep) -> CatalogPromptsOut:
+    """Count the prompts stored in a catalog (asked before its type hides them)."""
+    manager = _manager(state)
+    try:
+        catalog = await manager.find(database)
+    except CatalogError as exc:
+        raise _error(exc, status.HTTP_404_NOT_FOUND) from exc
+    return CatalogPromptsOut(prompts=await manager.count_prompts(catalog.database))
 
 
 @router.get("/{target}/tags-from/{source}")

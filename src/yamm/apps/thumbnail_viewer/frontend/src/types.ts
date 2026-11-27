@@ -1109,7 +1109,8 @@ export type Feature = "prompts" | "folder_split" | "gifjoin" | "exif_filters" | 
 export interface CatalogCreate {
   name: string;
   color?: string | null;
-  kind?: CatalogKind;
+  /** Required in the UI (preset "Gemischt"). */
+  kind: CatalogKind;
   protect_files: boolean;
   embeddings_from?: string | null;
   tags_from?: string | null;

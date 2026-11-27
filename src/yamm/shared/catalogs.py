@@ -517,6 +517,17 @@ class CatalogManager:
             await self._write(database, **values)
         return await self._get(database)
 
+    async def count_prompts(self, database: str) -> int:
+        """Return the number of prompts stored in ``database`` (0 before the table exists)."""
+        engine = create_engine(self.settings.settings_for(database))
+        try:
+            async with engine.connect() as conn:
+                if await conn.scalar(text("SELECT to_regclass('prompts')")) is None:
+                    return 0
+                return await conn.scalar(text("SELECT count(*) FROM prompts")) or 0
+        finally:
+            await engine.dispose()
+
     async def _drop(self, database: str) -> None:
         engine = self._admin()
         try:

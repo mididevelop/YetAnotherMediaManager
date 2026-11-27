@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { catalogsApi } from "../api";
 import { reloadInto } from "../catalog";
 import type { CatalogsState } from "../types";
+import { KindSign } from "./KindSign";
 import { lazyNamed } from "../lazyNamed";
 
 // loaded on first use (keeps the main bundle small)
@@ -57,6 +58,7 @@ export function CatalogSwitcher({ state, onState }: Props) {
       >
         <span className="h-3 w-3 rounded-full" style={{ background: active.color ?? FALLBACK_COLOR }} />
         <span className="font-medium">{active.name}</span>
+        <KindSign kind={active.kind} />
         {active.protect_files && <span title="Dateischutz: kein Löschen, kein XMP-Export">🔒</span>}
         <span className="text-xs text-neutral-500">▾</span>
       </button>
@@ -74,6 +76,7 @@ export function CatalogSwitcher({ state, onState }: Props) {
             >
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: c.color ?? FALLBACK_COLOR }} />
               <span className={c.active ? "font-medium text-white" : "text-neutral-200"}>{c.name}</span>
+              <KindSign kind={c.kind} />
               {c.protect_files && <span>🔒</span>}
               {c.active && <span className="ml-auto text-xs text-emerald-300">aktiv</span>}
             </button>

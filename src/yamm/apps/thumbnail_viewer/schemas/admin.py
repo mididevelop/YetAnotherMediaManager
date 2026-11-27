@@ -214,6 +214,12 @@ class CatalogUpdateIn(BaseModel):
     hidden_dirs: list[str] | None = Field(None, max_length=1000)
 
 
+class CatalogPromptsOut(BaseModel):
+    """Number of prompts (sidecars read) stored in a catalog."""
+
+    prompts: int
+
+
 class CatalogSwitchIn(BaseModel):
     """The catalog to switch to (its database)."""
 
