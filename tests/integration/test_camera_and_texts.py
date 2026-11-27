@@ -172,6 +172,12 @@ async def test_folder_import_reads_exif_camera_and_sidecar_texts(
     assert cameras == {
         "cameras": [{"name": "EOS R5", "maker": "Canon", "images": 1}],
         "lenses": [{"name": "RF 85mm F2", "maker": None, "images": 1}],
+        "ranges": {
+            "focal": {"min": 85.0, "max": 85.0},
+            "aperture": {"min": 2.8, "max": 2.8},
+            "iso": {"min": 400.0, "max": 400.0},
+            "exposure": {"min": 0.002, "max": 0.002},
+        },
     }
     assert set(await _images(client, camera="EOS R5")) == {"photo.jpg"}
     assert set(await _images(client, lens="RF 85mm F2")) == {"photo.jpg"}
@@ -229,3 +235,37 @@ async def test_chunk_of_image_and_video_inserts_in_one_statement(
     rows = (await session.execute(select(CatalogImage))).scalars().all()
     makers = {row.filename: row.camera_maker for row in rows}
     assert makers == {"photo.jpg": "SONY", "clip.mp4": None}
+
+
+@pytest.mark.parametrize(
+    ("bounds", "found"),
+    [
+        ({}, {"photo.jpg", "plain.png"}),
+        # inclusive bounds
+        ({"focal_from": 85, "focal_to": 85}, {"photo.jpg"}),
+        ({"aperture_from": 2.8}, {"photo.jpg"}),
+        ({"aperture_to": 2.8}, {"photo.jpg"}),
+        ({"iso_from": 400, "iso_to": 400}, {"photo.jpg"}),
+        ({"exposure_from": 0.002, "exposure_to": 0.002}, {"photo.jpg"}),
+        # outside the range
+        ({"focal_from": 86}, set()),
+        ({"aperture_to": 2.7}, set()),
+        ({"iso_to": 399}, set()),
+        ({"exposure_from": 1 / 250}, set()),
+        # open bounds still drop the image without a value (plain.png has no EXIF)
+        ({"iso_from": 0}, {"photo.jpg"}),
+    ],
+)
+async def test_shot_ranges(
+    client: httpx2.AsyncClient, bounds: dict[str, float], found: set[str]
+) -> None:
+    assert set(await _images(client, **bounds)) == found
+    body = {"filter": {"missing": "show", **bounds}}
+    page = (await client.post("/api/catalog/images", json=body)).json()
+    assert {i["filename"] for i in page["images"]} == found
+
+
+async def test_shot_ranges_reject_negative_bounds(client: httpx2.AsyncClient) -> None:
+    body = {"filter": {"iso_from": -1}}
+    assert (await client.post("/api/catalog/images", json=body)).status_code == 422
+    assert (await client.get("/api/catalog/images", params={"focal_to": -1})).status_code == 422

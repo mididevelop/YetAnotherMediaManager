@@ -4,6 +4,7 @@ Shared by the catalog (exports) and the duplicate finder, whose scans compare ex
 the images a filter selects.
 """
 
+from collections.abc import Callable
 from datetime import timedelta
 
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter, MissingMode, RatingOp
@@ -44,10 +45,49 @@ def to_filter(f: FilterIn) -> ImageFilter:
         paths=tuple(f.paths),
         camera=f.camera,
         lens=f.lens,
+        focal_from=f.focal_from,
+        focal_to=f.focal_to,
+        aperture_from=f.aperture_from,
+        aperture_to=f.aperture_to,
+        iso_from=f.iso_from,
+        iso_to=f.iso_to,
+        exposure_from=f.exposure_from,
+        exposure_to=f.exposure_to,
         stack_series=f.stack,
         series_id=f.series_id,
         cluster_id=f.cluster_id,
     )
+
+
+def _number(value: float) -> str:
+    return f"{value:g}"
+
+
+def _exposure(seconds: float) -> str:
+    """Write an exposure time like a camera: ``1/250 s`` or ``2 s``."""
+    if 0 < seconds < 1:
+        return f"1/{round(1 / seconds)} s"
+    return f"{seconds:g} s"
+
+
+def _range(low: float | None, high: float | None, show: Callable[[float], str]) -> str:
+    if low is None:
+        return f"≤ {show(high)}" if high is not None else ""
+    return f"{show(low)} – {show(high)}" if high is not None else f"≥ {show(low)}"
+
+
+def _shot_ranges(f: FilterIn) -> list[str]:
+    """Describe the shot ranges that are set, e.g. ``Brennweite: 24 – 70 mm``."""
+    parts = []
+    for label, low, high, show in (
+        ("Brennweite", f.focal_from, f.focal_to, lambda v: f"{v:g} mm"),
+        ("Blende", f.aperture_from, f.aperture_to, lambda v: f"f/{v:g}"),
+        ("ISO", f.iso_from, f.iso_to, _number),
+        ("Belichtung", f.exposure_from, f.exposure_to, _exposure),
+    ):
+        if low is not None or high is not None:
+            parts.append(f"{label}: {_range(low, high, show)}")
+    return parts
 
 
 def describe_filter(f: FilterIn) -> str:
@@ -86,6 +126,7 @@ def describe_filter(f: FilterIn) -> str:
         parts.append(f"Kamera: {f.camera}")
     if f.lens:
         parts.append(f"Objektiv: {f.lens}")
+    parts.extend(_shot_ranges(f))
     if f.prompt:
         parts.append(f"Prompt: {f.prompt}")
     if f.prompt_hash:

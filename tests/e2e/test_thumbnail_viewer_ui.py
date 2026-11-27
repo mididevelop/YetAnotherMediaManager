@@ -1577,6 +1577,7 @@ def test_copy_and_paste_metadata(app: Page) -> None:
 
 def test_camera_data_and_descriptive_fields(app: Page) -> None:
     _more_filters(app)
+    app.get_by_role("group", name="Aufnahme").get_by_role("button", name="📷 Aufnahme").click()
     app.get_by_label("Kamera").select_option("ILCE-5000")
     expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
     app.get_by_label("Kamera").select_option("")

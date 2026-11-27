@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import Final
 
 from sqlalchemy import ColumnElement, Select, collate, distinct, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -84,6 +85,17 @@ class ImageFilter:
     #: exact camera model / lens
     camera: str | None = None
     lens: str | None = None
+    #: shot ranges, both bounds inclusive (``None``: open); images without the value drop
+    #: out as soon as one bound is set
+    focal_from: float | None = None
+    focal_to: float | None = None
+    aperture_from: float | None = None
+    aperture_to: float | None = None
+    iso_from: int | None = None
+    iso_to: int | None = None
+    #: exposure time in seconds
+    exposure_from: float | None = None
+    exposure_to: float | None = None
     folder: str | None = None
     #: only images in one of these folders (each with its sub-folders if ``recursive``)
     folders: tuple[str, ...] = ()
@@ -231,6 +243,17 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.camera_model == f.camera)
     if f.lens:
         stmt = stmt.where(CatalogImage.lens == f.lens)
+    for column, low, high in (
+        (CatalogImage.focal_length, f.focal_from, f.focal_to),
+        (CatalogImage.aperture, f.aperture_from, f.aperture_to),
+        (CatalogImage.iso, f.iso_from, f.iso_to),
+        (CatalogImage.exposure_time, f.exposure_from, f.exposure_to),
+    ):
+        # a NULL value fails the comparison: images without it drop out
+        if low is not None:
+            stmt = stmt.where(column >= low)
+        if high is not None:
+            stmt = stmt.where(column <= high)
     if f.folder:
         stmt = stmt.where(in_folder(f.folder, f.recursive))
     if f.folders:
@@ -628,6 +651,43 @@ class CameraCount:
     name: str
     images: int
     maker: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ShotRange:
+    """Smallest and largest value of a shot setting among the (present) images."""
+
+    min: float
+    max: float
+
+
+#: the shot settings with a range filter, by the name the API uses
+SHOT_COLUMNS: Final = {
+    "focal": CatalogImage.focal_length,
+    "aperture": CatalogImage.aperture,
+    "iso": CatalogImage.iso,
+    "exposure": CatalogImage.exposure_time,
+}
+
+
+async def shot_ranges(session: AsyncSession) -> dict[str, ShotRange | None]:
+    """Return the range of each shot setting (``None``: no image has a value)."""
+    row = (
+        await session.execute(
+            select(
+                *(
+                    part
+                    for column in SHOT_COLUMNS.values()
+                    for part in (func.min(column), func.max(column))
+                )
+            ).where(CatalogImage.missing.is_(False))
+        )
+    ).one()
+    ranges: dict[str, ShotRange | None] = {}
+    for index, name in enumerate(SHOT_COLUMNS):
+        low, high = row[2 * index], row[2 * index + 1]
+        ranges[name] = None if low is None else ShotRange(float(low), float(high))
+    return ranges
 
 
 async def camera_counts(session: AsyncSession) -> tuple[list[CameraCount], list[CameraCount]]:

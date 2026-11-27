@@ -3,6 +3,7 @@
 Own databases: the default catalog ``yamm_cat_e2e`` and ``yamm_cat_e2e_*_e2e``.
 """
 
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from tests.e2e.conftest import LiveServer, require_frontend
 from tests.e2e.dialogs import answer
 from yamm.apps.prompt_manager.models import Prompt
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
-from yamm.apps.thumbnail_viewer.models import CatalogTag
+from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogTag
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.tagging import ensure_tags
 from yamm.apps.upscaler import UpscalerSettings
@@ -264,6 +265,17 @@ async def _seed_prompt(db: DatabaseSettings) -> None:
                     raw={},
                 )
             )
+            session.add(
+                CatalogImage(
+                    path="/pics/a.jpg",
+                    source_path="/pics/a.jpg",
+                    folder="/pics",
+                    filename="a.jpg",
+                    camera_model="EOS R5",
+                    iso=400,
+                    exposure_time=0.002,
+                )
+            )
             await session.commit()
     finally:
         await engine.dispose()
@@ -274,7 +286,23 @@ def test_catalog_type_in_the_dialog(
 ) -> None:
     run_async(_seed_prompt(catalogs.settings_for(DEFAULT_DB)))
     tabs = page.get_by_role("tablist", name="Ansicht")
+    shots = page.get_by_role("group", name="Aufnahme")
     page.goto(server.url)
+    # mixed: the shot filters are there; 1/250 s and slower
+    page.get_by_role("button", name=re.compile(r"^Filter\s*\d*$")).click()
+    shots.get_by_role("button", name="📷 Aufnahme").click()
+    expect(shots.get_by_label("Kamera")).to_be_visible()
+    expect(shots.get_by_label("ISO von")).to_have_attribute("placeholder", "400")
+    shots.get_by_label("Belichtung von").fill("1/250")
+    shots.get_by_label("Belichtung von").press("Enter")
+    more = page.get_by_role("button", name=re.compile(r"^Filter\s*\d*$"))
+    expect(more).to_contain_text("1")  # one filter set
+    more.click()  # folded: the chip names it
+    expect(page.get_by_text("Belichtung ≥ 1/250 s")).to_be_visible()
+    more.click()
+    shots.get_by_label("Belichtung von").fill("")
+    shots.get_by_label("Belichtung von").press("Enter")
+    expect(more).not_to_contain_text("1")
     tabs.get_by_role("tab", name="Prompts").click()
     page.get_by_role("button", name="Katalog wechseln").click()
     page.get_by_role("menuitem", name="Kataloge verwalten …").click()
@@ -300,8 +328,15 @@ def test_catalog_type_in_the_dialog(
     standard = run_async(CatalogManager(catalogs).find(DEFAULT_DB))
     assert standard.kind == "photo" and standard.folder_split
 
+    # generated images: no shot filters
+    kinds.get_by_role("button", name="KI-Bilder").click()
+    expect(kinds.get_by_role("button", name="KI-Bilder")).to_have_attribute("aria-pressed", "true")
+    expect(shots).to_have_count(0)
+
     # mixed again: no question, the prompts and the option are back
     kinds.get_by_role("button", name="Gemischt").click()
     expect(kinds.get_by_role("button", name="Gemischt")).to_have_attribute("aria-pressed", "true")
     expect(row.get_by_label("⇶ Ordner aufteilen")).to_be_checked()
     expect(tabs.get_by_role("tab", name="Prompts")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(shots.get_by_label("Kamera")).to_be_visible()

@@ -47,6 +47,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
     mark_damage,
     matching_image_ids,
     search_images,
+    shot_ranges,
     tag_tree,
     tags_of_images,
     unreachable_folders,
@@ -82,6 +83,8 @@ from yamm.apps.thumbnail_viewer.schemas import (
     SemanticPageOut,
     SemanticSearchRequest,
     SeriesOut,
+    ShotRangeOut,
+    ShotRangesOut,
     SimilarPageOut,
     TagCreate,
     TaggingRequest,
@@ -199,6 +202,14 @@ def image_filter_query(
     paths: Annotated[list[str], Query()] = [],  # noqa: B006
     camera: str | None = None,
     lens: str | None = None,
+    focal_from: Annotated[float | None, Query(ge=0)] = None,
+    focal_to: Annotated[float | None, Query(ge=0)] = None,
+    aperture_from: Annotated[float | None, Query(ge=0)] = None,
+    aperture_to: Annotated[float | None, Query(ge=0)] = None,
+    iso_from: Annotated[int | None, Query(ge=0)] = None,
+    iso_to: Annotated[int | None, Query(ge=0)] = None,
+    exposure_from: Annotated[float | None, Query(ge=0)] = None,
+    exposure_to: Annotated[float | None, Query(ge=0)] = None,
     stack: bool = False,
     series: int | None = None,
     cluster: int | None = None,
@@ -231,6 +242,14 @@ def image_filter_query(
         paths=tuple(paths),
         camera=camera,
         lens=lens,
+        focal_from=focal_from,
+        focal_to=focal_to,
+        aperture_from=aperture_from,
+        aperture_to=aperture_to,
+        iso_from=iso_from,
+        iso_to=iso_to,
+        exposure_from=exposure_from,
+        exposure_to=exposure_to,
         stack_series=stack,
         series_id=series,
         cluster_id=cluster,
@@ -559,11 +578,18 @@ async def paste(body: MetadataPasteRequest, session: SessionDep) -> PasteResultO
 
 @router.get("/cameras")
 async def cameras(session: SessionDep) -> CamerasOut:
-    """Return the cameras and lenses of the catalog with their image counts."""
+    """Return the cameras and lenses with their image counts and the shot ranges."""
     found_cameras, found_lenses = await camera_counts(session)
+    ranges = await shot_ranges(session)
     return CamerasOut(
         cameras=[CameraCountOut.model_validate(c, from_attributes=True) for c in found_cameras],
         lenses=[CameraCountOut.model_validate(c, from_attributes=True) for c in found_lenses],
+        ranges=ShotRangesOut(
+            **{
+                name: ShotRangeOut(min=r.min, max=r.max) if r else None
+                for name, r in ranges.items()
+            }
+        ),
     )
 
 

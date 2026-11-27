@@ -1,3 +1,4 @@
+import { describeShotRange, SHOT_SETTINGS } from "./camera";
 import { COLOR_LABELS } from "./components/labels";
 import { ANY_RATING, DEFAULT_FILTERS, type Filters } from "./types";
 
@@ -76,6 +77,10 @@ export function describe(filters: Partial<Filters>): string {
   if (f.content.trim()) parts.push(`Inhalt „${f.content.trim()}“`);
   if (f.camera) parts.push(`📷 ${f.camera}`);
   if (f.lens) parts.push(f.lens);
+  for (const setting of SHOT_SETTINGS) {
+    const range = describeShotRange(setting, f);
+    if (range) parts.push(`${setting.label} ${range}`);
+  }
   if (f.takenFrom || f.takenTo) parts.push(`${f.takenFrom ? formatDay(f.takenFrom) : "…"}–${f.takenTo ? formatDay(f.takenTo) : "…"}`);
   if (f.prompt.trim()) parts.push(`„${f.prompt.trim()}“`);
   if (f.promptHash) parts.push(`Prompt: ${f.promptLabel ?? "…"}…`);

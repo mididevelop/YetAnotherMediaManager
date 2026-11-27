@@ -129,11 +129,31 @@ class CameraCountOut(BaseModel):
     images: int
 
 
+class ShotRangeOut(BaseModel):
+    """Smallest and largest value of a shot setting in the catalog."""
+
+    min: float
+    max: float
+
+
+class ShotRangesOut(BaseModel):
+    """Ranges of the shot settings (``None``: no image has a value)."""
+
+    #: focal length in mm
+    focal: ShotRangeOut | None = None
+    #: f-number
+    aperture: ShotRangeOut | None = None
+    iso: ShotRangeOut | None = None
+    #: exposure time in seconds
+    exposure: ShotRangeOut | None = None
+
+
 class CamerasOut(BaseModel):
-    """Cameras and lenses found in the catalog (for the filter)."""
+    """Cameras, lenses and shot ranges found in the catalog (for the filter)."""
 
     cameras: list[CameraCountOut]
     lenses: list[CameraCountOut]
+    ranges: ShotRangesOut = Field(default_factory=ShotRangesOut)
 
 
 class SimilarPageOut(BaseModel):
@@ -302,6 +322,16 @@ class FilterIn(BaseModel):
     paths: list[str] = Field(default_factory=list)
     camera: str | None = None
     lens: str | None = None
+    #: shot ranges (``exif_filters``), both bounds inclusive, ``None``: open
+    focal_from: float | None = Field(default=None, ge=0)
+    focal_to: float | None = Field(default=None, ge=0)
+    aperture_from: float | None = Field(default=None, ge=0)
+    aperture_to: float | None = Field(default=None, ge=0)
+    iso_from: int | None = Field(default=None, ge=0)
+    iso_to: int | None = Field(default=None, ge=0)
+    #: exposure time in seconds
+    exposure_from: float | None = Field(default=None, ge=0)
+    exposure_to: float | None = Field(default=None, ge=0)
     #: one image per series (its cover)
     stack: bool = False
     #: only the images of this series

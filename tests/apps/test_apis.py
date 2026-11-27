@@ -56,4 +56,16 @@ def test_describe_filter() -> None:
         "Datei: fox · Datum: 2025-01-01 – 2025-01-31 · Kamera: X100 · ohne Prompt"
     )
     assert describe_filter(FilterIn(rating_op="eq")) == "Katalog: alle Ordner · ★ = 0"
+    shots = FilterIn(
+        focal_from=24,
+        focal_to=70,
+        aperture_to=4,
+        iso_from=800,
+        exposure_from=1 / 250,
+        exposure_to=2,
+    )
+    assert describe_filter(shots) == (
+        "Katalog: alle Ordner · Brennweite: 24 mm – 70 mm · Blende: ≤ f/4 · ISO: ≥ 800 · "
+        "Belichtung: 1/250 s – 2 s"
+    )
     assert describe_filter(FilterIn(untagged=True)) == "Katalog: alle Ordner · ohne Tags"

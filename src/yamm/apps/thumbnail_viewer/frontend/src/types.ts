@@ -663,6 +663,15 @@ export interface Filters {
   /** Exact camera model / lens. */
   camera: string | null;
   lens: string | null;
+  /** Shot ranges, both bounds included (null: open): focal length (mm), f-number, ISO, exposure (s). */
+  focalFrom: number | null;
+  focalTo: number | null;
+  apertureFrom: number | null;
+  apertureTo: number | null;
+  isoFrom: number | null;
+  isoTo: number | null;
+  exposureFrom: number | null;
+  exposureTo: number | null;
   /** Show images visually similar to this one instead of filtering. */
   similarTo: { id: number; name: string; folder: string } | null;
   /** Maximum cosine distance for `similarTo`. */
@@ -805,6 +814,14 @@ export const DEFAULT_FILTERS: Filters = {
   takenTo: "",
   camera: null,
   lens: null,
+  focalFrom: null,
+  focalTo: null,
+  apertureFrom: null,
+  apertureTo: null,
+  isoFrom: null,
+  isoTo: null,
+  exposureFrom: null,
+  exposureTo: null,
   similarTo: null,
   maxDistance: DEFAULT_MAX_DISTANCE,
   stackSeries: true,
@@ -885,9 +902,17 @@ export interface CameraCount {
   images: number;
 }
 
+/** Smallest and largest value of a shot setting in the catalog. */
+export interface ShotRange {
+  min: number;
+  max: number;
+}
+
 export interface Cameras {
   cameras: CameraCount[];
   lenses: CameraCount[];
+  /** Ranges of the shot settings (null: no image has a value). */
+  ranges: Record<"focal" | "aperture" | "iso" | "exposure", ShotRange | null>;
 }
 
 export interface BackupOptions {

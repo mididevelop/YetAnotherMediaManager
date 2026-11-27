@@ -28,6 +28,13 @@ All notable changes to YAMM. The format follows
   but hidden (`GET /api/catalogs/{database}/prompts`). Without folder splitting in the
   type its options are hidden; switched on, they are noted as kept but without effect.
   The catalog list and the catalog switcher mark the type (✦ KI-Bilder, ◉ Fotografie).
+- Filters by shot settings (step 4): focal length, f-number, ISO and exposure time as
+  ranges (bounds inclusive, either may stay open; images without the value drop out)
+  in `FilterIn` and the image queries (`focal_from`/`_to`, `aperture_…`, `iso_…`,
+  `exposure_…` in seconds). `/api/catalog/cameras` also returns the catalog's ranges,
+  shown as placeholders. In the filter bar camera, lens and the ranges sit in the
+  foldable group "📷 Aufnahme" (types "Fotografie" and "Gemischt"); the exposure takes
+  `1/250` or seconds. Saved filters and the filter description carry the new fields.
 
 ## [0.61.0] – 2026-11-27
 
