@@ -80,6 +80,8 @@ interface Props {
   onSeriesMade: () => void;
   /** The filtered folder was deleted with everything in it (`gone`: it worked). */
   onFolderDeleted: (folder: string, gone: boolean) => void;
+  /** The filtered folder's catalog images left the catalog (files untouched). */
+  onFolderRemoved: (folder: string) => void;
 }
 
 export function CatalogView({
@@ -102,6 +104,7 @@ export function CatalogView({
   onShowFilters,
   onSeriesMade,
   onFolderDeleted,
+  onFolderRemoved,
 }: Props) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -552,6 +555,7 @@ export function CatalogView({
             folder={filters.folder}
             onSeriesMade={onSeriesMade}
             onFolderDeleted={onFolderDeleted}
+            onFolderRemoved={onFolderRemoved}
             onNote={onFolderNote}
           />
         )}

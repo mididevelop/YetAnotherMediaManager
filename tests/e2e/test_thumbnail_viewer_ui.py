@@ -1370,6 +1370,35 @@ def test_catalog_view_deletes_a_folder_with_everything_in_it(app: Page, media_ro
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def test_catalog_view_removes_a_folder_from_the_catalog(app: Page, media_root: Path) -> None:
+    folder = media_root / "weg"
+    (folder / "sub").mkdir(parents=True)
+    for image, color in ((folder / "one.png", "red"), (folder / "sub" / "two.png", "blue")):
+        Image.new("RGB", (30, 20), color).save(image)
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("2 neu · 0 schon im Katalog")).to_be_visible()
+        app.get_by_role("tab", name="Katalog").click()
+        expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
+
+        folders = app.get_by_role("region", name="Katalog-Ordner")
+        folders.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("button", name="📁 weg ▾").click()
+        app.get_by_role("menuitem", name=re.compile("Ordner aus Katalog entfernen")).click()
+        assert "2 Katalogbilder (mit Unterordnern) aus dem Katalog entfernen?" in answer(app)
+        note = app.get_by_role("status", name="Ordner")
+        expect(note).to_contain_text("Aus dem Katalog entfernt: weg · 2 Katalogbilder")
+        expect(app.get_by_role("button", name="📁 weg ▾")).to_have_count(0)
+        expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+        assert (folder / "one.png").is_file() and (folder / "sub" / "two.png").is_file()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def test_about_dialog_names_versions_and_models(app: Page) -> None:
     app.get_by_role("button", name="Über YAMM").click()
     dialog = app.get_by_role("dialog", name="Über YAMM")

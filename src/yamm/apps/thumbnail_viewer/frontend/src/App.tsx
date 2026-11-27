@@ -176,6 +176,18 @@ export default function App() {
     [filteredFolder, updateFilters, onFilesChanged, onImported],
   );
 
+  // a folder's catalog images left the catalog (files untouched): the catalog filter
+  // lets go of it, everything else reloads as after an import
+  const onFolderRemoved = useCallback(
+    (path: string) => {
+      if (filteredFolder && (filteredFolder === path || filteredFolder.startsWith(`${path}/`))) {
+        updateFilters({ folder: null });
+      }
+      onImported();
+    },
+    [filteredFolder, updateFilters, onImported],
+  );
+
   // the catalog type may offer no prompts: no tab, an open prompt list goes to the catalog
   const promptsOffered = hasFeature(catalogs?.active, "prompts");
   const promptsHidden = catalogs !== null && !promptsOffered;
@@ -476,6 +488,7 @@ export default function App() {
                 onShowFilters={updateFilters}
                 onSeriesMade={onImported}
                 onFolderDeleted={onFolderDeleted}
+                onFolderRemoved={onFolderRemoved}
               />
             ) : mode === "duplicates" ? (
               <DuplicateView
@@ -504,6 +517,7 @@ export default function App() {
                 onChanged={onFilesChanged}
                 onSeriesMade={onImported}
                 onFolderDeleted={onFolderDeleted}
+                onFolderRemoved={onFolderRemoved}
                 onUnhide={catalogs?.manageable ? (path) => hideFolder(path, false) : undefined}
               />
             )}

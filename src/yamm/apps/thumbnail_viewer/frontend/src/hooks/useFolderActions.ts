@@ -1,6 +1,6 @@
 import { formatBytes } from "@yamm/ui";
 import { useCallback, useState } from "react";
-import { filesApi, seriesApi } from "../api";
+import { catalogApi, filesApi, seriesApi } from "../api";
 import { confirmDialog } from "../components/Dialogs";
 import type { CatalogJob } from "../types";
 import { useJob } from "./useJob";
@@ -96,4 +96,48 @@ export function useFolderDelete(onDone: (job: CatalogJob) => void) {
     outcome: current && !job.running ? folderDeleteOutcome(current) : null,
     error: error ?? (started ? job.error : null),
   };
+}
+
+/**
+ * "Ordner aus Katalog entfernen …": every catalog image below the folder (sub-folders
+ * included) leaves the catalog, the folder and the watched folders below it are no
+ * longer watched; no file is touched. `ask` shows the counts first and resolves the
+ * outcome as a sentence (`null` when cancelled); `onRemoved` follows a removal.
+ */
+export function useFolderRemove(onRemoved: (folder: string) => void) {
+  const [busy, setBusy] = useState(false);
+  const ask = useCallback(
+    async (folder: string): Promise<{ text: string; failed: boolean } | null> => {
+      setBusy(true);
+      try {
+        const plan = await catalogApi.removeFolderPreview(folder);
+        if (plan.images === 0 && plan.watches === 0) {
+          return { text: `${baseName(plan.folder)}: keine Katalogbilder darin.`, failed: false };
+        }
+        const watched =
+          plan.watches > 0
+            ? ` Die Ordnerüberwachung endet (${plural(plan.watches, "überwachter Ordner", "überwachte Ordner")}).`
+            : "";
+        const ok = await confirmDialog(
+          `${plan.folder}\n\n${plural(plan.images, "Katalogbild", "Katalogbilder")} (mit Unterordnern) aus dem Katalog entfernen? ` +
+            `Tags, Bewertungen und Felder dieser Bilder gehen verloren; die Dateien bleiben unberührt, ` +
+            `ein erneuter Import nimmt sie wieder auf.${watched}`,
+          { title: "Ordner aus Katalog entfernen", confirmLabel: "Entfernen", danger: true },
+        );
+        if (!ok) return null;
+        const done = await catalogApi.removeFolder(folder);
+        onRemoved(done.folder);
+        return {
+          text: `Aus dem Katalog entfernt: ${baseName(done.folder)} · ${plural(done.images, "Katalogbild", "Katalogbilder")} (Dateien bleiben)`,
+          failed: false,
+        };
+      } catch (e) {
+        return { text: (e as Error).message, failed: true };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onRemoved],
+  );
+  return { ask, busy };
 }

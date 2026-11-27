@@ -77,6 +77,22 @@ class FolderDeleteRequest(BaseModel):
     folder: str
 
 
+class FolderRemoveRequest(BaseModel):
+    """Remove the catalog images below ``folder`` from the catalog (files stay)."""
+
+    folder: str = Field(min_length=1)
+
+
+class FolderRemoveOut(BaseModel):
+    """Catalog images below a folder and its watched folders, to remove or removed."""
+
+    folder: str
+    #: catalog images below the folder (sub-folders included)
+    images: int
+    #: watched folders at or below it (no longer watched afterwards)
+    watches: int
+
+
 class FolderDeletePreviewOut(BaseModel):
     """What deleting a folder would take along."""
 

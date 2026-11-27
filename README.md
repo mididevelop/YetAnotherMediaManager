@@ -662,6 +662,15 @@ editor):
   file (every Darktable version), its embedding and its prompt go. Missing files can be
   deleted too (their sidecars are moved). `<ThumbnailViewer> TrashDir` sets the folder
   (default: an old `<DuplicateViewer> TrashDir`, else `var/trash`).
+* **⊖ Ordner aus Katalog entfernen …** (in the "📁 <Ordner> ▾" menu of the catalog page
+  and as "⊖ Aus Katalog entfernen …" in the folder view) removes every catalog image
+  below a folder, its sub-folders included, from the catalog; no file is touched, so it
+  also works with file protection and for a folder that is already gone. The folder and
+  the watched folders below it are no longer watched; the removed files are remembered,
+  so a watched parent folder does not bring them back (an explicit import does). The
+  question names the number of images (`POST /api/catalog/folder/remove/preview`, then
+  `POST /api/catalog/folder/remove`). Handy before moving a folder somewhere the catalog
+  should not follow.
 * **🗑 Ordner löschen …** (in the "📁 <Ordner> ▾" menu at the right of the catalog page
   while a catalog folder is chosen, and in the folder view) moves a whole folder with its sub-folders and every file in it into the
   trash folder. Its catalog images go first, the way 🗑 Löschen deletes them (sidecars,

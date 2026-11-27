@@ -1,6 +1,9 @@
 """Remove images from the catalog, or delete them (files into the trash folder).
 
 * **remove**: only the catalog rows go (tags, prompt links with them); files stay.
+  :func:`remove_folder` removes every image below a folder (sub-folders included) and
+  stops watching the folder and the watched folders below it, e.g. before the folder
+  moves somewhere the catalog should not follow.
 * **delete**: the image file is moved into the trash together with its sidecars: the XMP
   sidecars (``a.jpg.xmp``, ``a.xmp``) and the prompt JSON (the linked prompt's file,
   ``a.json`` / ``a.info.json`` – names compared ignoring case –, in an export set also
@@ -21,7 +24,7 @@ import os
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from sqlalchemy import ColumnElement, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
@@ -29,7 +32,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
-from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemoved, CatalogRemovedFile
+from yamm.apps.thumbnail_viewer.catalog import in_folder
+from yamm.apps.thumbnail_viewer.models import (
+    CatalogImage,
+    CatalogRemoved,
+    CatalogRemovedFile,
+    CatalogWatchFolder,
+)
 from yamm.apps.thumbnail_viewer.series import prune_series
 from yamm.apps.upscaler.models import UpscaleResult
 from yamm.shared.export_sets import (
@@ -96,6 +105,66 @@ async def _remove_where(session: AsyncSession, condition: ColumnElement[bool]) -
 async def remove_images(session: AsyncSession, image_ids: Sequence[int]) -> int:
     """Remove the images from the catalog without touching files; return the row count."""
     return len(await _remove_where(session, CatalogImage.id.in_(list(image_ids))))
+
+
+class FolderRemoveError(ValueError):
+    """The folder cannot be removed from the catalog (relative path, the file system root)."""
+
+
+@dataclass(frozen=True, slots=True)
+class FolderRemoval:
+    """What removing a folder from the catalog takes (or took) along."""
+
+    folder: str
+    #: ids of the catalog images below the folder (sub-folders included)
+    image_ids: list[int]
+    #: watched folders at or below the folder
+    watches: int
+
+
+def catalog_folder(raw: str) -> str:
+    """Normalise a folder path as the catalog stores it; refuse relative paths and ``/``."""
+    path = PurePosixPath(raw.strip())
+    if not path.is_absolute() or ".." in path.parts:
+        raise FolderRemoveError(f"no absolute folder path: {raw!r}")
+    if path == PurePosixPath(path.anchor):
+        raise FolderRemoveError("the file system root cannot be removed from the catalog")
+    return str(path)
+
+
+def _watched_below(folder: str) -> ColumnElement[bool]:
+    column = CatalogWatchFolder.path
+    return or_(column == folder, column.startswith(f"{folder}/", autoescape=True))
+
+
+async def plan_folder_removal(session: AsyncSession, folder: str) -> FolderRemoval:
+    """Return what :func:`remove_folder` would remove; nothing changes."""
+    folder = catalog_folder(folder)
+    ids = await session.scalars(
+        select(CatalogImage.id).where(in_folder(folder, True)).order_by(CatalogImage.id)
+    )
+    watches = await session.scalar(
+        select(func.count()).select_from(CatalogWatchFolder).where(_watched_below(folder))
+    )
+    return FolderRemoval(folder, list(ids), watches or 0)
+
+
+async def remove_folder(session: AsyncSession, folder: str) -> FolderRemoval:
+    """Remove every catalog image below ``folder`` and stop watching it; files stay.
+
+    The removed files are remembered, so a watched parent folder does not bring them
+    back; an explicit folder import adds them again.
+    """
+    folder = catalog_folder(folder)
+    watches = await session.execute(
+        delete(CatalogWatchFolder)
+        .where(_watched_below(folder))
+        .execution_options(synchronize_session=False)
+    )
+    ids = await _remove_where(session, in_folder(folder, True))  # commits
+    count = watches.rowcount  # type: ignore[attr-defined]
+    log.info("removed folder %s from the catalog: %d images, %d watches", folder, len(ids), count)
+    return FolderRemoval(folder, ids, count)
 
 
 async def remove_missing(session: AsyncSession) -> list[int]:

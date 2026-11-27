@@ -502,6 +502,15 @@ export interface FolderDeletePreview {
   trash_dir: string;
 }
 
+/** Catalog images below a folder and its watched folders (`/api/catalog/folder/remove`). */
+export interface FolderRemoval {
+  folder: string;
+  /** catalog images below the folder (sub-folders included) */
+  images: number;
+  /** watched folders at or below it */
+  watches: number;
+}
+
 export interface MovePreview {
   moves: {
     source: string;

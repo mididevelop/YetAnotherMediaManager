@@ -252,6 +252,38 @@ async def test_remove_keeps_files_and_a_folder_import_adds_them_again(
     ).status_code == 422
 
 
+async def test_remove_folder_with_sub_folders_keeps_files_and_stops_watching(
+    client: httpx2.AsyncClient,
+) -> None:
+    root = client.root  # type: ignore[attr-defined]
+    folder = root / "gen"
+    jobs = client.app.state.yamm.jobs  # type: ignore[attr-defined]
+    for image in (folder / "sub" / "e.jpg", root / "gen2" / "f.jpg"):
+        image.parent.mkdir()
+        Image.new("RGB", (20, 10), "red").save(image)
+    await _import(client)
+    await client.post("/api/catalog/import/folder", json={"folder": str(root / "gen2")})
+    await jobs.wait_idle()
+    assert (await client.post("/api/catalog/watch", json={"folder": str(folder)})).is_success
+    await jobs.wait_idle()
+    before = await _ids(client)
+    assert {"e.jpg", "f.jpg"} <= set(before)
+
+    body = {"folder": f"{folder}/"}
+    plan = (await client.post("/api/catalog/folder/remove/preview", json=body)).json()
+    assert plan == {"folder": str(folder), "images": len(before) - 1, "watches": 1}
+    assert set(await _ids(client)) == set(before)  # the preview changes nothing
+
+    done = (await client.post("/api/catalog/folder/remove", json=body)).json()
+    assert done == plan
+    assert set(await _ids(client)) == {"f.jpg"}  # gen2 only shares the name prefix
+    assert (folder / "a.jpg").is_file() and (folder / "sub" / "e.jpg").is_file()
+    assert (await client.get("/api/catalog/watch")).json()["folders"] == []
+    for bad in ("/", "gen", "/a/../b"):
+        response = await client.post("/api/catalog/folder/remove", json={"folder": bad})
+        assert response.status_code == 422, bad
+
+
 async def test_removed_darktable_images_do_not_come_back(session: AsyncSession) -> None:
     def image(dt_id: int) -> DtImage:
         path = Path(f"/photos/{dt_id}.jpg")

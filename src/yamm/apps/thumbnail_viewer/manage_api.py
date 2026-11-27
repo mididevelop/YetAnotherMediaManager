@@ -24,8 +24,11 @@ from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, impor
 from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
 from yamm.apps.thumbnail_viewer.models import TEXT_FIELDS, CatalogCollection
 from yamm.apps.thumbnail_viewer.removal import (
+    FolderRemoveError,
     delete_images,
     plan_deletion,
+    plan_folder_removal,
+    remove_folder,
     remove_images,
     remove_missing,
 )
@@ -46,6 +49,8 @@ from yamm.apps.thumbnail_viewer.schemas import (
     DeleteResultOut,
     ExportRequest,
     FolderImportRequest,
+    FolderRemoveOut,
+    FolderRemoveRequest,
     ImageEditRequest,
     ImageIdsRequest,
     ImageMetaOut,
@@ -433,6 +438,33 @@ async def remove_all_missing(state: StateDep, session: SessionDep) -> RemoveResu
     ids = await remove_missing(session)
     await drop_thumbnails_of(state, ids)
     return RemoveResultOut(removed=len(ids))
+
+
+@router.post("/folder/remove/preview")
+async def folder_remove_preview(body: FolderRemoveRequest, session: SessionDep) -> FolderRemoveOut:
+    """Count the catalog images and watched folders removing the folder would take."""
+    try:
+        plan = await plan_folder_removal(session, body.folder)
+    except FolderRemoveError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return FolderRemoveOut(folder=plan.folder, images=len(plan.image_ids), watches=plan.watches)
+
+
+@router.post("/folder/remove")
+async def folder_remove(
+    body: FolderRemoveRequest, state: StateDep, session: SessionDep
+) -> FolderRemoveOut:
+    """Remove every catalog image below the folder (sub-folders included); files stay.
+
+    The folder and the watched folders below it are no longer watched. The folder need
+    not exist any more and works with file protection, since no file is touched.
+    """
+    try:
+        done = await remove_folder(session, body.folder)
+    except FolderRemoveError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    await drop_thumbnails_of(state, done.image_ids)
+    return FolderRemoveOut(folder=done.folder, images=len(done.image_ids), watches=done.watches)
 
 
 async def drop_thumbnails_of(state: AppState, image_ids: Sequence[int]) -> None:

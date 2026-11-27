@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
-import { folderDeleteOutcome, useFolderDelete, useFolderSeries } from "../hooks/useFolderActions";
+import { folderDeleteOutcome, useFolderDelete, useFolderRemove, useFolderSeries } from "../hooks/useFolderActions";
 import type { CatalogJob } from "../types";
 
 interface Props {
@@ -10,6 +10,8 @@ interface Props {
   onSeriesMade: () => void;
   /** a deletion of the folder finished (`gone`: it worked) */
   onFolderDeleted: (folder: string, gone: boolean) => void;
+  /** the folder's catalog images left the catalog (files untouched) */
+  onFolderRemoved: (folder: string) => void;
   /** the outcome of an action, shown by the catalog (it outlives the folder filter) */
   onNote: (note: string, failed: boolean) => void;
 }
@@ -20,10 +22,10 @@ const entry =
 
 /**
  * The "📁 Ordner ▾" menu of the catalog page for the folder its filter shows: make a
- * series of it ("Ordner als Serie", optionally one per sub-folder) or delete it with
- * everything in it. While a deletion runs the button shows its progress.
+ * series of it ("Ordner als Serie", optionally one per sub-folder), remove its catalog
+ * images from the catalog (files stay) or delete it with everything in it. While a deletion runs the button shows its progress.
  */
-export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onNote }: Props) {
+export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onFolderRemoved, onNote }: Props) {
   const protectedFiles = useProtectedFiles();
   const [open, setOpen] = useState(false);
   const [subfolders, setSubfolders] = useState(false);
@@ -38,6 +40,7 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onNote }:
     [onNote, onFolderDeleted],
   );
   const deletion = useFolderDelete(finished);
+  const removal = useFolderRemove(onFolderRemoved);
 
   useEffect(() => {
     if (!open) return;
@@ -59,6 +62,12 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onNote }:
     setOpen(false);
     const note = await makeSeries(folder, subfolders);
     if (note) onNote(note, false);
+  }
+
+  async function uncatalog() {
+    setOpen(false);
+    const note = await removal.ask(folder);
+    if (note) onNote(note.text, note.failed);
   }
 
   function remove() {
@@ -99,6 +108,16 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onNote }:
           je Unterordner eine Serie
         </label>
         <hr className="my-1 border-neutral-800" />
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => void uncatalog()}
+          disabled={removal.busy || deletion.busy}
+          className={entry}
+        >
+          <span className="text-sm text-amber-200">⊖ Ordner aus Katalog entfernen …</span>
+          <span className="text-neutral-400">Katalogbilder samt Unterordnern entfernen, Dateien bleiben</span>
+        </button>
         <button
           type="button"
           role="menuitem"

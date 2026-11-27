@@ -75,6 +75,7 @@ import type {
   MoveTarget,
   MovePreview,
   FolderDeletePreview,
+  FolderRemoval,
   SplitPreview,
   SplitRequest,
 } from "./types";
@@ -249,6 +250,15 @@ export const catalogApi = {
   paste: (imageIds: number[], copied: MetadataClipboard, options: PasteOptions) =>
     inChunks(imageIds, (chunk) => pasteChunk(chunk, copied, options), mergeImages),
   /** Remove images from the catalog; files stay. */
+  /** What removing `folder` from the catalog would take (nothing changes). */
+  removeFolderPreview: (folder: string) =>
+    request<FolderRemoval>("/api/catalog/folder/remove/preview", {
+      method: "POST",
+      body: JSON.stringify({ folder }),
+    }),
+  /** Remove every catalog image below `folder` and stop watching it; the files stay. */
+  removeFolder: (folder: string) =>
+    request<FolderRemoval>("/api/catalog/folder/remove", { method: "POST", body: JSON.stringify({ folder }) }),
   removeImages: (imageIds: number[]) =>
     inChunks(
       imageIds,

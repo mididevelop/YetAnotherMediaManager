@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "⊖ Ordner aus Katalog entfernen …" (folder menu of the catalog page, and in the folder
+  view) removes every catalog image below a folder, sub-folders included, from the
+  catalog and stops watching it; the files stay (`POST /api/catalog/folder/remove`,
+  with a `/preview` that counts the images and watched folders).
+
 ## [0.62.0] – 2026-11-27
 
 Catalog types (KI-Bilder, Fotografie, Gemischt) and filters by shot settings

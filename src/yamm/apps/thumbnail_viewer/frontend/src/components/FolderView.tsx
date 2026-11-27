@@ -19,6 +19,7 @@ import type { CatalogJob, MoveTarget, SplitRequest } from "../types";
 import { promptDialog } from "./Dialogs";
 import { ExifOverlay } from "./ExifOverlay";
 import { FolderDelete } from "./FolderDelete";
+import { FolderRemove } from "./FolderRemove";
 import { FolderSeries } from "./FolderSeries";
 import { FolderImport } from "./ImportControls";
 import { MoveDialog } from "./MoveDialog";
@@ -56,6 +57,8 @@ interface Props {
   onSeriesMade?: () => void;
   /** a folder was deleted with everything in it */
   onFolderDeleted?: (folder: string, gone: boolean) => void;
+  /** a folder's catalog images left the catalog (files untouched) */
+  onFolderRemoved?: (folder: string) => void;
 }
 
 /**
@@ -73,6 +76,7 @@ export function FolderView({
   onUnhide,
   onSeriesMade,
   onFolderDeleted,
+  onFolderRemoved,
 }: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -256,6 +260,9 @@ export function FolderView({
         >
           ➜ Ordner verschieben …
         </button>
+        {!isRoot && (
+          <FolderRemove folder={current} onRemoved={(path) => onFolderRemoved?.(path)} disabled={busy} />
+        )}
         <FolderDelete
           folder={isRoot ? null : current}
           onDeleted={(job) => onFolderDeleted?.(String(job.params.folder), job.status === "done")}
