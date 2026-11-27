@@ -45,6 +45,8 @@ def _out(catalog: Catalog, state: AppState) -> CatalogOut:
         database=catalog.database,
         name=catalog.name,
         color=catalog.color,
+        kind=catalog.kind,
+        features=sorted(catalog.features),
         protect_files=catalog.protect_files,
         folder_split=catalog.folder_split,
         hotfolder=catalog.hotfolder,
@@ -97,6 +99,7 @@ async def create_catalog(body: CatalogCreateIn, state: StateDep) -> CatalogsOut:
         catalog = await manager.create(
             body.name,
             color=body.color,
+            kind=body.kind,
             protect_files=body.protect_files,
             folder_split=body.folder_split,
             hotfolder=body.hotfolder,
@@ -115,13 +118,14 @@ async def create_catalog(body: CatalogCreateIn, state: StateDep) -> CatalogsOut:
 
 @router.patch("/{database}")
 async def update_catalog(database: str, body: CatalogUpdateIn, state: StateDep) -> CatalogsOut:
-    """Change name, colour or options (file protection, folders, maintenance) of a catalog."""
+    """Change name, colour, type or options (file protection, folders, maintenance) of a catalog."""
     manager = _manager(state)
     try:
         catalog = await manager.update(
             database,
             name=body.name,
             color=body.color,
+            kind=body.kind,
             protect_files=body.protect_files,
             folder_split=body.folder_split,
             hotfolder=body.hotfolder,

@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Catalog type (`specs/katalogtyp.md`, step 1): every catalog has a type, "KI-Bilder"
+  (`generative`), "Fotografie" (`photo`) or "Gemischt" (`mixed`), stored in
+  `catalog_info.kind` (migration `catalog_kind`; existing catalogs become `mixed`).
+  `yamm-catalog create|set --kind` sets it, `yamm-catalog list` shows it, `/api/catalogs`
+  returns `kind` and the catalog's `features` and accepts `kind`. The type does not hide
+  or refuse anything yet.
+
 ## [0.61.0] – 2026-11-27
 
 Videos replaced by a browser-playable MP4, file size on every tile

@@ -1068,6 +1068,10 @@ export interface CatalogInfo {
   maintenance_next: string | null;
   /** Folders (and everything below) the folder view hides in this catalog (absolute paths). */
   hidden_dirs: string[];
+  /** The catalog type: which features the catalog offers. */
+  kind: CatalogKind;
+  /** The features of `kind` (computed by the server). */
+  features: Feature[];
   /** The database of `<Database> Url`: cannot be deleted. */
   default: boolean;
   active: boolean;
@@ -1096,9 +1100,16 @@ export interface CatalogsState {
   manageable: boolean;
 }
 
+/** The type of a catalog (`specs/katalogtyp.md`). */
+export type CatalogKind = "generative" | "photo" | "mixed";
+
+/** A feature a catalog type offers or not. */
+export type Feature = "prompts" | "folder_split" | "gifjoin" | "exif_filters" | "raw";
+
 export interface CatalogCreate {
   name: string;
   color?: string | null;
+  kind?: CatalogKind;
   protect_files: boolean;
   embeddings_from?: string | null;
   tags_from?: string | null;
@@ -1109,6 +1120,7 @@ export interface CatalogCreate {
 export interface CatalogUpdate {
   name?: string;
   color?: string;
+  kind?: CatalogKind;
   protect_files?: boolean;
   folder_split?: boolean;
   hotfolder?: boolean;

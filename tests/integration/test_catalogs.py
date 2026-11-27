@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import func, insert, make_url, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.db import recreate_database, run_async, with_database
@@ -26,6 +27,7 @@ from yamm.backup import (
 from yamm.catalog_cli import main as catalog_main
 from yamm.initdb import migrate_all
 from yamm.reset import main as reset_main
+from yamm.shared.catalog_profile import CatalogKind, Feature
 from yamm.shared.catalogs import (
     PALETTE,
     CatalogError,
@@ -150,6 +152,28 @@ async def test_create_list_find_change(settings: CatalogSettings) -> None:
         await manager.update(PRIVAT_DB, hidden_dirs=["stuff"])
     with pytest.raises(CatalogError, match="colour"):
         await manager.update(PRIVAT_DB, color="blau")
+
+    # catalog type: mixed unless chosen; a catalog not migrated to kind reads as mixed
+    assert (changed.kind, arbeit.kind) == (CatalogKind.MIXED, CatalogKind.MIXED)
+    photo = await manager.update(PRIVAT_DB, kind="photo", folder_split=True)
+    assert photo.kind is CatalogKind.PHOTO and Feature.PROMPTS not in photo.features
+    assert photo.folder_split  # options stay stored, the type only hides them
+    with pytest.raises(CatalogError, match="unknown catalog type 'foo'"):
+        await manager.update(PRIVAT_DB, kind="foo")
+    generated = await manager.create("KI", kind=CatalogKind.GENERATIVE)
+    assert generated.kind is CatalogKind.GENERATIVE
+    with pytest.raises(CatalogError, match="unknown catalog type"):
+        await manager.create("Falsch", kind="raw")
+    assert not await manager.exists(settings.database_name("Falsch"))
+    with pytest.raises(IntegrityError):  # the database refuses unknown types, too
+        await _add(settings.settings_for(PRIVAT_DB), text("UPDATE catalog_info SET kind = 'foo'"))
+    await _add(settings.settings_for(PRIVAT_DB), text("ALTER TABLE catalog_info DROP COLUMN kind"))
+    assert (await manager.find(PRIVAT_DB)).kind is CatalogKind.MIXED
+    await _add(
+        settings.settings_for(PRIVAT_DB),
+        text("ALTER TABLE catalog_info ADD COLUMN kind text NOT NULL DEFAULT 'photo'"),
+    )
+    assert (await manager.find(PRIVAT_DB)).kind is CatalogKind.PHOTO
     with pytest.raises(CatalogError, match="exists already"):
         await manager.update(PRIVAT_DB, name="arbeit")
 
@@ -196,11 +220,16 @@ async def test_delete(settings: CatalogSettings) -> None:
 def test_command_line(settings: CatalogSettings, conf: Path, capsys: pytest.CaptureFixture) -> None:
     catalog_main(["-c", str(conf), "create", "Privat", "--use", "--protect-files"])
     assert settings.active() == PRIVAT_DB
-    catalog_main(["-c", str(conf), "create", "Test"])
+    catalog_main(["-c", str(conf), "create", "Test", "--kind", "generative"])
     catalog_main(["-c", str(conf), "set", "test", "--name", "Testkatalog", "--color", "#000000"])
     catalog_main(["-c", str(conf), "list"])
     out = capsys.readouterr().out
     assert "* Privat" in out and "Dateischutz" in out and "Testkatalog" in out
+    assert "Gemischt" in out and "KI-Bilder" in out
+    catalog_main(["-c", str(conf), "set", "Privat", "--kind", "photo"])
+    assert "Fotografie" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        catalog_main(["-c", str(conf), "set", "Privat", "--kind", "foo"])
 
     # the tools work on the catalog in use, --catalog names another one
     config = load_config(conf)
@@ -223,14 +252,16 @@ def test_command_line(settings: CatalogSettings, conf: Path, capsys: pytest.Capt
 
 def test_reset_keeps_name_and_options(settings: CatalogSettings, conf: Path) -> None:
     privat = run_async(
-        CatalogManager(settings).create("Privat", protect_files=True, folder_split=True)
+        CatalogManager(settings).create(
+            "Privat", protect_files=True, folder_split=True, kind="photo"
+        )
     )
     db = settings.settings_for(privat.database)
     run_async(_add(db, _embedding("/pics/a.jpg")))
     reset_main(["-c", str(conf), "--catalog", "Privat", "-y", "--no-backup", "--embeddings"])
     again = run_async(CatalogManager(settings).find("Privat"))
     assert (again.name, again.color, again.protect_files) == ("Privat", privat.color, True)
-    assert again.folder_split
+    assert again.folder_split and again.kind is CatalogKind.PHOTO
     assert run_async(_count(db, ImageEmbedding)) == 0
 
 

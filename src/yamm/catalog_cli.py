@@ -12,12 +12,20 @@ import sys
 from pathlib import Path
 
 from yamm.backup import BackupError, BackupSettings, create_backup, find_tools
+from yamm.shared.catalog_profile import DEFAULT_KIND, CatalogKind
 from yamm.shared.catalogs import Catalog, CatalogError, CatalogManager, CatalogSettings
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import config_path, load_config
 from yamm.shared.logging import configure_logging
 
 SKIP_HELP = "leave out this tag with its sub-tags (repeat)"
+KIND_HELP = "catalog type: generative (AI images), photo (photography) or mixed (everything)"
+#: how ``list`` shows the catalog types
+KIND_LABELS = {
+    CatalogKind.GENERATIVE: "KI-Bilder",
+    CatalogKind.PHOTO: "Fotografie",
+    CatalogKind.MIXED: "Gemischt",
+}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -29,6 +37,9 @@ def _parser() -> argparse.ArgumentParser:
     create = sub.add_parser("create", help="create a new, empty catalog")
     create.add_argument("name", help="display name, e.g. Privat")
     create.add_argument("--color", help="colour like #0ea5e9 (default: the next free one)")
+    create.add_argument(
+        "--kind", choices=list(CatalogKind), default=DEFAULT_KIND.value, help=KIND_HELP
+    )
     create.add_argument(
         "--protect-files", action="store_true", help="no XMP export, no deleting files"
     )
@@ -54,10 +65,11 @@ def _parser() -> argparse.ArgumentParser:
     tags.add_argument("--skip-tag", action="append", default=[], metavar="PATH", help=SKIP_HELP)
     tags.add_argument("--dry-run", action="store_true", help="only list what would be created")
 
-    change = sub.add_parser("set", help="change name, colour, file protection, folder split")
+    change = sub.add_parser("set", help="change name, colour, type, file protection, folders")
     change.add_argument("catalog")
     change.add_argument("--name")
     change.add_argument("--color")
+    change.add_argument("--kind", choices=list(CatalogKind), help=KIND_HELP)
     change.add_argument(
         "--protect-files", action=argparse.BooleanOptionalAction, help="protect the files"
     )
@@ -93,7 +105,11 @@ def _line(catalog: Catalog, active: str) -> str:
     )
     flags = [f for f, on in options if on]
     extra = f"  ({', '.join(flags)})" if flags else ""
-    return f"{marker} {catalog.name:<24} {catalog.database:<32} {catalog.color or '-':<8}{extra}"
+    kind = KIND_LABELS[catalog.kind]
+    return (
+        f"{marker} {catalog.name:<24} {catalog.database:<32} {catalog.color or '-':<8} "
+        f"{kind:<10}{extra}"
+    )
 
 
 async def _copy_tags(
@@ -135,6 +151,7 @@ async def _run(
             catalog = await manager.create(
                 args.name,
                 color=args.color,
+                kind=args.kind,
                 protect_files=args.protect_files,
                 folder_split=args.folder_split,
                 hotfolder=args.hotfolder,
@@ -157,6 +174,7 @@ async def _run(
                 catalog.database,
                 name=args.name,
                 color=args.color,
+                kind=args.kind,
                 protect_files=args.protect_files,
                 folder_split=args.folder_split,
                 hotfolder=args.hotfolder,

@@ -50,6 +50,7 @@ INFO_TABLE = "catalog_info"
 INFO_COLUMNS = (
     "name",
     "color",
+    "kind",
     "protect_files",
     "folder_split",
     "hotfolder",

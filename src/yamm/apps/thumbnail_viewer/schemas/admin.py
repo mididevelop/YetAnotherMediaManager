@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from yamm.apps.thumbnail_viewer.schemas.folders import UnreachableFolderOut
 from yamm.apps.thumbnail_viewer.schemas.jobs import JobOut
+from yamm.shared.catalog_profile import DEFAULT_KIND, CatalogKind, Feature
 
 
 class CatalogStatsOut(BaseModel):
@@ -139,11 +140,15 @@ class BackupDirsOut(BaseModel):
 
 
 class CatalogOut(BaseModel):
-    """A catalog (one database): name, colour, file protection."""
+    """A catalog (one database): name, colour, type, file protection."""
 
     database: str
     name: str
     color: str | None
+    #: the catalog type: which features the catalog offers
+    kind: CatalogKind
+    #: the features of ``kind`` (computed here, so the frontend need not repeat the table)
+    features: list[Feature]
     protect_files: bool
     #: the folder view may split numbered folders
     folder_split: bool
@@ -180,6 +185,7 @@ class CatalogCreateIn(BaseModel):
 
     name: str = Field(min_length=1, max_length=64)
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    kind: CatalogKind = DEFAULT_KIND
     protect_files: bool = False
     folder_split: bool = False
     hotfolder: bool = False
@@ -197,6 +203,7 @@ class CatalogUpdateIn(BaseModel):
 
     name: str | None = Field(None, min_length=1, max_length=64)
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    kind: CatalogKind | None = None
     protect_files: bool | None = None
     folder_split: bool | None = None
     hotfolder: bool | None = None

@@ -1,0 +1,73 @@
+"""Catalog types and the features each one offers (``specs/katalogtyp.md``).
+
+A catalog's type (``catalog_info.kind``) decides which features it offers: a catalog of
+generated images has prompts and folder splitting, a photo catalog EXIF filters and later
+RAW files, a mixed one everything. The type only hides and refuses, it deletes nothing.
+
+Code asks for a :class:`Feature` through :func:`has_feature`, never for the type itself;
+which type has which feature is written down only here.
+"""
+
+from collections.abc import Mapping
+from enum import StrEnum
+from typing import Final, Protocol
+
+
+class CatalogKind(StrEnum):
+    """What a catalog holds."""
+
+    GENERATIVE = "generative"
+    PHOTO = "photo"
+    MIXED = "mixed"
+
+
+class Feature(StrEnum):
+    """A feature a catalog type offers or not."""
+
+    PROMPTS = "prompts"
+    FOLDER_SPLIT = "folder_split"
+    GIFJOIN = "gifjoin"
+    EXIF_FILTERS = "exif_filters"
+    RAW = "raw"
+
+
+#: the type of a new catalog and of one not migrated to ``catalog_info.kind`` yet
+DEFAULT_KIND: Final = CatalogKind.MIXED
+
+FEATURES: Final[Mapping[CatalogKind, frozenset[Feature]]] = {
+    CatalogKind.GENERATIVE: frozenset({Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN}),
+    CatalogKind.PHOTO: frozenset({Feature.EXIF_FILTERS, Feature.RAW}),
+    CatalogKind.MIXED: frozenset(Feature),
+}
+
+
+class HasKind(Protocol):
+    """Anything that knows its catalog type (e.g. :class:`yamm.shared.catalogs.Catalog`)."""
+
+    @property
+    def kind(self) -> CatalogKind:
+        """Return the catalog type."""
+        ...
+
+
+class UnknownKindError(ValueError):
+    """A value that is no catalog type."""
+
+
+def parse_kind(value: str) -> CatalogKind:
+    """Return the catalog type called ``value``; raise :class:`UnknownKindError` otherwise."""
+    try:
+        return CatalogKind(value.strip().lower())
+    except ValueError:
+        kinds = ", ".join(CatalogKind)
+        raise UnknownKindError(f"unknown catalog type {value!r} (types: {kinds})") from None
+
+
+def features_of(kind: CatalogKind) -> frozenset[Feature]:
+    """Return the features a catalog of type ``kind`` offers."""
+    return FEATURES[kind]
+
+
+def has_feature(catalog: HasKind, feature: Feature) -> bool:
+    """Whether ``catalog`` offers ``feature`` (by its type)."""
+    return feature in features_of(catalog.kind)

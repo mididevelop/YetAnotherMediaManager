@@ -40,6 +40,14 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.orm import Mapped, mapped_column
 
+from yamm.shared.catalog_profile import (
+    DEFAULT_KIND,
+    CatalogKind,
+    Feature,
+    UnknownKindError,
+    features_of,
+    parse_kind,
+)
 from yamm.shared.config import ConfigDict, resolve_path
 from yamm.shared.database import Base, DatabaseSettings, create_engine
 from yamm.shared.db_maintenance import analyze_changed
@@ -68,6 +76,7 @@ DEFAULT_MAINTENANCE_HOUR = 3
 MAX_HIDDEN_DIRS = 1000
 #: columns of ``catalog_info`` and their value in a catalog not migrated to them yet
 _OPTIONS: dict[str, object] = {
+    "kind": DEFAULT_KIND.value,
     "folder_split": False,
     "hotfolder": False,
     "folder_limit": DEFAULT_FOLDER_LIMIT,
@@ -84,11 +93,18 @@ class CatalogInfo(Base):
     """Name, colour and options of the catalog stored in this database (a single row)."""
 
     __tablename__ = "catalog_info"
-    __table_args__ = (CheckConstraint("id = 1", name="ck_catalog_info_single_row"),)
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_catalog_info_single_row"),
+        CheckConstraint("kind IN ('generative', 'photo', 'mixed')", name="ck_catalog_info_kind"),
+    )
 
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, default=1)
     name: Mapped[str] = mapped_column(Text)
     color: Mapped[str | None] = mapped_column(String(16))
+    #: the catalog type (:class:`~yamm.shared.catalog_profile.CatalogKind`): its features
+    kind: Mapped[str] = mapped_column(
+        Text, default=DEFAULT_KIND.value, server_default=DEFAULT_KIND.value
+    )
     #: no XMP export and no deleting into the trash: the files belong to other catalogs too
     protect_files: Mapped[bool] = mapped_column(Boolean, default=False)
     #: the folder view may split numbered folders (``NN_name``) at a limit of images
@@ -141,6 +157,13 @@ class Catalog:
     maintenance_result: dict[str, Any] | None = None
     #: folders the folder view hides in this catalog (absolute, sorted; only display)
     hidden_dirs: tuple[str, ...] = ()
+    #: the catalog type: which features the catalog offers
+    kind: CatalogKind = DEFAULT_KIND
+
+    @property
+    def features(self) -> frozenset[Feature]:
+        """Return the features the catalog offers (by its type)."""
+        return features_of(self.kind)
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +268,7 @@ async def read_catalog(engine: AsyncEngine, database: str, *, default: bool) -> 
         return Catalog(database, DEFAULT_NAME, default=True) if default else None
     values = dict(row._mapping)
     values["hidden_dirs"] = tuple(values.get("hidden_dirs") or ())
+    values["kind"] = _read_kind(values.get("kind", DEFAULT_KIND.value), database)
     return Catalog(
         database,
         values["name"],
@@ -254,6 +278,21 @@ async def read_catalog(engine: AsyncEngine, database: str, *, default: bool) -> 
         default,
         **{o: values.get(o, fallback) for o, fallback in _OPTIONS.items()},
     )
+
+
+def _read_kind(value: object, database: str) -> CatalogKind:
+    try:
+        return parse_kind(str(value))
+    except UnknownKindError:
+        log.warning("catalog %r: unknown type %r, read as %s", database, value, DEFAULT_KIND)
+        return DEFAULT_KIND
+
+
+def _check_kind(kind: str | CatalogKind) -> CatalogKind:
+    try:
+        return parse_kind(kind)
+    except UnknownKindError as exc:
+        raise CatalogError(str(exc)) from None
 
 
 def _check_limit(limit: int) -> int:
@@ -357,6 +396,7 @@ class CatalogManager:
         name: str,
         *,
         color: str | None = None,
+        kind: str | CatalogKind = DEFAULT_KIND,
         protect_files: bool = False,
         folder_split: bool = False,
         hotfolder: bool = False,
@@ -366,6 +406,7 @@ class CatalogManager:
         from yamm.initdb import create_schema
 
         name = _check_name(name)
+        kind = _check_kind(kind)
         catalogs = await self.list_catalogs()
         if any(c.name.casefold() == name.casefold() for c in catalogs):
             raise CatalogError(f"a catalog called {name!r} exists already")
@@ -384,6 +425,7 @@ class CatalogManager:
                 database,
                 name=name,
                 color=color,
+                kind=kind.value,
                 protect_files=protect_files,
                 folder_split=folder_split,
                 hotfolder=hotfolder,
@@ -416,6 +458,7 @@ class CatalogManager:
         *,
         name: str | None = None,
         color: str | None = None,
+        kind: str | CatalogKind | None = None,
         protect_files: bool | None = None,
         folder_split: bool | None = None,
         hotfolder: bool | None = None,
@@ -424,7 +467,9 @@ class CatalogManager:
         maintenance_hour: int | None = None,
         hidden_dirs: Sequence[str] | None = None,
     ) -> Catalog:
-        """Change name, colour or options (file protection, folders, maintenance).
+        """Change name, colour, type or options (file protection, folders, maintenance).
+
+        A new ``kind`` only hides and refuses features: prompts and options stay stored.
 
         ``hidden_dirs`` replaces the list of folders the folder view hides.
         """
@@ -439,6 +484,8 @@ class CatalogManager:
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
                 raise CatalogError(f"colour must look like #12abef, not {color!r}")
             values["color"] = color.lower()
+        if kind is not None:
+            values["kind"] = _check_kind(kind).value
         if protect_files is not None:
             values["protect_files"] = protect_files
         if folder_split is not None:
