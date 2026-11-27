@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The upscale agent on Windows no longer crashes reading the upscaler's output
+  (`UnicodeDecodeError` in cp1252); the output of the upscaler, `wslpath` and the
+  backup's `pg_dump` check is decoded as UTF-8.
+
 ## [0.60.0] – 2026-11-27
 
 Upscale agent over HTTP, also natively on Windows
