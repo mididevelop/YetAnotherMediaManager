@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- "Kataloge verwalten …" is laid out as a list and a detail view: the list on the left
+  shows each catalog with its colour, whether it is in use, symbols of its active
+  options and the next maintenance; the selected catalog's settings sit on the right in
+  the tabs "Allgemein" (file protection, copy tags, delete), "Ordner" (splitting,
+  hotfolder, images per folder, hidden folders) and "Wartung", each option with a short
+  explanation instead of a tooltip only.
+
 ## [0.58.0] – 2026-11-27
 
 EXIF data on hover in the folder view; thumbnails stand upright

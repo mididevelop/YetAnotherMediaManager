@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { catalogsApi, dbMaintenanceApi } from "../api";
 import type { CatalogInfo, CatalogsState, CatalogUpdate } from "../types";
 import { TagTransferDialog } from "./TagTransferDialog";
@@ -20,8 +20,49 @@ function when(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "–";
 }
 
+type DetailTab = "general" | "folders" | "maintenance";
+
+const TABS: { id: DetailTab; label: string }[] = [
+  { id: "general", label: "Allgemein" },
+  { id: "folders", label: "Ordner" },
+  { id: "maintenance", label: "Wartung" },
+];
+
+/** A titled group of settings inside a tab. */
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2" aria-label={title}>
+      <h4 className="text-[11px] font-semibold tracking-wider text-neutral-500 uppercase">{title}</h4>
+      {children}
+    </section>
+  );
+}
+
+/** A checkbox with its label and a short explanation below. */
+function Toggle({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  hint: string;
+}) {
+  return (
+    <label className="flex items-start gap-2">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5" />
+      <span>
+        {label}
+        <span className="block text-xs text-neutral-500">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
 /** Schedule of the catalog's database maintenance, its last run and starting one now. */
-function MaintenanceRow({ catalog, onSave }: { catalog: CatalogInfo; onSave: (patch: CatalogUpdate) => void }) {
+function MaintenanceSection({ catalog, onSave }: { catalog: CatalogInfo; onSave: (patch: CatalogUpdate) => void }) {
   const [days, setDays] = useState(String(catalog.maintenance_days));
   const [started, setStarted] = useState<string | null>(null);
   const result = catalog.maintenance_result;
@@ -35,15 +76,13 @@ function MaintenanceRow({ catalog, onSave }: { catalog: CatalogInfo; onSave: (pa
   }
 
   return (
-    <div
-      className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-400"
-      aria-label={`Wartung ${catalog.name}`}
-    >
-      <label
-        className="flex items-center gap-1.5"
-        title="Datenbank-Wartung: Embeddings entfernter Bilder löschen, VACUUM und ANALYZE aller Tabellen (0: nur von Hand)"
-      >
-        🧹 Wartung alle
+    <Section title="Datenbank-Wartung">
+      <p className="text-xs text-neutral-500">
+        Löscht Embeddings entfernter Bilder, räumt die Tabellen auf (VACUUM, ANALYZE) und baut Indizes neu auf. 0 Tage:
+        nur von Hand.
+      </p>
+      <label className="flex flex-wrap items-center gap-1.5" aria-label={`Wartung ${catalog.name}`}>
+        alle
         <input
           type="number"
           min={0}
@@ -57,7 +96,7 @@ function MaintenanceRow({ catalog, onSave }: { catalog: CatalogInfo; onSave: (pa
             else setDays(String(catalog.maintenance_days));
           }}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          className="w-12 rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-neutral-100"
+          className="w-14 rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-neutral-100"
           aria-label="Wartung alle … Tage"
         />
         Tage ab
@@ -76,65 +115,232 @@ function MaintenanceRow({ catalog, onSave }: { catalog: CatalogInfo; onSave: (pa
         </select>
         Uhr
       </label>
-      <span
-        title={
-          result
-            ? `${result.tables} Tabellen in ${Math.round(result.seconds)} s, ${result.pruned_embeddings} verwaiste Embeddings gelöscht` +
-              (result.pruned_removed_files ? `, ${result.pruned_removed_files} Einträge verschwundener Dateien vergessen` : "") +
-              (result.reindexed?.length ? `, Index neu aufgebaut: ${result.reindexed.join(", ")}` : "")
-            : undefined
-        }
-      >
-        zuletzt {when(catalog.maintenance_at)}
-        {result && result.pruned_embeddings > 0 && ` (${result.pruned_embeddings} Embeddings gelöscht)`}
-      </span>
-      {catalog.maintenance_next && <span>nächste ab {when(catalog.maintenance_next)}</span>}
-      {started ? (
-        <span className="text-sky-300">{started}</span>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-neutral-400">
+        <dt>zuletzt</dt>
+        <dd
+          title={
+            result
+              ? `${result.tables} Tabellen in ${Math.round(result.seconds)} s, ${result.pruned_embeddings} verwaiste Embeddings gelöscht` +
+                (result.pruned_removed_files ? `, ${result.pruned_removed_files} Einträge verschwundener Dateien vergessen` : "") +
+                (result.reindexed?.length ? `, Index neu aufgebaut: ${result.reindexed.join(", ")}` : "")
+              : undefined
+          }
+        >
+          {when(catalog.maintenance_at)}
+          {result && result.pruned_embeddings > 0 && ` (${result.pruned_embeddings} Embeddings gelöscht)`}
+        </dd>
+        <dt>nächste</dt>
+        <dd>{catalog.maintenance_next ? `ab ${when(catalog.maintenance_next)}` : "nur von Hand"}</dd>
+      </dl>
+      <div>
+        {started ? (
+          <span className="text-xs text-sky-300">{started}</span>
+        ) : (
+          <button
+            type="button"
+            onClick={start}
+            className="rounded-lg border border-neutral-700 px-3 py-1 text-xs hover:bg-neutral-800"
+          >
+            Jetzt warten
+          </button>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/** Numbered folders (splitting, hotfolder, images per folder) and the folders the folder view hides. */
+function FoldersTab({ catalog, onSave }: { catalog: CatalogInfo; onSave: (patch: CatalogUpdate) => void }) {
+  const [limit, setLimit] = useState(String(catalog.folder_limit));
+  const limitUsed = catalog.folder_split || catalog.hotfolder;
+  return (
+    <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+      <Section title="Nummerierte Ordner">
+        <Toggle
+          checked={catalog.folder_split}
+          onChange={(folder_split) => onSave({ folder_split })}
+          label="⇶ Ordner aufteilen"
+          hint="Nummerierte Ordner (NN_name) in der Ordneransicht auf eine Höchstzahl Bilder aufteilen"
+        />
+        <Toggle
+          checked={catalog.hotfolder}
+          onChange={(hotfolder) => onSave({ hotfolder })}
+          label="📥 Hotfolder"
+          hint="Ein überwachter Ordner „hotfolder“ entpackt Zips und sortiert die Bilder in die nummerierten Ordner daneben"
+        />
+        <label
+          className={`flex items-center gap-1.5 pl-6 ${limitUsed ? "" : "text-neutral-500"}`}
+          title="Höchstzahl Bilder je nummeriertem Ordner (Hotfolder, Ordner aufteilen)"
+        >
+          <input
+            type="number"
+            min={1}
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+            onBlur={() => {
+              const value = Number.parseInt(limit, 10);
+              if (Number.isInteger(value) && value >= 1 && value !== catalog.folder_limit) onSave({ folder_limit: value });
+              else setLimit(String(catalog.folder_limit));
+            }}
+            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            className="w-20 rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-neutral-100"
+            aria-label="Bilder je Ordner"
+          />
+          Bilder je Ordner
+        </label>
+      </Section>
+      <Section title="Ausgeblendete Ordner">
+        <p className="text-xs text-neutral-500">
+          In der Ordneransicht dieses Katalogs nicht gezeigt (samt Unterordnern). Ein- und ausblenden geht auch direkt im
+          Ordnerbaum.
+        </p>
+        {catalog.hidden_dirs.length === 0 ? (
+          <p className="text-xs text-neutral-500">Keine.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5 text-xs">
+            {catalog.hidden_dirs.map((path) => (
+              <li key={path} className="flex items-center gap-1 rounded bg-neutral-800 py-0.5 pr-1 pl-2 font-mono">
+                {path}
+                <button
+                  type="button"
+                  onClick={() => onSave({ hidden_dirs: catalog.hidden_dirs.filter((h) => h !== path) })}
+                  className="rounded px-1 text-neutral-500 hover:bg-neutral-700 hover:text-neutral-100"
+                  title="Wieder einblenden"
+                  aria-label={`${path} einblenden`}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+/** File protection, copying tags and deleting the catalog. */
+function GeneralTab({
+  catalog,
+  onSave,
+  onTags,
+  onDelete,
+}: {
+  catalog: CatalogInfo;
+  onSave: (patch: CatalogUpdate) => void;
+  onTags: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+        <Section title="Dateien">
+          <Toggle
+            checked={catalog.protect_files}
+            onChange={(protect_files) => onSave({ protect_files })}
+            label="🔒 Dateischutz"
+            hint="Kein XMP-Export und kein Löschen in den Papierkorb (für Kataloge, deren Bilder auch in anderen liegen)"
+          />
+        </Section>
+        <Section title="Tags">
+          <p className="text-xs text-neutral-500">Tags aus einem anderen Katalog übernehmen, wahlweise und additiv.</p>
+          <div>
+            <button
+              type="button"
+              onClick={onTags}
+              className="rounded-lg border border-neutral-700 px-3 py-1 text-xs hover:bg-neutral-800"
+            >
+              Tags übernehmen …
+            </button>
+          </div>
+        </Section>
+      </div>
+      {catalog.default || catalog.active ? (
+        <p className="text-xs text-neutral-500">
+          {catalog.default
+            ? "Der Standardkatalog kann nicht gelöscht werden."
+            : "Der Katalog ist in Benutzung und kann erst nach einem Wechsel gelöscht werden."}
+        </p>
       ) : (
-        <button type="button" onClick={start} className="text-sky-300 hover:underline">
-          Jetzt warten
-        </button>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-red-900/70 px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <div className="font-medium">Katalog löschen</div>
+            <div className="text-xs text-neutral-500">
+              Entfernt die Datenbank <span className="font-mono">{catalog.database}</span> nach einer Sicherung. Die
+              Bilddateien bleiben.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onDelete}
+            className="rounded-lg border border-red-900 px-3 py-1 text-xs text-red-300 hover:bg-red-950"
+          >
+            Löschen …
+          </button>
+        </div>
       )}
     </div>
   );
 }
 
-/** The folders the catalog's folder view hides; each can be shown again. */
-function HiddenDirsRow({ catalog, onSave }: { catalog: CatalogInfo; onSave: (patch: CatalogUpdate) => void }) {
-  if (catalog.hidden_dirs.length === 0) return null;
+/** Short summary of a catalog in the list: its active options and the next maintenance. */
+function CatalogListItem({
+  catalog,
+  selected,
+  onSelect,
+}: {
+  catalog: CatalogInfo;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const hidden = catalog.hidden_dirs.length;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-400">
-      <span title="In der Ordneransicht dieses Katalogs nicht gezeigt (samt Unterordnern); ein- und ausblenden auch direkt im Ordnerbaum">
-        ⊘ Ausgeblendete Ordner:
-      </span>
-      {catalog.hidden_dirs.map((path) => (
-        <span key={path} className="flex items-center gap-1 rounded bg-neutral-800 py-0.5 pr-1 pl-2 font-mono">
-          {path}
-          <button
-            type="button"
-            onClick={() => onSave({ hidden_dirs: catalog.hidden_dirs.filter((h) => h !== path) })}
-            className="rounded px-1 text-neutral-500 hover:bg-neutral-700 hover:text-neutral-100"
-            title="Wieder einblenden"
-            aria-label={`${path} einblenden`}
-          >
-            ×
-          </button>
+    <li>
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
+        aria-label={`Katalog ${catalog.name}`}
+        className={`grid w-full grid-cols-[0.75rem_1fr_auto] items-center gap-x-2.5 gap-y-0.5 rounded-lg border px-2 py-1.5 text-left ${
+          selected ? "border-neutral-700 bg-neutral-800" : "border-transparent hover:bg-neutral-800/60"
+        }`}
+      >
+        <span className="h-3 w-3 rounded-sm" style={{ background: catalog.color ?? FALLBACK_COLOR }} />
+        <span className="truncate">{catalog.name}</span>
+        {catalog.active ? (
+          <span className="h-2 w-2 rounded-full bg-emerald-400" title="in Benutzung" />
+        ) : (
+          <span />
+        )}
+        <span className="col-start-2 col-end-4 flex gap-1.5 text-[11px] text-neutral-500">
+          {catalog.protect_files && <span title="Dateischutz">🔒</span>}
+          {catalog.folder_split && <span title="Ordner aufteilen">⇶</span>}
+          {catalog.hotfolder && <span title="Hotfolder">📥</span>}
+          {hidden > 0 && <span title={`${hidden} ausgeblendete Ordner`}>⊘{hidden}</span>}
+          {catalog.maintenance_next && (
+            <span className="ml-auto" title={`nächste Wartung ab ${when(catalog.maintenance_next)}`}>
+              🧹 {new Date(catalog.maintenance_next).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}
+            </span>
+          )}
         </span>
-      ))}
-    </div>
+      </button>
+    </li>
   );
 }
 
-/** One catalog: name, colour, options, maintenance, hidden folders; tags, switching and deleting. */
-function CatalogRow({
+/** The selected catalog: name, colour, switching and its settings in tabs. */
+function CatalogDetail({
   catalog,
+  tab,
+  onTab,
   onSaved,
   onTags,
   onSwitch,
   onDelete,
 }: {
   catalog: CatalogInfo;
+  tab: DetailTab;
+  onTab: (tab: DetailTab) => void;
   onSaved: (state: CatalogsState) => void;
   onTags: () => void;
   onSwitch: () => void;
@@ -143,7 +349,6 @@ function CatalogRow({
   const [name, setName] = useState(catalog.name);
   const [color, setColor] = useState(catalog.color ?? FALLBACK_COLOR);
   const [error, setError] = useState<string | null>(null);
-  const [limit, setLimit] = useState(String(catalog.folder_limit));
   const changed = name.trim() !== catalog.name || color !== (catalog.color ?? FALLBACK_COLOR);
 
   function save(patch: CatalogUpdate) {
@@ -155,101 +360,76 @@ function CatalogRow({
   }
 
   return (
-    <li className="rounded-lg border border-neutral-800 px-2 py-1.5" aria-label={`Katalog ${catalog.name}`}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+    <section className="flex min-w-0 flex-col gap-3" aria-label={`Einstellungen ${catalog.name}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <input
           type="color"
           value={color}
           onChange={(e) => setColor(e.target.value)}
-          className="h-6 w-7 cursor-pointer rounded border border-neutral-700 bg-transparent"
+          className="h-7 w-8 cursor-pointer rounded border border-neutral-700 bg-transparent"
           aria-label="Farbe"
         />
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="w-44 rounded border border-neutral-700 bg-neutral-950 px-2 py-0.5 text-sm"
+          onKeyDown={(e) => e.key === "Enter" && changed && name.trim() && save({ name: name.trim(), color })}
+          className="w-52 min-w-0 rounded border border-neutral-700 bg-neutral-950 px-2 py-0.5 text-base font-medium"
           aria-label="Name"
         />
         {changed && (
           <button
             type="button"
             onClick={() => save({ name: name.trim(), color })}
-            className="rounded bg-sky-600 px-2 py-0.5 font-medium text-white hover:bg-sky-500"
+            disabled={!name.trim()}
+            className="rounded bg-sky-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-sky-500 disabled:bg-neutral-800"
           >
             Speichern
           </button>
         )}
-        <span className="font-mono text-neutral-500">{catalog.database}</span>
-        {catalog.default && <span className="text-neutral-500">Standard</span>}
-        <label className="flex items-center gap-1.5" title="Kein XMP-Export und kein Löschen in den Papierkorb">
-          <input
-            type="checkbox"
-            checked={catalog.protect_files}
-            onChange={(e) => save({ protect_files: e.target.checked })}
-          />
-          🔒 Dateischutz
-        </label>
-        <label
-          className="flex items-center gap-1.5"
-          title="In der Ordneransicht nummerierte Ordner (NN_name) auf eine Höchstzahl Bilder je Ordner aufteilen"
-        >
-          <input
-            type="checkbox"
-            checked={catalog.folder_split}
-            onChange={(e) => save({ folder_split: e.target.checked })}
-          />
-          ⇶ Ordner aufteilen
-        </label>
-        <label
-          className="flex items-center gap-1.5"
-          title="Ein überwachter Ordner namens „hotfolder“ entpackt Zips und sortiert die Bilder in die nummerierten Ordner daneben"
-        >
-          <input
-            type="checkbox"
-            checked={catalog.hotfolder}
-            onChange={(e) => save({ hotfolder: e.target.checked })}
-          />
-          📥 Hotfolder
-        </label>
-        <label className="flex items-center gap-1.5" title="Höchstzahl Bilder je nummeriertem Ordner (Hotfolder, Ordner aufteilen)">
-          <input
-            type="number"
-            min={1}
-            value={limit}
-            onChange={(e) => setLimit(e.target.value)}
-            onBlur={() => {
-              const value = Number.parseInt(limit, 10);
-              if (Number.isInteger(value) && value >= 1 && value !== catalog.folder_limit) save({ folder_limit: value });
-              else setLimit(String(catalog.folder_limit));
-            }}
-            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-            className="w-16 rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5"
-            aria-label="Bilder je Ordner"
-          />
-          je Ordner
-        </label>
-        <button type="button" onClick={onTags} className="text-sky-300 hover:underline">
-          Tags übernehmen …
-        </button>
-        {catalog.active ? (
-          <span className="ml-auto text-emerald-300">● in Benutzung</span>
-        ) : (
-          <>
-            <button type="button" onClick={onSwitch} className="ml-auto text-sky-300 hover:underline">
+        <span className="font-mono text-xs text-neutral-500">{catalog.database}</span>
+        {catalog.default && (
+          <span className="rounded-full border border-neutral-700 px-2 text-[11px] text-neutral-400">Standard</span>
+        )}
+        <span className="ml-auto">
+          {catalog.active ? (
+            <span className="text-xs text-emerald-300">● in Benutzung</span>
+          ) : (
+            <button
+              type="button"
+              onClick={onSwitch}
+              className="rounded-lg border border-neutral-700 px-3 py-1 text-xs hover:bg-neutral-800"
+            >
               Wechseln
             </button>
-            {!catalog.default && (
-              <button type="button" onClick={onDelete} className="text-red-300 hover:underline">
-                Löschen …
-              </button>
-            )}
-          </>
-        )}
+          )}
+        </span>
       </div>
-      <MaintenanceRow catalog={catalog} onSave={save} />
-      <HiddenDirsRow catalog={catalog} onSave={save} />
-      {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
-    </li>
+      <div className="flex gap-1 overflow-x-auto border-b border-neutral-800" role="tablist" aria-label="Katalog-Einstellungen">
+        {TABS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => onTab(id)}
+            className={`-mb-px border-b-2 px-3 py-1.5 whitespace-nowrap ${
+              tab === id ? "border-sky-400 text-neutral-100" : "border-transparent text-neutral-400 hover:text-neutral-200"
+            }`}
+          >
+            {label}
+            {id === "folders" && catalog.hidden_dirs.length > 0 && (
+              <span className="ml-1.5 text-xs text-neutral-500">⊘{catalog.hidden_dirs.length}</span>
+            )}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" className="pb-1">
+        {tab === "general" && <GeneralTab catalog={catalog} onSave={save} onTags={onTags} onDelete={onDelete} />}
+        {tab === "folders" && <FoldersTab catalog={catalog} onSave={save} />}
+        {tab === "maintenance" && <MaintenanceSection catalog={catalog} onSave={save} />}
+      </div>
+      {error && <p className="text-xs text-red-300">{error}</p>}
+    </section>
   );
 }
 
@@ -357,8 +537,10 @@ function CreateForm({
 }
 
 /**
- * Manage catalogs (each a database of its own): create, rename, colour, file
- * protection, copy tags, switch and delete (with a safety backup).
+ * Manage catalogs (each a database of its own): a list of all catalogs with their
+ * active options on the left, the selected one's settings in tabs on the right
+ * (rename, colour, file protection, folders, maintenance, copy tags, switch and
+ * delete with a safety backup).
  */
 export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: Props) {
   const [showCreate, setShowCreate] = useState(creating);
@@ -367,6 +549,12 @@ export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: P
   );
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState(state.active.database);
+  const [tab, setTab] = useState<DetailTab>("general");
+  const current =
+    state.catalogs.find((c) => c.database === selected) ??
+    state.catalogs.find((c) => c.active) ??
+    state.catalogs[0];
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -386,7 +574,9 @@ export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: P
     if (answer !== catalog.name) return;
     setError(null);
     try {
-      onState(await catalogsApi.remove(catalog.database));
+      const next = await catalogsApi.remove(catalog.database);
+      onState(next);
+      setSelected(next.active.database);
       setMessage(`Katalog „${catalog.name}“ gelöscht.`);
     } catch (e) {
       setError((e as Error).message);
@@ -397,6 +587,8 @@ export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: P
     onState(next);
     setShowCreate(false);
     const catalog = next.catalogs.find((c) => c.database === database);
+    setSelected(database);
+    setTab("general");
     if (next.active.database === database) {
       onSwitch(database); // created with switch: reload into it
     } else if (catalog && tagsFrom) {
@@ -446,18 +638,35 @@ export function CatalogDialog({ state, creating, onState, onSwitch, onClose }: P
         {showCreate && <CreateForm catalogs={state.catalogs} onCreated={created} onCancel={() => setShowCreate(false)} />}
         {message && <p className="text-emerald-300">{message}</p>}
         {error && <p className="text-red-300">{error}</p>}
-        <ul className="flex flex-col gap-1.5">
-          {state.catalogs.map((catalog) => (
-            <CatalogRow
-              key={`${catalog.database}-${catalog.name}-${catalog.color}`}
-              catalog={catalog}
-              onSaved={onState}
-              onTags={() => setTagTarget({ target: catalog, source: null })}
-              onSwitch={() => onSwitch(catalog.database)}
-              onDelete={() => void remove(catalog)}
-            />
-          ))}
-        </ul>
+        <div className="mt-2 grid min-h-[22rem] grid-cols-1 gap-3 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-0">
+          <ul
+            className="flex flex-col gap-0.5 border-neutral-800 md:border-r md:pr-2"
+            aria-label="Katalogliste"
+          >
+            {state.catalogs.map((catalog) => (
+              <CatalogListItem
+                key={catalog.database}
+                catalog={catalog}
+                selected={catalog.database === current?.database}
+                onSelect={() => setSelected(catalog.database)}
+              />
+            ))}
+          </ul>
+          {current && (
+            <div className="min-w-0 md:pl-4">
+              <CatalogDetail
+                key={`${current.database}-${current.name}-${current.color}`}
+                catalog={current}
+                tab={tab}
+                onTab={setTab}
+                onSaved={onState}
+                onTags={() => setTagTarget({ target: current, source: null })}
+                onSwitch={() => onSwitch(current.database)}
+                onDelete={() => void remove(current)}
+              />
+            </div>
+          )}
+        </div>
       </div>
       {tagTarget && (
         <div onClick={(e) => e.stopPropagation()}>

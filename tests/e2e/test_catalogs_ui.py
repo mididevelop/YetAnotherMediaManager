@@ -146,7 +146,9 @@ def test_create_switch_protect_and_delete(
     switcher.click()
     page.get_by_role("menuitem", name="Kataloge verwalten …").click()
     dialog = page.get_by_role("dialog", name="Kataloge")
-    row = dialog.get_by_role("listitem", name="Katalog Standard")
+    dialog.get_by_role("button", name="Katalog Standard").click()
+    row = dialog.get_by_role("region", name="Einstellungen Standard")
+    row.get_by_role("tab", name="Ordner").click()
     split = row.get_by_label("⇶ Ordner aufteilen")
     expect(split).not_to_be_checked()
     split.click()  # controlled: ticked once the server saved it
@@ -165,11 +167,13 @@ def test_create_switch_protect_and_delete(
     assert standard.hotfolder and standard.folder_limit == 1000
 
     # database maintenance: a schedule per catalog, and a run on demand
+    row.get_by_role("tab", name="Wartung").click()
     row.get_by_label("Wartung alle … Tage").fill("3")
     row.get_by_label("Wartung alle … Tage").press("Enter")
     row.get_by_label("Wartung ab Uhrzeit").select_option("4")
     expect(row.get_by_label("Wartung ab Uhrzeit")).to_have_value("4")
-    test_row = dialog.get_by_role("listitem", name="Katalog Test")
+    dialog.get_by_role("button", name="Katalog Test").click()
+    test_row = dialog.get_by_role("region", name="Einstellungen Test")
     test_row.get_by_role("button", name="Jetzt warten").click()
     expect(test_row.get_by_text("läuft (⟳ Jobs)")).to_be_visible()
     for _ in range(100):
@@ -189,11 +193,12 @@ def test_create_switch_protect_and_delete(
     switcher.click()
     page.get_by_role("menuitem", name="Kataloge verwalten …").click()
     dialog = page.get_by_role("dialog", name="Kataloge")
-    row = dialog.get_by_role("listitem", name="Katalog Test")
+    dialog.get_by_role("button", name="Katalog Test").click()
+    row = dialog.get_by_role("region", name="Einstellungen Test")
     row.get_by_role("button", name="Löschen …").click()
     answer(page, "Test")
     expect(dialog.get_by_text("Katalog „Test“ gelöscht.")).to_be_visible()
-    expect(dialog.get_by_role("listitem", name="Katalog Test")).to_have_count(0)
+    expect(dialog.get_by_role("button", name="Katalog Test")).to_have_count(0)
     assert len(list((tmp_path / "backups").glob(f"{TEST_DB}-*.dump"))) == 1
 
 
@@ -225,8 +230,9 @@ def test_folder_view_hides_folders_per_catalog(
     page.get_by_role("button", name="Katalog wechseln").click()
     page.get_by_role("menuitem", name="Kataloge verwalten …").click()
     row = page.get_by_role("dialog", name="Kataloge").get_by_role(
-        "listitem", name="Katalog Standard"
+        "region", name="Einstellungen Standard"
     )
+    row.get_by_role("tab", name="Ordner").click()
     expect(row.get_by_text(privat)).to_be_visible()
     row.get_by_role("button", name=f"{privat} einblenden").click()
     expect(row.get_by_text(privat)).to_have_count(0)

@@ -184,7 +184,7 @@ are vacuumed and analysed earlier than PostgreSQL's default (after 5 % / 2 % cha
 rows instead of 20 % / 10 %).
 
 **Scheduled maintenance per catalog.** Each catalog has its own schedule, set in
-"Kataloge verwalten …" (row "🧹 Wartung alle *n* Tage ab *hh*:00 Uhr"; default every 7
+"Kataloge verwalten …" (tab "Wartung": "alle *n* Tage ab *hh*:00 Uhr"; default every 7
 days from 03:00, `0` days: only by hand). The server checks the schedules of *all*
 catalogs every ten minutes, also of those not in use, and runs a due one on its own job
 queue "Wartung" (in the job overview, cancellable between two tables): it deletes the
@@ -283,9 +283,12 @@ catalog takes `tags_from` and `tags_exclude`.
 
 **In the UI** the catalog button at the top left (colour dot, name, 🔒 with file
 protection) switches catalogs and opens "Neuer Katalog …" (name, copy tags from, copy
-embeddings from, file protection, switch afterwards) and "Kataloge verwalten …"
-(rename, colour, file protection, "Tags übernehmen …", switch, delete with a safety
-backup after typing the name). "Tags übernehmen" shows the source's tag tree with
+embeddings from, file protection, switch afterwards) and "Kataloge verwalten …": a list
+of all catalogs on the left (colour, name, ● in use, symbols of the active options and
+the next maintenance), the selected one on the right with name, colour and "Wechseln"
+and the tabs "Allgemein" (file protection, "Tags übernehmen …", delete with a safety
+backup after typing the name), "Ordner" (splitting, hotfolder, images per folder,
+hidden folders) and "Wartung". "Tags übernehmen" shows the source's tag tree with
 checkboxes and image counts; unticking a tag unticks its sub-tags, tags the target has
 are greyed out. With file protection "Löschen" and "XMP-Dateien schreiben" are disabled.
 After a switch the page reloads and forgets the old catalog's filters; other open tabs
@@ -546,7 +549,7 @@ reject state, color labels, folder (optionally recursive) and date range.
   Folders of other catalogs can be hidden per catalog: "⊘" next to a folder in the tree
   (on hover, also for a `<Media> Root`) hides it with everything below in this catalog,
   "⊘ Ausgeblendete (n)" in the tree's header shows them dimmed with "👁" to show one again;
-  "Kataloge verwalten …" lists them with × (`catalog_info.hidden_dirs`, `PATCH
+  "Kataloge verwalten …" lists them in the tab "Ordner" with × (`catalog_info.hidden_dirs`, `PATCH
   /api/catalogs/{db}` with `hidden_dirs`). Hiding is display only: imports, watched
   folders, moving and the checks still reach them; a hidden folder opened from the catalog
   says so ("Einblenden"), and moving or renaming takes the entry along
