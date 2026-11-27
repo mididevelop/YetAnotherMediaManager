@@ -13,6 +13,11 @@ A truncated file (e.g. a JPEG whose end is missing) fails Pillow's normal decodi
 is decoded again in Pillow's tolerant mode, which fills the missing part with grey, and
 the result says so (``truncated``). Files Pillow cannot read at all raise.
 
+Images are turned upright by their EXIF orientation (a portrait photo stored lying on
+its side stands). Thumbnails cached before that are still valid by their modification
+time; the catalog check drops those of turned images once per catalog, and of the folder
+view once in all (:func:`upright_marker`), so they are rendered again.
+
 Videos show a poster frame, PDFs their first page. A *display copy* is a thumbnail at
 ``DISPLAY_SIZE`` of an image browsers cannot show (PSD, TIFF): the lightbox shows it
 instead of the file.
@@ -28,6 +33,7 @@ from pathlib import Path
 
 from PIL import Image, ImageFile
 
+from yamm.shared.exif import is_turned, upright_method
 from yamm.shared.files import is_pdf, is_video
 from yamm.shared.pdf import first_page
 from yamm.shared.video import poster_frame
@@ -113,8 +119,9 @@ def _write(image: Path, tmp: Path, size: tuple[int, int]) -> None:
             page.save(tmp, "WEBP")
         return
     with Image.open(image) as img:
-        img.thumbnail(size)
-        img.save(tmp, "WEBP")
+        upright = upright_method(img)
+        img.thumbnail(size)  # first: JPEGs are decoded at a reduced scale
+        (img.transpose(upright) if upright is not None else img).save(tmp, "WEBP")
 
 
 def _render(image: Path, tmp: Path, size: tuple[int, int]) -> bool:
@@ -169,9 +176,25 @@ def get_thumbnail(image: Path, cache_dir: Path, size: tuple[int, int] = DEFAULT_
     return ensure_thumbnail(image, file_thumbnail_path(cache_dir, image, size[0]), size).path
 
 
+def upright_marker(cache_dir: Path, name: str) -> Path:
+    """Marker: the old thumbnails of ``name`` (a catalog, or ``FILES_DIR``) were turned.
+
+    It lies in the cache root, not in the catalog's folder (that holds only numbered
+    folders).
+    """
+    return cache_dir / f".upright-{name}"
+
+
 def prune_file_thumbnails(cache_dir: Path) -> int:
-    """Delete the folder-view thumbnails of files that are gone; return how many (blocking)."""
+    """Delete the folder-view thumbnails of files that are gone; return how many (blocking).
+
+    The first run also deletes those of images that have to be turned upright (cached
+    before thumbnails were turned), so they are rendered again.
+    """
     root = cache_dir / FILES_DIR
+    marker = upright_marker(cache_dir, FILES_DIR)
+    turn = not marker.exists()
+    turned: dict[Path, bool] = {}
     removed = 0
     if not root.is_dir():
         return 0
@@ -185,8 +208,12 @@ def prune_file_thumbnails(cache_dir: Path) -> int:
             if source is None or not source.exists():
                 (here / name).unlink(missing_ok=True)
                 removed += 1
+            elif turn and turned.setdefault(source, is_turned(source)):
+                (here / name).unlink(missing_ok=True)
         if here != root and not any(here.iterdir()):
             here.rmdir()
+    if turn:
+        marker.touch()
     return removed
 
 

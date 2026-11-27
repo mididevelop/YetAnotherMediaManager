@@ -1,4 +1,8 @@
-"""The most important EXIF data of an image: capture date, camera, lens and exposure."""
+"""The most important EXIF data of an image: capture date, camera, lens and exposure.
+
+Also the image's orientation (EXIF ``Orientation``): cameras store a picture taken
+upright as it left the sensor and only note how to turn it.
+"""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -9,6 +13,7 @@ from PIL import Image, UnidentifiedImageError
 from yamm.shared.files import is_pdf, is_video
 
 _EXIF_IFD = 0x8769
+_ORIENTATION = 0x0112
 _DATE_TIME_ORIGINAL = 36867
 _DATE_TIME = 306
 _MAKE, _MODEL = 0x010F, 0x0110
@@ -19,6 +24,17 @@ _EXPOSURE_TIME, _F_NUMBER, _ISO, _FOCAL_LENGTH, _LENS_MODEL = (
     0x920A,
     0xA434,
 )
+
+#: how to turn the pixels upright for each EXIF orientation (1: already upright)
+_UPRIGHT = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,3 +108,23 @@ def read_exif(path: Path) -> ExifInfo:
     except UnidentifiedImageError, OSError:
         return ExifInfo()
     return ExifInfo(taken_at=taken, **camera)  # type: ignore[arg-type]
+
+
+def upright_method(img: Image.Image) -> Image.Transpose | None:
+    """How to turn ``img`` upright by its EXIF orientation (``None``: it is upright)."""
+    try:
+        orientation = img.getexif().get(_ORIENTATION)
+    except OSError, SyntaxError, ValueError:  # a broken EXIF block: show it as stored
+        return None
+    return _UPRIGHT.get(orientation) if isinstance(orientation, int) else None
+
+
+def is_turned(path: Path) -> bool:
+    """Whether the image file has to be turned to stand upright (header only, blocking)."""
+    if is_video(path) or is_pdf(path):
+        return False
+    try:
+        with Image.open(path) as img:
+            return upright_method(img) is not None
+    except UnidentifiedImageError, OSError:
+        return False

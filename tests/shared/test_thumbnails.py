@@ -13,6 +13,7 @@ from yamm.shared.thumbnails import (
     prune_file_thumbnails,
     remove_legacy_thumbnails,
     tolerant_decoding,
+    upright_marker,
 )
 
 
@@ -22,6 +23,38 @@ def truncated_jpeg(path: Path) -> Path:
     data = path.read_bytes()
     path.write_bytes(data[: len(data) * 2 // 3])
     return path
+
+
+def turned_jpeg(path: Path, size: tuple[int, int] = (80, 40), orientation: int = 6) -> Path:
+    """Write a JPEG stored lying on its side, as cameras save portrait photos."""
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    Image.new("RGB", size, "green").save(path, exif=exif)
+    return path
+
+
+def test_thumbnail_is_turned_upright(tmp_path: Path) -> None:
+    for orientation, expected in [(6, (16, 32)), (8, (16, 32)), (3, (32, 16)), (1, (32, 16))]:
+        image = turned_jpeg(tmp_path / f"o{orientation}.jpg", orientation=orientation)
+        thumb = ensure_thumbnail(image, tmp_path / "cache" / f"o{orientation}.webp", (32, 32))
+        with Image.open(thumb.path) as img:
+            assert img.size == expected, orientation
+
+
+def test_old_folder_view_thumbnails_of_turned_images_are_dropped_once(tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    turned = turned_jpeg(tmp_path / "portrait.jpg")
+    upright = tmp_path / "landscape.jpg"
+    Image.new("RGB", (80, 40)).save(upright)
+    thumbs = [get_thumbnail(turned, cache, (32, 32)), get_thumbnail(upright, cache, (32, 32))]
+
+    assert prune_file_thumbnails(cache) == 0  # only vanished files count as removed
+    assert not thumbs[0].exists() and thumbs[1].exists()
+    assert upright_marker(cache, "_folders").exists()
+
+    get_thumbnail(turned, cache, (32, 32))
+    prune_file_thumbnails(cache)  # done once: the new thumbnail stays
+    assert thumbs[0].exists()
 
 
 def test_intact_file(tmp_path: Path) -> None:

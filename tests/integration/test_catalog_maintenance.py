@@ -5,6 +5,7 @@ hands out that very session.
 """
 
 import asyncio
+import os
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -19,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import FakeCNN
-from tests.shared.test_thumbnails import truncated_jpeg
+from tests.shared.test_thumbnails import truncated_jpeg, turned_jpeg
 from yamm.apps.darktable_manager.models import DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.duplicate_finder.models import ImageEmbedding
@@ -40,7 +41,7 @@ from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.thumbnail_cache import thumbnail_path
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
-from yamm.shared.thumbnails import file_thumbnail_path
+from yamm.shared.thumbnails import file_thumbnail_path, upright_marker
 
 from .catalog_data import load_catalog
 from .test_catalog import _img
@@ -117,6 +118,33 @@ async def test_maintenance_flags_files_and_creates_thumbnails(
     again = await run_maintenance(_factory(session), cache, DB, sizes=(64,), workers=2)
     assert (again.missing, again.found_again, again.thumbnails_created) == (0, 1, 1)
     assert (await catalog_stats(session)).missing == 0
+
+
+async def test_first_check_renders_old_thumbnails_of_turned_images_again(
+    session: AsyncSession, pics: Path, tmp_path: Path
+) -> None:
+    cache = tmp_path / "cache"
+    turned = turned_jpeg(pics / "a1.jpg", (64, 32))
+    ids = {i.filename: i.id for i in (await search_images(session, ImageFilter())).images}
+    old = thumbnail_path(cache, DB, ids["a1.jpg"], 64)
+
+    def cache_lying_thumbnail() -> None:
+        """A thumbnail as cached before images were turned: current by its mtime."""
+        old.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (64, 32)).save(old, "WEBP")
+        mtime = turned.stat().st_mtime_ns
+        os.utime(old, ns=(mtime, mtime))
+
+    cache_lying_thumbnail()
+    await run_maintenance(_factory(session), cache, DB, sizes=(64,), workers=2)
+    with Image.open(old) as img:
+        assert img.size == (32, 64)
+    assert upright_marker(cache, DB).exists()
+
+    cache_lying_thumbnail()  # later runs leave cached thumbnails alone
+    await run_maintenance(_factory(session), cache, DB, sizes=(64,), workers=2)
+    with Image.open(old) as img:
+        assert img.size == (64, 32)
 
 
 async def test_maintenance_prunes_thumbnails_of_images_gone_from_the_catalog(

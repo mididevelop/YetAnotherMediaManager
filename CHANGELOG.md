@@ -13,6 +13,14 @@ All notable changes to YAMM. The format follows
   read from the file through the new shared endpoint `/api/exif`; nothing is shown when
   the file has none.
 
+### Fixed
+
+- Thumbnails stand upright: photos the camera stored lying on their side (EXIF
+  orientation) were shown turned in the catalog, the folder view and the other views;
+  the display copy of a TIFF or PSD image is turned too. Thumbnails cached before are
+  rendered again once: by the next "Katalog prüfen" of each catalog, and those of the
+  folder view by the first of them.
+
 ## [0.57.0] – 2026-11-27
 
 "Über YAMM" shows the versions of everything in use

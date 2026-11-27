@@ -3,9 +3,11 @@
 Every catalog image is checked once per run (in a thread pool, the work is I/O and
 Pillow bound): a vanished file gets ``missing = true`` (and is hidden by default), a file
 that is back loses the flag (PNG/WebP variants of an export set whose JPEG is catalogued
-are removed from the catalog first), present files get their thumbnails created in advance so
-browsing never waits for Pillow, and images without any date get the file's
-modification time (replaced later by a prompt's creation date, if one is linked).
+are removed from the catalog first), present files get their thumbnails created in
+advance so browsing never waits for Pillow, and images without any date get the file's
+modification time (replaced later by a prompt's creation date, if one is linked). The
+first run in a catalog renders the thumbnails of images that have to be turned upright
+again (they were cached before thumbnails were turned).
 
 Decoding a file for its thumbnails also tells whether it is damaged: a truncated file
 still gets a thumbnail (decoded tolerantly) and ``file_damage = truncated``, a file that
@@ -40,16 +42,21 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogImage,
 )
 from yamm.apps.thumbnail_viewer.removal import remove_variants
-from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail, prune_thumbnails
+from yamm.apps.thumbnail_viewer.thumbnail_cache import (
+    drop_thumbnails,
+    image_thumbnail,
+    prune_thumbnails,
+)
 from yamm.backup import database_of
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory
 from yamm.shared.db_maintenance import analyze_changed
+from yamm.shared.exif import is_turned
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import configure_logging, get_logger
-from yamm.shared.thumbnails import Thumbnail, prune_file_thumbnails
+from yamm.shared.thumbnails import Thumbnail, prune_file_thumbnails, upright_marker
 
 if TYPE_CHECKING:
     from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -184,7 +191,13 @@ async def run_maintenance(
     def thumbs(path: Path, image_id: int, size: int) -> Thumbnail:
         return image_thumbnail(path, cache_dir, database, image_id, size)
 
+    # once per catalog: thumbnails cached before images were turned upright go
+    upright = upright_marker(cache_dir, database)
+    turn = not upright.exists()
+
     def check(path: str) -> _Outcome:
+        if turn and is_turned(Path(path)):
+            drop_thumbnails(cache_dir, database, ids[path])
         return check_file(Path(path), ids[path], thumbs, sizes)
 
     async with session_factory() as session:
@@ -250,6 +263,9 @@ async def run_maintenance(
                     await session.commit()
             progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None
+    if turn:  # all files were checked (a cancelled run raised before)
+        upright.parent.mkdir(parents=True, exist_ok=True)
+        upright.touch()
     async with session_factory() as session:
         progress.prompts_forgotten = await forget_vanished(session)
     # the ids as they are now: images imported meanwhile keep their thumbnails
