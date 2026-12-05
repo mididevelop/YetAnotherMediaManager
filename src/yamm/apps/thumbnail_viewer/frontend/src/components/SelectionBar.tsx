@@ -37,8 +37,8 @@ interface Props {
   onSelectAll: () => void;
   onEdit: (change: ImageEdit) => void;
   onCompare: () => void;
-  /** Start a slideshow over the selection (absent: one is starting). */
-  onSlideshow?: () => void;
+  /** Start a slideshow over the selection, `dialog`: settings first (absent: one is starting). */
+  onSlideshow?: (dialog: boolean) => void;
   onSimilar: (image: CatalogImage) => void;
   /** Rank the filtered images by content likeness (absent: no search by content). */
   onSimilarContent?: (image: CatalogImage) => void;
@@ -222,8 +222,8 @@ export function SelectionBar({
           <button
             type="button"
             disabled={!onSlideshow}
-            onClick={onSlideshow}
-            title="Diashow nur über die ausgewählten Bilder (ohne abgelehnte)"
+            onClick={(e) => onSlideshow?.(e.shiftKey)}
+            title="Diashow nur über die ausgewählten Bilder (ohne abgelehnte) · Shift+Klick: Einstellungen"
             className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
           >
             ▶ Diashow

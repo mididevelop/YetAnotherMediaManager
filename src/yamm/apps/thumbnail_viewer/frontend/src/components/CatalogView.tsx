@@ -38,7 +38,7 @@ import { CaptionBanner } from "./CaptionBanner";
 import { lazyNamed } from "../lazyNamed";
 import { useFeature } from "../catalog";
 import { inGridOrder } from "../slideshow/playlist.ts";
-import { useSlideshow } from "../slideshow/useSlideshow";
+import { filterSource, useSlideshow } from "../slideshow/useSlideshow";
 
 // loaded on first use (keeps the main bundle small)
 const CompareView = lazyNamed(() => import("./CompareView"), "CompareView");
@@ -156,7 +156,7 @@ export function CatalogView({
   // and offered by the catalog type
   const gifJoin = useFeature("gifjoin");
   // tiles rated or rejected in the show get their new state once it ends
-  const slideshow = useSlideshow(setError, (ids) => refreshImages(ids));
+  const slideshow = useSlideshow();
 
   async function load(offset: number) {
     const id = ++requestId.current;
@@ -283,6 +283,12 @@ export function CatalogView({
     if (!image) return;
     function onKey(event: KeyboardEvent) {
       if (isTyping(event)) return;
+      // S: a slideshow of the same images from this one on (Shift+S: settings first)
+      if ((event.key === "s" || event.key === "S") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        if (!filters.rejectedOnly) slideshowOfFilter(event.shiftKey, image.id);
+        return;
+      }
       const edit = editForKey(event, [image]);
       if (edit) {
         event.preventDefault();
@@ -293,7 +299,7 @@ export function CatalogView({
     return () => window.removeEventListener("keydown", onKey);
     // editImages only uses setters and the api
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lightbox, images]);
+  }, [lightbox, images, filters, content]);
 
   function copyFrom(image: CatalogImage) {
     const snapshot: MetadataClipboard = copy(image);
@@ -424,21 +430,33 @@ export function CatalogView({
     }
   }
 
-  /** A slideshow over every image of the filter (never the rejected ones), or the loaded ones of a ranking. */
-  function slideshowOfFilter() {
-    void slideshow.start(async () =>
+  // tiles rated or rejected in the show get their new state once it ends
+  const refreshEdited = (ids: number[]) => refreshImages(ids);
+
+  /**
+   * A slideshow over every image of the filter (never the rejected ones), or the loaded
+   * ones of a ranking; `dialog`: settings first; `startId`: from this image on (lightbox).
+   */
+  function slideshowOfFilter(dialog: boolean, startId: number | null = null) {
+    const source =
       filters.similarTo || content
-        ? images.map((img) => img.id) // the ranking exists only as the loaded pages
-        : catalogApi.imageIds({ ...filters, rejected: false, rejectedOnly: false }),
-    );
+        ? // the ranking exists only as the loaded pages
+          { label: "die geladenen Treffer", ids: async () => images.map((img) => img.id) }
+        : filterSource(filters);
+    slideshow.start(source, { dialog, startId, onEdited: refreshEdited });
   }
 
   /** A slideshow over the selection (stacks with all their images) in the order of the grid. */
-  function slideshowOfSelection() {
-    void slideshow.start(async () => {
-      const grid = images.map((img) => img.id);
-      return inGridOrder(await wholeIds(inGridOrder(selected, grid)), grid);
-    });
+  function slideshowOfSelection(dialog: boolean) {
+    const grid = images.map((img) => img.id);
+    const ids = [...selected];
+    slideshow.start(
+      {
+        label: ids.length === 1 ? "das ausgewählte Bild" : `die ${ids.length.toLocaleString("de-DE")} ausgewählten Bilder`,
+        ids: async () => inGridOrder(await wholeIds(inGridOrder(ids, grid)), grid),
+      },
+      { dialog, onEdited: refreshEdited },
+    );
   }
 
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
@@ -575,11 +593,11 @@ export function CatalogView({
           <button
             type="button"
             disabled={!total || filters.rejectedOnly || slideshow.starting}
-            onClick={slideshowOfFilter}
+            onClick={(e) => slideshowOfFilter(e.shiftKey)}
             title={
               filters.rejectedOnly
                 ? "Der Filter zeigt nur abgelehnte Bilder – die laufen nie in einer Diashow"
-                : "Diashow über alle Bilder des Filters (ohne abgelehnte), auch wenn Bilder ausgewählt sind"
+                : "Diashow über alle Bilder des Filters (ohne abgelehnte), auch wenn Bilder ausgewählt sind · Shift+Klick: Einstellungen"
             }
             className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
           >
@@ -797,7 +815,6 @@ export function CatalogView({
           />
         )}
       </Suspense>
-      {slideshow.view}
       {lightbox !== null && (
         <Lightbox items={items} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />
       )}

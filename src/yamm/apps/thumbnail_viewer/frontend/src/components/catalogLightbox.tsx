@@ -24,7 +24,7 @@ export function catalogLightboxItem(img: CatalogImage, onReplaced?: (id: number)
     ]
       .filter(Boolean)
       .join(" · "),
-    keys: "0–5 Sterne · R ablehnen · F1–F5 Farben",
+    keys: "0–5 Sterne · R ablehnen · F1–F5 Farben · S Diashow",
     links: img.upscales.map((u) => ({
       label: `⤢ ${u.scale}× ${u.name}`,
       href: u.url,

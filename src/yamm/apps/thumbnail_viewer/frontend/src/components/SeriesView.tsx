@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { catalogThumbnailUrl, seriesApi } from "../api";
 import { SERIES_ISSUES, SERIES_KINDS } from "../series";
 import type { SeriesIssueCounts, SeriesQuery, SeriesSummary } from "../types";
+import { seriesSource, useSlideshow } from "../slideshow/useSlideshow";
 import { confirmDialog } from "./Dialogs";
 import { LoadMore } from "./LoadMore";
 
@@ -34,6 +35,7 @@ const buttonClass =
 
 /** Overview of all series: cover, name, size and time span; merge and dissolve several at once. */
 export function SeriesView({ query, reloadKey, onTotal, onIssues, onOpen, onChanged }: Props) {
+  const slideshow = useSlideshow();
   const [items, setItems] = useState<SeriesSummary[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -216,6 +218,16 @@ export function SeriesView({ query, reloadKey, onTotal, onIssues, onOpen, onChan
                 aria-label={`„${series.name}“ auswählen`}
                 className="absolute left-2 top-2 size-4 accent-sky-500"
               />
+              <button
+                type="button"
+                disabled={slideshow.starting}
+                onClick={(e) => slideshow.start(seriesSource(series), { dialog: e.shiftKey })}
+                aria-label={`„${series.name}“ als Diashow`}
+                title="Als Diashow zeigen · Shift+Klick: Einstellungen"
+                className="absolute top-2 right-2 rounded-md bg-black/60 px-2 py-0.5 text-xs text-white/90 hover:bg-black/80"
+              >
+                ▶
+              </button>
               <div className="flex flex-col gap-0.5 p-2 text-xs text-neutral-400">
                 <strong className="truncate text-sm text-neutral-100" title={series.name}>
                   {series.name}

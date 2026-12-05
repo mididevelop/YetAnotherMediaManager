@@ -34,6 +34,7 @@ import {
   type UpscaleOptions,
 } from "./types";
 import { lazyNamed } from "./lazyNamed";
+import { SlideshowProvider } from "./slideshow/useSlideshow";
 
 // loaded on first use (keeps the main bundle small)
 const DuplicateSidebar = lazyNamed(() => import("./components/DuplicateSidebar"), "DuplicateSidebar");
@@ -347,6 +348,8 @@ export default function App() {
 
   return (
     <ActiveCatalog.Provider value={catalogs?.active ?? null}>
+      {/* images rated in a show of a collection or series: the catalog view reloads */}
+      <SlideshowProvider onEdited={reloadImages}>
       <SidebarLayout sidebar={sidebar} open={menuOpen} onClose={closeMenu} contentRef={contentRef} collapsed={sidebarHidden}>
         <header className="z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-3 py-3 backdrop-blur sm:px-6 sm:py-4 md:sticky md:top-0">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -534,6 +537,7 @@ export default function App() {
           </Suspense>
         </main>
       </SidebarLayout>
+      </SlideshowProvider>
       {detectOpen && (
         <Suspense fallback={null}>
           <SeriesDetectDialog

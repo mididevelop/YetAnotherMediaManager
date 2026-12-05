@@ -1939,3 +1939,79 @@ def test_slideshow_without_loop_stops_at_the_end(app: Page) -> None:
     expect(position).to_have_text("1 / 3")
     app.keyboard.press("Escape")
     expect(show).to_be_hidden()
+
+
+def test_slideshow_start_dialog_and_lightbox_key(app: Page) -> None:
+    # Shift+click asks for the settings first; they are kept for the next show
+    app.get_by_title(re.compile("^Diashow über alle Bilder des Filters")).click(modifiers=["Shift"])
+    dialog = app.get_by_role("dialog", name="Diashow starten")
+    expect(dialog).to_contain_text("alle Bilder des Filters")
+    dialog.get_by_label("Anzeigedauer").select_option("15")
+    dialog.get_by_label("Einblendung").select_option("full")
+    dialog.get_by_label("Vollbild beim Start").uncheck()
+    dialog.get_by_role("button", name="▶ Starten").click()
+    show = _slideshow(app)
+    expect(show.get_by_label("Position")).to_have_text("1 / 3")
+    expect(show.get_by_label("Bildinfo")).to_contain_text(".png")  # the full overlay
+    app.keyboard.press("Escape")
+    expect(show).to_be_hidden()
+    app.get_by_title(re.compile("^Diashow über alle Bilder des Filters")).click(modifiers=["Shift"])
+    expect(dialog.get_by_label("Anzeigedauer")).to_have_value("15")
+    expect(dialog.get_by_label("Vollbild beim Start")).not_to_be_checked()
+    dialog.get_by_role("button", name="Abbrechen").click()
+    expect(dialog).to_be_hidden()
+
+    # S in the lightbox: the same images, from the one shown on
+    app.get_by_role("img", name="beach1.png").click()
+    lightbox = app.get_by_role("dialog").filter(has_text="S Diashow")
+    expect(lightbox).to_be_visible()
+    app.keyboard.press("s")
+    expect(show.get_by_role("img")).to_have_attribute("alt", "beach1.png")
+    expect(show.get_by_label("Position")).to_have_text(re.compile(r"^\d / 3$"))
+    app.keyboard.press("Escape")
+    expect(show).to_be_hidden()
+    expect(lightbox).to_be_visible()  # back where the show started
+    app.keyboard.press("Escape")
+
+
+def test_slideshow_of_a_collection_a_series_and_the_address(app: Page, server: LiveServer) -> None:
+    # a collection: its ▶ plays its filter, whatever the catalog view shows
+    panel = app.get_by_role("region", name="Sammlungen")
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    panel.get_by_role("button", name="+ Filter speichern").click()
+    answer(app, "Strände")
+    _tag_checkbox(app, "Beach").uncheck()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+    panel.get_by_role("button", name="Strände als Diashow").click()
+    show = _slideshow(app)
+    expect(show.get_by_label("Position")).to_have_text("1 / 2")
+    app.keyboard.press("Escape")
+    expect(show).to_be_hidden()
+
+    # the address starts the collection's show when the page loads; Esc goes back
+    (collection,) = app.request.get(f"{server.url}/api/catalog/collections").json()
+    app.goto(f"{server.url}/#slideshow?collection={collection['id']}&seconds=2")
+    expect(show.get_by_label("Position")).to_have_text(re.compile(r"^\d / 2$"))
+    app.mouse.move(300, 300)
+    app.mouse.move(320, 320)  # the controls show the display time of the address
+    expect(show.get_by_role("toolbar").get_by_label("Anzeigedauer")).to_have_text("2 s")
+    app.keyboard.press("Escape")
+    expect(show).to_be_hidden()
+    assert "#slideshow" not in app.url
+    app.goto(f"{server.url}/#slideshow?collection=999999")
+    expect(app.get_by_role("alert")).to_contain_text("Die Sammlung 999999 gibt es nicht.")
+    expect(show).to_have_count(0)
+
+    # a series: the ▶ on its card in the overview
+    app.get_by_label("Vergleich der Sterne").select_option("ge")
+    for name in ("beach1.png", "city.png"):
+        app.get_by_role("checkbox", name=f"{name} auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="▤ Als Serie").click()
+    answer(app, "Gemischt")
+    app.get_by_role("tab", name="Serien").click()
+    app.get_by_role("button", name="„Gemischt“ als Diashow").click()
+    expect(show.get_by_label("Position")).to_have_text("1 / 2")
+    app.keyboard.press("Escape")
+    expect(show).to_be_hidden()

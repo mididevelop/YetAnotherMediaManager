@@ -1,6 +1,6 @@
 # Diashow
 
-Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 3 aus Abschnitt 11 sind umgesetzt, der Rest ist Konzept. Wunsch: Katalogbilder als
+Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 4 aus Abschnitt 11 sind umgesetzt, der Rest ist Konzept. Wunsch: Katalogbilder als
 Diashow zeigen, im Vollbild und mit automatischem Weiterblättern. Gedacht ist das zum
 Ansehen (auch auf einem zweiten Bildschirm oder einem Fernseher im Browser) und zum
 schnellen Aussortieren mit den bekannten Tasten für Sterne, Ablehnen und Farben.
@@ -258,7 +258,15 @@ bekommen. Eine eigene Tabelle braucht es dafür nicht:
    Bewerten mit Überspringen. Ein Klick auf die Bühne zeigt die Leiste wie ein Tippen.
    Steht die Einblendung auf „aus“, erscheint die Ecke beim Bewerten trotzdem kurz mit
    dem neuen Wert. Wird das letzte Bild abgelehnt, endet die Show ohne Meldung.
-4. Start-Dialog, Start aus der Lightbox, aus Sammlungen und Serien, Direktaufruf per Hash.
+4. ✓ Start-Dialog (`SlideshowDialog.tsx`), Start aus der Lightbox, aus Sammlungen und
+   Serien, Direktaufruf per Hash (`address.ts`). Die Show hängt dafür nicht mehr an der
+   Katalogansicht: `SlideshowProvider` in `useSlideshow.tsx` umschließt die App, jede
+   Stelle startet sie mit `useSlideshow().start(quelle, optionen)`. Shift+Klick öffnet
+   den Dialog bei allen vier Knöpfen. Die Werte der Adresse (`shuffle`, `seconds`) gelten
+   nur für diese Show; Fehler beim Start (leere Show, unbekannte Sammlung, zu viele
+   Treffer) meldet der Provider unten am Rand. Nach `S` in der Lightbox steht die
+   Lightbox nach dem Beenden wieder da. Bewertungen in einer Show aus Sammlung oder
+   Serie laden die Katalogansicht neu.
 5. Videos (bis zum Ende, Höchstdauer, stumm, überspringen).
 6. Dokumentation: README, CHANGELOG, Notizbuch-Punkt zum Ausprobieren.
 7. Später und nur bei Bedarf: Abschnitt 8.
