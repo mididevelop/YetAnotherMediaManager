@@ -1,6 +1,6 @@
 # Diashow
 
-Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 4 aus Abschnitt 11 sind umgesetzt, der Rest ist Konzept. Wunsch: Katalogbilder als
+Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 5 aus Abschnitt 11 sind umgesetzt, der Rest ist Konzept. Wunsch: Katalogbilder als
 Diashow zeigen, im Vollbild und mit automatischem Weiterblättern. Gedacht ist das zum
 Ansehen (auch auf einem zweiten Bildschirm oder einem Fernseher im Browser) und zum
 schnellen Aussortieren mit den bekannten Tasten für Sterne, Ablehnen und Farben.
@@ -267,6 +267,11 @@ bekommen. Eine eigene Tabelle braucht es dafür nicht:
    Treffer) meldet der Provider unten am Rand. Nach `S` in der Lightbox steht die
    Lightbox nach dem Beenden wieder da. Bewertungen in einer Show aus Sammlung oder
    Serie laden die Katalogansicht neu.
-5. Videos (bis zum Ende, Höchstdauer, stumm, überspringen).
+5. ✓ Videos (bis zum Ende, Höchstdauer, stumm, überspringen). Der Takt eines Videos
+   beginnt erst, wenn es spielt (`playing`); bis dahin zeigt es sein Vorschaubild, das
+   für die nächsten Videos vorab geladen wird. Ein Video, das der Browser ablehnt
+   (`error`) oder das nach 10 s noch nicht lädt, fällt aus der Show. Blockiert der
+   Browser den Ton, läuft es stumm weiter. Kommt dasselbe Video wieder (Show mit einem
+   Video), beginnt es von vorn.
 6. Dokumentation: README, CHANGELOG, Notizbuch-Punkt zum Ausprobieren.
 7. Später und nur bei Bedarf: Abschnitt 8.

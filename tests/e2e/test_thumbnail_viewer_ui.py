@@ -2015,3 +2015,60 @@ def test_slideshow_of_a_collection_a_series_and_the_address(app: Page, server: L
     expect(show.get_by_label("Position")).to_have_text("1 / 2")
     app.keyboard.press("Escape")
     expect(show).to_be_hidden()
+
+
+def test_slideshow_plays_videos_and_skips_unplayable_ones(app: Page, media_root: Path) -> None:
+    clips = media_root / "clips"
+    clips.mkdir(exist_ok=True)
+    make_video(clips / "a.webm", seconds=5)
+    make_video(clips / "b.webm", seconds=5)
+    make_video(clips / "c.wmv", seconds=1)  # no browser plays it
+    settings = "localStorage.setItem('yamm.slideshow.yamm_e2e', JSON.stringify(%s))"
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(clips), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("3 neu · 0 schon im Katalog")).to_be_visible()
+        app.get_by_role("tab", name="Katalog").click()
+        _more_filters(app)
+        app.get_by_label("Art der Dateien").select_option("video")
+        expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+        # at most 2 s of each 5 s video, muted; the wmv drops out of the show
+        app.evaluate(settings % "{video: 'max', videoMaxSeconds: 2, transition: 'cut'}")
+        app.get_by_title(re.compile("^Diashow über alle Bilder des Filters")).click()
+        show = _slideshow(app)
+        position = show.get_by_label("Position")
+        player = show.locator("video")
+        expect(position).to_have_text(re.compile(r"/ 2$"), timeout=15_000)
+        expect(player).to_have_attribute("poster", re.compile("thumbnail"))
+        assert player.evaluate("v => v.muted")
+        first = player.get_attribute("aria-label")
+        assert first in {"a.webm", "b.webm"}
+        # the next one well before the first video's end
+        expect(player).not_to_have_attribute("aria-label", first or "", timeout=4_500)
+        app.keyboard.press("Escape")
+        expect(show).to_be_hidden()
+
+        # "to the end" (the default): the next one once the 5 s video ended, not before
+        app.evaluate(settings % "{transition: 'cut'}")
+        app.get_by_title(re.compile("^Diashow über alle Bilder des Filters")).click()
+        expect(player).to_have_attribute("aria-label", re.compile(r"\.webm$"), timeout=15_000)
+        first = player.get_attribute("aria-label")
+        started = time.monotonic()
+        expect(player).not_to_have_attribute("aria-label", first or "", timeout=12_000)
+        assert time.monotonic() - started > 3  # no display time cut the video short
+        app.keyboard.press("Escape")
+        expect(show).to_be_hidden()
+
+        # "skip": a show of only videos has nothing to show
+        app.evaluate(settings % "{video: 'skip'}")
+        app.get_by_title(re.compile("^Diashow über alle Bilder des Filters")).click()
+        expect(app.get_by_role("alert")).to_contain_text("Keine Bilder für die Diashow")
+        expect(show).to_have_count(0)
+    finally:
+        for file in clips.iterdir():
+            file.unlink()
+        clips.rmdir()

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
-import { catalogApi, catalogDisplayUrl } from "../api";
+import { catalogApi, catalogDisplayUrl, catalogThumbnailUrl } from "../api";
 import { editForKey } from "../keys";
 import type { CatalogImage, ImageEdit } from "../types";
 import type { Playlist } from "./playlist.ts";
@@ -48,6 +48,8 @@ const KEPT_IMAGES = 6;
 const OVERLAY_NAMES: Record<Overlay, string> = { off: "aus", short: "kurz", full: "ausführlich" };
 
 const sourceOf = (image: CatalogImage) => catalogDisplayUrl(image.id, image.filename);
+/** The poster frame of a video (shown until it plays). */
+const posterOf = (image: CatalogImage) => catalogThumbnailUrl(image.id, 512, image.filename);
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 /** Wait until `url` is decoded (true) or failed or took longer than `LOAD_TIMEOUT_MS` (false). */
@@ -103,6 +105,10 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
   const [, setVersion] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  // the shown video has started playing (its clock runs from then on)
+  const videoStarted = useRef(false);
+  // counts the images shown: the same video again (a show of one) starts anew
+  const [shownCount, setShownCount] = useState(0);
   const shownRef = useRef<CatalogImage | null>(null);
   // the latest navigation; older ones stop once they notice
   const navigation = useRef(0);
@@ -161,7 +167,7 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
       .then(() => {
         for (const offset of [1, 2]) {
           const next = playlist.peek(offset);
-          if (next && next.media_type === "image") void load(sourceOf(next));
+          if (next) void load(next.media_type === "video" ? posterOf(next) : sourceOf(next));
         }
       })
       .catch(() => undefined); // fetched again when it is its turn
@@ -183,7 +189,10 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
       setFadeMs(fade);
       shownRef.current = image;
       setShown(image);
-      setClock(startClock(durationOf(image) + fade, Date.now(), pausedRef.current));
+      setShownCount((n) => n + 1);
+      // a video's clock starts once it plays (see `videoPlaying`)
+      videoStarted.current = false;
+      setClock(image.media_type === "video" ? null : startClock(durationOf(image) + fade, Date.now(), pausedRef.current));
       if (s.overlay === "short") pulseInfo();
     },
     [durationOf, pulseInfo],
@@ -267,13 +276,52 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
     return () => clearTimeout(timer);
   }, [behind, fadeMs]);
 
-  // a video pauses with the show
+  /** The shown video cannot be played: skip it (no conversion offered in the show). */
+  const skipVideo = useCallback(
+    (image: CatalogImage) => {
+      if (shownRef.current?.id !== image.id) return;
+      playlist.skip(image.id);
+      setVersion((v) => v + 1);
+      say(`${image.filename}: Video nicht abspielbar – übersprungen`);
+      void go(null);
+    },
+    [playlist, say, go],
+  );
+
+  /** The video plays: its clock starts (the first time only). */
+  const videoPlaying = useCallback(() => {
+    const image = shownRef.current;
+    if (!image || image.media_type !== "video" || videoStarted.current) return;
+    videoStarted.current = true;
+    setClock(startClock(durationOf(image), Date.now(), pausedRef.current));
+  }, [durationOf]);
+
+  // a video pauses with the show; a browser that blocks sound gets it muted
   useEffect(() => {
     const player = video.current;
     if (!player) return;
-    if (paused) player.pause();
-    else void player.play().catch(() => undefined);
-  }, [paused, shown?.id]);
+    if (paused) {
+      player.pause();
+      return;
+    }
+    player.play().catch((e: unknown) => {
+      if (!(e instanceof DOMException && e.name === "NotAllowedError") || player.muted) return;
+      player.muted = true;
+      say("Ton vom Browser blockiert – Video stumm");
+      void player.play().catch(() => undefined);
+    });
+  }, [paused, shown?.id, shownCount, say]);
+
+  // a video that does not load within the time is skipped, like an image
+  useEffect(() => {
+    const player = video.current;
+    const image = shownRef.current;
+    if (!player || !image || image.media_type !== "video") return;
+    const timer = setTimeout(() => {
+      if (player.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) skipVideo(image);
+    }, LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [shownCount, skipVideo]);
 
   // a hidden tab pauses the show; it runs on when the tab is back
   useEffect(() => {
@@ -486,17 +534,17 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
       {shown?.media_type === "video" ? (
         <video
           ref={video}
-          key={shown.id}
+          key={`${shown.id}-${shownCount}`}
           src={sourceOf(shown)}
+          poster={posterOf(shown)}
           aria-label={shown.title || shown.filename}
           autoPlay={!paused}
           muted={settings.muted}
+          preload="auto"
           playsInline
+          onPlaying={videoPlaying}
           onEnded={next}
-          onError={() => {
-            playlist.skip(shown.id);
-            void go(null);
-          }}
+          onError={() => skipVideo(shown)}
           className={fit}
           style={fadeIn}
         />
