@@ -37,6 +37,8 @@ import { SeriesBanner } from "./SeriesBanner";
 import { CaptionBanner } from "./CaptionBanner";
 import { lazyNamed } from "../lazyNamed";
 import { useFeature } from "../catalog";
+import { inGridOrder } from "../slideshow/playlist.ts";
+import { useSlideshow } from "../slideshow/useSlideshow";
 
 // loaded on first use (keeps the main bundle small)
 const CompareView = lazyNamed(() => import("./CompareView"), "CompareView");
@@ -153,6 +155,7 @@ export function CatalogView({
   const [gifJoinEnabled, setGifJoinEnabled] = useState(false);
   // and offered by the catalog type
   const gifJoin = useFeature("gifjoin");
+  const slideshow = useSlideshow(setError);
 
   async function load(offset: number) {
     const id = ++requestId.current;
@@ -309,7 +312,7 @@ export function CatalogView({
   }
 
   useGridKeys({
-    enabled: lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null,
+    enabled: !slideshow.active && lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null,
     images,
     grid: gridRef,
     cursor,
@@ -418,6 +421,23 @@ export function CatalogView({
       setError((e as Error).message);
       return null;
     }
+  }
+
+  /** A slideshow over every image of the filter (never the rejected ones), or the loaded ones of a ranking. */
+  function slideshowOfFilter() {
+    void slideshow.start(async () =>
+      filters.similarTo || content
+        ? images.map((img) => img.id) // the ranking exists only as the loaded pages
+        : catalogApi.imageIds({ ...filters, rejected: false, rejectedOnly: false }),
+    );
+  }
+
+  /** A slideshow over the selection (stacks with all their images) in the order of the grid. */
+  function slideshowOfSelection() {
+    void slideshow.start(async () => {
+      const grid = images.map((img) => img.id);
+      return inGridOrder(await wholeIds(inGridOrder(selected, grid)), grid);
+    });
   }
 
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
@@ -550,15 +570,30 @@ export function CatalogView({
             </span>
           )}
         </p>
-        {filters.folder && !filters.series && (
-          <FolderActions
-            folder={filters.folder}
-            onSeriesMade={onSeriesMade}
-            onFolderDeleted={onFolderDeleted}
-            onFolderRemoved={onFolderRemoved}
-            onNote={onFolderNote}
-          />
-        )}
+        <div className="ml-auto flex shrink-0 items-start gap-2">
+          <button
+            type="button"
+            disabled={!total || filters.rejectedOnly || slideshow.starting}
+            onClick={slideshowOfFilter}
+            title={
+              filters.rejectedOnly
+                ? "Der Filter zeigt nur abgelehnte Bilder – die laufen nie in einer Diashow"
+                : "Diashow über alle Bilder des Filters (ohne abgelehnte), auch wenn Bilder ausgewählt sind"
+            }
+            className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+          >
+            ▶ Diashow
+          </button>
+          {filters.folder && !filters.series && (
+            <FolderActions
+              folder={filters.folder}
+              onSeriesMade={onSeriesMade}
+              onFolderDeleted={onFolderDeleted}
+              onFolderRemoved={onFolderRemoved}
+              onNote={onFolderNote}
+            />
+          )}
+        </div>
       </div>
       {folderNote && (
         <p
@@ -673,6 +708,7 @@ export function CatalogView({
           onSelectAll={() => void selectAllFiltered()}
           onEdit={(change) => void onSelection((ids) => editImages(ids, change))}
           onCompare={() => setCompareIds(selectedImages.map((img) => img.id))}
+          onSlideshow={slideshow.starting ? undefined : slideshowOfSelection}
           onSimilar={onSimilar}
           onSimilarContent={onSimilarContent}
           onUpscaleStarted={onUpscaleStarted}
@@ -760,6 +796,7 @@ export function CatalogView({
           />
         )}
       </Suspense>
+      {slideshow.view}
       {lightbox !== null && (
         <Lightbox items={items} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />
       )}

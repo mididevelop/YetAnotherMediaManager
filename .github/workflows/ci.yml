@@ -68,6 +68,8 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Test frontend modules (node --test)
+        run: npm test
 
       - uses: astral-sh/setup-uv@v10.4.0  # publishes no major-version tag
         with:

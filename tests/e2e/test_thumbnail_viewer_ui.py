@@ -1751,3 +1751,120 @@ def test_backup_dialog_chooses_folder_and_backs_up(app: Page, tmp_path: Path) ->
     dialog = app.get_by_role("dialog", name="Datenbank-Sicherung")
     expect(dialog.get_by_label("Zielordner")).to_have_value(str(target))
     expect(dialog.get_by_label("Automatisch")).to_have_value("24")
+
+
+def _slideshow(page: Page) -> Locator:
+    return page.get_by_role("dialog", name="Diashow")
+
+
+def _start_filter_slideshow(page: Page) -> Locator:
+    """Start the show of the toolbar (the whole filter) and return its player."""
+    page.get_by_title(re.compile("^Diashow über alle Bilder des Filters")).click()
+    show = _slideshow(page)
+    expect(show.get_by_role("img")).to_be_visible()
+    return show
+
+
+def test_slideshow_over_the_filter_and_the_selection(app: Page) -> None:
+    # city is rejected, and the filter shows rejected images: no show plays it
+    app.get_by_role("img", name="city.png").click()
+    app.keyboard.press("r")
+    expect(app.get_by_role("dialog")).to_contain_text("⊘ abgelehnt")
+    app.keyboard.press("Escape")
+    _more_filters(app)
+    app.get_by_label("Abgelehnte Bilder").select_option("show")
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+    show = _start_filter_slideshow(app)
+    position = show.get_by_label("Position")
+    expect(position).to_have_text("1 / 2")
+    app.keyboard.press(" ")  # pause: only the keys move on
+    expect(show).to_have_attribute("data-paused", "true")
+    first = show.get_by_role("img").get_attribute("alt")
+    app.keyboard.press("ArrowRight")
+    expect(position).to_have_text("2 / 2")
+    expect(show.get_by_role("img")).not_to_have_attribute("alt", first or "")
+    second = show.get_by_role("img").get_attribute("alt")
+    assert {first, second} == {"beach1.png", "beach2.png"}
+    app.keyboard.press("ArrowRight")  # endless: from the start again
+    expect(position).to_have_text("1 / 2")
+
+    # the shortest display time, then it runs by itself
+    for _ in range(3):
+        app.keyboard.press("-")
+    expect(show.get_by_role("status")).to_have_text("Anzeigedauer 2 s")
+    app.keyboard.press(" ")
+    expect(show).not_to_have_attribute("data-paused", "true")
+    expect(position).to_have_text("2 / 2", timeout=5_000)
+
+    app.keyboard.press("Escape")
+    expect(show).to_be_hidden()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+    # the selection's button plays only the selection, the toolbar's the whole filter
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    _more_actions(app)
+    app.get_by_role("region", name="Auswahl").get_by_role("button", name="▶ Diashow").click()
+    expect(position).to_have_text("1 / 1")
+    expect(show.get_by_role("img")).to_have_attribute("alt", "beach1.png")
+    app.keyboard.press("Escape")
+    expect(show).to_be_hidden()
+    expect(app.get_by_text("2 ausgewählt")).to_be_visible()  # the selection stays
+    _start_filter_slideshow(app)
+    expect(position).to_have_text("1 / 2")
+    app.keyboard.press("Escape")
+
+    # a filter of only rejected images has no show
+    app.get_by_label("Abgelehnte Bilder").select_option("only")
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+    expect(app.get_by_title(re.compile("nur abgelehnte Bilder"))).to_be_disabled()
+
+
+def test_slideshow_plays_more_images_than_are_loaded(
+    app: Page, e2e_database: DatabaseSettings, media_root: Path
+) -> None:
+    folder = media_root / "many"
+    folder.mkdir(exist_ok=True)
+    data = _catalog_data(media_root)
+    for n in range(125):
+        path = folder / f"n{n:03}.png"
+        Image.new("RGB", (16, 16), (n, 0, 0)).save(path)
+        data.images.append(
+            DtImage(
+                id=100 + n,
+                film_id=2,
+                filename=path.name,
+                version=0,
+                source_path=str(path),
+                local_path=path,
+                width=16,
+                height=16,
+                taken_at=datetime(2024, 1, 1),
+                imported_at=None,
+                changed_at=None,
+                rating=0,
+                rejected=False,
+                color_labels=(),
+                camera=CameraData(),
+            )
+        )
+    run_async(_reset_catalog(e2e_database, data))
+    app.reload()
+    app.get_by_label("Vergleich der Sterne").select_option("ge")
+    expect(_count(app)).to_have_text(re.compile(r"^128 Bilder · 120 geladen"))
+
+    show = _start_filter_slideshow(app)
+    position = show.get_by_label("Position")
+    expect(position).to_have_text("1 / 128")
+    app.keyboard.press(" ")
+    app.keyboard.press("End")  # beyond the loaded tiles: fetched for the show
+    expect(position).to_have_text("128 / 128")
+    expect(show.get_by_role("img")).to_be_visible()
+    app.keyboard.press("ArrowLeft")
+    expect(position).to_have_text("127 / 128")
+    app.keyboard.press("Home")
+    expect(position).to_have_text("1 / 128")
+    app.keyboard.press("Escape")
+    expect(show).to_be_hidden()
+    shutil.rmtree(folder)

@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DEFAULT_SETTINGS, loadSettings, normalizeSettings, saveSettings, settingsKey, type SettingsStorage } from "./settings.ts";
+
+function memory(): SettingsStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
+}
+
+test("without stored settings the defaults apply", () => {
+  assert.deepEqual(loadSettings("yamm", memory()), DEFAULT_SETTINGS);
+  assert.deepEqual(loadSettings("yamm", null), DEFAULT_SETTINGS);
+});
+
+test("settings are kept per catalog", () => {
+  const storage = memory();
+  saveSettings("yamm_privat", { ...DEFAULT_SETTINGS, seconds: 15, shuffle: true }, storage);
+  assert.ok(storage.data.has(settingsKey("yamm_privat")));
+  assert.equal(loadSettings("yamm_privat", storage).seconds, 15);
+  assert.equal(loadSettings("yamm_privat", storage).shuffle, true);
+  assert.deepEqual(loadSettings("yamm", storage), DEFAULT_SETTINGS);
+});
+
+test("broken or failing storage falls back to the defaults", () => {
+  const storage = memory();
+  storage.data.set(settingsKey("yamm"), "{not json");
+  assert.deepEqual(loadSettings("yamm", storage), DEFAULT_SETTINGS);
+  const failing: SettingsStorage = {
+    getItem: () => {
+      throw new Error("denied");
+    },
+    setItem: () => {
+      throw new Error("full");
+    },
+  };
+  assert.deepEqual(loadSettings("yamm", failing), DEFAULT_SETTINGS);
+  saveSettings("yamm", DEFAULT_SETTINGS, failing); // does not throw
+});
+
+test("invalid values are clamped or replaced by the defaults", () => {
+  const s = normalizeSettings({
+    seconds: 500,
+    fadeSeconds: 0,
+    transition: "spin",
+    fit: "cover",
+    loop: "yes",
+    overlay: "full",
+    video: "max",
+    videoMaxSeconds: -3,
+    unknown: 1,
+  });
+  assert.equal(s.seconds, 60);
+  assert.equal(s.fadeSeconds, 0.2);
+  assert.equal(s.transition, "fade");
+  assert.equal(s.fit, "cover");
+  assert.equal(s.loop, true);
+  assert.equal(s.overlay, "full");
+  assert.equal(s.video, "max");
+  assert.equal(s.videoMaxSeconds, 2);
+  assert.ok(!("unknown" in s));
+  assert.deepEqual(normalizeSettings("6"), DEFAULT_SETTINGS);
+});

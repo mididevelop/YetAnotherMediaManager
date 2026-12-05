@@ -1,6 +1,6 @@
 # Diashow
 
-Stand 2026-12-04 (YAMM 0.63.0). Konzept, noch nicht umgesetzt. Wunsch: Katalogbilder als
+Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 und 2 aus Abschnitt 11 sind umgesetzt, der Rest ist Konzept. Wunsch: Katalogbilder als
 Diashow zeigen, im Vollbild und mit automatischem Weiterblättern. Gedacht ist das zum
 Ansehen (auch auf einem zweiten Bildschirm oder einem Fernseher im Browser) und zum
 schnellen Aussortieren mit den bekannten Tasten für Sterne, Ablehnen und Farben.
@@ -68,7 +68,8 @@ Seitenbereich und muss zwei Bilder für das Überblenden übereinanderlegen.
 - **Katalogansicht:** Es gibt zwei getrennte Knöpfe:
   - „▶ Diashow“ in der Werkzeugleiste läuft immer über den aktuellen Filter, auch wenn
     Bilder ausgewählt sind.
-  - „▶ Diashow“ in der Auswahlleiste (`SelectionBar`) läuft nur über die Auswahl. Stapel
+  - „▶ Diashow“ in der Auswahlleiste (`SelectionBar`, unter „⋯ Mehr“, weil die erste
+    Zeile voll ist) läuft nur über die Auswahl. Stapel
     zählen dabei als alle ihre Bilder (`wholeIds`, wie bei den übrigen Aktionen der
     Auswahl).
 - **Lightbox:** Die Taste `S` startet die Diashow ab dem gezeigten Bild über dieselbe
@@ -90,7 +91,9 @@ Seitenbereich und muss zwei Bilder für das Überblenden übereinanderlegen.
    (die Filteroption „abgelehnte mitzeigen“ ist damit aus). Steht der Filter auf „nur
    abgelehnte“ (`rejected_only`), ist der Knopf der Werkzeugleiste gesperrt und erklärt
    das im Tooltip. Bei der Auswahl und beim Nachladen wird anhand von `rejected`
-   aussortiert. PDFs werden nach dem Laden der Metadaten übersprungen.
+   aussortiert. PDFs und fehlende Dateien (`missing`) werden nach dem Laden der Metadaten
+   übersprungen. In der Ähnlichkeitssuche und der Inhaltssuche gibt es keine Id-Abfrage
+   für die Rangfolge: Dort läuft die Show über die geladenen Treffer.
 2. Mischen ist ein Fisher–Yates über die Id-Liste mit festem Startwert je Show. „Zurück“
    ergibt dann wieder dasselbe Bild.
 3. Metadaten werden blockweise über `GET /images/by-id` geholt (100 Ids, nächster Block,
@@ -225,7 +228,8 @@ bekommen. Eine eigene Tabelle braucht es dafür nicht:
 
 ## 10. Tests
 
-- **Rein (Vitest oder als Teil der E2E-Tests):** `playlist.ts`: Mischen mit Startwert ist
+- **Rein (`node --test`, Node ≥ 23 liest TypeScript selbst; `npm test`, in der CI vor
+  pytest):** `playlist.ts`: Mischen mit Startwert ist
   stabil, Zurück liefert dasselbe Bild, das Nachladen greift ab 20 Restbildern,
   entfernte Bilder werden übersprungen. `timing.ts`: Der Takt beginnt erst nach dem
   Anzeigen, Pause hält ihn an, die Stufen für `+`/`−` stimmen.
@@ -245,9 +249,11 @@ bekommen. Eine eigene Tabelle braucht es dafür nicht:
 
 ## 11. Umsetzung in Schritten
 
-1. `playlist.ts`, `timing.ts`, `settings.ts` mit Tests.
-2. `Slideshow.tsx`: Bühne, Vorladen, Schnitt, Takt, Tasten, Vollbild, Wake Lock. Start
-   aus der Katalogansicht (Filter und Auswahl).
+1. ✓ `playlist.ts`, `timing.ts`, `settings.ts` mit Tests.
+2. ✓ `Slideshow.tsx`: Bühne, Vorladen, Schnitt, Takt, Tasten, Vollbild, Wake Lock. Start
+   aus der Katalogansicht (Filter und Auswahl, `useSlideshow.tsx`). Tasten bisher ohne
+   `I` und ohne Bewerten (Schritt 3); Videos laufen schon stumm bis zum Ende bzw. bis
+   zur Höchstdauer, „überspringen“ nimmt sie aus der Playlist.
 3. Überblenden, Einblendung, Bedienleiste, Bewerten mit Überspringen.
 4. Start-Dialog, Start aus der Lightbox, aus Sammlungen und Serien, Direktaufruf per Hash.
 5. Videos (bis zum Ende, Höchstdauer, stumm, überspringen).
