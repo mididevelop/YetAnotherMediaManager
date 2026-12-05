@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_SETTINGS, loadSettings, normalizeSettings, saveSettings, settingsKey, type SettingsStorage } from "./settings.ts";
+import { DEFAULT_SETTINGS, loadSettings, nextOverlay, normalizeSettings, saveSettings, settingsKey, type SettingsStorage } from "./settings.ts";
 
 function memory(): SettingsStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -59,4 +59,10 @@ test("invalid values are clamped or replaced by the defaults", () => {
   assert.equal(s.videoMaxSeconds, 2);
   assert.ok(!("unknown" in s));
   assert.deepEqual(normalizeSettings("6"), DEFAULT_SETTINGS);
+});
+
+test("the key I walks through the overlays", () => {
+  assert.equal(nextOverlay("off"), "short");
+  assert.equal(nextOverlay("short"), "full");
+  assert.equal(nextOverlay("full"), "off");
 });

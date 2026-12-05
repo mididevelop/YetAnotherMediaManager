@@ -155,7 +155,8 @@ export function CatalogView({
   const [gifJoinEnabled, setGifJoinEnabled] = useState(false);
   // and offered by the catalog type
   const gifJoin = useFeature("gifjoin");
-  const slideshow = useSlideshow(setError);
+  // tiles rated or rejected in the show get their new state once it ends
+  const slideshow = useSlideshow(setError, (ids) => refreshImages(ids));
 
   async function load(offset: number) {
     const id = ++requestId.current;

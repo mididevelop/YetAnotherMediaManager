@@ -64,3 +64,16 @@ export type VideoMode = "end" | "max" | "skip";
 export function videoDurationMs(mode: Exclude<VideoMode, "skip">, maxSeconds: number): number {
   return mode === "end" ? Infinity : maxSeconds * 1000;
 }
+
+/**
+ * Length of the change to the next image: a cross-fade of `fadeSeconds`, nothing for a
+ * cut, for the first image of a show and where the system asks for reduced motion.
+ */
+export function transitionMs(
+  transition: "cut" | "fade",
+  fadeSeconds: number,
+  options: { first: boolean; reducedMotion: boolean },
+): number {
+  if (transition === "cut" || options.first || options.reducedMotion) return 0;
+  return Math.round(fadeSeconds * 1000);
+}

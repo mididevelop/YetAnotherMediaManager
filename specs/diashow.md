@@ -1,6 +1,6 @@
 # Diashow
 
-Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 und 2 aus Abschnitt 11 sind umgesetzt, der Rest ist Konzept. Wunsch: Katalogbilder als
+Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 3 aus Abschnitt 11 sind umgesetzt, der Rest ist Konzept. Wunsch: Katalogbilder als
 Diashow zeigen, im Vollbild und mit automatischem Weiterblättern. Gedacht ist das zum
 Ansehen (auch auf einem zweiten Bildschirm oder einem Fernseher im Browser) und zum
 schnellen Aussortieren mit den bekannten Tasten für Sterne, Ablehnen und Farben.
@@ -251,10 +251,13 @@ bekommen. Eine eigene Tabelle braucht es dafür nicht:
 
 1. ✓ `playlist.ts`, `timing.ts`, `settings.ts` mit Tests.
 2. ✓ `Slideshow.tsx`: Bühne, Vorladen, Schnitt, Takt, Tasten, Vollbild, Wake Lock. Start
-   aus der Katalogansicht (Filter und Auswahl, `useSlideshow.tsx`). Tasten bisher ohne
-   `I` und ohne Bewerten (Schritt 3); Videos laufen schon stumm bis zum Ende bzw. bis
-   zur Höchstdauer, „überspringen“ nimmt sie aus der Playlist.
-3. Überblenden, Einblendung, Bedienleiste, Bewerten mit Überspringen.
+   aus der Katalogansicht (Filter und Auswahl, `useSlideshow.tsx`). Videos laufen schon
+   stumm bis zum Ende bzw. bis zur Höchstdauer, „überspringen“ nimmt sie aus der Playlist.
+3. ✓ Überblenden, Einblendung (`SlideshowInfo.tsx`), Bedienleiste (`SlideshowBar.tsx`,
+   oben in der Mitte, damit sie die ausführliche Einblendung unten nicht verdeckt),
+   Bewerten mit Überspringen. Ein Klick auf die Bühne zeigt die Leiste wie ein Tippen.
+   Steht die Einblendung auf „aus“, erscheint die Ecke beim Bewerten trotzdem kurz mit
+   dem neuen Wert. Wird das letzte Bild abgelehnt, endet die Show ohne Meldung.
 4. Start-Dialog, Start aus der Lightbox, aus Sammlungen und Serien, Direktaufruf per Hash.
 5. Videos (bis zum Ende, Höchstdauer, stumm, überspringen).
 6. Dokumentation: README, CHANGELOG, Notizbuch-Punkt zum Ausprobieren.

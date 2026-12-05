@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { catalogDisplayUrl } from "../api";
-import type { CatalogImage } from "../types";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { catalogApi, catalogDisplayUrl } from "../api";
+import { editForKey } from "../keys";
+import type { CatalogImage, ImageEdit } from "../types";
 import type { Playlist } from "./playlist.ts";
-import type { SlideshowSettings } from "./settings.ts";
+import { nextOverlay, type Overlay, type SlideshowSettings } from "./settings.ts";
+import { SlideshowBar } from "./SlideshowBar";
+import { SlideshowInfo } from "./SlideshowInfo";
 import {
   type Clock,
   LOAD_TIMEOUT_MS,
@@ -11,26 +14,41 @@ import {
   resumeClock,
   startClock,
   stepSeconds,
+  transitionMs,
   videoDurationMs,
   withDuration,
 } from "./timing.ts";
+
+/** How a show ended: why it could not go on, and the images whose metadata it changed. */
+export interface SlideshowEnd {
+  error?: string;
+  edited: number[];
+}
 
 interface Props {
   /** The images, the first one fetched already. */
   playlist: Playlist<CatalogImage>;
   settings: SlideshowSettings;
-  /** The show changed a setting (display time, mixing): remember it. */
+  /** The show changed a setting (display time, mixing, overlay): remember it. */
   onSettings: (settings: SlideshowSettings) => void;
-  /** End the show; `error` says why it could not go on. */
-  onClose: (error?: string) => void;
+  onClose: (end: SlideshowEnd) => void;
 }
 
 /** How long a short message (new display time, "Ende") stays. */
 const FLASH_MS = 1500;
+/** How long the short overlay stays after a change of image or rating. */
+const INFO_MS = 3000;
+/** How long the controls stay after the mouse stopped. */
+const BAR_MS = 2000;
+/** A touch moved this far sideways is a swipe, not a tap. */
+const SWIPE_PX = 50;
 /** Decoded images kept for going back and forth. */
 const KEPT_IMAGES = 6;
 
+const OVERLAY_NAMES: Record<Overlay, string> = { off: "aus", short: "kurz", full: "ausführlich" };
+
 const sourceOf = (image: CatalogImage) => catalogDisplayUrl(image.id, image.filename);
+const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 /** Wait until `url` is decoded (true) or failed or took longer than `LOAD_TIMEOUT_MS` (false). */
 function decode(url: string): Promise<boolean> {
@@ -46,32 +64,63 @@ function decode(url: string): Promise<boolean> {
   ]);
 }
 
+/** A timer that can be restarted (the latest call wins). */
+function useRestartableTimer(): [(ms: number, action: () => void) => void, () => void] {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stop = useCallback(() => clearTimeout(timer.current), []);
+  const start = useCallback(
+    (ms: number, action: () => void) => {
+      stop();
+      timer.current = setTimeout(action, ms);
+    },
+    [stop],
+  );
+  useEffect(() => stop, [stop]);
+  return [start, stop];
+}
+
 /**
  * Full-screen player of catalog images (`specs/diashow.md` 4.3–4.5): one image after the
- * other, each shown once decoded, then for the display time; keys for pause, back and
- * forth, display time, mixing and full screen. The screen stays on while the show runs.
+ * other, each shown once decoded (cut or cross-fade), then for the display time. Keys and
+ * the controls (shown when the mouse moves) pause, page, change the display time, mix and
+ * switch full screen; the rating keys rate the shown image, a rejected one leaves the show.
+ * The screen stays on while the show runs.
  */
 export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
   const [shown, setShown] = useState<CatalogImage | null>(null);
+  // the image fading out under the shown one
+  const [behind, setBehind] = useState<CatalogImage | null>(null);
+  const [fadeMs, setFadeMs] = useState(0);
   const [clock, setClock] = useState<Clock | null>(null);
   const [paused, setPaused] = useState(false);
   // the last image of a show without loop was shown
   const [ended, setEnded] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [infoShown, setInfoShown] = useState(false);
+  const [barShown, setBarShown] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   // the playlist changed (images dropped, mixed): position and count
   const [, setVersion] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const shownRef = useRef<CatalogImage | null>(null);
   // the latest navigation; older ones stop once they notice
   const navigation = useRef(0);
   const decoded = useRef(new Map<string, Promise<boolean>>());
   const pausedRef = useRef(false);
   // paused because the tab was hidden (runs again when it is back)
   const hiddenPause = useRef(false);
+  const edited = useRef(new Set<number>());
+  const overBar = useRef(false);
+  const touch = useRef<{ x: number; y: number } | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const [infoTimer] = useRestartableTimer();
+  const [barTimer, stopBarTimer] = useRestartableTimer();
+
+  const close = useCallback((error?: string) => onCloseRef.current({ error, edited: [...edited.current] }), []);
 
   const say = useCallback((text: string) => setFlash(text), []);
   useEffect(() => {
@@ -79,6 +128,19 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
     const timer = setTimeout(() => setFlash(null), FLASH_MS);
     return () => clearTimeout(timer);
   }, [flash]);
+
+  /** Show the short overlay for a while (a new image, a new rating). */
+  const pulseInfo = useCallback(() => {
+    setInfoShown(true);
+    infoTimer(INFO_MS, () => setInfoShown(false));
+  }, [infoTimer]);
+
+  /** Show the controls until the mouse rests (or stays over them). */
+  const showBar = useCallback(() => {
+    setBarShown(true);
+    if (overBar.current) stopBarTimer();
+    else barTimer(BAR_MS, () => setBarShown(false));
+  }, [barTimer, stopBarTimer]);
 
   /** Decode `url` once per show (the latest `KEPT_IMAGES` are kept). */
   const load = useCallback((url: string): Promise<boolean> => {
@@ -105,11 +167,27 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
       .catch(() => undefined); // fetched again when it is its turn
   }, [playlist, load]);
 
-  const durationOf = (image: CatalogImage) => {
+  const durationOf = useCallback((image: CatalogImage) => {
     const s = settingsRef.current;
     if (image.media_type !== "video") return s.seconds * 1000;
     return videoDurationMs(s.video === "max" ? "max" : "end", s.videoMaxSeconds);
-  };
+  }, []);
+
+  /** Show `image` now: fade from the one before, start its clock once it is fully there. */
+  const reveal = useCallback(
+    (image: CatalogImage) => {
+      const previous = shownRef.current;
+      const s = settingsRef.current;
+      const fade = transitionMs(s.transition, s.fadeSeconds, { first: previous === null, reducedMotion: reducedMotion() });
+      setBehind(fade && previous && previous.id !== image.id && previous.media_type === "image" ? previous : null);
+      setFadeMs(fade);
+      shownRef.current = image;
+      setShown(image);
+      setClock(startClock(durationOf(image) + fade, Date.now(), pausedRef.current));
+      if (s.overlay === "short") pulseInfo();
+    },
+    [durationOf, pulseInfo],
+  );
 
   /**
    * Move with `move` (none: show the current image), wait until the image is decoded and
@@ -122,7 +200,6 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
         setEnded(true);
         pausedRef.current = true;
         setPaused(true);
-        say("Ende der Diashow");
         return;
       }
       setEnded(false);
@@ -133,7 +210,7 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
           image = await playlist.current();
           if (token !== navigation.current) return;
           if (!image) {
-            onCloseRef.current("Keine Bilder für die Diashow");
+            close("Keine Bilder für die Diashow");
             return;
           }
           if (image.media_type === "video" || (await load(sourceOf(image)))) break;
@@ -143,25 +220,31 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
           say(playlist.failed === 1 ? "1 Bild nicht geladen" : `${playlist.failed} Bilder nicht geladen`);
         }
       } catch (e) {
-        if (token === navigation.current) onCloseRef.current((e as Error).message);
+        if (token === navigation.current) close((e as Error).message);
         return;
       }
       if (token !== navigation.current) return;
-      setShown(image);
-      setClock(startClock(durationOf(image), Date.now(), pausedRef.current));
+      reveal(image);
       setVersion((v) => v + 1);
       loadAhead();
     },
-    // durationOf reads the settings through a ref
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [playlist, load, loadAhead, say],
+    [playlist, load, loadAhead, say, close, reveal],
   );
+
+  const next = useCallback(() => void go(() => playlist.next()), [go, playlist]);
+  const previous = useCallback(() => void go(() => playlist.previous()), [go, playlist]);
+  const again = useCallback(() => void go(() => (playlist.first(), true)), [go, playlist]);
 
   const setRunning = useCallback((run: boolean) => {
     pausedRef.current = !run;
     setPaused(!run);
     setClock((c) => c && (run ? resumeClock(c, Date.now()) : pauseClock(c, Date.now())));
   }, []);
+
+  const togglePause = useCallback(() => {
+    if (ended) again();
+    else setRunning(pausedRef.current);
+  }, [ended, again, setRunning]);
 
   // the first image (fetched before the show opened)
   useEffect(() => {
@@ -173,9 +256,16 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
     if (!clock || paused || ended) return;
     const left = remainingMs(clock, Date.now());
     if (!Number.isFinite(left)) return; // a video until its end
-    const timer = setTimeout(() => void go(() => playlist.next()), left);
+    const timer = setTimeout(next, left);
     return () => clearTimeout(timer);
-  }, [clock, paused, ended, go, playlist]);
+  }, [clock, paused, ended, next]);
+
+  // the faded-out image goes once the fade is done
+  useEffect(() => {
+    if (!behind) return;
+    const timer = setTimeout(() => setBehind(null), fadeMs);
+    return () => clearTimeout(timer);
+  }, [behind, fadeMs]);
 
   // a video pauses with the show
   useEffect(() => {
@@ -183,7 +273,7 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
     if (!player) return;
     if (paused) player.pause();
     else void player.play().catch(() => undefined);
-  }, [paused, shown]);
+  }, [paused, shown?.id]);
 
   // a hidden tab pauses the show; it runs on when the tab is back
   useEffect(() => {
@@ -227,10 +317,13 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
   // full screen from the start (leaving it keeps the show running in the window)
   useEffect(() => {
     const element = root.current;
+    const onChange = () => setFullscreen(document.fullscreenElement !== null);
+    document.addEventListener("fullscreenchange", onChange);
     if (settingsRef.current.fullscreen && !document.fullscreenElement) {
       void element?.requestFullscreen().catch(() => undefined);
     }
     return () => {
+      document.removeEventListener("fullscreenchange", onChange);
       if (element && document.fullscreenElement === element) void document.exitFullscreen().catch(() => undefined);
     };
   }, []);
@@ -239,10 +332,10 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
     (direction: 1 | -1) => {
       const seconds = stepSeconds(settingsRef.current.seconds, direction);
       onSettings({ ...settingsRef.current, seconds });
-      if (shown?.media_type !== "video") setClock((c) => c && withDuration(c, seconds * 1000));
+      if (shownRef.current?.media_type !== "video") setClock((c) => c && withDuration(c, seconds * 1000 + fadeMs));
       say(`Anzeigedauer ${seconds} s`);
     },
-    [onSettings, say, shown],
+    [onSettings, say, fadeMs],
   );
 
   const toggleMixed = useCallback(() => {
@@ -254,6 +347,49 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
     loadAhead();
   }, [playlist, onSettings, say, loadAhead]);
 
+  const cycleOverlay = useCallback(() => {
+    const overlay = nextOverlay(settingsRef.current.overlay);
+    onSettings({ ...settingsRef.current, overlay });
+    if (overlay === "short") pulseInfo();
+    say(`Einblendung: ${OVERLAY_NAMES[overlay]}`);
+  }, [onSettings, pulseInfo, say]);
+
+  /** Rate, reject or label the shown image; a rejected one leaves the show at once. */
+  const edit = useCallback(
+    async (change: ImageEdit) => {
+      const image = shownRef.current;
+      if (!image) return;
+      let updated: CatalogImage;
+      try {
+        const changed = await catalogApi.editImages([image.id], change);
+        const meta = changed[String(image.id)];
+        updated = meta ? { ...image, ...meta } : image;
+      } catch (e) {
+        say(`Nicht gespeichert: ${(e as Error).message}`);
+        return;
+      }
+      edited.current.add(image.id);
+      if (updated.rejected) {
+        playlist.remove(image.id);
+        if (!playlist.length) {
+          close(); // nothing left to show
+          return;
+        }
+        say("Abgelehnt – im Raster rückgängig");
+        void go(null);
+        return;
+      }
+      playlist.update(image.id, updated);
+      if (shownRef.current?.id !== image.id) return; // the show moved on meanwhile
+      shownRef.current = updated;
+      setShown(updated);
+      // the clock starts anew, so the change can be seen
+      setClock(startClock(durationOf(updated), Date.now(), pausedRef.current));
+      pulseInfo();
+    },
+    [playlist, go, say, close, durationOf, pulseInfo],
+  );
+
   // the show is modal: every key is its own (browser shortcuts keep working)
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -261,17 +397,16 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       switch (event.key) {
         case " ":
-          if (ended) void go(() => (playlist.first(), true));
-          else setRunning(pausedRef.current);
+          togglePause();
           break;
         case "ArrowRight":
-          void go(() => playlist.next());
+          next();
           break;
         case "ArrowLeft":
-          void go(() => playlist.previous());
+          previous();
           break;
         case "Home":
-          void go(() => (playlist.first(), true));
+          again();
           break;
         case "End":
           void go(() => (playlist.last(), true));
@@ -290,21 +425,50 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
         case "M":
           toggleMixed();
           break;
-        case "Escape":
-          onCloseRef.current();
+        case "i":
+        case "I":
+          cycleOverlay();
           break;
-        default:
-          return;
+        case "Escape":
+          close();
+          break;
+        default: {
+          // 0–5 stars, R reject, F1–F5 color labels
+          const change = shownRef.current && editForKey(event, [shownRef.current]);
+          if (!change) return;
+          void edit(change);
+        }
       }
       event.preventDefault();
     }
     // capture: before the keys of the grid behind the show
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [ended, go, playlist, setRunning, changeSeconds, toggleFullscreen, toggleMixed]);
+  }, [go, playlist, togglePause, next, previous, again, changeSeconds, toggleFullscreen, toggleMixed, cycleOverlay, edit, close]);
 
-  const fit = settings.fit === "cover" ? "object-cover" : "object-contain";
+  function onTouchStart(event: TouchEvent) {
+    const t = event.touches[0];
+    touch.current = t ? { x: t.clientX, y: t.clientY } : null;
+  }
+
+  /** Swiping sideways pages, a tap shows the controls. */
+  function onTouchEnd(event: TouchEvent) {
+    const start = touch.current;
+    const t = event.changedTouches[0];
+    touch.current = null;
+    if (!start || !t) return;
+    const dx = t.clientX - start.x;
+    if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(t.clientY - start.y)) {
+      if (dx < 0) next();
+      else previous();
+    } else showBar();
+  }
+
+  const fit = `absolute inset-0 h-full w-full ${settings.fit === "cover" ? "object-cover" : "object-contain"}`;
+  const fadeIn: CSSProperties | undefined = fadeMs ? { animation: `slideshow-fade-in ${fadeMs}ms ease both` } : undefined;
+  const fadeOut: CSSProperties = { animation: `slideshow-fade-out ${fadeMs}ms ease both` };
   const position = playlist.length ? `${playlist.index + 1} / ${playlist.length}` : "";
+  const controls = barShown || ended;
   return (
     <div
       ref={root}
@@ -312,8 +476,13 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
       aria-modal="true"
       aria-label="Diashow"
       data-paused={paused || undefined}
-      className="group fixed inset-0 z-[60] bg-black select-none"
+      onMouseMove={showBar}
+      onClick={showBar}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+      className={`fixed inset-0 z-[60] overflow-hidden bg-black select-none ${controls ? "" : "cursor-none"}`}
     >
+      {behind && <img key={`behind-${behind.id}`} src={sourceOf(behind)} alt="" draggable={false} className={fit} style={fadeOut} />}
       {shown?.media_type === "video" ? (
         <video
           ref={video}
@@ -323,12 +492,13 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
           autoPlay={!paused}
           muted={settings.muted}
           playsInline
-          onEnded={() => void go(() => playlist.next())}
+          onEnded={next}
           onError={() => {
             playlist.skip(shown.id);
             void go(null);
           }}
-          className={`h-full w-full ${fit}`}
+          className={fit}
+          style={fadeIn}
         />
       ) : shown ? (
         <img
@@ -336,7 +506,8 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
           src={sourceOf(shown)}
           alt={shown.title || shown.filename}
           draggable={false}
-          className={`h-full w-full ${fit}`}
+          className={fit}
+          style={fadeIn}
         />
       ) : (
         <p className="grid h-full place-items-center text-sm text-neutral-500">lädt …</p>
@@ -344,26 +515,41 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
       <p className="sr-only" aria-label="Position">
         {position}
       </p>
+      {shown && settings.overlay === "full" && <SlideshowInfo image={shown} position={position} mode="full" visible />}
+      {shown && settings.overlay !== "full" && (
+        <SlideshowInfo image={shown} position={position} mode="short" visible={infoShown} />
+      )}
       {paused && !ended && (
         <p className="pointer-events-none absolute top-4 left-4 rounded bg-black/60 px-2 py-1 text-sm text-white/80">❚❚ Pause</p>
       )}
       {flash && (
         <p
           role="status"
-          className="pointer-events-none absolute bottom-8 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1.5 text-sm text-white"
+          className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1.5 text-sm text-white"
         >
           {flash}
         </p>
       )}
-      <button
-        type="button"
-        onClick={() => onClose()}
-        title="Diashow beenden (Esc) · Leertaste: Pause · ← →: blättern · + −: Anzeigedauer · M: mischen · F: Vollbild"
-        aria-label="Diashow beenden"
-        className="absolute top-3 right-3 rounded-md bg-black/50 px-2.5 py-1 text-white/70 opacity-0 transition-opacity group-hover:opacity-100 hover:text-white focus-visible:opacity-100"
-      >
-        ✕
-      </button>
+      <SlideshowBar
+        visible={controls}
+        paused={paused}
+        ended={ended}
+        seconds={settings.seconds}
+        mixed={playlist.mixed}
+        fullscreen={fullscreen}
+        onPrevious={previous}
+        onNext={next}
+        onPause={togglePause}
+        onAgain={again}
+        onSeconds={changeSeconds}
+        onMix={toggleMixed}
+        onFullscreen={toggleFullscreen}
+        onClose={() => close()}
+        onHover={(over) => {
+          overBar.current = over;
+          showBar();
+        }}
+      />
     </div>
   );
 }

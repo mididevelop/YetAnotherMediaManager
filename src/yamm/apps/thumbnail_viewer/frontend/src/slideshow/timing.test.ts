@@ -7,6 +7,7 @@ import {
   startClock,
   stepSeconds,
   STEPS,
+  transitionMs,
   videoDurationMs,
   withDuration,
 } from "./timing.ts";
@@ -55,4 +56,18 @@ test("videos run to their end or at most the maximum", () => {
   assert.equal(videoDurationMs("end", 30), Infinity);
   assert.equal(remainingMs(startClock(videoDurationMs("end", 30), 0), 1e9), Infinity);
   assert.equal(videoDurationMs("max", 30), 30_000);
+});
+
+test("the cross-fade is left out for a cut, the first image and reduced motion", () => {
+  const plain = { first: false, reducedMotion: false };
+  assert.equal(transitionMs("fade", 0.6, plain), 600);
+  assert.equal(transitionMs("cut", 0.6, plain), 0);
+  assert.equal(transitionMs("fade", 0.6, { first: true, reducedMotion: false }), 0);
+  assert.equal(transitionMs("fade", 0.6, { first: false, reducedMotion: true }), 0);
+});
+
+test("the clock of a faded image starts after the fade", () => {
+  // the player adds the fade to the display time: the image is fully visible for 6 s
+  const clock = startClock(6000 + transitionMs("fade", 0.6, { first: false, reducedMotion: false }), 0);
+  assert.equal(remainingMs(clock, 600), 6000);
 });

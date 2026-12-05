@@ -116,3 +116,8 @@ export function saveSettings(
     // storage full or disabled
   }
 }
+
+/** The overlay after `overlay` (key `I`): off, short, full, off … */
+export function nextOverlay(overlay: Overlay): Overlay {
+  return overlay === "off" ? "short" : overlay === "short" ? "full" : "off";
+}

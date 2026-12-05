@@ -5,6 +5,7 @@ import { lazyNamed } from "../lazyNamed";
 import type { CatalogImage } from "../types";
 import { Playlist } from "./playlist.ts";
 import { loadSettings, saveSettings, type SlideshowSettings } from "./settings.ts";
+import type { SlideshowEnd } from "./Slideshow";
 
 // loaded on first use (keeps the main bundle small)
 const Slideshow = lazyNamed(() => import("./Slideshow"), "Slideshow");
@@ -26,9 +27,13 @@ interface Show {
 /**
  * Start and host a slideshow. `start` gets the ids of the show (filter or selection, in
  * the order to play), fetches the first image and opens the player; `view` renders it.
- * Errors (nothing to show, too many images) go to `onError`.
+ * Errors (nothing to show, too many images) go to `onError`; once the show ends,
+ * `onEdited` gets the images it rated, rejected or labelled (to refresh their tiles).
  */
-export function useSlideshow(onError: (message: string) => void): {
+export function useSlideshow(
+  onError: (message: string) => void,
+  onEdited: (ids: number[]) => void,
+): {
   active: boolean;
   starting: boolean;
   start: (ids: () => Promise<number[]>, startId?: number | null) => Promise<void>;
@@ -73,11 +78,12 @@ export function useSlideshow(onError: (message: string) => void): {
   );
 
   const close = useCallback(
-    (error?: string) => {
+    ({ error, edited }: SlideshowEnd) => {
       setShow(null);
       if (error) onError(error);
+      if (edited.length) onEdited(edited);
     },
-    [onError],
+    [onError, onEdited],
   );
 
   const view = show && (

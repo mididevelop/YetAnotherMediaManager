@@ -1868,3 +1868,74 @@ def test_slideshow_plays_more_images_than_are_loaded(
     app.keyboard.press("Escape")
     expect(show).to_be_hidden()
     shutil.rmtree(folder)
+
+
+def test_slideshow_rates_rejects_and_shows_its_controls(app: Page, media_root: Path) -> None:
+    show = _start_filter_slideshow(app)
+    position = show.get_by_label("Position")
+    app.keyboard.press(" ")
+    image = show.get_by_role("img")
+    rejected = image.get_attribute("alt") or ""
+
+    # the rating keys act on the shown image; the new value shows in the corner
+    app.keyboard.press("2")
+    info = show.get_by_label("Bildinfo")
+    expect(info.get_by_label("2 von 5 Sternen")).to_be_visible()
+    expect(info).to_contain_text("1 / 3")
+
+    # R: the image leaves the show at once
+    app.keyboard.press("r")
+    expect(show.get_by_role("status")).to_have_text("Abgelehnt – im Raster rückgängig")
+    expect(position).to_have_text("1 / 2")
+    expect(image).not_to_have_attribute("alt", rejected)
+    rated = image.get_attribute("alt") or ""
+    # the change of image fades (the default transition)
+    expect(image).to_have_attribute("style", re.compile("slideshow-fade-in"))
+    app.keyboard.press("4")
+    expect(info.get_by_label("4 von 5 Sternen")).to_be_visible()
+
+    # I: the full overlay with name and folder, then off
+    app.keyboard.press("i")
+    expect(info).to_contain_text(rated)
+    expect(info).to_contain_text(str(media_root))
+    app.keyboard.press("i")
+    expect(show.get_by_role("status")).to_have_text("Einblendung: aus")
+
+    # the controls appear when the mouse moves
+    bar = show.get_by_role("toolbar", name="Diashow-Steuerung")
+    app.mouse.move(300, 300)
+    app.mouse.move(320, 320)
+    expect(bar).to_have_css("opacity", "1")
+    bar.get_by_role("button", name="Nächstes Bild").click()
+    expect(position).to_have_text("2 / 2")
+    bar.get_by_role("button", name="Weiter").click()
+    expect(show).not_to_have_attribute("data-paused", "true")
+    bar.get_by_role("button", name="Pause").click()
+    expect(show).to_have_attribute("data-paused", "true")
+    bar.get_by_role("button", name="Diashow beenden").click()
+    expect(show).to_be_hidden()
+
+    # the tiles show what the show changed
+    tile = app.locator("figure").filter(has_text=rated)
+    expect(tile.get_by_label("4 von 5 Sternen")).to_be_visible()
+    tile = app.locator("figure").filter(has_text=rejected)
+    expect(tile.get_by_title("Ablehnung aufheben (R)")).to_be_visible()
+
+
+def test_slideshow_without_loop_stops_at_the_end(app: Page) -> None:
+    app.evaluate(
+        "localStorage.setItem('yamm.slideshow.yamm_e2e',"
+        " JSON.stringify({loop: false, transition: 'cut'}))"
+    )
+    show = _start_filter_slideshow(app)
+    position = show.get_by_label("Position")
+    expect(show.get_by_role("img")).not_to_have_attribute("style", re.compile("fade"))
+    app.keyboard.press("End")
+    expect(position).to_have_text("3 / 3")
+    app.keyboard.press("ArrowRight")
+    again = show.get_by_role("button", name="Ende – ↻ nochmal")
+    expect(again).to_be_visible()
+    again.click()
+    expect(position).to_have_text("1 / 3")
+    app.keyboard.press("Escape")
+    expect(show).to_be_hidden()
