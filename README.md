@@ -120,6 +120,9 @@ frontend `package.json` files are private and keep `0.0.0`.
 
   Only browser tests: `uv run pytest -m e2e`; without them: `-m "not e2e"`.
   Failing browser tests leave a screenshot in `var/e2e/`.
+- `npm test` runs the frontend unit tests (pure TypeScript modules such as
+  `slideshow/playlist.ts`) with `node --test`; Node ≥ 23 reads TypeScript itself, so no
+  test framework is needed. CI runs them after the frontend build.
 - `YAMM_NO_SKIP=1` turns every skip into a failure (used by CI).
 - Tests marked `clip_model` run the real SigLIP model (`clip` extra, ~1.5 GB download
   once); they are deselected unless `YAMM_CLIP_MODEL=1`.
@@ -550,8 +553,9 @@ reject state, color labels, folder (optionally recursive) and date range.
   stays above the images until closed.
   **Sammlungen** at the top of the column, like Darktable's collections: "+ Filter
   speichern" stores the current filter under a name (table `catalog_collections`, so it
-  is available in every browser); a click applies it again, ✎ renames, 🗑 deletes. The
-  entry matching the current filter is highlighted. "Zuletzt verwendet" lists the last
+  is available in every browser); a click applies it again, ▶ plays it as a slideshow
+  (see *Slideshow*), ✎ renames, 🗑 deletes. The entry matching the current filter is
+  highlighted. "Zuletzt verwendet" lists the last
   eight filters that stayed unchanged for a moment (kept per browser). A similarity
   search or a duplicate group is never saved.
 * **Ordner** – file system browsing below `<Media> Root` (tiles and full-size view) with
@@ -1090,6 +1094,44 @@ belongs to at most one series; a series left with one image is dissolved.
   one image per series, so nearly equal shots of a series are no duplicates, while a copy
   of the series elsewhere is still found. "⧉ Duplikate prüfen" in an opened series
   compares its images with each other.
+
+### Slideshow
+
+Catalog images in full screen, advancing by themselves (`specs/diashow.md`), for looking
+at them (also on a second screen or a TV's browser) and for sorting them out quickly:
+
+* **Start:** "▶ Diashow" at the right of the image count plays every image of the filter,
+  not only the loaded tiles (by their ids, `POST /api/catalog/images/ids`; a similarity or
+  content ranking plays its loaded hits). "▶ Diashow" under "⋯ Mehr" in the selection
+  bar plays only the selection, in the order of the grid (stacks with all their images).
+  `S` in the lightbox plays the same images from the shown one on. A ▶ next to a
+  collection (on hover) and on every card of the "Serien" tab plays that filter.
+  **Shift+click** (or Shift+S) opens the settings first; a plain click uses the last ones.
+* **Address:** `…/#slideshow?collection=<id>` (optionally `&shuffle=1&seconds=8`) starts
+  a collection's show when the page loads, e.g. in a second window or on a TV; the
+  collection's ▶ names its id in the tooltip. Esc returns to the normal view. Without a
+  click the browser refuses full screen: press `F` then.
+* **What runs:** never rejected images (whatever the filter or selection says), PDFs or
+  missing files. Images are fetched in blocks of 100 while the show runs; the next two are
+  decoded in advance, and one that does not load within 10 s is skipped. PSD and TIFF
+  show their display copy.
+* **Keys:** Space pause, ← → previous/next, Home/End first/last, `+`/`−` display time
+  (2, 3, 4, 6, 8, 10, 15, 20, 30, 60 s), `I` overlay off / short (position and stars for
+  3 s) / full (title, description, date, folder), `M` mixed from the shown image on,
+  `F` full screen, Esc end. `0`–`5`, `R` and `F1`–`F5` rate, reject and label the shown
+  image right away; a rejected image leaves the show (undo it in the grid), and the
+  tiles show the changes when the show ends. Moving the mouse shows the controls (‹ ❚❚ ›,
+  display time, mixing, full screen, ✕) for 2 s; on touch screens swiping pages and a
+  tap shows them.
+* **Videos** play to their end (default), at most a set time (counted from when they
+  play), or are skipped; muted by default. A video the browser cannot play leaves the
+  show (no conversion offered there).
+* **Settings** (start dialog): display time, cut or cross-fade (0.2–2 s; reduced motion
+  in the system means cut), whole image or filling the screen, order, endless, overlay,
+  videos, muted, full screen at the start. They are kept per catalog in the browser
+  (`localStorage` key `yamm.slideshow.<database>`), not in the database, so a TV and a
+  desk may differ. The screen stays on while the show runs (Wake Lock, where the browser
+  offers it); a hidden tab pauses it.
 
 ### Similar images
 

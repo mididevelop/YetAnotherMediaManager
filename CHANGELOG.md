@@ -6,6 +6,30 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Slideshow of catalog images (`specs/diashow.md`), full screen and advancing by itself:
+  "▶ Diashow" in the catalog toolbar plays every image of the filter (not only the
+  loaded tiles), the one under "⋯ Mehr" in the selection bar only the selection; `S` in
+  the lightbox plays the same images from the shown one on; collections and the cards of
+  the "Serien" tab have a ▶ of their own; `#slideshow?collection=<id>` (optionally
+  `&shuffle=1&seconds=8`) starts a collection's show when the page loads, e.g. on a
+  second screen or a TV. Rejected images, PDFs and missing files never run.
+- The show fetches its images in blocks while it runs, decodes the next two in advance
+  and skips one that does not load within 10 s; cut or cross-fade, whole image or
+  filling the screen, in the filter's order or mixed, endless or stopping at the end.
+  The keys rate the shown image (`0`–`5`, `R`, `F1`–`F5`; a rejected image leaves the
+  show at once, the tiles show the changes afterwards); Space pauses, ← → page, `+`/`−`
+  change the display time (2–60 s), `I` switches the overlay (position and stars, or
+  with title, description, date and folder), `M` mixes, `F` full screen, Esc ends.
+  Controls appear when the mouse moves; swiping pages on touch screens. Videos play to
+  their end or at most a set time, muted by default, or are skipped. The screen stays
+  on while the show runs.
+- Shift+click on a ▶ (or Shift+S) opens the settings first; they are kept per catalog in
+  the browser (`localStorage`), not in the database.
+- Frontend unit tests with `node --test` (`npm test`, also in CI) for the slideshow's
+  playlist, clock, settings and address.
+
 ## [0.63.0] – 2026-11-27
 
 Remove a folder from the catalog, sub-folders included

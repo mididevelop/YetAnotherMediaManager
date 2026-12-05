@@ -1,6 +1,7 @@
 # Diashow
 
-Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 5 aus Abschnitt 11 sind umgesetzt, der Rest ist Konzept. Wunsch: Katalogbilder als
+Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 6 aus Abschnitt 11 sind umgesetzt; offen
+ist nur Abschnitt 8 (bei Bedarf). Wunsch: Katalogbilder als
 Diashow zeigen, im Vollbild und mit automatischem Weiterblättern. Gedacht ist das zum
 Ansehen (auch auf einem zweiten Bildschirm oder einem Fernseher im Browser) und zum
 schnellen Aussortieren mit den bekannten Tasten für Sterne, Ablehnen und Farben.
@@ -273,5 +274,6 @@ bekommen. Eine eigene Tabelle braucht es dafür nicht:
    (`error`) oder das nach 10 s noch nicht lädt, fällt aus der Show. Blockiert der
    Browser den Ton, läuft es stumm weiter. Kommt dasselbe Video wieder (Show mit einem
    Video), beginnt es von vorn.
-6. Dokumentation: README, CHANGELOG, Notizbuch-Punkt zum Ausprobieren.
+6. ✓ Dokumentation: README (Abschnitt „Slideshow“, `npm test` unter „Tests“), CHANGELOG
+   („Unreleased“), Notizbuch-Punkt zum Ausprobieren.
 7. Später und nur bei Bedarf: Abschnitt 8.
