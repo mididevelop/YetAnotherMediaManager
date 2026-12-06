@@ -141,6 +141,7 @@ faulthandler_timeout = 300
 markers = [
     "e2e: browser tests (Playwright/Chromium, built frontends, PostgreSQL)",
     "clip_model: runs the real SigLIP model (clip extra, ~1.5 GB download); only with YAMM_CLIP_MODEL=1",
+    "raw_samples: checks real RAW files from var/raw-samples (not in git); deselected without files",
 ]
 
 

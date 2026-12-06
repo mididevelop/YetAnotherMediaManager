@@ -1,8 +1,9 @@
 """Real camera RAW files: EXIF, preview, development, time and memory (opt-in).
 
 The files lie outside the repository: in ``var/raw-samples/`` (ignored by git) or in the
-folder ``YAMM_RAW_SAMPLES`` names. Without files (or without the ``raw`` extra) every
-test here is skipped. Each file gets one line of measurements in the output::
+folder ``YAMM_RAW_SAMPLES`` names. Without files the tests are deselected (as in CI,
+where a skipped test fails), without the ``raw`` extra skipped. Each file gets one line
+of measurements in the output::
 
     uv run pytest tests/shared/test_raw_samples.py -s
 
@@ -74,7 +75,10 @@ print(json.dumps({
 }))
 """
 
-pytestmark = pytest.mark.skipif(not raw_installed(), reason="needs uv sync --extra raw")
+pytestmark = [
+    pytest.mark.raw_samples,
+    pytest.mark.skipif(not raw_installed(), reason="needs uv sync --extra raw"),
+]
 LINUX = Path("/proc/self/status").is_file()
 
 
@@ -222,9 +226,7 @@ def test_pair_and_sidecar_of_a_sample(path: Path, capsys: pytest.CaptureFixture[
             + f", Texte {texts or '–'}"
             + (f", Darktable-Bearbeitung: {history} Schritte" if history else "")
         )
-    if not notes:
-        pytest.skip("no JPEG and no sidecar next to it")
-    _report(capsys, path, " · ".join(notes))
+    _report(capsys, path, " · ".join(notes) or "kein JPEG, kein Sidecar daneben")
 
 
 def _sidecar_files(path: Path) -> list[Path]:

@@ -21,13 +21,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     Playwright's sync API keeps an event loop running in the main thread until the
     session ends, which would break the async tests collected after it. Tests of the
     real SigLIP model need the ``clip`` extra and its weights: they are deselected (not
-    skipped, which fails CI) unless ``YAMM_CLIP_MODEL=1``.
+    skipped, which fails CI) unless ``YAMM_CLIP_MODEL=1``. Tests of real RAW files
+    (``raw_samples``) are deselected while there are no sample files.
     """
+    dropped = []
     if os.environ.get("YAMM_CLIP_MODEL") != "1":
-        model = [item for item in items if item.get_closest_marker("clip_model")]
-        if model:
-            config.hook.pytest_deselected(items=model)
-            items[:] = [item for item in items if item not in model]
+        dropped += [item for item in items if item.get_closest_marker("clip_model")]
+    dropped += [
+        item
+        for item in items
+        if item.get_closest_marker("raw_samples")
+        and not getattr(getattr(item, "module", None), "FILES", None)
+    ]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = [item for item in items if item not in dropped]
     for item in items:
         if item.path.is_relative_to(E2E_DIR):
             item.add_marker(pytest.mark.e2e)
