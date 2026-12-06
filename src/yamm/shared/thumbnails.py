@@ -186,6 +186,16 @@ def upright_marker(cache_dir: Path, name: str) -> Path:
     return cache_dir / f".upright-{name}"
 
 
+def lens_marker(cache_dir: Path, name: str) -> Path:
+    """Marker: the catalog check named the missing lenses of ``name`` from their files.
+
+    Lenses without ``LensModel`` are named after EXIF ``LensSpecification`` now; one run
+    of the catalog check fills them in for images imported before (like
+    :func:`upright_marker`).
+    """
+    return cache_dir / f".lens-names-{name}"
+
+
 def prune_file_thumbnails(cache_dir: Path) -> int:
     """Delete the folder-view thumbnails of files that are gone; return how many (blocking).
 

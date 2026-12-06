@@ -941,6 +941,9 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
   date come from `exifread`, for formats it cannot parse (CR3) from the preview's EXIF.
   Without `LensModel` (manual lenses) the lens is named after `LensSpecification`
   (`105mm F1.4`), for JPEGs too.
+  The first catalog check after the update names the lens of images imported before
+  (only empty lenses, once per catalog: marker `.lens-names-<db>` in the thumbnail cache;
+  progress field `lenses_named`).
 * Real RAW files can be checked with `uv run pytest tests/shared/test_raw_samples.py -s`:
   it reads every RAW file in `var/raw-samples/` (not in git; `YAMM_RAW_SAMPLES` names
   another folder) and prints EXIF, preview source, time and peak memory per file; a

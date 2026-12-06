@@ -475,6 +475,8 @@ export interface MaintenanceJob {
   prompts_forgotten?: number;
   /** RAW+JPEG pairs whose JPEG vanished (the RAW file stands alone now). */
   companions_dropped?: number;
+  /** Images without a lens that got one from their file's EXIF (once per catalog). */
+  lenses_named?: number;
   seconds: number;
 }
 

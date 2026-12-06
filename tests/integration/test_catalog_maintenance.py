@@ -16,6 +16,7 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from PIL import Image
+from PIL.TiffImagePlugin import IFDRational
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,7 +42,7 @@ from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.thumbnail_cache import thumbnail_path
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
-from yamm.shared.thumbnails import file_thumbnail_path, upright_marker
+from yamm.shared.thumbnails import file_thumbnail_path, lens_marker, upright_marker
 
 from .catalog_data import load_catalog
 from .test_catalog import _img
@@ -145,6 +146,43 @@ async def test_first_check_renders_old_thumbnails_of_turned_images_again(
     await run_maintenance(_factory(session), cache, DB, sizes=(64,), workers=2)
     with Image.open(old) as img:
         assert img.size == (64, 32)
+
+
+def _with_lens_specification(path: Path) -> None:
+    """Save ``path`` anew with only a ``LensSpecification`` (105 mm, f/1.4) in its EXIF."""
+    exif = Image.Exif()
+    exif.get_ifd(0x8769)[0xA432] = tuple(
+        IFDRational(n, d) for n, d in ((105, 1), (105, 1), (14, 10), (14, 10))
+    )
+    with Image.open(path) as img:
+        img.load()
+    img.save(path, exif=exif)
+
+
+async def test_first_check_names_missing_lenses_from_the_files(
+    session: AsyncSession, pics: Path, tmp_path: Path
+) -> None:
+    cache = tmp_path / "cache"
+    for name in ("a1.jpg", "b1.jpg"):
+        _with_lens_specification(pics / name)
+    images = {i.filename: i for i in await session.scalars(select(CatalogImage))}
+    images["b1.jpg"].lens = "Mein Objektiv"  # a lens the catalog knows stays
+    await session.commit()
+
+    progress = await run_maintenance(_factory(session), cache, DB, sizes=(), workers=2)
+    assert progress.lenses_named == 1 and lens_marker(cache, DB).exists()
+    session.expire_all()
+    lenses = {i.filename: i.lens for i in await session.scalars(select(CatalogImage))}
+    assert lenses == {
+        "a1.jpg": "105mm F1.4",
+        "a2.jpg": None,  # no EXIF lens
+        "b1.jpg": "Mein Objektiv",
+        "c1.jpg": None,  # missing file
+    }
+
+    _with_lens_specification(pics / "sub" / "a2.jpg")  # later runs leave lenses alone
+    again = await run_maintenance(_factory(session), cache, DB, sizes=(), workers=2)
+    assert again.lenses_named == 0
 
 
 async def test_maintenance_prunes_thumbnails_of_images_gone_from_the_catalog(

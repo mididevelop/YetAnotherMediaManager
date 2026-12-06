@@ -38,6 +38,7 @@ from yamm.apps.thumbnail_viewer.catalog import FileDamage, mark_damage, mark_mis
 from yamm.apps.thumbnail_viewer.models import (
     DAMAGE_TRUNCATED,
     DAMAGE_UNREADABLE,
+    MEDIA_IMAGE,
     TAKEN_FILE,
     CatalogImage,
 )
@@ -53,10 +54,15 @@ from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory
 from yamm.shared.db_maintenance import analyze_changed
-from yamm.shared.exif import is_turned
+from yamm.shared.exif import is_turned, read_exif
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import configure_logging, get_logger
-from yamm.shared.thumbnails import Thumbnail, prune_file_thumbnails, upright_marker
+from yamm.shared.thumbnails import (
+    Thumbnail,
+    lens_marker,
+    prune_file_thumbnails,
+    upright_marker,
+)
 
 if TYPE_CHECKING:
     from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -102,6 +108,8 @@ class MaintenanceProgress:
     prompts_forgotten: int = 0
     #: RAW+JPEG pairs whose JPEG vanished (the RAW file is the entry alone now)
     companions_dropped: int = 0
+    #: images without a lens that got one from their file's EXIF (once per catalog)
+    lenses_named: int = 0
     seconds: float = 0.0
     current: str | None = None
 
@@ -194,6 +202,30 @@ async def _date_from_files(session: AsyncSession, dates: dict[str, datetime]) ->
     return result.rowcount or 0
 
 
+async def _lenses_from_files(session: AsyncSession, lenses: dict[str, str]) -> int:
+    """Give images at these paths without a lens the one their file names."""
+    if not lenses:
+        return 0
+    table = CatalogImage.__table__
+    data = values(column("file", String), column("lens", String), name="file_lenses").data(
+        list(lenses.items())
+    )
+    result = await session.execute(
+        update(table)
+        .where(table.c.path == data.c.file, table.c.lens.is_(None))
+        .values(lens=data.c.lens)
+    )
+    return result.rowcount or 0
+
+
+def _lens_of(path: Path) -> str | None:
+    """Return the lens the file's EXIF names (``LensModel``, ``LensSpecification``)."""
+    try:
+        return read_exif(path).lens
+    except Exception:  # noqa: BLE001 - a file the EXIF readers choke on has no lens
+        return None
+
+
 async def run_maintenance(
     session_factory: async_sessionmaker[AsyncSession],
     cache_dir: Path,
@@ -210,8 +242,9 @@ async def run_maintenance(
     Pass ``sizes=()`` to only check files. Flags are committed after every chunk, so an
     interrupted run keeps what it found. Afterwards prompts whose sidecar was deleted are
     forgotten, and the thumbnails of images no longer in the catalog and of vanished files
-    of the folder view are deleted. ``cancel`` stops the run between chunks (the
-    clean-up afterwards is left out).
+    of the folder view are deleted. Once per catalog the images without a lens get the one
+    their file's EXIF names (also after ``LensSpecification``, see ``lens_marker``).
+    ``cancel`` stops the run between chunks (the clean-up afterwards is left out).
     """
     progress = progress or MaintenanceProgress()
     start = time.perf_counter()
@@ -225,11 +258,19 @@ async def run_maintenance(
     # once per catalog: thumbnails cached before images were turned upright go
     upright = upright_marker(cache_dir, database)
     turn = not upright.exists()
+    # once per catalog: lenses of images imported before they were named from the EXIF
+    lens_done = lens_marker(cache_dir, database)
+    name_lenses = not lens_done.exists()
+    lenses: dict[str, str] = {}
 
     def check(path: str) -> _Outcome:
         if turn and is_turned(Path(path)):
             drop_thumbnails(cache_dir, database, ids[path])
-        return check_file(Path(path), ids[path], thumbs, sizes)
+        outcome = check_file(Path(path), ids[path], thumbs, sizes)
+        if name_lenses and path in lensless and outcome.exists:
+            if (lens := _lens_of(Path(path))) is not None:
+                lenses[path] = lens
+        return outcome
 
     async with session_factory() as session:
         progress.variants_removed = await remove_variants(session)
@@ -242,6 +283,7 @@ async def run_maintenance(
                     CatalogImage.missing,
                     CatalogImage.taken_at.is_(None),
                     CatalogImage.companion_path,
+                    CatalogImage.lens.is_(None) & (CatalogImage.media_type == MEDIA_IMAGE),
                 ).order_by(CatalogImage.path, CatalogImage.id)
             )
         ).all()
@@ -250,7 +292,10 @@ async def run_maintenance(
     ids: dict[str, list[int]] = {}
     undated: set[str] = set()
     companions: dict[str, str] = {}
-    for image_id, path, missing, no_date, companion in rows:
+    lensless: set[str] = set()
+    for image_id, path, missing, no_date, companion, no_lens in rows:
+        if no_lens:
+            lensless.add(path)
         if companion is not None:
             companions[path] = companion
         flags[path] = flags.get(path, True) and missing
@@ -289,8 +334,10 @@ async def run_maintenance(
                         now_missing.append(path)
                 elif was_missing:
                     back.append(path)
-            if now_missing or back or dates or damages:
+            named = {p: lenses.pop(p) for p, _ in chunk if p in lenses}
+            if now_missing or back or dates or damages or named:
                 async with session_factory() as session:
+                    progress.lenses_named += await _lenses_from_files(session, named)
                     progress.newly_missing += await mark_missing(session, now_missing, True)
                     progress.found_again += await mark_missing(session, back, False)
                     progress.dated += await _date_from_files(session, dates)
@@ -301,6 +348,9 @@ async def run_maintenance(
     if turn:  # all files were checked (a cancelled run raised before)
         upright.parent.mkdir(parents=True, exist_ok=True)
         upright.touch()
+    if name_lenses:
+        lens_done.parent.mkdir(parents=True, exist_ok=True)
+        lens_done.touch()
     async with session_factory() as session:
         progress.prompts_forgotten = await forget_vanished(session)
         alone = await drop_vanished_companions(session, companions)
@@ -380,4 +430,5 @@ def main(argv: list[str] | None = None) -> None:
         f"{p.dated} Bilder mit Dateidatum datiert, "
         f"{p.thumbnails_removed} alte Vorschaubilder gelöscht, "
         f"{p.prompts_forgotten} Prompts ohne Datei vergessen"
+        + (f", {p.lenses_named} Objektive aus den Dateien nachgetragen" if p.lenses_named else "")
     )
