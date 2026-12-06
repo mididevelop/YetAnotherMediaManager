@@ -96,13 +96,19 @@ async def remove_watch_folder(session: AsyncSession, watch_id: int) -> bool:
 
 
 async def _known_paths(session: AsyncSession, folder: Path) -> set[str]:
-    """Paths below ``folder`` the watch must not import: catalog images, originals, removed."""
+    """Paths below ``folder`` the watch must not import.
+
+    Catalog images, upscaled originals, the JPEGs of RAW+JPEG pairs and removed files.
+    """
     prefix = f"{folder}/"
     rows = await session.scalars(
         union(
             select(CatalogImage.path).where(CatalogImage.path.startswith(prefix, autoescape=True)),
             select(CatalogImage.original_path).where(
                 CatalogImage.original_path.startswith(prefix, autoescape=True)
+            ),
+            select(CatalogImage.companion_path).where(
+                CatalogImage.companion_path.startswith(prefix, autoescape=True)
             ),
             select(CatalogRemovedFile.path).where(
                 CatalogRemovedFile.path.startswith(prefix, autoescape=True)

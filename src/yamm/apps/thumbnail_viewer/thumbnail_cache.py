@@ -37,11 +37,21 @@ def thumbnail_path(cache_dir: Path, database: str, image_id: int, size: int) -> 
 
 
 def image_thumbnail(
-    image: Path, cache_dir: Path, database: str, image_id: int, size: int
+    image: Path,
+    cache_dir: Path,
+    database: str,
+    image_id: int,
+    size: int,
+    companion: Path | None = None,
 ) -> Thumbnail:
-    """Return the thumbnail of catalog image ``image_id`` (file ``image``), rendered if needed."""
+    """Return the thumbnail of catalog image ``image_id`` (file ``image``), rendered if needed.
+
+    A RAW+JPEG pair shows its JPEG (``companion``), the camera's own rendering; if that
+    is gone, the RAW file's preview.
+    """
+    source = companion if companion is not None and companion.is_file() else None
     return ensure_thumbnail(
-        image, thumbnail_path(cache_dir, database, image_id, size), (size, size)
+        image, thumbnail_path(cache_dir, database, image_id, size), (size, size), source=source
     )
 
 

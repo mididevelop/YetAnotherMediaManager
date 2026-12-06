@@ -46,6 +46,8 @@ class CatalogFile:
 
     path: Path
     image_ids: tuple[int, ...]
+    #: the JPEG of a RAW+JPEG pair (its thumbnail is rendered from it)
+    companion: Path | None = None
 
 
 #: returns the file to read for a catalog file (e.g. its cached thumbnail; blocking)
@@ -56,7 +58,7 @@ type EncoderLoader = Callable[[], Awaitable[ImageTextEncoder]]
 async def catalog_files(session: AsyncSession) -> list[CatalogFile]:
     """Return the existing, readable files of all catalog images (rejected ones included)."""
     rows = await session.execute(
-        select(CatalogImage.path, CatalogImage.id)
+        select(CatalogImage.path, CatalogImage.id, CatalogImage.companion_path)
         .where(
             CatalogImage.missing.is_(False),
             CatalogImage.file_damage.is_distinct_from(DAMAGE_UNREADABLE),
@@ -64,9 +66,14 @@ async def catalog_files(session: AsyncSession) -> list[CatalogFile]:
         .order_by(CatalogImage.path, CatalogImage.id)
     )
     ids: dict[str, list[int]] = {}
-    for path, image_id in rows:
+    companions: dict[str, Path] = {}
+    for path, image_id, companion in rows:
         ids.setdefault(path, []).append(image_id)
-    files = [CatalogFile(Path(path), tuple(found)) for path, found in ids.items()]
+        if companion is not None:
+            companions[path] = Path(companion)
+    files = [
+        CatalogFile(Path(path), tuple(found), companions.get(path)) for path, found in ids.items()
+    ]
     return await asyncio.to_thread(lambda: [f for f in files if f.path.is_file()])
 
 

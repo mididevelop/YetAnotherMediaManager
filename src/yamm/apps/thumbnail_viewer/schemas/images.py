@@ -64,6 +64,15 @@ class SeriesOut(BaseModel):
     position: int | None = None
 
 
+class CompanionOut(BaseModel):
+    """The JPEG of a RAW+JPEG pair."""
+
+    path: str
+    filename: str
+    #: size in bytes (read from the file system; ``None``: not found)
+    size: int | None = None
+
+
 class CatalogImageOut(TextFields, CameraFields):
     """An image from the Darktable catalog."""
 
@@ -82,6 +91,10 @@ class CatalogImageOut(TextFields, CameraFields):
     duration: float | None = None
     #: size of the file in bytes (read from the file system; ``None``: not found)
     file_size: int | None = None
+    #: the file is a camera RAW file (by its suffix)
+    raw: bool = False
+    #: the JPEG the camera wrote with the RAW file (shown in its place)
+    companion: CompanionOut | None = None
     rating: int
     rejected: bool
     color_labels: list[int]

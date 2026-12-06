@@ -15,7 +15,7 @@ import asyncio
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from itertools import batched
 from pathlib import Path
@@ -42,6 +42,12 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogImageTag,
     CatalogRemovedFile,
 )
+from yamm.apps.thumbnail_viewer.pairing import (
+    PictureData,
+    attach_companion,
+    catalog_pairs,
+    make_raw_entry,
+)
 from yamm.apps.thumbnail_viewer.removal import remove_variants
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
@@ -51,7 +57,13 @@ from yamm.shared.export_sets import drop_variants
 from yamm.shared.files import is_pdf, is_raw, is_video, iter_media
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
-from yamm.shared.raw import RAW_MISSING, raw_installed, read_raw
+from yamm.shared.raw import (
+    RAW_MISSING,
+    is_companion_candidate,
+    pair_companions,
+    raw_installed,
+    read_raw,
+)
 from yamm.shared.video import VIDEO_MISSING, probe, video_installed
 
 log = get_logger(__name__)
@@ -75,6 +87,12 @@ class FolderImportProgress:
     failed: int = 0
     #: camera RAW files left out (catalog type without ``raw`` or the extra missing)
     skipped_raw: int = 0
+    #: RAW+JPEG pairs formed (new entries and entries already in the catalog)
+    paired: int = 0
+    #: names with several RAW files or JPEGs in one folder (no pair formed)
+    ambiguous: int = 0
+    #: RAW file and JPEG of a pair on disk that are two catalog entries
+    unpaired: int = 0
     #: prompt sidecars read and images of the folder(s) linked to a prompt
     prompts: int = 0
     with_prompt: int = 0
@@ -94,6 +112,15 @@ class _FileMeta:
     sidecar: XmpMetadata | None = None
     error: str | None = None
     camera: dict[str, object] = field(default_factory=dict)
+    #: the JPEG of a RAW+JPEG pair (:mod:`.pairing`)
+    companion: Path | None = None
+
+    def picture(self) -> PictureData:
+        """Return what the file says about its picture, for :mod:`.pairing`."""
+        tags = _valid_tags(self.sidecar.tags) if self.sidecar else []
+        return PictureData(
+            self.width, self.height, self.taken_at, self.taken_source, self.camera, tags
+        )
 
 
 def _read_video_meta(path: Path) -> _FileMeta:
@@ -175,6 +202,131 @@ def read_file_meta(path: Path) -> _FileMeta:
     return _FileMeta(path, width, height, taken, source, sidecar=read_sidecar(path), camera=camera)
 
 
+def _merge_sidecars(lead: XmpMetadata | None, other: XmpMetadata | None) -> XmpMetadata | None:
+    """Join two sidecars: the RAW file's wins rating, colours and texts; tags add up."""
+    if lead is None or other is None:
+        return lead or other
+    return replace(lead, tags=tuple(dict.fromkeys((*lead.tags, *other.tags))))
+
+
+def read_pair_meta(raw: Path, jpeg: Path) -> _FileMeta:
+    """Read a RAW+JPEG pair: the RAW file's data, gaps filled from the JPEG (blocking)."""
+    meta = read_file_meta(raw)
+    if meta.error is not None:
+        return meta
+    other = read_file_meta(jpeg)
+    if other.error is not None:
+        log.warning("cannot read the JPEG of %s: %s", raw, other.error)
+        return replace(meta, companion=jpeg)
+    camera = {
+        k: meta.camera.get(k) if meta.camera.get(k) is not None else other.camera.get(k)
+        for k in CAMERA_FIELDS
+    }
+    taken, source = meta.taken_at, meta.taken_source
+    if source == TAKEN_FILE and other.taken_source == TAKEN_EXIF:
+        taken, source = other.taken_at, other.taken_source
+    return replace(
+        meta,
+        width=meta.width or other.width,
+        height=meta.height or other.height,
+        taken_at=taken,
+        taken_source=source,
+        camera=camera,
+        sidecar=_merge_sidecars(meta.sidecar, other.sidecar),
+        companion=jpeg,
+    )
+
+
+def _pair_candidates(files: Sequence[Path], *, siblings: bool) -> list[Path]:
+    """``files`` and, with ``siblings``, the RAW files and JPEGs next to them (blocking).
+
+    The folder watch imports single new files: their partners may be on disk already.
+    """
+    if not siblings:
+        return list(files)
+    found = dict.fromkeys(files)
+    folders = {p.parent for p in files if is_raw(p) or is_companion_candidate(p)}
+    for folder in folders:
+        try:
+            entries = [p for p in folder.iterdir() if is_raw(p) or is_companion_candidate(p)]
+        except OSError:
+            continue
+        found |= dict.fromkeys(p for p in entries if p.is_file())
+    return list(found)
+
+
+@dataclass(slots=True)
+class _Pairs:
+    """Pairs of one import: new ones to store and JPEGs that are no entry of their own."""
+
+    new: dict[Path, Path] = field(default_factory=dict)
+    companions: set[Path] = field(default_factory=set)
+
+
+async def _pair_files(
+    session: AsyncSession,
+    files: Sequence[Path],
+    pool: ThreadPoolExecutor,
+    progress: FolderImportProgress,
+    *,
+    siblings: bool,
+) -> _Pairs:
+    """Find the RAW+JPEG pairs among ``files``; pair entries already in the catalog.
+
+    A pair is new if neither file is in the catalog and the RAW file is imported now. A
+    JPEG entry whose RAW file is imported now becomes the pair; a RAW entry gets its JPEG
+    imported now. Pairs whose files are two entries stay as they are (``unpaired``).
+    """
+    candidates = await asyncio.to_thread(_pair_candidates, files, siblings=siblings)
+    pairing = pair_companions(candidates)
+    for name in pairing.ambiguous:
+        log.info("no RAW+JPEG pair for %s: several files of that name", name)
+    progress.ambiguous += len(pairing.ambiguous)
+    importing = set(files)
+    pairs = {r: j for r, j in pairing.pairs.items() if r in importing or j in importing}
+    result = _Pairs()
+    if not pairs:
+        return result
+    known = await catalog_pairs(session, pairs)
+    convert: list[tuple[CatalogImage, Path]] = []
+    attach: list[tuple[CatalogImage, Path]] = []
+    for raw, jpeg in pairs.items():
+        if str(jpeg) in known.by_companion:
+            result.companions.add(jpeg)  # paired before
+            continue
+        raws, jpegs = known.by_path.get(str(raw), []), known.by_path.get(str(jpeg), [])
+        if raws and jpegs:
+            log.info("%s and %s are two catalog entries (no pair)", raw, jpeg)
+            progress.unpaired += 1
+        elif jpegs:
+            if raw in importing and len(jpegs) == 1 and jpegs[0].original_path is None:
+                convert.append((jpegs[0], raw))
+                result.companions.add(jpeg)
+        elif raws:
+            if jpeg in importing and len(raws) == 1 and raws[0].companion_path is None:
+                attach.append((raws[0], jpeg))
+                result.companions.add(jpeg)
+        elif raw in importing:
+            result.new[raw] = jpeg
+            result.companions.add(jpeg)
+    paths = [raw for _, raw in convert] + [jpeg for _, jpeg in attach]
+    metas = await asyncio.to_thread(lambda: list(pool.map(read_file_meta, paths)))
+    by_path = {m.path: m for m in metas}
+    for image, raw in convert:
+        if (meta := by_path[raw]).error is not None:
+            log.warning("cannot pair %s with %s: %s", image.path, raw, meta.error)
+            result.companions.discard(Path(image.path))
+            continue
+        await make_raw_entry(session, image, raw, meta.picture())
+        progress.paired += 1
+    for image, jpeg in attach:
+        meta = by_path[jpeg]
+        data = meta.picture() if meta.error is None else PictureData()
+        await attach_companion(session, image, jpeg, data)
+        progress.paired += 1
+    return result
+
+
 def file_date(path: Path) -> datetime:
     """Return the modification time of ``path`` as local time (blocking)."""
     return datetime.fromtimestamp(path.stat().st_mtime).replace(microsecond=0)
@@ -211,6 +363,7 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
                 "taken_source": meta.taken_source,
                 "media_type": meta.media_type,
                 "duration": meta.duration,
+                "companion_path": str(meta.companion) if meta.companion else None,
                 "imported_at": now,
                 "rating": side.rating,
                 "rejected": side.rejected,
@@ -224,7 +377,10 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
         insert(CatalogImage).values(rows).returning(CatalogImage.path, CatalogImage.id)
     )
     ids = dict(inserted.all())
-    await session.execute(delete(CatalogRemovedFile).where(CatalogRemovedFile.path.in_(list(ids))))
+    companions = [str(m.companion) for m in metas if m.companion]
+    await session.execute(
+        delete(CatalogRemovedFile).where(CatalogRemovedFile.path.in_([*ids, *companions]))
+    )
     links = []
     for meta in metas:
         if meta.sidecar and (tags := _valid_tags(meta.sidecar.tags)):
@@ -263,6 +419,7 @@ async def import_folder(
     """
     progress = progress or FolderImportProgress()
     start = time.perf_counter()
+    given_files = files
     if files is None:
         files, variants = await asyncio.to_thread(
             lambda: drop_variants(
@@ -287,9 +444,23 @@ async def import_folder(
         log.warning("%d RAW files are not imported: %s", len(skipped), reason)
         progress.skipped_raw = len(skipped)
         files = [p for p in files if not is_raw(p)]
-    progress.total = len(files)
-    progress.variants = len(variants)
     with ThreadPoolExecutor(workers or default_workers(), "yamm-folder-import") as pool:
+        pairs = _Pairs()
+        if raw and raw_installed():
+            async with session_factory() as session:
+                pairs = await _pair_files(
+                    session, files, pool, progress, siblings=given_files is not None
+                )
+                await session.commit()
+            files = [p for p in files if p not in pairs.companions]
+        progress.total = len(files)
+        progress.variants = len(variants)
+
+        def read(path: Path) -> _FileMeta:
+            if (jpeg := pairs.new.get(path)) is not None:
+                return read_pair_meta(path, jpeg)
+            return read_file_meta(path)
+
         for chunk in batched(files, CHUNK, strict=False):
             if cancel is not None:
                 cancel.check()
@@ -297,19 +468,16 @@ async def import_folder(
             async with session_factory() as session:
                 names = [str(p) for p in chunk]
                 # originals of images switched to their upscaled file count as known
-                known = set(
-                    await session.scalars(
-                        select(CatalogImage.path).where(CatalogImage.path.in_(names))
-                    )
-                ) | set(
-                    await session.scalars(
-                        select(CatalogImage.original_path).where(
-                            CatalogImage.original_path.in_(names)
-                        )
-                    )
-                )
+                # so do the JPEGs of RAW+JPEG pairs
+                known = set()
+                for column in (
+                    CatalogImage.path,
+                    CatalogImage.original_path,
+                    CatalogImage.companion_path,
+                ):
+                    known |= set(await session.scalars(select(column).where(column.in_(names))))
                 new = [p for p in chunk if str(p) not in known]
-                metas = await asyncio.to_thread(lambda new=new: list(pool.map(read_file_meta, new)))
+                metas = await asyncio.to_thread(lambda new=new: list(pool.map(read, new)))
                 good = [m for m in metas if m.error is None]
                 for meta in metas:
                     if meta.error:
@@ -320,6 +488,7 @@ async def import_folder(
             progress.checked += len(chunk)
             progress.already_known += len(chunk) - len(new)
             progress.imported += len(good)
+            progress.paired += sum(m.companion is not None for m in good)
             progress.with_sidecar += sum(m.sidecar is not None for m in good)
             progress.failed += len(metas) - len(good)
             progress.seconds = round(time.perf_counter() - start, 1)

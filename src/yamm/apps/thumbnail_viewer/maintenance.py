@@ -189,7 +189,10 @@ async def run_maintenance(
     start = time.perf_counter()
 
     def thumbs(path: Path, image_id: int, size: int) -> Thumbnail:
-        return image_thumbnail(path, cache_dir, database, image_id, size)
+        companion = companions.get(str(path))
+        return image_thumbnail(
+            path, cache_dir, database, image_id, size, Path(companion) if companion else None
+        )
 
     # once per catalog: thumbnails cached before images were turned upright go
     upright = upright_marker(cache_dir, database)
@@ -210,6 +213,7 @@ async def run_maintenance(
                     CatalogImage.path,
                     CatalogImage.missing,
                     CatalogImage.taken_at.is_(None),
+                    CatalogImage.companion_path,
                 ).order_by(CatalogImage.path, CatalogImage.id)
             )
         ).all()
@@ -217,7 +221,10 @@ async def run_maintenance(
     flags: dict[str, bool] = {}
     ids: dict[str, list[int]] = {}
     undated: set[str] = set()
-    for image_id, path, missing, no_date in rows:
+    companions: dict[str, str] = {}
+    for image_id, path, missing, no_date, companion in rows:
+        if companion is not None:
+            companions[path] = companion
         flags[path] = flags.get(path, True) and missing
         ids.setdefault(path, []).append(image_id)
         if no_date:

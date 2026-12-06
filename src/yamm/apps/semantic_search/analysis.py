@@ -48,7 +48,12 @@ def thumbnail_source(thumbnails: ThumbnailInput) -> SourceFile:
 
     def read(file: CatalogFile) -> Path:
         return image_thumbnail(
-            file.path, thumbnails.cache_dir, thumbnails.database, file.image_ids[0], thumbnails.size
+            file.path,
+            thumbnails.cache_dir,
+            thumbnails.database,
+            file.image_ids[0],
+            thumbnails.size,
+            file.companion,
         ).path
 
     return read

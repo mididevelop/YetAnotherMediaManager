@@ -1,6 +1,7 @@
 """Camera RAW files in the catalog: display, folder import, folder watch, Darktable."""
 
 import asyncio
+import io
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -13,12 +14,19 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.darktable_manager.models import CameraData, DtImage, TextMetadata
+from yamm.apps.darktable_manager.models import (
+    CameraData,
+    DtImage,
+    DtTag,
+    ImageTag,
+    TextMetadata,
+)
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.folder_import import import_folder
+from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogImageTag, CatalogTag
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
-from yamm.apps.thumbnail_viewer.watch import new_files
+from yamm.apps.thumbnail_viewer.watch import _known_paths, new_files
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings
@@ -241,3 +249,157 @@ async def test_darktable_import_skips_raw_images_without_the_feature(
     assert report.removed == 0
     names = set(await session.scalars(select(CatalogImage.filename)))
     assert names == {"old.nef", "a.jpg"}  # the type deletes nothing
+
+
+def _xmp(rating: int, tag: str) -> str:
+    return XMP.replace('xmp:Rating="4"', f'xmp:Rating="{rating}"').replace("Natur", tag)
+
+
+def _jpeg(path: Path, colour: str = "green") -> Path:
+    Image.new("RGB", (40, 30), colour).save(path, "JPEG")
+    return path
+
+
+async def _entries(session: AsyncSession) -> list[CatalogImage]:
+    session.expire_all()
+    return list(await session.scalars(select(CatalogImage).order_by(CatalogImage.id)))
+
+
+async def _image_out(client: httpx2.AsyncClient, image_id: int) -> dict:
+    found = await client.get("/api/catalog/images/by-id", params={"ids": [image_id]})
+    return found.json()[str(image_id)]
+
+
+async def test_raw_and_jpeg_become_one_entry(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    _kind(client, CatalogKind.PHOTO)
+    folder: Path = client.root / "shoot"  # type: ignore[attr-defined]
+    folder.mkdir()
+    raw = make_dng(folder / "IMG_0001.dng", size=(64, 48))
+    (folder / "IMG_0001.dng.xmp").write_text(_xmp(4, "Natur"))
+    jpeg = _jpeg(folder / "img_0001.JPG")
+    (folder / "img_0001.JPG.xmp").write_text(_xmp(2, "Urlaub"))
+    result = await _import(client, folder)
+    assert (result["imported"], result["paired"]) == (1, 1)
+    [image] = await _entries(session)
+    assert (image.path, image.companion_path) == (str(raw), str(jpeg))
+    assert image.rating == 4 and image.camera_model == "Testcam"  # the RAW file leads
+    assert (image.width, image.height) == (64, 48)
+
+    out = await _image_out(client, image.id)
+    assert out["raw"] is True and sorted(out["tags"]) == ["Natur", "Urlaub"]
+    assert out["companion"] == {
+        "path": str(jpeg),
+        "filename": "img_0001.JPG",
+        "size": jpeg.stat().st_size,
+    }
+    # the thumbnail and the display copy show the camera's JPEG (green, not the blue preview)
+    thumb = await client.get(f"/api/catalog/images/{image.id}/thumbnail")
+    with Image.open(io.BytesIO(thumb.content)) as img:
+        red, green, blue = img.convert("RGB").getpixel((5, 5))  # type: ignore[misc]
+        assert green > red and green > blue
+    shown = await client.get(f"/api/catalog/images/{image.id}/file", params={"display": True})
+    assert shown.headers["content-type"] == "image/jpeg" and shown.content == jpeg.read_bytes()
+    assert (await client.get(f"/api/catalog/images/{image.id}/file")).content == raw.read_bytes()
+
+    again = await _import(client, folder)  # a repeated import adds nothing
+    assert (again["imported"], again["already_known"], again["paired"]) == (0, 1, 0)
+
+
+async def test_an_imported_jpeg_becomes_the_pair(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    _kind(client, CatalogKind.PHOTO)
+    folder: Path = client.root / "shoot"  # type: ignore[attr-defined]
+    folder.mkdir()
+    jpeg = _jpeg(folder / "IMG_0002.JPG")
+    await _import(client, folder)
+    [first] = await _entries(session)
+    first.rating, first.title = 5, "Am Meer"
+    await session.commit()
+    edit = await client.post(
+        "/api/catalog/tagging", json={"image_ids": [first.id], "add": ["Meer"]}
+    )
+    assert edit.status_code < 300, edit.text
+
+    raw = make_dng(folder / "IMG_0002.DNG")
+    (folder / "IMG_0002.DNG.xmp").write_text(_xmp(1, "Natur"))
+    result = await _import(client, folder)
+    assert (result["imported"], result["paired"]) == (0, 1)
+    [image] = await _entries(session)
+    assert image.id == first.id and (image.path, image.companion_path) == (str(raw), str(jpeg))
+    assert (image.filename, image.source_path) == ("IMG_0002.DNG", str(raw))
+    assert (image.rating, image.title) == (5, "Am Meer")  # YAMM's data stays
+    assert image.camera_model == "Testcam" and image.taken_source == "exif"
+    assert sorted((await _image_out(client, image.id))["tags"]) == ["Meer", "Natur"]
+
+
+async def test_a_raw_entry_gets_its_jpeg_later(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    _kind(client, CatalogKind.PHOTO)
+    folder: Path = client.root / "shoot"  # type: ignore[attr-defined]
+    folder.mkdir()
+    raw = make_dng(folder / "IMG_0003.DNG")
+    await _import(client, folder)
+    jpeg = _jpeg(folder / "IMG_0003.jpg")
+    (folder / "IMG_0003.jpg.xmp").write_text(_xmp(3, "Urlaub"))
+    # as the folder watch does: only the new file
+    state = client.state  # type: ignore[attr-defined]
+    progress = await import_folder(state.session_factory, folder, files=[jpeg], raw=True)
+    assert (progress.imported, progress.paired) == (0, 1)
+    [image] = await _entries(session)
+    assert (image.path, image.companion_path) == (str(raw), str(jpeg))
+    assert (await _image_out(client, image.id))["tags"] == ["Urlaub"]
+    # the watch knows the JPEG now
+    known = await _known_paths(session, folder)
+    assert new_files(folder, known, settle=-10, raw=True) == []
+
+
+async def test_ambiguous_names_and_two_entries_stay_single(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    _kind(client, CatalogKind.PHOTO)
+    folder: Path = client.root / "shoot"  # type: ignore[attr-defined]
+    folder.mkdir()
+    make_dng(folder / "x.dng")
+    make_dng(folder / "x.nef")
+    _jpeg(folder / "x.jpg")
+    result = await _import(client, folder)
+    assert (result["imported"], result["paired"], result["ambiguous"]) == (3, 0, 1)
+
+    (folder / "x.nef").unlink()  # now a pair on disk, but two catalog entries
+    result = await _import(client, folder)
+    assert (result["imported"], result["paired"], result["unpaired"]) == (0, 0, 1)
+    assert all(i.companion_path is None for i in await _entries(session))
+
+
+def _dt_member(dt_id: int, name: str, group: int, rating: int = 0, version: int = 0) -> DtImage:
+    return replace(_dt(dt_id, name), group_id=group, rating=rating, version=version)
+
+
+async def test_darktable_groups_of_raw_and_jpeg_become_pairs(session: AsyncSession) -> None:
+    await clear_catalog(session)
+    tags = [DtTag(id=7, path="Urlaub")]
+    images = [
+        _dt_member(1, "IMG_1.NEF", 1, rating=3),
+        _dt_member(2, "IMG_1.JPG", 1, rating=5),  # its rating is dropped
+        _dt_member(3, "IMG_2.NEF", 3),
+        _dt_member(4, "IMG_2.NEF", 3, version=1),  # versions: no pair
+        _dt_member(5, "IMG_2.JPG", 3),
+    ]
+    data = DarktableData(images, tags, [ImageTag(image_id=2, tag_id=7)])
+    report = await import_darktable(session, data)
+    assert (report.images, report.paired, report.pair_conflicts) == (4, 1, ("IMG_1.NEF",))
+    entries = await _entries(session)
+    pair = next(i for i in entries if i.darktable_id == 1)
+    assert pair.companion_path == "/photos/IMG_1.JPG" and pair.rating == 3
+    tag_names = await session.scalars(
+        select(CatalogTag.path).join(CatalogImageTag).where(CatalogImageTag.image_id == pair.id)
+    )
+    assert list(tag_names) == ["Urlaub"]
+    assert {i.darktable_id for i in entries} == {1, 3, 4, 5}
+
+    again = await import_darktable(session, data)  # the JPEG counts as existing
+    assert (again.images, again.existing_images) == (0, 5)

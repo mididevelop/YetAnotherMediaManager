@@ -949,8 +949,19 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
   `GET /api/catalog/stats` reports `raw`, the status page has a line "RAW-Dateien" in
   catalogs with `raw`.
 * RAW entries from the Darktable import get thumbnails and display copies, and the next
-  catalog check clears their `unreadable` mark. RAW+JPEG pairs, file operations and the UI
-  follow (steps 3–5 of the spec).
+  catalog check clears their `unreadable` mark.
+* RAW+JPEG: a RAW file and a JPEG of the same name (ignoring case) in the same folder are
+  one entry (`thumbnail_viewer/pairing.py`). The RAW file leads (`path`), the JPEG is its
+  companion (`companion_path`): thumbnails and the lightbox show the JPEG, the API gives
+  `raw` and `companion {path, filename, size}`. Size, date and EXIF come from the RAW file,
+  gaps from the JPEG; the RAW file's sidecar wins rating, colours and texts, tags of both
+  are joined. A name with several RAW files or JPEGs gives no pair (`ambiguous`). A JPEG
+  imported before its RAW file becomes the pair (same id, rating, tags and texts stay); a
+  RAW entry gets a JPEG that turns up later (also through the folder watch, which then
+  knows the JPEG). Files that are two entries already stay so (`unpaired`).
+  A Darktable group of exactly a RAW file and its JPEG becomes one entry; a different JPEG
+  rating is dropped and named (`pair_conflicts`), versions stay entries of their own.
+  File operations, the catalog check and the UI follow (steps 4–5 of the spec).
 
 ### Joining GIF snippets (experimental)
 

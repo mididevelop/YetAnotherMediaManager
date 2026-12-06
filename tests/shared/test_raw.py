@@ -17,7 +17,7 @@ from yamm.shared.files import (
     needs_rendering,
 )
 from yamm.shared.media import file_info, open_picture
-from yamm.shared.raw import RawError, raw_installed, raw_picture, read_raw
+from yamm.shared.raw import RawError, pair_companions, raw_installed, raw_picture, read_raw
 from yamm.shared.thumbnails import ensure_thumbnail
 
 from ..raw import make_dng, require_raw
@@ -164,3 +164,22 @@ def test_image_check_reads_raw_files(tmp_path: Path) -> None:
     assert report.ok and report.format == "RAW" and (report.width, report.height) == (64, 48)
     assert check_image(broken).problem is not None
     assert collect([tmp_path], recursive=True) == [broken, good]
+
+
+def test_pair_companions_pairs_raw_and_jpeg_ignoring_case() -> None:
+    files = [Path("/a/IMG_0042.CR3"), Path("/a/img_0042.JPG"), Path("/a/other.jpg")]
+    pairing = pair_companions(files)
+    assert pairing.pairs == {Path("/a/IMG_0042.CR3"): Path("/a/img_0042.JPG")}
+    assert pairing.companions == {Path("/a/img_0042.JPG")} and pairing.ambiguous == []
+
+
+def test_pair_companions_leaves_ambiguous_names_single() -> None:
+    files = [Path("/a/x.nef"), Path("/a/x.dng"), Path("/a/x.jpg"), Path("/a/y.arw")]
+    files += [Path("/a/y.jpg"), Path("/a/y.jpeg")]
+    pairing = pair_companions(files)
+    assert pairing.pairs == {} and pairing.ambiguous == ["/a/x", "/a/y"]
+
+
+def test_pair_companions_needs_the_same_folder() -> None:
+    pairing = pair_companions([Path("/a/x.nef"), Path("/b/x.jpg"), Path("/c/z.jpg")])
+    assert pairing.pairs == {} and pairing.ambiguous == []

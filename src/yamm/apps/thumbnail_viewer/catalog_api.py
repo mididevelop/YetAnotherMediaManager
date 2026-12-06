@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -70,6 +70,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     CamerasOut,
     CatalogImageOut,
     CatalogStatsOut,
+    CompanionOut,
     FilterIn,
     FolderOut,
     ImageIdsOut,
@@ -111,7 +112,7 @@ from yamm.apps.thumbnail_viewer.tagging import (
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
 from yamm.shared.export_sets import variants_of
-from yamm.shared.files import needs_rendering
+from yamm.shared.files import is_raw, needs_rendering
 from yamm.shared.logging import get_logger
 from yamm.shared.media import in_container
 from yamm.shared.raw import raw_installed
@@ -144,7 +145,12 @@ def _image_out(
     variants: Sequence[Path] = (),
     prompt_targets: Sequence[str] = (),
     file_size: int | None = None,
+    companion_size: int | None = None,
 ) -> CatalogImageOut:
+    companion = None
+    if image.companion_path:
+        name = PurePath(image.companion_path).name
+        companion = CompanionOut(path=image.companion_path, filename=name, size=companion_size)
     return CatalogImageOut(
         id=image.id,
         path=image.path,
@@ -157,6 +163,8 @@ def _image_out(
         media_type=image.media_type,
         duration=image.duration,
         file_size=file_size,
+        raw=is_raw(Path(image.path)),
+        companion=companion,
         rating=image.rating,
         rejected=image.rejected,
         color_labels=list(image.color_labels),
@@ -442,7 +450,8 @@ async def _images_out(
     series = await series_of_images(session, ids)
     files = {i.id: Path(i.original_path or i.path) for i in images}
     variants = await asyncio.to_thread(variants_of, files.values())
-    sizes = await asyncio.to_thread(file_sizes, {Path(i.path) for i in images})
+    paths = {Path(p) for i in images for p in (i.path, i.companion_path) if p}
+    sizes = await asyncio.to_thread(file_sizes, paths)
     return {
         i.id: _image_out(
             i,
@@ -454,6 +463,7 @@ async def _images_out(
             variants.get(files[i.id], ()),
             targets.get(i.id, ()),
             sizes.get(Path(i.path)),
+            sizes.get(Path(i.companion_path)) if i.companion_path else None,
         )
         for i in images
     }
@@ -642,15 +652,18 @@ async def missing_list(session: SessionDep) -> str:
     return "".join(f"{path}\n" for path in rows)
 
 
-async def _catalog_file(session: AsyncSession, image_id: int) -> Path:
-    """Return the file of a catalog image or raise 404."""
+async def _catalog_file(session: AsyncSession, image_id: int) -> tuple[Path, Path | None]:
+    """Return the file of a catalog image and its companion (RAW+JPEG) or raise 404."""
     image = await get_image(session, image_id)
     if image is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown image")
     path = Path(image.path)
     if not await asyncio.to_thread(path.is_file):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"file missing: {path}")
-    return path
+    companion = Path(image.companion_path) if image.companion_path else None
+    if companion is not None and not await asyncio.to_thread(companion.is_file):
+        companion = None  # the RAW file's preview stands in
+    return path, companion
 
 
 @router.get("/images/{image_id}/similar")
@@ -694,10 +707,12 @@ async def catalog_thumbnail(
 
     Decoding a file for a new thumbnail stores whether it is damaged (see maintenance).
     """
-    path = await _catalog_file(session, image_id)
+    path, companion = await _catalog_file(session, image_id)
     cache, database = state.settings.cache_dir, state.catalog.database
     try:
-        thumb = await asyncio.to_thread(image_thumbnail, path, cache, database, image_id, size)
+        thumb = await asyncio.to_thread(
+            image_thumbnail, path, cache, database, image_id, size, companion
+        )
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         error = f"{type(exc).__name__}: {exc}"
         await mark_damage(session, {str(path): FileDamage(DAMAGE_UNREADABLE, error)})
@@ -715,8 +730,13 @@ async def catalog_thumbnail(
 async def catalog_file(
     image_id: int, state: StateDep, session: SessionDep, display: bool = False
 ) -> FileResponse:
-    """Return the file of a catalog image; ``display``: a WEBP copy of a PSD or TIFF image."""
-    path = await _catalog_file(session, image_id)
+    """Return the file of a catalog image; ``display``: what browsers can show of it.
+
+    That is a WEBP copy of a PSD, TIFF or RAW image, or the JPEG of a RAW+JPEG pair as it is.
+    """
+    path, companion = await _catalog_file(session, image_id)
+    if display and companion is not None:
+        return FileResponse(companion)
     if not display or not needs_rendering(path):
         return FileResponse(path)
     cache, database = state.settings.cache_dir, state.catalog.database

@@ -113,6 +113,12 @@ class CatalogImage(Base):
         ),
         Index("ix_catalog_images_taken_at", "taken_at"),
         Index("ix_catalog_images_rating", "rating"),
+        Index(
+            "uq_catalog_images_companion_path",
+            "companion_path",
+            unique=True,
+            postgresql_where=text("companion_path IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -165,6 +171,9 @@ class CatalogImage(Base):
     original_path: Mapped[str | None] = mapped_column(String(4096), index=True)
     original_width: Mapped[int | None] = mapped_column(Integer)
     original_height: Mapped[int | None] = mapped_column(Integer)
+    #: the JPEG the camera wrote next to the RAW file ``path`` (same name, same folder):
+    #: shown instead of the RAW preview and moved, removed and deleted with it
+    companion_path: Mapped[str | None] = mapped_column(Text)
     #: the series the image belongs to (at most one) and its place in it (0 = first)
     series_id: Mapped[int | None] = mapped_column(
         ForeignKey("catalog_series.id", ondelete="SET NULL"), index=True

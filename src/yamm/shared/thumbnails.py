@@ -128,15 +128,26 @@ def _render(image: Path, tmp: Path, size: tuple[int, int]) -> bool:
     return True
 
 
-def ensure_thumbnail(image: Path, target: Path, size: tuple[int, int] = DEFAULT_SIZE) -> Thumbnail:
+def ensure_thumbnail(
+    image: Path,
+    target: Path,
+    size: tuple[int, int] = DEFAULT_SIZE,
+    *,
+    source: Path | None = None,
+) -> Thumbnail:
     """Return the thumbnail of ``image`` at ``target``, rendering it unless it is current.
+
+    ``source`` is the file to decode instead (the JPEG of a RAW+JPEG pair); the thumbnail
+    is then current while it carries the later modification time of both files.
 
     Raises Pillow's errors (``UnidentifiedImageError``, ``OSError``, ...) for files that
     cannot be read even in tolerant mode, and ``OSError`` if ``image`` is gone.
     """
-    source = image.stat().st_mtime_ns
+    stamp = image.stat().st_mtime_ns
+    if source is not None:
+        stamp = max(stamp, source.stat().st_mtime_ns)
     try:
-        if target.stat().st_mtime_ns == source:
+        if target.stat().st_mtime_ns == stamp:
             return Thumbnail(target, created=False)
     except FileNotFoundError:
         pass
@@ -144,11 +155,11 @@ def ensure_thumbnail(image: Path, target: Path, size: tuple[int, int] = DEFAULT_
     tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         try:
-            truncated = _render(image, tmp, size)
+            truncated = _render(source or image, tmp, size)
         except Exception:
             target.unlink(missing_ok=True)  # it showed an older, readable version
             raise
-        os.utime(tmp, ns=(source, source))  # marks the version of the image it shows
+        os.utime(tmp, ns=(stamp, stamp))  # marks the version of the image it shows
         tmp.replace(target)  # atomic: parallel workers and requests never see half a file
     finally:
         tmp.unlink(missing_ok=True)

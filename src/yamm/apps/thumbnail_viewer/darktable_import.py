@@ -13,7 +13,8 @@ import argparse
 import asyncio
 import time
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -46,6 +47,7 @@ from yamm.shared.database import DatabaseSettings, create_engine, create_session
 from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.files import is_raw
 from yamm.shared.logging import configure_logging, get_logger
+from yamm.shared.raw import is_companion_candidate
 
 log = get_logger(__name__)
 
@@ -93,6 +95,10 @@ class ImportReport:
     series: int = 0
     #: new RAW images left out (catalog type without ``raw``)
     skipped_raw: int = 0
+    #: Darktable groups of a RAW file and its JPEG that became one entry
+    paired: int = 0
+    #: files of such pairs whose JPEG had another rating (the RAW file's was kept)
+    pair_conflicts: tuple[str, ...] = ()
 
 
 def read_darktable(lib: DarktableLibrary) -> DarktableData:
@@ -107,6 +113,30 @@ def read_darktable(lib: DarktableLibrary) -> DarktableData:
         tags=complete_hierarchy(lib.tags()),
         image_tags=list(lib.iter_image_tags()),
     )
+
+
+def darktable_pairs(images: Sequence[DtImage]) -> dict[int, DtImage]:
+    """RAW+JPEG pairs among Darktable groups: RAW image id → its JPEG.
+
+    A pair is a group of exactly two images: a RAW file and a JPEG of the same name
+    (ignoring case) in the same folder. Groups with versions or more files give none.
+    """
+    groups: dict[int, list[DtImage]] = defaultdict(list)
+    for img in images:
+        groups[img.group_id or img.id].append(img)
+    pairs: dict[int, DtImage] = {}
+    for members in groups.values():
+        if len(members) != 2:
+            continue
+        raws = [m for m in members if is_raw(Path(m.filename))]
+        jpegs = [m for m in members if is_companion_candidate(Path(m.filename))]
+        if len(raws) != 1 or len(jpegs) != 1:
+            continue
+        raw, jpeg = raws[0], jpegs[0]
+        same_name = Path(raw.filename).stem.casefold() == Path(jpeg.filename).stem.casefold()
+        if same_name and raw.local_path.parent == jpeg.local_path.parent:
+            pairs[raw.id] = jpeg
+    return pairs
 
 
 def image_row(img: DtImage) -> dict[str, object]:
@@ -180,12 +210,23 @@ async def _fill_empty_fields(session: AsyncSession, images: list[DtImage]) -> in
 
 
 async def _import_images(
-    session: AsyncSession, images: list[DtImage], progress: DarktableImportProgress
+    session: AsyncSession,
+    images: list[DtImage],
+    progress: DarktableImportProgress,
+    companions: Mapping[int, DtImage] | None = None,
 ) -> dict[int, int]:
-    """Insert unknown images; return Darktable id -> catalog id of the *new* ones."""
+    """Insert unknown images; return Darktable id -> catalog id of the *new* ones.
+
+    ``companions`` gives the JPEG of RAW images that become a pair.
+    """
+    companions = companions or {}
     new: dict[int, int] = {}
     for start in range(0, len(images), _CHUNK):
-        rows = [image_row(img) for img in images[start : start + _CHUNK]]
+        rows = [
+            image_row(img)
+            | {"companion_path": str(c.local_path) if (c := companions.get(img.id)) else None}
+            for img in images[start : start + _CHUNK]
+        ]
         inserted = await session.execute(
             insert(CatalogImage)
             .values(rows)
@@ -288,7 +329,10 @@ async def import_darktable(
 
     ``progress`` is updated while it runs. Without ``raw`` (a catalog type without RAW
     files) new RAW images are left out and counted (``skipped_raw``); RAW images already
-    in the catalog stay.
+    in the catalog stay. With ``raw`` a Darktable group of a RAW file and its JPEG
+    (:func:`darktable_pairs`) becomes one entry when both are new: the RAW image's data,
+    the JPEG as companion with its tags added; a different JPEG rating is dropped and
+    named (``pair_conflicts``). A JPEG that is a companion already counts as existing.
     """
     progress = progress or DarktableImportProgress()
     start = time.perf_counter()
@@ -297,24 +341,59 @@ async def import_darktable(
     ) and not await session.scalar(select(func.count()).select_from(CatalogRemoved))
     # images removed or deleted in YAMM are not added again
     removed = set(await session.scalars(select(CatalogRemoved.darktable_id)))
+    known_ids = set(
+        await session.scalars(
+            select(CatalogImage.darktable_id).where(CatalogImage.darktable_id.is_not(None))
+        )
+    )
+    pairs = darktable_pairs(data.images) if raw else {}
+    # a JPEG whose RAW file was removed stays out with it
+    removed |= {jpeg.id for raw_id, jpeg in pairs.items() if raw_id in removed}
     images = [img for img in data.images if img.id not in removed]
+    removed_count = len(data.images) - len(images)
+    # JPEGs of pairs in the catalog are there already (as companions)
+    companions = set(
+        await session.scalars(
+            select(CatalogImage.companion_path).where(CatalogImage.companion_path.is_not(None))
+        )
+    )
+    as_companion = {
+        i.id for i in images if i.id not in known_ids and str(i.local_path) in companions
+    }
+    images = [i for i in images if i.id not in as_companion]
+    # new pairs: both images new; the JPEG becomes the RAW image's companion
+    by_id = {img.id: img for img in images}
+    pairs = {
+        r: j
+        for r, j in pairs.items()
+        if r in by_id and j.id in by_id and r not in known_ids and j.id not in known_ids
+    }
+    conflicts = tuple(
+        by_id[r].filename
+        for r, j in pairs.items()
+        if (j.rating, j.rejected) != (by_id[r].rating, by_id[r].rejected)
+    )
+    if conflicts:
+        log.warning("JPEG ratings dropped for the RAW+JPEG pairs %s", ", ".join(conflicts))
+    jpeg_ids = {j.id: r for r, j in pairs.items()}
+    images = [img for img in images if img.id not in jpeg_ids]
     skipped_raw = 0
     if not raw:
-        known = set(
-            await session.scalars(
-                select(CatalogImage.darktable_id).where(CatalogImage.darktable_id.is_not(None))
-            )
-        )
-        kept = [i for i in images if i.id in known or not is_raw(Path(i.filename))]
+        kept = [i for i in images if i.id in known_ids or not is_raw(Path(i.filename))]
         skipped_raw = len(images) - len(kept)
         if skipped_raw:
             log.warning("%d RAW images are not imported: the catalog type has none", skipped_raw)
         images = kept
     progress.step, progress.total = "images", len(images)
-    new_images = await _import_images(session, images, progress)
+    new_images = await _import_images(session, images, progress, pairs)
     filled = await _fill_empty_fields(session, [i for i in images if i.id not in new_images])
     series = await _import_groups(session, images, new_images)
-    links = [link for link in data.image_tags if link.image_id in new_images]
+    # the tags of a pair's JPEG belong to its entry
+    links = [
+        replace(link, image_id=jpeg_ids.get(link.image_id, link.image_id))
+        for link in data.image_tags
+    ]
+    links = [link for link in links if link.image_id in new_images]
     progress.step = "tags"
     tag_map, new_tags = await _tag_ids(
         session, data.tags, {link.tag_id for link in links}, all_tags=first
@@ -341,14 +420,16 @@ async def import_darktable(
         progress.image_tags = min(chunk + _CHUNK, len(rows))
     report = ImportReport(
         images=len(new_images),
-        existing_images=len(images) - len(new_images),
+        existing_images=len(images) - len(new_images) + len(as_companion),
         tags=new_tags,
         image_tags=len(rows),
         seconds=round(time.perf_counter() - start, 2),
-        removed=len(data.images) - len(images) - skipped_raw,
+        removed=removed_count,
         filled=filled,
         series=series,
         skipped_raw=skipped_raw,
+        paired=len(pairs),
+        pair_conflicts=conflicts,
     )
     progress.seconds = report.seconds
     log.info("darktable import: %s", report)

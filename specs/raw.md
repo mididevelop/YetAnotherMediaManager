@@ -281,6 +281,14 @@ echten CR3- und RAF-Dateien ist das noch zu prüfen, ebenso der Speicherbedarf.
 Überwachung bekommen `raw` (die Funktion des Katalogtyps). Der Ordner-Import prüft das
 Extra selbst (`reads_raw`); der Darktable-Import braucht es nicht und richtet sich nur nach
 dem Typ. Die Ordneransicht liest `MediaSettings.raw`.
+**Schritt 3 (2026-12-06):** Die Migration `raw_companion` legt nur `companion_path` an.
+`companion_size` entfällt: Die Größe wird wie `file_size` beim Abruf gelesen, eine
+gespeicherte Größe könnte veralten. Die Paar-Logik für vorhandene Einträge liegt in
+`thumbnail_viewer/pairing.py`. Außer dem nachträglichen Paar zu einem vorhandenen JPEG
+bekommt auch ein vorhandener RAW-Eintrag ein später auftauchendes JPEG. Vorschaubild,
+Darstellungskopie und die API-Felder aus Abschnitt 8 gehören schon zu diesem Schritt.
+Das Vorschaubild eines Paars gilt, solange es die spätere Änderungszeit von RAW-Datei
+und JPEG trägt; ein geändertes JPEG erzeugt es also ohne die Katalogprüfung neu.
 `raw_picture` gibt wie `poster_frame` ein fertiges Bild zurück (im `with`-Block zu
 benutzen), keinen Kontextmanager. Die Tests erzeugen ihre DNG-Dateien selbst
 (`tests/raw.py`).

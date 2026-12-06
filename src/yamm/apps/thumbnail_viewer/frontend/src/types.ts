@@ -50,6 +50,10 @@ export interface CatalogImage extends TextFields, CameraFields {
   duration: number | null;
   /** Size of the file in bytes (`null`: not found). */
   file_size: number | null;
+  /** The file is a camera RAW file (by its suffix). */
+  raw?: boolean;
+  /** The JPEG the camera wrote with the RAW file (shown in its place). */
+  companion?: { path: string; filename: string; size: number | null } | null;
   rating: number;
   rejected: boolean;
   color_labels: number[];

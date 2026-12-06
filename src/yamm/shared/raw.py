@@ -9,7 +9,9 @@ Camera, lens, exposure and capture date come from ``exifread``; formats it canno
 
 import importlib.util
 import io
-from dataclasses import dataclass
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -17,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Final
 from PIL import Image
 
 from yamm.shared.exif import exif_camera, exif_date
+from yamm.shared.files import is_raw
 
 if TYPE_CHECKING:
     import rawpy
@@ -31,6 +34,10 @@ _FLIP: Final = {
     5: Image.Transpose.ROTATE_90,  # 90° counter-clockwise
     6: Image.Transpose.ROTATE_270,  # 90° clockwise
 }
+
+
+#: suffixes of the JPEG a camera writes next to a RAW file (the companion)
+COMPANION_SUFFIXES: Final = frozenset({".jpg", ".jpeg"})
 
 
 class RawError(OSError):
@@ -211,3 +218,48 @@ def read_raw(path: Path) -> RawInfo:
                 if camera.get(key) is None:
                     camera[key] = value
     return RawInfo(width, height, taken, camera)
+
+
+def is_companion_candidate(path: Path) -> bool:
+    """Whether ``path`` could be the JPEG of a RAW+JPEG pair (by its suffix)."""
+    return path.suffix.lower() in COMPANION_SUFFIXES
+
+
+@dataclass(frozen=True, slots=True)
+class Pairing:
+    """RAW+JPEG pairs among some files: ``pairs`` maps each RAW file to its JPEG."""
+
+    pairs: dict[Path, Path] = field(default_factory=dict)
+    #: ``folder/name`` (lower case) with more than one RAW file or JPEG: no pair
+    ambiguous: list[str] = field(default_factory=list)
+
+    @property
+    def companions(self) -> set[Path]:
+        """The JPEGs of the pairs."""
+        return set(self.pairs.values())
+
+
+def pair_companions(files: Iterable[Path]) -> Pairing:
+    """Pair each RAW file with the JPEG of the same name in the same folder.
+
+    Names are compared ignoring case (``IMG_0042.CR3`` and ``IMG_0042.JPG``). A name with
+    several RAW files or several JPEGs gives no pair (``ambiguous``); its files stay
+    single, like a JPEG without RAW file.
+    """
+    groups: defaultdict[tuple[Path, str], tuple[list[Path], list[Path]]] = defaultdict(
+        lambda: ([], [])
+    )
+    for path in files:
+        if is_raw(path):
+            groups[path.parent, path.stem.casefold()][0].append(path)
+        elif is_companion_candidate(path):
+            groups[path.parent, path.stem.casefold()][1].append(path)
+    pairing = Pairing()
+    for (folder, name), (raws, jpegs) in sorted(groups.items()):
+        if not raws or not jpegs:
+            continue
+        if len(raws) == 1 and len(jpegs) == 1:
+            pairing.pairs[raws[0]] = jpegs[0]
+        else:
+            pairing.ambiguous.append(f"{folder / name}")
+    return pairing

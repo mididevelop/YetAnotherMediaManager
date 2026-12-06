@@ -87,6 +87,12 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
           Katalog), {fmt(result.tags)} neue Tags
           {typeof result.series === "number" && result.series > 0 && `, ${fmt(result.series)} Serien aus Darktable-Gruppen`}
           {Number(result.skipped_raw) > 0 && `, ${fmt(result.skipped_raw)} RAW-Bilder übergangen (Katalogtyp ohne RAW)`}
+          {Number(result.paired) > 0 && `, ${fmt(result.paired)} RAW+JPEG-Paare`}
+          {Array.isArray(result.pair_conflicts) && result.pair_conflicts.length > 0 && (
+            <span className="text-amber-300" title={result.pair_conflicts.join("\n")}>
+              , bei {fmt(result.pair_conflicts.length)} Paaren abweichende JPEG-Bewertung verworfen
+            </span>
+          )}
         </p>
       )}
       {error && <p className="truncate text-red-300" title={error}>{error}</p>}
@@ -193,6 +199,8 @@ export function FolderImport({ folder, onImported }: FolderProps) {
           {Number(result.variants) > 0 && ` · ${fmt(result.variants)} Varianten (PNG/WebP) nicht aufgenommen`}
           {Number(result.variants_removed) > 0 && ` · ${fmt(result.variants_removed)} früher aufgenommene Varianten entfernt`}
           {Number(result.with_sidecar) > 0 && ` · ${fmt(result.with_sidecar)} mit XMP-Daten`}
+          {Number(result.paired) > 0 && ` · ${fmt(result.paired)} RAW+JPEG-Paare`}
+          {Number(result.unpaired) > 0 && ` · ${fmt(result.unpaired)} RAW+JPEG als zwei Einträge`}
           {Number(result.with_prompt) > 0 && ` · ${fmt(result.with_prompt)} mit Prompt`}
           {Number(result.failed) > 0 && <span className="text-red-300"> · {fmt(result.failed)} nicht lesbar</span>}
           {Number(result.skipped_raw) > 0 && (
