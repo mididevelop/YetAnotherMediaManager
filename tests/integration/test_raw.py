@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.darktable_manager.models import (
@@ -22,10 +22,15 @@ from yamm.apps.darktable_manager.models import (
     TextMetadata,
 )
 from yamm.apps.thumbnail_viewer import api as tv_api
+from yamm.apps.thumbnail_viewer.audit import UNLISTED, UNPAIRED, audit_catalog
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
 from yamm.apps.thumbnail_viewer.folder_import import import_folder
+from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogImageTag, CatalogTag
+from yamm.apps.thumbnail_viewer.moving import plan_moves
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.splitting import groups_of, plan_split
+from yamm.apps.thumbnail_viewer.thumbnail_cache import thumbnail_path
 from yamm.apps.thumbnail_viewer.watch import _known_paths, new_files
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.catalog_profile import CatalogKind
@@ -120,6 +125,8 @@ async def _import(client: httpx2.AsyncClient, folder: Path) -> dict:
         job = (await client.get(f"/api/catalog/jobs/{job['id']}")).json()
         if job["status"] in {"done", "failed"}:
             assert job["status"] == "done", job["error"]
+            # the check queued behind the import shares the test's session
+            await client.state.jobs.wait_idle()  # type: ignore[attr-defined]
             return job["result"]
         await asyncio.sleep(0.02)
     raise AssertionError("job did not finish")
@@ -403,3 +410,167 @@ async def test_darktable_groups_of_raw_and_jpeg_become_pairs(session: AsyncSessi
 
     again = await import_darktable(session, data)  # the JPEG counts as existing
     assert (again.images, again.existing_images) == (0, 5)
+
+
+async def _pair(client: httpx2.AsyncClient, session: AsyncSession, folder: Path) -> CatalogImage:
+    """Import a RAW+JPEG pair with a sidecar for each and one named after both."""
+    _kind(client, CatalogKind.PHOTO)
+    folder.mkdir(parents=True)
+    make_dng(folder / "IMG_7.CR2")  # a DNG under another RAW name: LibRaw reads it anyway
+    (folder / "IMG_7.CR2.xmp").write_text(_xmp(4, "Natur"))
+    _jpeg(folder / "IMG_7.JPG")
+    (folder / "IMG_7.JPG.xmp").write_text(_xmp(2, "Urlaub"))
+    (folder / "IMG_7.xmp").write_text(_xmp(1, "Alt"))
+    _jpeg(folder / "other.jpg")
+    result = await _import(client, folder)
+    assert result["paired"] == 1, result
+    entries = [i for i in await _entries(session) if i.companion_path]
+    assert len(entries) == 1
+    return entries[0]
+
+
+async def _run(client: httpx2.AsyncClient, response: httpx2.Response) -> dict:
+    assert response.status_code == 202, response.text
+    job = response.json()
+    for _ in range(500):
+        job = (await client.get(f"/api/catalog/jobs/{job['id']}")).json()
+        if job["status"] in {"done", "failed"}:
+            assert job["status"] == "done", job["error"]
+            await client.state.jobs.wait_idle()  # type: ignore[attr-defined]
+            return job
+        await asyncio.sleep(0.02)
+    raise AssertionError("job did not finish")
+
+
+@pytest.mark.parametrize("named", ["IMG_7.CR2", "IMG_7.JPG"])
+async def test_moving_either_file_moves_the_pair(
+    client: httpx2.AsyncClient, session: AsyncSession, named: str
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    image = await _pair(client, session, root / "a")
+    (root / "b").mkdir()
+    body = {"sources": [str(root / "a" / named)], "target": str(root / "b")}
+    # what the preview lists (the preview itself rolls back the test's shared session)
+    (move,) = plan_moves([root / "a" / named], root / "b")
+    assert move.partner is not None
+    moved = {move.source.name, move.partner[0].name, *(a.name for a, _ in move.sidecars)}
+    assert moved == {"IMG_7.CR2", "IMG_7.JPG", "IMG_7.CR2.xmp", "IMG_7.JPG.xmp", "IMG_7.xmp"}
+    await _run(client, await client.post("/api/files/move", json=body))
+    assert sorted(p.name for p in (root / "a").iterdir()) == ["other.jpg"]
+    assert sorted(p.name for p in (root / "b").iterdir()) == [
+        "IMG_7.CR2",
+        "IMG_7.CR2.xmp",
+        "IMG_7.JPG",
+        "IMG_7.JPG.xmp",
+        "IMG_7.xmp",
+    ]
+    await session.refresh(image)
+    assert image.path == str(root / "b" / "IMG_7.CR2")
+    assert image.companion_path == str(root / "b" / "IMG_7.JPG")
+    assert image.folder == str(root / "b") and not image.missing
+
+
+async def test_renaming_the_folder_moves_the_companion_path(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    image = await _pair(client, session, root / "a")
+    body = {"sources": [str(root / "a")], "name": "c"}
+    await _run(client, await client.post("/api/files/move", json=body))
+    await session.refresh(image)
+    assert image.companion_path == str(root / "c" / "IMG_7.JPG")
+
+
+async def test_deleting_a_pair_moves_both_files_and_all_sidecars(
+    client: httpx2.AsyncClient, session: AsyncSession, tmp_path: Path
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    image = await _pair(client, session, root / "a")
+    response = await client.post("/api/catalog/images/delete", json={"image_ids": [image.id]})
+    assert response.status_code == 200, response.text
+    assert sorted(p.name for p in (root / "a").iterdir()) == ["other.jpg"]
+    trashed = {p.name for p in (tmp_path / "trash").rglob("*") if p.is_file()}
+    assert trashed == {"IMG_7.CR2", "IMG_7.CR2.xmp", "IMG_7.JPG", "IMG_7.JPG.xmp", "IMG_7.xmp"}
+    assert [i.filename for i in await _entries(session)] == ["other.jpg"]
+
+
+async def test_removing_a_pair_keeps_the_jpeg_out_of_the_watch(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    image = await _pair(client, session, root / "a")
+    response = await client.post("/api/catalog/images/remove", json={"image_ids": [image.id]})
+    assert response.status_code == 200, response.text
+    assert (root / "a" / "IMG_7.JPG").exists()  # files stay
+    known = await _known_paths(session, root / "a")
+    assert new_files(root / "a", known, settle=-10, raw=True) == []
+
+
+async def test_upscaling_a_raw_entry_is_refused(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    image = await _pair(client, session, root / "a")
+    response = await client.post("/api/upscale", json={"image_ids": [image.id]})
+    assert response.status_code == 422 and "RAW" in response.json()["detail"]
+
+
+async def test_catalog_check_drops_a_vanished_companion(
+    client: httpx2.AsyncClient, session: AsyncSession, tmp_path: Path
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    image = await _pair(client, session, root / "a")
+    database = client.state.catalog.database  # type: ignore[attr-defined]
+    await run_maintenance(_factory(session), tmp_path / "cache", database, sizes=(64,))
+    (root / "a" / "IMG_7.JPG").unlink()
+    progress = await run_maintenance(_factory(session), tmp_path / "cache", database, sizes=(64,))
+    assert progress.companions_dropped == 1
+    await session.refresh(image)
+    assert image.companion_path is None and not image.missing
+    # the next check renders the RAW preview (blue) instead of the JPEG
+    await run_maintenance(_factory(session), tmp_path / "cache", database, sizes=(64,))
+    thumb = thumbnail_path(tmp_path / "cache", database, image.id, 64)
+    with Image.open(thumb) as img:
+        red, green, blue = img.convert("RGB").getpixel((5, 5))  # type: ignore[misc]
+        assert blue > red and blue > green
+
+
+async def test_audit_knows_companions_and_reports_unpaired(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    await _pair(client, session, root / "a")
+    folder = root / "b"
+    folder.mkdir()
+    make_dng(folder / "x.nef")
+    make_dng(folder / "x.dng")  # ambiguous at the import: three entries
+    _jpeg(folder / "x.jpg")
+    await _import(client, folder)
+    (folder / "x.dng").unlink()  # now x.nef and x.jpg are a pair on disk, two entries
+    await session.execute(delete(CatalogImage).where(CatalogImage.filename == "x.dng"))
+    await session.commit()
+    report = await audit_catalog(_factory(session), raw=True)
+    assert UNLISTED not in report.findings or report.findings[UNLISTED].count == 0
+    assert report.findings[UNPAIRED].samples == [str(folder / "x.nef")]
+    assert report.clean  # a hint only
+
+
+def test_splitting_moves_a_pair_as_one_image(tmp_path: Path) -> None:
+    for number in (1, 2):
+        (tmp_path / f"0{number}_bilder").mkdir()
+    first = tmp_path / "01_bilder"
+    for name in ("a", "b"):
+        make_dng(first / f"{name}.NEF")
+        _jpeg(first / f"{name}.jpg")
+        (first / f"{name}.NEF.xmp").write_text("<x/>")
+    groups, others = groups_of(first)
+    assert others == 0 and [len(g.images) for g in groups] == [1, 1]
+    assert {p.name for p in groups[0].sidecars} == {"a.NEF", "a.NEF.xmp"}
+    plan = plan_split(tmp_path, limit=1)
+    assert plan.images == 1  # one pair moves, counted once
+    (transfer,) = plan.transfers
+    assert {p.name for p in (*transfer.group.images, *transfer.group.sidecars)} == {
+        "b.jpg",
+        "b.NEF",
+        "b.NEF.xmp",
+    }

@@ -15,6 +15,11 @@ nothing is changed, moved or deleted.
 * ``series``: series with fewer than two images, or whose cover is not one of them
 * ``tag_closure``: tags without their own entry in the hierarchy index (hierarchical tag
   filters would not find their images)
+* ``unpaired`` (a hint, not an error): a RAW file and the JPEG of the same name lie in one
+  folder but are two catalog entries (joined in the UI: "zu Paar verbinden")
+
+The JPEG of a RAW+JPEG pair belongs to its entry. RAW files count as media in catalogs
+whose type has ``raw`` (with the ``raw`` extra), as for the import.
 
 Only the folders that hold catalog images are scanned (not recursively).
 """
@@ -31,7 +36,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import func, make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.thumbnail_viewer.models import (
@@ -42,13 +47,15 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
     CatalogTagClosure,
 )
-from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.catalog_profile import Feature, has_feature
+from yamm.shared.catalogs import add_catalog_argument, cli_database, read_catalog
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import create_engine, create_session_factory
 from yamm.shared.export_sets import superseded
 from yamm.shared.files import is_media
 from yamm.shared.logging import configure_logging
+from yamm.shared.raw import pair_companions, reads_raw
 
 if TYPE_CHECKING:
     from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -64,6 +71,9 @@ MISSING_ORIGINAL = "missing_original"
 DUPLICATE_PATH = "duplicate_path"
 SERIES = "series"
 TAG_CLOSURE = "tag_closure"
+UNPAIRED = "unpaired"
+#: kinds that only point at something (the audit stays clean)
+HINTS = frozenset({UNPAIRED})
 
 #: what each kind means, in the order of the report
 DESCRIPTIONS = {
@@ -75,6 +85,7 @@ DESCRIPTIONS = {
     DUPLICATE_PATH: "mehrere Katalogeinträge für dieselbe Datei",
     SERIES: "Serien mit weniger als zwei Bildern oder fremdem Titelbild",
     TAG_CLOSURE: "Tags ohne Eintrag in der Hierarchie",
+    UNPAIRED: "Hinweis: RAW-Datei und JPEG gleichen Namens als zwei Einträge",
 }
 
 
@@ -108,8 +119,8 @@ class AuditReport:
 
     @property
     def clean(self) -> bool:
-        """Whether nothing was found."""
-        return not any(f.count for f in self.findings.values())
+        """Whether nothing was found (hints do not count)."""
+        return not any(f.count for f in self.findings.values() if f.kind not in HINTS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,20 +129,32 @@ class FolderScan:
 
     unlisted: list[Path] = field(default_factory=list)
     orphan_sidecars: list[Path] = field(default_factory=list)
+    #: RAW files whose JPEG of the same name is a catalog entry of its own
+    unpaired: list[Path] = field(default_factory=list)
 
 
-def scan_folder(folder: Path, known: set[str], removed: set[str]) -> FolderScan:
+def scan_folder(
+    folder: Path,
+    known: set[str],
+    removed: set[str],
+    *,
+    images: set[str] | None = None,
+    raw: bool = False,
+) -> FolderScan:
     """Return the unlisted media files and orphaned XMP files of ``folder`` (blocking).
 
-    ``known`` are the paths of catalog images and of the originals of upscaled ones,
-    ``removed`` the paths removed from the catalog on purpose.
+    ``known`` are the paths of catalog images, of the originals of upscaled ones and of
+    the JPEGs of RAW+JPEG pairs, ``removed`` the paths removed from the catalog on
+    purpose, ``images`` the paths of catalog images alone (default: ``known``). RAW files
+    are media with ``raw``.
     """
+    images = known if images is None else images
     try:
         with os.scandir(folder) as entries:
             files = [Path(e.path) for e in entries if e.is_file() and not e.name.startswith(".")]
     except OSError:
         return FolderScan()
-    media = [p for p in files if is_media(p)]
+    media = [p for p in files if is_media(p, raw=raw)]
     names = {p.name.casefold() for p in files}
     stems = {p.stem.casefold() for p in media}
     unlisted = [p for p in media if str(p) not in known and str(p) not in removed]
@@ -143,7 +166,11 @@ def scan_folder(folder: Path, known: set[str], removed: set[str]) -> FolderScan:
         if image_name in names or image_name in stems:
             continue
         orphans.append(xmp)
-    return FolderScan(sorted(p for p in unlisted if p not in variants), sorted(orphans))
+    pairs = pair_companions(media).pairs if raw else {}
+    unpaired = [r for r, j in pairs.items() if str(r) in images and str(j) in images]
+    return FolderScan(
+        sorted(p for p in unlisted if p not in variants), sorted(orphans), sorted(unpaired)
+    )
 
 
 async def database_findings(session: AsyncSession, report: AuditReport) -> None:
@@ -199,11 +226,19 @@ async def database_findings(session: AsyncSession, report: AuditReport) -> None:
         report.finding(TAG_CLOSURE).add(path)
 
 
-async def file_findings(session: AsyncSession, report: AuditReport) -> None:
-    """Find the differences between the catalog and its folders (reads the file system)."""
+async def file_findings(session: AsyncSession, report: AuditReport, *, raw: bool = False) -> None:
+    """Find the differences between the catalog and its folders (reads the file system).
+
+    RAW files count as media with ``raw``.
+    """
     rows = (
         await session.execute(
-            select(CatalogImage.folder, CatalogImage.path, CatalogImage.original_path)
+            select(
+                CatalogImage.folder,
+                CatalogImage.path,
+                CatalogImage.original_path,
+                CatalogImage.companion_path,
+            )
         )
     ).all()
     removed = {
@@ -216,34 +251,47 @@ async def file_findings(session: AsyncSession, report: AuditReport) -> None:
     }
     report.images = len(rows)
     by_folder: dict[str, set[str]] = defaultdict(set)
+    entries: dict[str, set[str]] = defaultdict(set)
     originals: list[str] = []
-    for folder, path, original in rows:
+    for folder, path, original, companion in rows:
         by_folder[folder].add(path)
+        entries[folder].add(path)
         if original:
             by_folder[folder].add(original)
             originals.append(original)
+        if companion:
+            by_folder[str(Path(companion).parent)].add(companion)
     report.folders = len(by_folder)
     gone = await asyncio.to_thread(lambda: [o for o in originals if not Path(o).exists()])
     for original in sorted(gone):
         report.finding(MISSING_ORIGINAL).add(original)
     for folder, known in sorted(by_folder.items()):
-        scan = await asyncio.to_thread(scan_folder, Path(folder), known, removed)
+        scan = await asyncio.to_thread(
+            lambda folder=folder, known=known: scan_folder(
+                Path(folder), known, removed, images=entries[folder], raw=raw
+            )
+        )
         for path in scan.unlisted:
             report.finding(UNLISTED).add(str(path))
         for path in scan.orphan_sidecars:
             report.finding(ORPHAN_SIDECAR).add(str(path))
+        for path in scan.unpaired:
+            report.finding(UNPAIRED).add(str(path))
 
 
 async def audit_catalog(
-    session_factory: async_sessionmaker[AsyncSession], *, files: bool = True
+    session_factory: async_sessionmaker[AsyncSession], *, files: bool = True, raw: bool = False
 ) -> AuditReport:
-    """Check the catalog (``files=False``: only the database, no folder is read)."""
+    """Check the catalog (``files=False``: only the database, no folder is read).
+
+    ``raw``: RAW files are media (the catalog type has ``raw`` and the extra is there).
+    """
     report = AuditReport()
     start = time.perf_counter()
     async with session_factory() as session:
         await database_findings(session, report)
         if files:
-            await file_findings(session, report)
+            await file_findings(session, report, raw=raw)
         else:
             report.images = await session.scalar(select(func.count(CatalogImage.id))) or 0
     report.seconds = round(time.perf_counter() - start, 1)
@@ -274,7 +322,10 @@ def _iter_kinds(report: AuditReport) -> Iterable[tuple[str, Finding]]:
 async def _main(settings: ThumbnailViewerSettings, *, files: bool) -> AuditReport:
     engine = create_engine(settings.database)
     try:
-        return await audit_catalog(create_session_factory(engine), files=files)
+        name = make_url(settings.database.url).database or ""
+        catalog = await read_catalog(engine, name, default=True)
+        raw = reads_raw(catalog is None or has_feature(catalog, Feature.RAW))
+        return await audit_catalog(create_session_factory(engine), files=files, raw=raw)
     finally:
         await engine.dispose()
 

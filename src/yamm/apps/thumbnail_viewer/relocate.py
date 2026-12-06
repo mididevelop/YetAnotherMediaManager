@@ -2,7 +2,8 @@
 
 The catalog stores absolute paths. When images move to another folder or drive, or the
 catalog moves to a computer that mounts them elsewhere, the paths are rewritten here,
-keeping every rating, tag and edit: catalog images (incl. upscaled originals), the
+keeping every rating, tag and edit: catalog images (incl. upscaled originals and the
+JPEGs of RAW+JPEG pairs), the
 lists of removed images, prompts, CNN embeddings, upscale results, watched folders, the
 folder of saved collections and the folders the folder view hides (``hidden_dirs``).
 ``--move`` moves the folders (or image files) on disk first, see :mod:`.moving`. Files
@@ -258,6 +259,7 @@ async def relocate(
             CatalogImage.folder,
             CatalogImage.source_path,
             CatalogImage.original_path,
+            CatalogImage.companion_path,
         ],
         old,
         new,
@@ -320,7 +322,12 @@ async def relocate_file(
     images = await _move(
         session,
         CatalogImage,
-        [CatalogImage.path, CatalogImage.source_path, CatalogImage.original_path],
+        [
+            CatalogImage.path,
+            CatalogImage.source_path,
+            CatalogImage.original_path,
+            CatalogImage.companion_path,
+        ],
         old,
         new,
     )
@@ -440,6 +447,7 @@ async def relocate_files(
         images = await _move_exact(session, CatalogImage.path, m, folder=m.c.folder, missing=False)
         await _move_exact(session, CatalogImage.source_path, _pairs(files))
         await _move_exact(session, CatalogImage.original_path, _pairs(files))
+        await _move_exact(session, CatalogImage.companion_path, _pairs(files))
         await _move_exact(session, CatalogRemoved.path, _pairs(files))
         await _drop_exact(session, CatalogRemovedFile.path, _pairs(files))
         await _move_exact(session, CatalogRemovedFile.path, _pairs(files))

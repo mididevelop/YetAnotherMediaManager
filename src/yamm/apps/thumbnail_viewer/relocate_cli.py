@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> None:
                 sys.exit("move refused: the catalog protects its files")
             moves = plan_moves([Path(p) for p in args.paths[:-1]], Path(args.paths[-1]))
             for move in moves:
-                for source, target in move.sidecars:
+                for source, target in [*([move.partner] if move.partner else []), *move.sidecars]:
                     print(f"  mit: {source.name} → {target.parent}")
             plan: _Step = lambda factory: preview(factory, moves)  # noqa: E731
             apply: _Step = lambda factory: run_moves(factory, moves)  # noqa: E731

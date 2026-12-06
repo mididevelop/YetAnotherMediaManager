@@ -473,6 +473,8 @@ export interface MaintenanceJob {
   variants_removed?: number;
   /** Prompts whose sidecar was deleted on disk, removed from the database. */
   prompts_forgotten?: number;
+  /** RAW+JPEG pairs whose JPEG vanished (the RAW file stands alone now). */
+  companions_dropped?: number;
   seconds: number;
 }
 

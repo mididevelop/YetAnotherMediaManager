@@ -100,6 +100,8 @@ class MaintenanceProgress:
     variants_removed: int = 0
     #: prompts whose sidecar was deleted on disk, removed from the database
     prompts_forgotten: int = 0
+    #: RAW+JPEG pairs whose JPEG vanished (the RAW file is the entry alone now)
+    companions_dropped: int = 0
     seconds: float = 0.0
     current: str | None = None
 
@@ -148,6 +150,32 @@ def check_file(
     if created:
         damage = FileDamage.decoded(truncated)
     return _Outcome(exists=True, created=created, modified=modified, damage=damage)
+
+
+def _vanished_companions(companions: dict[str, str]) -> list[str]:
+    """RAW files whose JPEG is gone while they are there (a lost drive drops nothing)."""
+    return [
+        raw for raw, jpeg in companions.items() if os.path.isfile(raw) and not os.path.exists(jpeg)
+    ]
+
+
+async def drop_vanished_companions(session: AsyncSession, companions: dict[str, str]) -> list[str]:
+    """Forget the JPEG of pairs whose JPEG vanished; return their RAW files (caller commits).
+
+    ``companions`` maps RAW file → JPEG. The RAW file stays the entry; the caller drops
+    its thumbnails (they show the JPEG), so they are rendered from the RAW preview.
+    """
+    gone = await asyncio.to_thread(_vanished_companions, companions)
+    for raw in gone:
+        log.warning("the JPEG %s of %s is gone; the RAW file stands alone", companions[raw], raw)
+    for start in range(0, len(gone), CHUNK):
+        await session.execute(
+            update(CatalogImage)
+            .where(CatalogImage.path.in_(gone[start : start + CHUNK]))
+            .values(companion_path=None)
+            .execution_options(synchronize_session=False)
+        )
+    return gone
 
 
 async def _date_from_files(session: AsyncSession, dates: dict[str, datetime]) -> int:
@@ -275,6 +303,13 @@ async def run_maintenance(
         upright.touch()
     async with session_factory() as session:
         progress.prompts_forgotten = await forget_vanished(session)
+        alone = await drop_vanished_companions(session, companions)
+        await session.commit()
+    progress.companions_dropped = len(alone)
+    if alone:
+        await asyncio.to_thread(
+            drop_thumbnails, cache_dir, database, [i for raw in alone for i in ids.get(raw, [])]
+        )
     # the ids as they are now: images imported meanwhile keep their thumbnails
     async with session_factory() as session:
         known = set((await session.scalars(select(CatalogImage.id))).all())

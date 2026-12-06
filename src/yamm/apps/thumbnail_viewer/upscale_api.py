@@ -44,7 +44,7 @@ from yamm.apps.upscaler.remote import AgentClient
 from yamm.apps.upscaler.runner import UpscaleError, resolve_binary
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
-from yamm.shared.files import is_upscalable
+from yamm.shared.files import is_raw, is_upscalable
 from yamm.shared.jobs import Job, Resumer, Work
 from yamm.shared.media_api import allowed_path
 
@@ -283,6 +283,12 @@ async def _upscale_inputs(
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 f"Videos lassen sich nicht hochskalieren, bitte abwählen: {', '.join(videos)}",
+            )
+        if raws := sorted(name for _, path, name, _, _ in rows if is_raw(Path(path))):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "RAW-Dateien lassen sich nicht hochskalieren (YAMM entwickelt sie nicht), "
+                f"bitte abwählen: {', '.join(raws)}",
             )
         if others := sorted(name for _, path, name, _, _ in rows if not is_upscalable(Path(path))):
             raise HTTPException(

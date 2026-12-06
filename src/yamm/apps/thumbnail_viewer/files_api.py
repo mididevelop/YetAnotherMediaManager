@@ -181,7 +181,7 @@ async def move_preview(body: MoveRequest, state: StateDep) -> MovePreviewOut:
                 source=str(m.source),
                 target=str(m.target),
                 file=m.file,
-                sidecars=[s.name for s, _ in m.sidecars],
+                sidecars=[s.name for s, _ in [*([m.partner] if m.partner else []), *m.sidecars]],
                 images=r.images,
                 prompts=r.prompts,
             )

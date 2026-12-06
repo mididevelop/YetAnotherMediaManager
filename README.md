@@ -961,7 +961,17 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
   knows the JPEG). Files that are two entries already stay so (`unpaired`).
   A Darktable group of exactly a RAW file and its JPEG becomes one entry; a different JPEG
   rating is dropped and named (`pair_conflicts`), versions stay entries of their own.
-  File operations, the catalog check and the UI follow (steps 4–5 of the spec).
+* The JPEG goes along with every file operation: moving a RAW file or its JPEG in the
+  folder view (or `yamm-relocate --move`) moves both with the sidecars of both
+  (`IMG_1.CR3.xmp`, `IMG_1.JPG.xmp`, `IMG_1.xmp`); renaming or relocating a folder moves
+  `companion_path`; deleting moves both files and all sidecars into the trash (also when
+  a folder is deleted); removing marks the JPEG as removed too, so the folder watch leaves
+  it out; splitting folders moves a pair as one image. Upscaling a RAW entry is refused
+  (422). The catalog check forgets a JPEG that vanished while its RAW file is there
+  (`companions_dropped`) and renders the thumbnail from the RAW preview again.
+  `yamm-catalog-audit` counts the JPEG of a pair as known, reads RAW files by the catalog
+  type and names RAW+JPEG files that are two entries as a hint (`unpaired`, not an error).
+  The UI (badge, lightbox switch, info panel, filter, detach/join) follows (step 5).
 
 ### Joining GIF snippets (experimental)
 

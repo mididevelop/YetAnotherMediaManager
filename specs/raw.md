@@ -289,6 +289,15 @@ bekommt auch ein vorhandener RAW-Eintrag ein später auftauchendes JPEG. Vorscha
 Darstellungskopie und die API-Felder aus Abschnitt 8 gehören schon zu diesem Schritt.
 Das Vorschaubild eines Paars gilt, solange es die spätere Änderungszeit von RAW-Datei
 und JPEG trägt; ein geändertes JPEG erzeugt es also ohne die Katalogprüfung neu.
+**Schritt 4 (2026-12-06):** Verschieben in der Ordneransicht und mit `yamm-relocate --move`
+erkennt das Paar auf der Platte (gleiche Regel wie der Import). Wer die RAW-Datei oder das
+JPEG nennt, verschiebt beide. Ein Umbenennen einzelner Bilddateien gibt es in YAMM nicht
+(Bilddateien behalten ihren Namen), deshalb entfällt „benennt beide gleich“. Beim Aufteilen
+wandert die RAW-Datei wie ein Sidecar mit der Gruppe ihres JPEGs und zählt nicht mit. Das
+Audit-Ergebnis `unpaired` ist ein Hinweis: `clean` bleibt wahr, der Exit-Status 0. Fehlt
+ein Begleitbild, löscht die Katalogprüfung auch die Vorschaubilder des Eintrags; ein
+zwischengespeichertes JPEG-Vorschaubild bliebe sonst gültig, wenn das JPEG älter als die
+RAW-Datei war.
 `raw_picture` gibt wie `poster_frame` ein fertiges Bild zurück (im `with`-Block zu
 benutzen), keinen Kontextmanager. Die Tests erzeugen ihre DNG-Dateien selbst
 (`tests/raw.py`).

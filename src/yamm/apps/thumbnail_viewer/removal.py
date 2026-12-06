@@ -1,6 +1,7 @@
 """Remove images from the catalog, or delete them (files into the trash folder).
 
-* **remove**: only the catalog rows go (tags, prompt links with them); files stay.
+* **remove**: only the catalog rows go (tags, prompt links with them); files stay. The
+  JPEG of a RAW+JPEG pair counts as removed too, so the folder watch leaves it out.
   :func:`remove_folder` removes every image below a folder (sub-folders included) and
   stops watching the folder and the watched folders below it, e.g. before the folder
   moves somewhere the catalog should not follow.
@@ -13,6 +14,7 @@
   Every catalog row of the file (all Darktable versions) goes, with its embedding and
   the prompt rows of the moved JSON files. An image showing its upscaled file keeps its
   original file (with its sidecars and prompt JSON) unless ``with_originals`` is set.
+  The JPEG of a RAW+JPEG pair goes with its RAW file, with its own sidecars.
 
 Removed or deleted Darktable images are remembered in ``catalog_removed``, so a repeated
 Darktable import does not bring them back. A folder import adds files found on disk
@@ -86,6 +88,10 @@ async def _remember(session: AsyncSession, images: Iterable[CatalogImage], actio
         await session.execute(insert(CatalogRemoved).on_conflict_do_nothing(), rows)
 
 
+def _companions(images: Iterable[CatalogImage]) -> list[str]:
+    return [i.companion_path for i in images if i.companion_path]
+
+
 async def _remove_where(session: AsyncSession, condition: ColumnElement[bool]) -> list[int]:
     """Remove the images matching ``condition`` from the catalog; return their ids."""
     images = list(await session.scalars(select(CatalogImage).where(condition)))
@@ -93,7 +99,7 @@ async def _remove_where(session: AsyncSession, condition: ColumnElement[bool]) -
     if images:  # the folder watch must not bring them back
         await session.execute(
             insert(CatalogRemovedFile).on_conflict_do_nothing(),
-            [{"path": p} for p in {i.path for i in images}],
+            [{"path": p} for p in {*(i.path for i in images), *_companions(images)}],
         )
     await session.execute(delete(CatalogImage).where(condition))
     await prune_series(session)
@@ -334,6 +340,8 @@ class DeletionPlan:
     originals: dict[str, Path] = field(default_factory=dict)
     #: number of those originals that exist (moved only ``with_originals``)
     existing_originals: int = 0
+    #: image path → the JPEG of a RAW+JPEG pair (moved with it)
+    companions: dict[str, Path] = field(default_factory=dict)
 
     @property
     def files(self) -> list[Path]:
@@ -359,8 +367,10 @@ async def plan_deletion(
     prompt_files = await _prompt_files(session, {r.id for r in plan.rows})
     unlinked = await _unlinked_prompts(session, [Path(p) for p in plan.paths])
     plan.originals = {r.path: Path(r.original_path) for r in plan.rows if r.original_path}
+    plan.companions = {r.path: Path(r.companion_path) for r in plan.rows if r.companion_path}
 
-    deleted = {Path(p) for p in plan.paths}
+    # the JPEG of a pair goes too: it does not keep the sidecars named after both
+    deleted = {Path(p) for p in plan.paths} | set(plan.companions.values())
     if with_originals:
         deleted |= set(plan.originals.values())
     by_folder: dict[Path, set[Path]] = defaultdict(set)
@@ -381,6 +391,9 @@ async def plan_deletion(
             for image in sorted(images):
                 group = [image] if image.is_file() else []  # a missing file: sidecars only
                 group += sidecars_of(image, staying, listing)
+                if (companion := plan.companions.get(str(image))) is not None:
+                    group += [companion] if companion.is_file() else []
+                    group += sidecars_of(companion, staying, cached(companion.parent))
                 own = set(prompt_files.get(str(image), ()))
                 if _alone(image, staying, deleted, cached):
                     own |= set(set_sidecars(image, cached))
@@ -435,8 +448,11 @@ async def delete_images(
     await prune_series(session)
     originals = [str(o) for p, o in plan.originals.items() if p in done]
     moved_originals = [o for o in originals if o in report.moved]
+    companions = [str(c) for p, c in plan.companions.items() if p in done]
     await session.execute(
-        delete(ImageEmbedding).where(ImageEmbedding.file_path.in_(done + moved_originals))
+        delete(ImageEmbedding).where(
+            ImageEmbedding.file_path.in_(done + moved_originals + companions)
+        )
     )
     await session.execute(delete(UpscaleResult).where(UpscaleResult.output_path.in_(done)))
     removed_prompts = await session.execute(

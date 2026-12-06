@@ -37,7 +37,7 @@ from yamm.apps.thumbnail_viewer.models import CatalogWatchFolder
 from yamm.apps.thumbnail_viewer.moving import MoveError, undo
 from yamm.apps.thumbnail_viewer.relocate import relocate_files
 from yamm.apps.thumbnail_viewer.removal import STEM_SIDECARS
-from yamm.shared.files import is_image
+from yamm.shared.files import is_image, is_raw
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -149,6 +149,8 @@ def groups_of(folder: Path) -> tuple[list[Group], int]:
 
     The sidecars of an image are ``<name>.xmp|.json`` and ``<stem>.xmp|.json|.info.json``
     (as for deleting); images sharing a stem are in one group, so they take them along.
+    A RAW file goes along with the group of its name (a RAW+JPEG pair counts as one
+    image); RAW files without such a group stay.
     """
     listing: dict[str, Path] = {}
     with os.scandir(folder) as entries:
@@ -156,6 +158,9 @@ def groups_of(folder: Path) -> tuple[list[Group], int]:
             if entry.is_file():
                 listing[entry.name.casefold()] = Path(entry.path)
     images = [p for p in listing.values() if is_image(p)]
+    raws: dict[str, list[Path]] = {}
+    for raw in sorted((p for p in listing.values() if is_raw(p)), key=lambda p: p.name.casefold()):
+        raws.setdefault(_key(raw), []).append(raw)
     by_key: dict[str, list[Path]] = {}
     for image in sorted(images, key=lambda p: p.name.casefold()):
         by_key.setdefault(_key(image), []).append(image)
@@ -163,6 +168,14 @@ def groups_of(folder: Path) -> tuple[list[Group], int]:
     used: set[Path] = set()
     for key in sorted(by_key):
         sidecars: list[Path] = []
+        for raw in raws.get(key, []):  # moved like a sidecar, not counted
+            used.add(raw)
+            sidecars.append(raw)
+            for name in (f"{raw.name}.xmp", f"{raw.name}.json"):
+                sidecar = listing.get(name.casefold())
+                if sidecar is not None and sidecar not in used:
+                    used.add(sidecar)
+                    sidecars.append(sidecar)
         for image in by_key[key]:
             names = [f"{image.name}.xmp", f"{image.name}.json"]
             names += [f"{image.stem}{suffix}" for suffix in STEM_SIDECARS]
@@ -307,8 +320,8 @@ async def run_split(
     for start in range(0, len(plan.transfers), BATCH):
         batch = plan.transfers[start : start + BATCH]
         done = await asyncio.to_thread(_move_batch, batch)
-        files = [(str(s), str(t)) for s, t in done if is_image(s)]
-        sidecars = [(str(s), str(t)) for s, t in done if not is_image(s)]
+        files = [(str(s), str(t)) for s, t in done if is_image(s) or is_raw(s)]
+        sidecars = [(str(s), str(t)) for s, t in done if not (is_image(s) or is_raw(s))]
         try:
             async with factory() as session:
                 report = await relocate_files(session, files, sidecars)
