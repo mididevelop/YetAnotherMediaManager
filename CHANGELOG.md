@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.65.0] – 2026-12-06
+
+Camera RAW files and RAW+JPEG pairs
+
 ### Added
 
 - Camera RAW files in the catalog (`specs/raw.md`): CR2/CR3/CRW, NEF/NRW, ARW/SRF/SR2,
@@ -1385,7 +1389,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.64.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.65.0...HEAD
+[0.65.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.64.1...v0.65.0
 [0.64.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.62.0...v0.63.0
