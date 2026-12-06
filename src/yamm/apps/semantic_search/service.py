@@ -27,6 +27,7 @@ from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
+from yamm.shared.media import open_picture
 from yamm.shared.thumbnails import tolerant_decoding
 
 log = get_logger(__name__)
@@ -139,7 +140,7 @@ def read_image(path: Path) -> Image.Image:
 
 
 def _decode(path: Path) -> Image.Image:
-    with Image.open(path) as image:
+    with open_picture(path, max(_READ_SIZE)) as image:
         image.draft("RGB", _READ_SIZE)  # JPEG: decode at a reduced scale
         image.thumbnail(_READ_SIZE)
         return image.convert("RGB")

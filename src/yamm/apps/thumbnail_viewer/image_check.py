@@ -21,7 +21,8 @@ from PIL import Image
 
 from yamm.shared.cli import friendly_errors
 from yamm.shared.exif import exif_camera
-from yamm.shared.files import is_image, iter_images
+from yamm.shared.files import is_image, is_raw, iter_media
+from yamm.shared.raw import raw_installed, raw_picture, read_raw
 from yamm.shared.thumbnails import is_truncated_error
 
 #: pictures above this many megapixels are reported (decoding them needs much memory)
@@ -47,6 +48,17 @@ class ImageReport:
         return self.problem is None and not self.warnings
 
 
+def _check_raw(path: Path) -> ImageReport:
+    """Read a RAW file as the import and the thumbnails do: data, then the preview."""
+    try:
+        info = read_raw(path)
+        with raw_picture(path) as picture:
+            picture.load()
+    except Exception as exc:  # noqa: BLE001 - every decoder error is a finding
+        return ImageReport(path, f"nicht lesbar: {type(exc).__name__}: {exc}", format="RAW")
+    return ImageReport(path, None, (), "RAW", info.width, info.height)
+
+
 def check_image(path: Path, max_megapixels: float = DEFAULT_MAX_MEGAPIXELS) -> ImageReport:
     """Read ``path`` completely and report what is wrong with it (blocking)."""
     try:
@@ -54,6 +66,8 @@ def check_image(path: Path, max_megapixels: float = DEFAULT_MAX_MEGAPIXELS) -> I
             return ImageReport(path, "leere Datei (0 Byte)")
     except OSError as exc:
         return ImageReport(path, f"nicht lesbar: {exc}")
+    if is_raw(path):
+        return _check_raw(path)
     notes: list[str] = []
     fmt: str | None = None
     width = height = 0
@@ -151,12 +165,21 @@ def check_images(
 
 
 def collect(paths: Iterable[Path], *, recursive: bool) -> list[Path]:
-    """Return the image files named or found below ``paths`` (sorted, no duplicates)."""
+    """Return the image files named or found below ``paths`` (sorted, no duplicates).
+
+    Camera RAW files count with the ``raw`` extra.
+    """
+    raw = raw_installed()
+
+    def wanted(path: Path) -> bool:
+        return is_image(path) or (raw and is_raw(path))
+
     found: dict[Path, None] = {}
     for path in paths:
         if path.is_dir():
-            found |= dict.fromkeys(iter_images(path, recursive=recursive))
-        elif is_image(path):
+            files = iter_media(path, recursive=recursive, raw=raw)
+            found |= dict.fromkeys(p for p in files if wanted(p))
+        elif wanted(path):
             found[path] = None
     return list(found)
 

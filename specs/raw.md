@@ -271,6 +271,16 @@ Abschnitt 6.
 
 ## 12. Offene Punkte (vor der Umsetzung prüfen)
 
+**Stand 2026-12-06 (Schritt 1):** Für Python 3.14 gibt es Wheels: `rawpy` 0.28 (cp314,
+manylinux_2_28 x86_64/aarch64, LibRaw 0.22 eingebaut, kein Systempaket nötig) und
+`exifread` 3.5 (reines Python). Mit `builtin_types=True` gibt `exifread` Daten als
+`2026-05-04 12:30:15` aus; `read_raw` nimmt beide Schreibweisen an. Fehlen Werte (z. B.
+bei CR3), ergänzt `read_raw` sie aus dem EXIF-Block des eingebetteten Vorschaubilds. Mit
+echten CR3- und RAF-Dateien ist das noch zu prüfen, ebenso der Speicherbedarf.
+`raw_picture` gibt wie `poster_frame` ein fertiges Bild zurück (im `with`-Block zu
+benutzen), keinen Kontextmanager. Die Tests erzeugen ihre DNG-Dateien selbst
+(`tests/raw.py`).
+
 - **Wheels:** Gibt es `rawpy`- und `exifread`-Wheels für Python 3.14 unter Linux, also im
   Container und in WSL? Wenn nicht: LibRaw über das Systempaket und `rawpy` aus den
   Quellen, und das Container-Image muss das abbilden.

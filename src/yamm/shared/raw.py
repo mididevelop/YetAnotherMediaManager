@@ -1,0 +1,199 @@
+"""Camera RAW files: embedded preview, size and EXIF data (optional extra ``raw``).
+
+YAMM never develops RAW files for real and never writes into them. The picture shown is
+the JPEG preview the camera embedded; only if there is none (or it is too small) the
+file is developed at half size with the camera's white balance (LibRaw via ``rawpy``).
+Camera, lens, exposure and capture date come from ``exifread``; formats it cannot parse
+(e.g. CR3) fall back to the EXIF block of the embedded preview.
+"""
+
+import importlib.util
+import io
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+from PIL import Image
+
+from yamm.shared.exif import exif_camera, exif_date
+
+if TYPE_CHECKING:
+    import rawpy
+
+RAW_MISSING: Final = "RAW files need the raw extra: uv sync --extra raw"
+#: an embedded preview at least this long (longest side) is used for the display copy
+MIN_DISPLAY_PREVIEW: Final = 2048
+
+#: LibRaw's ``sizes.flip`` → how to turn the (unrotated) preview upright
+_FLIP: Final = {
+    3: Image.Transpose.ROTATE_180,
+    5: Image.Transpose.ROTATE_90,  # 90° counter-clockwise
+    6: Image.Transpose.ROTATE_270,  # 90° clockwise
+}
+
+
+class RawError(OSError):
+    """A RAW file that cannot be read (or the ``raw`` extra is not installed)."""
+
+
+@dataclass(frozen=True, slots=True)
+class RawInfo:
+    """Size of the developed picture (upright), capture date and camera of a RAW file."""
+
+    width: int
+    height: int
+    taken_at: datetime | None
+    #: same keys as :func:`yamm.shared.exif.exif_camera`
+    camera: dict[str, object]
+
+
+def raw_installed() -> bool:
+    """Whether ``rawpy`` and ``exifread`` are importable (the ``raw`` extra)."""
+    return all(importlib.util.find_spec(name) is not None for name in ("rawpy", "exifread"))
+
+
+def _require() -> None:
+    if not raw_installed():
+        raise RawError(RAW_MISSING)
+
+
+def _open(path: Path) -> rawpy.RawPy:
+    import rawpy  # noqa: PLC0415 - optional extra
+
+    try:
+        return rawpy.imread(str(path))
+    except (rawpy.LibRawError, ValueError) as exc:
+        raise RawError(f"cannot read {path.name}: {type(exc).__name__}: {exc}") from exc
+
+
+def _upright(picture: Image.Image, flip: int) -> Image.Image:
+    """Turn ``picture`` by LibRaw's ``flip`` and drop its own EXIF (no second turn)."""
+    method = _FLIP.get(flip)
+    turned = picture.transpose(method) if method is not None else picture.copy()
+    turned.info.pop("exif", None)
+    return turned
+
+
+def _preview(raw: rawpy.RawPy) -> Image.Image | None:
+    """Decode the embedded preview as stored (not turned); ``None`` if there is none."""
+    import rawpy  # noqa: PLC0415
+
+    try:
+        thumb = raw.extract_thumb()
+    except rawpy.LibRawNoThumbnailError, rawpy.LibRawUnsupportedThumbnailError:
+        return None
+    except rawpy.LibRawError:
+        return None
+    try:
+        if thumb.format == rawpy.ThumbFormat.JPEG:
+            picture = Image.open(io.BytesIO(thumb.data))
+            picture.load()
+            return picture
+        return Image.fromarray(thumb.data)
+    except OSError, ValueError:
+        return None
+
+
+def _develop(raw: rawpy.RawPy, path: Path) -> Image.Image:
+    """Develop at half size with the camera's white balance (turned upright by LibRaw)."""
+    import rawpy  # noqa: PLC0415
+
+    try:
+        pixels = raw.postprocess(half_size=True, use_camera_wb=True, output_bps=8)
+    except rawpy.LibRawError as exc:
+        raise RawError(f"cannot develop {path.name}: {type(exc).__name__}: {exc}") from exc
+    return Image.fromarray(pixels)
+
+
+def raw_picture(path: Path, min_size: int = 0) -> Image.Image:
+    """Return the embedded preview (upright), else the picture developed at half size.
+
+    The preview is used if its longest side is at least ``min_size``. Blocking; raises
+    ``RawError`` if the file cannot be read. The result is an independent image: use it
+    in a ``with`` block like :func:`yamm.shared.video.poster_frame`.
+    """
+    _require()
+    with _open(path) as raw:
+        flip = raw.sizes.flip
+        preview = _preview(raw)
+        if preview is not None and max(preview.size) >= max(min_size, 1):
+            with preview:
+                return _upright(preview, flip)
+        if preview is not None:
+            preview.close()
+        return _develop(raw, path)
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, list | tuple):
+        value = value[0] if value else None
+    try:
+        number = float(value)
+    except TypeError, ValueError, ZeroDivisionError:
+        return None
+    return number if number > 0 else None
+
+
+def _text(value: Any) -> str | None:
+    text = str(value).strip().strip("\x00").strip() if value is not None else ""
+    return text or None
+
+
+def _date(value: Any) -> datetime | None:
+    """Parse an EXIF date: ``2026:05:04 12:30:15`` (or with dashes, as exifread gives it)."""
+    text = _text(value)
+    if text is None:
+        return None
+    try:
+        return datetime.strptime(text[:19].replace("-", ":", 2), "%Y:%m:%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+def _exifread(path: Path) -> tuple[datetime | None, dict[str, object]]:
+    """Capture date and camera read by ``exifread`` (empty values if it cannot parse)."""
+    import exifread  # noqa: PLC0415 - optional extra
+
+    try:
+        with path.open("rb") as file:
+            tags = exifread.process_file(
+                file, details=False, extract_thumbnail=False, builtin_types=True
+            )
+    except Exception:  # noqa: BLE001 - exifread raises anything on unknown formats
+        tags = {}
+    exposure = _number(tags.get("EXIF ExposureTime"))
+    aperture = _number(tags.get("EXIF FNumber"))
+    iso = _number(tags.get("EXIF ISOSpeedRatings") or tags.get("EXIF PhotographicSensitivity"))
+    focal = _number(tags.get("EXIF FocalLength"))
+    camera: dict[str, object] = {
+        "camera_maker": _text(tags.get("Image Make")),
+        "camera_model": _text(tags.get("Image Model")),
+        "lens": _text(tags.get("EXIF LensModel")),
+        "exposure_time": round(exposure, 6) if exposure else None,
+        "aperture": round(aperture, 2) if aperture else None,
+        "iso": round(iso) if iso else None,
+        "focal_length": round(focal, 1) if focal else None,
+    }
+    taken = _date(tags.get("EXIF DateTimeOriginal")) or _date(tags.get("Image DateTime"))
+    return taken, camera
+
+
+def read_raw(path: Path) -> RawInfo:
+    """Read size, capture date and camera of a RAW file (blocking; ``RawError`` if unreadable)."""
+    _require()
+    with _open(path) as raw:
+        sizes = raw.sizes
+        width, height = sizes.width, sizes.height
+        if sizes.flip in (5, 6):
+            width, height = height, width
+        preview = _preview(raw)
+    taken, camera = _exifread(path)
+    if preview is not None:
+        with preview:  # e.g. CR3: exifread cannot parse it, the preview's EXIF fills in
+            if taken is None:
+                taken = exif_date(preview)
+            for key, value in exif_camera(preview).items():
+                if camera.get(key) is None:
+                    camera[key] = value
+    return RawInfo(width, height, taken, camera)

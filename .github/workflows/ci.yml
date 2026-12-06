@@ -75,12 +75,12 @@ jobs:
         with:
           enable-cache: true
       - name: Install Python dependencies (CPU-only torch)
-        run: uv sync --frozen --extra ml --extra video
+        run: uv sync --frozen --extra ml --extra video --extra raw
       - name: Install Chromium for Playwright
-        run: uv run --frozen --extra ml --extra video playwright install --with-deps chromium
+        run: uv run --frozen --extra ml --extra video --extra raw playwright install --with-deps chromium
 
       - name: Run tests
-        run: uv run --frozen --extra ml --extra video pytest -ra -v -o console_output_style=classic
+        run: uv run --frozen --extra ml --extra video --extra raw pytest -ra -v -o console_output_style=classic
 
       - name: Upload screenshots of failed browser tests
         if: failure()

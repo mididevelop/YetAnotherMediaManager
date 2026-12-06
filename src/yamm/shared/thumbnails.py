@@ -18,9 +18,9 @@ its side stands). Thumbnails cached before that are still valid by their modific
 time; the catalog check drops those of turned images once per catalog, and of the folder
 view once in all (:func:`upright_marker`), so they are rendered again.
 
-Videos show a poster frame, PDFs their first page. A *display copy* is a thumbnail at
-``DISPLAY_SIZE`` of an image browsers cannot show (PSD, TIFF): the lightbox shows it
-instead of the file.
+Videos show a poster frame, PDFs their first page, camera RAW files their embedded
+preview (:mod:`.raw`). A *display copy* is a thumbnail at ``DISPLAY_SIZE`` of an image
+browsers cannot show (PSD, TIFF, RAW): the lightbox shows it instead of the file.
 """
 
 import os
@@ -31,15 +31,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageFile
+from PIL import ImageFile
 
 from yamm.shared.exif import is_turned, upright_method
-from yamm.shared.files import is_pdf, is_video
-from yamm.shared.pdf import first_page
-from yamm.shared.video import poster_frame
+from yamm.shared.media import open_picture
+from yamm.shared.raw import MIN_DISPLAY_PREVIEW
 
 DEFAULT_SIZE = (256, 256)
-#: longest side of a display copy (PSD, TIFF in the lightbox)
+#: longest side of a display copy (PSD, TIFF, RAW in the lightbox)
 DISPLAY_SIZE = 4096
 #: folder of the thumbnails of arbitrary files (folder view) inside the cache
 FILES_DIR = "_folders"
@@ -108,17 +107,8 @@ def is_truncated_error(exc: BaseException) -> bool:
 
 
 def _write(image: Path, tmp: Path, size: tuple[int, int]) -> None:
-    if is_video(image):
-        with poster_frame(image) as poster:
-            poster.thumbnail(size)
-            poster.save(tmp, "WEBP")
-        return
-    if is_pdf(image):
-        with first_page(image) as page:
-            page.thumbnail(size)
-            page.save(tmp, "WEBP")
-        return
-    with Image.open(image) as img:
+    # a RAW file's embedded preview serves if it is about as big as the result
+    with open_picture(image, min(max(size), MIN_DISPLAY_PREVIEW)) as img:
         upright = upright_method(img)
         img.thumbnail(size)  # first: JPEGs are decoded at a reduced scale
         (img.transpose(upright) if upright is not None else img).save(tmp, "WEBP")

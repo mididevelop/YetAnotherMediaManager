@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
 
-from yamm.shared.files import is_pdf, is_video
+from yamm.shared.files import is_pdf, is_raw, is_video
 
 _EXIF_IFD = 0x8769
 _ORIENTATION = 0x0112
@@ -101,6 +101,14 @@ def read_exif(path: Path) -> ExifInfo:
     """Read the EXIF data of an image file (blocking); empty for videos, PDFs and errors."""
     if is_video(path) or is_pdf(path):
         return ExifInfo()
+    if is_raw(path):
+        from yamm.shared.raw import read_raw  # noqa: PLC0415 - raw imports this module
+
+        try:
+            info = read_raw(path)
+        except OSError:
+            return ExifInfo()
+        return ExifInfo(taken_at=info.taken_at, **info.camera)  # type: ignore[arg-type]
     try:
         with Image.open(path) as img:
             taken = exif_date(img)
@@ -120,8 +128,11 @@ def upright_method(img: Image.Image) -> Image.Transpose | None:
 
 
 def is_turned(path: Path) -> bool:
-    """Whether the image file has to be turned to stand upright (header only, blocking)."""
-    if is_video(path) or is_pdf(path):
+    """Whether the image file has to be turned to stand upright (header only, blocking).
+
+    RAW previews are turned when they are read, so a RAW file never counts.
+    """
+    if is_video(path) or is_pdf(path) or is_raw(path):
         return False
     try:
         with Image.open(path) as img:

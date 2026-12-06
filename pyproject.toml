@@ -55,6 +55,11 @@ clip = [
 video = [
     "av>=19",
 ]
+# Camera RAW files: embedded preview, development as fallback (LibRaw), EXIF data.
+raw = [
+    "rawpy>=0.28",
+    "exifread>=3.5",
+]
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]

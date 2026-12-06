@@ -10,8 +10,10 @@ from typing import Any
 from PIL import Image, UnidentifiedImageError
 
 from yamm.shared.config import as_list, resolve_path
-from yamm.shared.files import ensure_dir, is_media, is_video
-from yamm.shared.video import probe
+from yamm.shared.files import ensure_dir, is_media, is_pdf, is_raw, is_video
+from yamm.shared.pdf import first_page
+from yamm.shared.raw import raw_picture, read_raw
+from yamm.shared.video import poster_frame, probe
 
 
 class PathNotAllowedError(PermissionError):
@@ -50,6 +52,24 @@ class FileInfo:
         return (self.width or 0) * (self.height or 0)
 
 
+def open_picture(path: Path, min_size: int = 0) -> Image.Image:
+    """Open the picture of any media file: Pillow, a RAW preview, a poster frame, a page.
+
+    Images come lazily from Pillow (``draft`` still works; turn them upright by their
+    EXIF orientation); the other pictures are decoded already and stand upright. For RAW
+    files ``min_size`` is the smallest embedded preview to use (else it is developed).
+    Raises ``OSError`` (or Pillow's errors) if the file cannot be read. Use the result
+    in a ``with`` block.
+    """
+    if is_video(path):
+        return poster_frame(path)
+    if is_pdf(path):
+        return first_page(path)
+    if is_raw(path):
+        return raw_picture(path, min_size)
+    return Image.open(path)
+
+
 def file_info(path: Path) -> FileInfo:
     """Read size, modification time and (header-only) image dimensions."""
     stat = path.stat()
@@ -61,6 +81,13 @@ def file_info(path: Path) -> FileInfo:
             pass
         else:
             width, height = meta.width, meta.height
+    elif is_raw(path):
+        try:
+            info = read_raw(path)
+        except OSError:
+            pass
+        else:
+            width, height = info.width, info.height
     else:
         try:
             with Image.open(path) as img:

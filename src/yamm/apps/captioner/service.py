@@ -21,6 +21,7 @@ from yamm.apps.thumbnail_viewer.editing import MAX_TEXT, ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.models import MEDIA_IMAGE, CatalogImage
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
+from yamm.shared.media import open_picture
 from yamm.shared.thumbnails import tolerant_decoding
 
 log = get_logger(__name__)
@@ -87,7 +88,7 @@ def read_image(path: Path, size: int) -> Image.Image:
     """Decode ``path`` as an RGB image of at most ``size`` px (tolerant if truncated)."""
 
     def decode() -> Image.Image:
-        with Image.open(path) as image:
+        with open_picture(path, size) as image:
             image.draft("RGB", (size, size))  # JPEG: decode at a reduced scale
             image.thumbnail((size, size))
             return image.convert("RGB")

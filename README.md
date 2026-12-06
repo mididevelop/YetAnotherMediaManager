@@ -28,6 +28,7 @@ uv sync
 uv sync --extra ml        # imagededup + CPU-only torch (duplicate scans)
 uv sync --extra ml --extra clip   # + transformers (semantic search, SigLIP 2)
 uv sync --extra video     # PyAV: videos in the catalog (poster frames, length)
+uv sync --extra raw       # rawpy + exifread: camera RAW files (preview, EXIF)
 uv run yamm-setup linux   # or windows-wsl: config/yamm.json, .env, docker-compose.override.yml
 uv run pytest
 uv run ruff format . && uv run ruff check .
@@ -924,6 +925,24 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
   "PSD in den Papierkorb" it goes into the trash folder with its own sidecars
   (`name.psd.xmp`). Refused with file protection; other selected images are skipped.
 * PSD files cannot be upscaled (Upscayl cannot read them): convert them first.
+
+### Camera RAW files (in progress, `specs/raw.md`)
+
+* Formats: CR2/CR3/CRW, NEF/NRW, ARW/SRF/SR2, RAF, ORF, RW2/RWL, PEF, SRW, DNG, 3FR/FFF/IIQ
+  (`shared/files.py: RAW_SUFFIXES`). YAMM never develops RAW files and never writes into
+  them.
+* Needs `uv sync --extra raw` (`rawpy` with LibRaw bundled, `exifread`; in the Docker
+  image). The thumbnail is the JPEG preview the camera embedded, turned upright; if there
+  is none or it is too small (the display copy wants 2048 px) the file is developed at
+  half size with the camera's white balance. The lightbox gets a WebP display copy like
+  PSD and TIFF; `?display=false` returns the RAW file itself. Camera, lens, exposure and
+  date come from `exifread`, for formats it cannot parse (CR3) from the preview's EXIF.
+* `shared/media.py: open_picture` opens the picture of any media file (Pillow, RAW
+  preview, poster frame, first PDF page); thumbnails, the image check and the captioner
+  read through it.
+* So far: RAW entries from the Darktable import get thumbnails and display copies, and
+  the next catalog check clears their `unreadable` mark. The folder import, RAW+JPEG pairs
+  and the UI follow (steps 2–5 of the spec).
 
 ### Joining GIF snippets (experimental)
 
