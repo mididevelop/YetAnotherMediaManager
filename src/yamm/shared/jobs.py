@@ -65,6 +65,14 @@ class JobCancelledError(Exception):
     """Raised by :meth:`CancelToken.check` once the job was cancelled."""
 
 
+class JobsStuckError(TimeoutError):
+    """Jobs did not finish within the time :meth:`JobRunner.wait_idle` was given."""
+
+    def __init__(self, active: str, timeout: float | None) -> None:
+        """Name the ``timeout`` and describe the ``active`` jobs."""
+        super().__init__(f"jobs still active after {timeout} s:\n{active}")
+
+
 @dataclass(slots=True)
 class CancelToken:
     """Cancellation request of one job, polled by its work (also from worker threads)."""
@@ -353,10 +361,28 @@ class JobRunner:
             resumed += 1
         return resumed
 
-    async def wait_idle(self) -> None:
-        """Wait until every submitted job (including ones queued meanwhile) has finished."""
-        while self._tasks:
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+    async def wait_idle(self, timeout: float | None = None) -> None:
+        """Wait until every submitted job (including ones queued meanwhile) has finished.
+
+        With ``timeout`` (seconds) a :class:`JobsStuckError` names the jobs still active
+        once it has passed, with where their tasks wait; the jobs keep running.
+        """
+        try:
+            async with asyncio.timeout(timeout):
+                while self._tasks:
+                    await asyncio.wait(list(self._tasks))  # never cancels the jobs
+                    await asyncio.sleep(0)  # let the done callbacks of the tasks run
+        except TimeoutError as exc:
+            raise JobsStuckError(self._describe_active(), timeout) from exc
+
+    def _describe_active(self) -> str:
+        """Describe the active jobs and the await chains of their tasks (for :meth:`wait_idle`)."""
+        parts = []
+        for job_id, task in list(self._task_of.items()):
+            job = self._jobs.get(job_id)
+            head = f"job {job_id}" if job is None else f"job {job.id} ({job.kind}, {job.status})"
+            parts.append(f"{head}:\n{asyncio.format_call_graph(task).rstrip()}")
+        return "\n\n".join(parts) or "no job task left"
 
     async def cancel_all(self) -> None:
         """Cancel running/pending tasks (application shutdown); they stay resumable."""

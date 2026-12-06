@@ -2,7 +2,9 @@ import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 
-from yamm.shared.jobs import CancelToken, Job, JobRunner, JobStatus
+import pytest
+
+from yamm.shared.jobs import CancelToken, Job, JobRunner, JobsStuckError, JobStatus
 
 
 async def test_jobs_run_sequentially_and_capture_errors() -> None:
@@ -181,6 +183,25 @@ async def test_wait_idle_includes_jobs_queued_meanwhile() -> None:
     await runner.wait_idle()
     assert done == ["first", "second"]
     await runner.wait_idle()  # nothing left: returns at once
+
+
+async def test_wait_idle_names_the_jobs_that_do_not_end() -> None:
+    runner = JobRunner()
+    release = asyncio.Event()
+
+    async def stuck() -> None:
+        await release.wait()
+
+    job = runner.submit("hanging", {}, stuck)
+    with pytest.raises(JobsStuckError) as caught:
+        await runner.wait_idle(timeout=0.05)
+    message = str(caught.value)
+    assert f"job {job.id} (hanging, running)" in message
+    assert "<locals>.stuck()" in message  # where the task waits
+    assert job.status is JobStatus.RUNNING  # the job is left alone
+    release.set()
+    await runner.wait_idle(timeout=1)
+    assert job.status is JobStatus.DONE
 
 
 async def test_cancel_queued_and_running_jobs() -> None:

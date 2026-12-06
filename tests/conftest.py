@@ -3,6 +3,7 @@
 import os
 import warnings
 from collections.abc import Iterator
+from functools import partialmethod
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,11 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import yamm.shared.database
 from tests.db import DISPOSABLE_SUFFIXES, disposable_databases, drop_databases, run_async
+from yamm.shared.jobs import JobRunner
 
 E2E_DIR = Path(__file__).parent / "e2e"
+#: seconds a test waits for the background jobs of a runner before it fails
+WAIT_IDLE_TIMEOUT = 120.0
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -50,6 +54,19 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> pytes
         report.outcome = "failed"
         report.longrepr = f"skipped although YAMM_NO_SKIP=1: {report.longrepr}"
     return report
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _jobs_never_hang_a_test() -> Iterator[None]:
+    """Give every ``JobRunner.wait_idle`` of the tests a timeout.
+
+    A job that never ends then fails its test with the jobs still active and where they
+    wait, instead of holding the run until the CI job is cancelled.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        timed = partialmethod(JobRunner.wait_idle, timeout=WAIT_IDLE_TIMEOUT)
+        patch.setattr(JobRunner, "wait_idle", timed)
+        yield
 
 
 @pytest.fixture(autouse=True, scope="session")
