@@ -34,6 +34,7 @@ async def test_status_lists_all_checks(test_database: DatabaseSettings, tmp_path
             "maintenance",
             "size",
             "agent",
+            "raw",  # the default catalog type (mixed) has RAW files
             "jobs",
             "watch",
             "files",

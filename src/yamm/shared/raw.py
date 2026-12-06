@@ -53,6 +53,20 @@ def raw_installed() -> bool:
     return all(importlib.util.find_spec(name) is not None for name in ("rawpy", "exifread"))
 
 
+def libraw_version() -> str | None:
+    """Version of the LibRaw ``rawpy`` brings (``None`` without the ``raw`` extra)."""
+    if not raw_installed():
+        return None
+    import rawpy  # noqa: PLC0415 - optional extra
+
+    return ".".join(str(part) for part in rawpy.libraw_version)
+
+
+def reads_raw(feature: bool) -> bool:
+    """Whether RAW files count as media: the catalog has ``raw`` and the extra is there."""
+    return feature and raw_installed()
+
+
 def _require() -> None:
     if not raw_installed():
         raise RawError(RAW_MISSING)

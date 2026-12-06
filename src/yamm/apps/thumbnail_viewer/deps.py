@@ -8,6 +8,7 @@ the active context, so routers and jobs always use the catalog in use.
 """
 
 import asyncio
+import dataclasses
 from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Annotated, Any
 
@@ -48,6 +49,7 @@ from yamm.shared.job_store import SqlJobStore
 from yamm.shared.jobs import ACTIVE, Job, JobRunner
 from yamm.shared.logging import get_logger
 from yamm.shared.media_api import MediaSettings
+from yamm.shared.raw import reads_raw
 
 log = get_logger(__name__)
 
@@ -203,6 +205,11 @@ class AppState:
         return self.context.catalog
 
     @property
+    def raw_media(self) -> bool:
+        """Whether RAW files count as media here (catalog type with ``raw`` and the extra)."""
+        return reads_raw(has_feature(self.catalog, Feature.RAW))
+
+    @property
     def engine(self) -> AsyncEngine:
         """Return the engine of the catalog in use."""
         return self.context.engine
@@ -301,8 +308,8 @@ def get_captioner(state: Annotated[AppState, Depends(get_state)]) -> ImageCaptio
 
 
 def get_media(state: Annotated[AppState, Depends(get_state)]) -> MediaSettings:
-    """Return the media settings for the shared browse endpoints."""
-    return state.settings.media
+    """Return the media settings for the shared browse endpoints (RAW by the catalog)."""
+    return dataclasses.replace(state.settings.media, raw=state.raw_media)
 
 
 async def get_session(

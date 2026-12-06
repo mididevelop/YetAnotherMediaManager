@@ -940,9 +940,17 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
 * `shared/media.py: open_picture` opens the picture of any media file (Pillow, RAW
   preview, poster frame, first PDF page); thumbnails, the image check and the captioner
   read through it.
-* So far: RAW entries from the Darktable import get thumbnails and display copies, and
-  the next catalog check clears their `unreadable` mark. The folder import, RAW+JPEG pairs
-  and the UI follow (steps 2–5 of the spec).
+* RAW files are media only in catalogs whose type has `raw` (photo, mixed) and only with
+  the extra: then the folder import, the folder watch and the folder view take them (size,
+  date and EXIF from the RAW file, XMP sidecar `IMG_0001.CR3.xmp`). Otherwise the folder
+  import counts them as `skipped_raw` (the import line says why), the watch does not see
+  them and the Darktable import leaves new RAW images out (`skipped_raw`; it needs no
+  extra, the data comes from Darktable). RAW entries already in the catalog stay.
+  `GET /api/catalog/stats` reports `raw`, the status page has a line "RAW-Dateien" in
+  catalogs with `raw`.
+* RAW entries from the Darktable import get thumbnails and display copies, and the next
+  catalog check clears their `unreadable` mark. RAW+JPEG pairs, file operations and the UI
+  follow (steps 3–5 of the spec).
 
 ### Joining GIF snippets (experimental)
 

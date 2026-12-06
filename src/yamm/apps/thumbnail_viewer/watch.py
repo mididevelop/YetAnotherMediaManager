@@ -120,13 +120,15 @@ def new_files(
     skip: tuple[Path, ...] = (),
     settle: float = SETTLE_SECONDS,
     hotfolders: bool = False,
+    raw: bool = False,
 ) -> list[Path]:
     """Images below ``folder`` not in ``known`` and older than ``settle`` seconds (blocking).
 
     Files below one of ``skip`` (e.g. the trash folder), and with ``hotfolders`` files
-    below a hotfolder, are left out.
+    below a hotfolder, are left out. Camera RAW files count only with ``raw`` (else they
+    would be found again at every check without ever being imported).
     """
-    files, _ = drop_variants(iter_media(folder, recursive=recursive))
+    files, _ = drop_variants(iter_media(folder, recursive=recursive, raw=raw))
     limit = time.time() - settle
     found = []
     for path in files:
@@ -148,10 +150,12 @@ async def check_folders(
     skip: tuple[Path, ...] = (),
     settle: float = SETTLE_SECONDS,
     hotfolders: bool = False,
+    raw: bool = False,
 ) -> list[FolderCheck]:
     """Look for new images in every watched folder and note the outcome on each.
 
-    With ``hotfolders`` a hotfolder is checked for archives and images to sort.
+    With ``hotfolders`` a hotfolder is checked for archives and images to sort; with
+    ``raw`` camera RAW files count as images (:func:`new_files`).
     """
     checks = []
     async with session_factory() as session:
@@ -173,6 +177,7 @@ async def check_folders(
                         skip=skip,
                         settle=settle,
                         hotfolders=hotfolders,
+                        raw=raw,
                     )
                     check = FolderCheck(folder, entry.recursive, found)
             except OSError as exc:

@@ -437,6 +437,8 @@ export interface CatalogStats {
   semantic_search: boolean;
   /** videos can be imported (the server has the video extra) */
   video: boolean;
+  /** camera RAW files can be read (the server has the raw extra) */
+  raw: boolean;
 }
 
 export interface MaintenanceJob {

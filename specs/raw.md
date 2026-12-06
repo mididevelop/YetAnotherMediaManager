@@ -277,6 +277,10 @@ manylinux_2_28 x86_64/aarch64, LibRaw 0.22 eingebaut, kein Systempaket nötig) u
 `2026-05-04 12:30:15` aus; `read_raw` nimmt beide Schreibweisen an. Fehlen Werte (z. B.
 bei CR3), ergänzt `read_raw` sie aus dem EXIF-Block des eingebetteten Vorschaubilds. Mit
 echten CR3- und RAF-Dateien ist das noch zu prüfen, ebenso der Speicherbedarf.
+**Schritt 2 (2026-12-06):** `import_folder`, `run_import`/`import_darktable` und die
+Überwachung bekommen `raw` (die Funktion des Katalogtyps). Der Ordner-Import prüft das
+Extra selbst (`reads_raw`); der Darktable-Import braucht es nicht und richtet sich nur nach
+dem Typ. Die Ordneransicht liest `MediaSettings.raw`.
 `raw_picture` gibt wie `poster_frame` ein fertiges Bild zurück (im `with`-Block zu
 benutzen), keinen Kontextmanager. Die Tests erzeugen ihre DNG-Dateien selbst
 (`tests/raw.py`).

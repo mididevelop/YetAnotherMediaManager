@@ -2,8 +2,8 @@
 
 Endpoints (mounted under the app's ``/api`` prefix): ``/dirs`` (folder picker),
 ``/images`` (files of one folder), ``/exif`` (capture date, camera and exposure of one
-image), ``/thumbnail`` (cached WEBP) and ``/image`` (original, or a display copy of a PSD
-or TIFF image).
+image), ``/thumbnail`` (cached WEBP) and ``/image`` (original, or a display copy of a PSD,
+TIFF or RAW image). RAW files are listed only with ``MediaSettings.raw``.
 """
 
 import asyncio
@@ -44,6 +44,8 @@ class MediaSettings:
     roots: tuple[Path, ...]
     cache_dir: Path
     file_dirs: frozenset[str] = frozenset()
+    #: camera RAW files are media (the catalog has ``raw`` and the extra is installed)
+    raw: bool = False
 
 
 class DirOut(BaseModel):
@@ -95,13 +97,13 @@ def allowed_path(media: MediaSettings, raw: str, *, image: bool = False) -> Path
     """Resolve a client-supplied path below the roots or raise the matching HTTP error."""
     try:
         if image:
-            return resolve_image(raw, media.roots)
+            return resolve_image(raw, media.roots, raw=media.raw)
         return resolve_allowed(raw, media.roots)
     except PathNotAllowedError as exc:
         candidate = Path(raw)
         # exact folder match on the unresolved path: "..", "~" or relative paths never match
         if image and candidate.is_absolute() and str(candidate.parent) in media.file_dirs:
-            if candidate.is_file() and is_media(candidate):
+            if candidate.is_file() and is_media(candidate, raw=media.raw):
                 return candidate
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no image file: {raw}") from exc
         raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
@@ -120,13 +122,13 @@ def create_media_router(get_media: Callable[..., MediaSettings]) -> APIRouter:
         if path is None:
             roots = [r.expanduser().resolve() for r in media.roots]
             entries = await asyncio.to_thread(
-                lambda: [describe_dir(r, str(r)) for r in roots if r.is_dir()]
+                lambda: [describe_dir(r, str(r), raw=media.raw) for r in roots if r.is_dir()]
             )
         else:
             folder = allowed_path(media, path)
             if not folder.is_dir():
                 raise HTTPException(status.HTTP_404_NOT_FOUND, f"no directory: {folder}")
-            entries = await asyncio.to_thread(list_dirs, folder)
+            entries = await asyncio.to_thread(lambda: list_dirs(folder, raw=media.raw))
         return [
             DirOut(
                 path=str(e.path),
@@ -143,7 +145,9 @@ def create_media_router(get_media: Callable[..., MediaSettings]) -> APIRouter:
         folder = allowed_path(media, path)
         if not folder.is_dir():
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no directory: {folder}")
-        infos = await asyncio.to_thread(lambda: [file_info(p) for p in list_images(folder)])
+        infos = await asyncio.to_thread(
+            lambda: [file_info(p) for p in list_images(folder, raw=media.raw)]
+        )
         return [FileOut.of(i) for i in infos]
 
     @router.get("/exif")

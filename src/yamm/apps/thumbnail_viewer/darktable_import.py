@@ -15,8 +15,9 @@ import time
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from pathlib import Path
 
-from sqlalchemy import BigInteger, and_, column, func, or_, select, update, values
+from sqlalchemy import BigInteger, and_, column, func, make_url, or_, select, update, values
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -37,11 +38,13 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
 )
 from yamm.apps.thumbnail_viewer.series import create_series, prune_series
-from yamm.shared.catalogs import add_catalog_argument, cli_database
+from yamm.shared.catalog_profile import Feature, has_feature
+from yamm.shared.catalogs import add_catalog_argument, cli_database, read_catalog
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 from yamm.shared.db_maintenance import analyze_changed
+from yamm.shared.files import is_raw
 from yamm.shared.logging import configure_logging, get_logger
 
 log = get_logger(__name__)
@@ -88,6 +91,8 @@ class ImportReport:
     filled: int = 0
     #: series made from Darktable groups of new images
     series: int = 0
+    #: new RAW images left out (catalog type without ``raw``)
+    skipped_raw: int = 0
 
 
 def read_darktable(lib: DarktableLibrary) -> DarktableData:
@@ -273,11 +278,17 @@ async def _tag_ids(
 
 
 async def import_darktable(
-    session: AsyncSession, data: DarktableData, progress: DarktableImportProgress | None = None
+    session: AsyncSession,
+    data: DarktableData,
+    progress: DarktableImportProgress | None = None,
+    *,
+    raw: bool = True,
 ) -> ImportReport:
     """Add the new images of ``data`` with their tags to the catalog (caller commits).
 
-    ``progress`` is updated while it runs.
+    ``progress`` is updated while it runs. Without ``raw`` (a catalog type without RAW
+    files) new RAW images are left out and counted (``skipped_raw``); RAW images already
+    in the catalog stay.
     """
     progress = progress or DarktableImportProgress()
     start = time.perf_counter()
@@ -287,6 +298,18 @@ async def import_darktable(
     # images removed or deleted in YAMM are not added again
     removed = set(await session.scalars(select(CatalogRemoved.darktable_id)))
     images = [img for img in data.images if img.id not in removed]
+    skipped_raw = 0
+    if not raw:
+        known = set(
+            await session.scalars(
+                select(CatalogImage.darktable_id).where(CatalogImage.darktable_id.is_not(None))
+            )
+        )
+        kept = [i for i in images if i.id in known or not is_raw(Path(i.filename))]
+        skipped_raw = len(images) - len(kept)
+        if skipped_raw:
+            log.warning("%d RAW images are not imported: the catalog type has none", skipped_raw)
+        images = kept
     progress.step, progress.total = "images", len(images)
     new_images = await _import_images(session, images, progress)
     filled = await _fill_empty_fields(session, [i for i in images if i.id not in new_images])
@@ -322,9 +345,10 @@ async def import_darktable(
         tags=new_tags,
         image_tags=len(rows),
         seconds=round(time.perf_counter() - start, 2),
-        removed=len(data.images) - len(images),
+        removed=len(data.images) - len(images) - skipped_raw,
         filled=filled,
         series=series,
+        skipped_raw=skipped_raw,
     )
     progress.seconds = report.seconds
     log.info("darktable import: %s", report)
@@ -335,8 +359,13 @@ async def run_import(
     darktable: DarktableSettings,
     session_factory: async_sessionmaker[AsyncSession],
     progress: DarktableImportProgress | None = None,
+    *,
+    raw: bool = True,
 ) -> ImportReport:
-    """Snapshot Darktable, read it (in a thread) and import it in one transaction."""
+    """Snapshot Darktable, read it (in a thread) and import it in one transaction.
+
+    Without ``raw`` new RAW images are left out (:func:`import_darktable`).
+    """
     progress = progress or DarktableImportProgress()
     copies = await asyncio.to_thread(snapshot, darktable.files, darktable.snapshot_dir)
     progress.step = "read"
@@ -347,7 +376,7 @@ async def run_import(
 
     data = await asyncio.to_thread(read)
     async with session_factory() as session:
-        report = await import_darktable(session, data, progress)
+        report = await import_darktable(session, data, progress, raw=raw)
         progress.step = "commit"
         await session.commit()
     return report
@@ -356,7 +385,10 @@ async def run_import(
 async def _main(darktable: DarktableSettings, database: DatabaseSettings) -> ImportReport:
     engine = create_engine(database)
     try:
-        report = await run_import(darktable, create_session_factory(engine))
+        name = make_url(database.url).database or ""
+        catalog = await read_catalog(engine, name, default=True)
+        raw = catalog is None or has_feature(catalog, Feature.RAW)
+        report = await run_import(darktable, create_session_factory(engine), raw=raw)
         await analyze_changed(engine)
         return report
     finally:
@@ -383,3 +415,5 @@ def main(argv: list[str] | None = None) -> None:
         f"{report.tags} neue Tags, {report.image_tags} Zuordnungen, {report.series} Serien "
         f"in {report.seconds} s"
     )
+    if report.skipped_raw:
+        print(f"{report.skipped_raw} RAW-Bilder übergangen: der Katalogtyp führt keine RAW-Dateien")

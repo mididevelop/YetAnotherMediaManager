@@ -114,6 +114,7 @@ from yamm.shared.export_sets import variants_of
 from yamm.shared.files import needs_rendering
 from yamm.shared.logging import get_logger
 from yamm.shared.media import in_container
+from yamm.shared.raw import raw_installed
 from yamm.shared.thumbnails import DISPLAY_SIZE
 from yamm.shared.video import video_installed
 
@@ -625,6 +626,7 @@ async def stats(state: StateDep, session: SessionDep) -> CatalogStatsOut:
         in_container=in_container(),
         semantic_search=state.search.available,
         video=video_installed(),
+        raw=raw_installed(),
     )
 
 

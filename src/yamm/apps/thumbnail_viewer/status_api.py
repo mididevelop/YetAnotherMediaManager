@@ -43,6 +43,7 @@ from yamm.apps.upscaler.remote import AgentClient
 from yamm.apps.upscaler.runner import UpscaleError
 from yamm.backup import BackupFile, BackupOptions, database_of
 from yamm.initdb import SchemaAge, schema_age
+from yamm.shared.catalog_profile import Feature, has_feature
 from yamm.shared.catalogs import Catalog
 from yamm.shared.db_maintenance import (
     TableStatus,
@@ -51,6 +52,7 @@ from yamm.shared.db_maintenance import (
     table_sizes,
 )
 from yamm.shared.jobs import ACTIVE, Job, JobStatus
+from yamm.shared.raw import RAW_MISSING, libraw_version
 
 router = APIRouter(prefix="/api/status", tags=["status"])
 
@@ -241,6 +243,18 @@ def watch_check(folders: Sequence[CatalogWatchFolder], minutes: int) -> Check:
     return Check("watch", label, Level.OK, f"{len(folders)} Ordner, geprüft {every}")
 
 
+def raw_check(catalog: Catalog) -> Check | None:
+    """Report whether RAW files can be read; ``None`` for catalog types without RAW."""
+    if not has_feature(catalog, Feature.RAW):
+        return None
+    label = "RAW-Dateien"
+    if (version := libraw_version()) is None:
+        return Check(
+            "raw", label, Level.WARN, f"werden nicht importiert, Extra fehlt: {RAW_MISSING}"
+        )
+    return Check("raw", label, Level.OK, f"werden gelesen (LibRaw {version})")
+
+
 async def database_check(state: AppState, session: AsyncSession) -> Check:
     """Time a trivial query and compare the schema revision with this YAMM's migrations."""
     label = "Datenbank"
@@ -401,6 +415,8 @@ async def collect(state: AppState, session: AsyncSession) -> tuple[list[Check], 
         disk_check("disk_trash", "Platz: Papierkorb", settings.trash_dir),
         disk_check("disk_backup", "Platz: Sicherungen", options.directory),
     ]
+    if (raw := raw_check(state.catalog)) is not None:
+        checks.insert(checks.index(agent) + 1, raw)
     return checks, storage
 
 

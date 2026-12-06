@@ -170,7 +170,8 @@ def queue_analysis(state: AppState) -> list[Job]:
 
 
 def _darktable_work(state: AppState, progress: DarktableImportProgress) -> Work:
-    return lambda: run_import(state.settings.darktable, state.session_factory, progress)
+    raw = has_feature(state.catalog, Feature.RAW)
+    return lambda: run_import(state.settings.darktable, state.session_factory, progress, raw=raw)
 
 
 def _folder_work(
@@ -186,6 +187,7 @@ def _folder_work(
         progress=progress,
         cancel=cancel,
         prompts=has_feature(state.catalog, Feature.PROMPTS),
+        raw=has_feature(state.catalog, Feature.RAW),
     )
 
 

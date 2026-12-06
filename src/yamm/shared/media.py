@@ -28,10 +28,13 @@ def resolve_allowed(raw: str | Path, roots: tuple[Path, ...]) -> Path:
     return path
 
 
-def resolve_image(raw: str | Path, roots: tuple[Path, ...]) -> Path:
-    """Like :func:`resolve_allowed`, additionally requiring an existing image or video file."""
-    path = resolve_allowed(raw, roots)
-    if not path.is_file() or not is_media(path):
+def resolve_image(value: str | Path, roots: tuple[Path, ...], *, raw: bool = False) -> Path:
+    """Like :func:`resolve_allowed`, additionally requiring an existing media file.
+
+    RAW files count with ``raw``.
+    """
+    path = resolve_allowed(value, roots)
+    if not path.is_file() or not is_media(path, raw=raw):
         raise FileNotFoundError(f"no image file: {path}")
     return path
 
@@ -166,8 +169,11 @@ def _visible_dirs(path: Path) -> list[Path]:
     return sorted(children, key=lambda p: p.name.casefold())
 
 
-def describe_dir(path: Path, name: str | None = None) -> DirEntry:
-    """Count direct images and check for subdirectories with a single directory scan."""
+def describe_dir(path: Path, name: str | None = None, *, raw: bool = False) -> DirEntry:
+    """Count direct images and check for subdirectories with a single directory scan.
+
+    RAW files count with ``raw``.
+    """
     image_count = 0
     has_children = False
     try:
@@ -176,22 +182,22 @@ def describe_dir(path: Path, name: str | None = None) -> DirEntry:
                 continue
             if entry.is_dir():
                 has_children = True
-            elif is_media(entry):
+            elif is_media(entry, raw=raw):
                 image_count += 1
     except OSError:
         pass
     return DirEntry(path, name or path.name, image_count, has_children)
 
 
-def list_dirs(path: Path) -> list[DirEntry]:
-    """Describe the visible subdirectories of ``path``."""
-    return [describe_dir(child) for child in _visible_dirs(path)]
+def list_dirs(path: Path, *, raw: bool = False) -> list[DirEntry]:
+    """Describe the visible subdirectories of ``path`` (RAW files count with ``raw``)."""
+    return [describe_dir(child, raw=raw) for child in _visible_dirs(path)]
 
 
-def list_images(path: Path) -> list[Path]:
-    """Return image files directly inside ``path`` sorted by name."""
+def list_images(path: Path, *, raw: bool = False) -> list[Path]:
+    """Return media files directly inside ``path`` sorted by name (with ``raw`` RAW too)."""
     try:
-        files = [p for p in path.iterdir() if p.is_file() and is_media(p)]
+        files = [p for p in path.iterdir() if p.is_file() and is_media(p, raw=raw)]
     except OSError:
         return []
     return sorted(files, key=lambda p: p.name.casefold())

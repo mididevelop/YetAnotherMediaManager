@@ -28,6 +28,8 @@ class CatalogStatsOut(BaseModel):
     semantic_search: bool = False
     #: videos can be imported (the ``video`` extra is installed)
     video: bool = False
+    #: camera RAW files can be read (the ``raw`` extra is installed)
+    raw: bool = False
 
 
 class BackupOptionsIn(BaseModel):

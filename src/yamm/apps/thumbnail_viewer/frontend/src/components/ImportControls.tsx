@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { catalogApi, jobsApi } from "../api";
+import { useFeature } from "../catalog";
 import { useJob } from "../hooks/useJob";
 import { useWatch, watchOf } from "../hooks/useWatch";
 import type { CatalogJob } from "../types";
@@ -85,6 +86,7 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
           Letzter Import: {fmt(result.images)} neue Bilder ({fmt(result.existing_images)} schon im
           Katalog), {fmt(result.tags)} neue Tags
           {typeof result.series === "number" && result.series > 0 && `, ${fmt(result.series)} Serien aus Darktable-Gruppen`}
+          {Number(result.skipped_raw) > 0 && `, ${fmt(result.skipped_raw)} RAW-Bilder übergangen (Katalogtyp ohne RAW)`}
         </p>
       )}
       {error && <p className="truncate text-red-300" title={error}>{error}</p>}
@@ -107,6 +109,9 @@ export function FolderImport({ folder, onImported }: FolderProps) {
   const result = job?.status === "done" && job.params.folder === folder ? job.result : null;
   const cancelled = job?.status === "cancelled" && job.params.folder === folder ? job.progress : null;
   const [cancelling, setCancelling] = useState(false);
+  const rawReason = useFeature("raw")
+    ? "Dem Server fehlt das Extra raw (uv sync --extra raw)"
+    : "Der Katalogtyp führt keine RAW-Dateien";
 
   async function cancel() {
     if (!job) return;
@@ -190,6 +195,12 @@ export function FolderImport({ folder, onImported }: FolderProps) {
           {Number(result.with_sidecar) > 0 && ` · ${fmt(result.with_sidecar)} mit XMP-Daten`}
           {Number(result.with_prompt) > 0 && ` · ${fmt(result.with_prompt)} mit Prompt`}
           {Number(result.failed) > 0 && <span className="text-red-300"> · {fmt(result.failed)} nicht lesbar</span>}
+          {Number(result.skipped_raw) > 0 && (
+            <span className="text-amber-300" title={rawReason}>
+              {" "}
+              · {fmt(result.skipped_raw)} RAW-Dateien nicht aufgenommen
+            </span>
+          )}
         </span>
       )}
       {cancelled && (

@@ -48,9 +48,10 @@ from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.shared import pdf
 from yamm.shared.exif import exif_camera, exif_date
 from yamm.shared.export_sets import drop_variants
-from yamm.shared.files import is_pdf, is_video, iter_media
+from yamm.shared.files import is_pdf, is_raw, is_video, iter_media
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
+from yamm.shared.raw import RAW_MISSING, raw_installed, read_raw
 from yamm.shared.video import VIDEO_MISSING, probe, video_installed
 
 log = get_logger(__name__)
@@ -72,6 +73,8 @@ class FolderImportProgress:
     variants_removed: int = 0
     with_sidecar: int = 0
     failed: int = 0
+    #: camera RAW files left out (catalog type without ``raw`` or the extra missing)
+    skipped_raw: int = 0
     #: prompt sidecars read and images of the folder(s) linked to a prompt
     prompts: int = 0
     with_prompt: int = 0
@@ -128,6 +131,26 @@ def _read_pdf_meta(path: Path) -> _FileMeta:
     )
 
 
+def _read_raw_meta(path: Path) -> _FileMeta:
+    """Read size, capture date, camera and sidecar metadata of a RAW file (blocking)."""
+    try:
+        info = read_raw(path)
+    except OSError as exc:
+        return _FileMeta(path, error=f"{type(exc).__name__}: {exc}")
+    taken, source = info.taken_at, TAKEN_EXIF
+    if taken is None:
+        taken, source = file_date(path), TAKEN_FILE
+    return _FileMeta(
+        path,
+        info.width,
+        info.height,
+        taken,
+        source,
+        sidecar=read_sidecar(path),
+        camera=info.camera,
+    )
+
+
 def read_file_meta(path: Path) -> _FileMeta:
     """Read size, capture date and sidecar metadata of one image, video or PDF (blocking).
 
@@ -137,6 +160,8 @@ def read_file_meta(path: Path) -> _FileMeta:
         return _read_video_meta(path)
     if is_pdf(path):
         return _read_pdf_meta(path)
+    if is_raw(path):
+        return _read_raw_meta(path)
     try:
         with Image.open(path) as img:
             width, height = img.size
@@ -222,10 +247,13 @@ async def import_folder(
     progress: FolderImportProgress | None = None,
     cancel: CancelToken | None = None,
     prompts: bool = True,
+    raw: bool = False,
 ) -> FolderImportProgress:
     """Add all images below ``folder`` that are not in the catalog yet.
 
     Without ``prompts`` (a catalog type without prompts) no prompt sidecars are read.
+    Camera RAW files are imported with ``raw`` (a catalog type with ``raw``) if the
+    ``raw`` extra is installed; otherwise they are counted as ``skipped_raw``.
 
     With ``files`` only these images are imported (without looking for variants) and
     only their folders' prompt sidecars are read. Every chunk is committed on its own, so
@@ -238,7 +266,12 @@ async def import_folder(
     if files is None:
         files, variants = await asyncio.to_thread(
             lambda: drop_variants(
-                iter_media(folder, recursive=recursive, check=cancel.check if cancel else None)
+                iter_media(
+                    folder,
+                    recursive=recursive,
+                    check=cancel.check if cancel else None,
+                    raw=True,  # found to be counted when they are left out
+                )
             )
         )
         prompt_roots, prompt_recursive = [folder], recursive
@@ -249,6 +282,11 @@ async def import_folder(
     if not video_installed() and any(is_video(p) for p in files):
         log.warning("videos are not imported: %s", VIDEO_MISSING)
         files = [p for p in files if not is_video(p)]
+    if not (raw and raw_installed()) and (skipped := [p for p in files if is_raw(p)]):
+        reason = RAW_MISSING if raw else "the catalog type has no RAW files"
+        log.warning("%d RAW files are not imported: %s", len(skipped), reason)
+        progress.skipped_raw = len(skipped)
+        files = [p for p in files if not is_raw(p)]
     progress.total = len(files)
     progress.variants = len(variants)
     with ThreadPoolExecutor(workers or default_workers(), "yamm-folder-import") as pool:
