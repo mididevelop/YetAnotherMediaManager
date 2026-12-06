@@ -18,8 +18,8 @@ export function SimilarBanner({ source, indexed, onScanDuplicates }: Props) {
       <img src={catalogThumbnailUrl(source.id)} alt="" className="size-16 shrink-0 rounded bg-neutral-800 object-cover" />
       {indexed ? (
         <span>
-          Ähnlich zu <strong>{source.filename}</strong>, ähnlichste zuerst. Die übrigen Filter gelten hier nicht; die
-          Schwelle stellt der Regler in der Filterleiste ein.
+          Ähnlich zu <strong>{source.filename}</strong>, ähnlichste zuerst. Von den übrigen Filtern gilt hier nur der
+          für abgelehnte Bilder; die Schwelle stellt der Regler in der Filterleiste ein.
         </span>
       ) : (
         <span>

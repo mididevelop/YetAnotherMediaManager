@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The similar-image view ("≈ Ähnliche") follows the filter for rejected images: hidden
+  by default, shown or shown alone as chosen in the dropdown (it used to show them always).
+
 ## [0.65.0] – 2026-12-06
 
 Camera RAW files and RAW+JPEG pairs

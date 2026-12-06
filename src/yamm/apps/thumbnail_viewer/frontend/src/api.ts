@@ -214,8 +214,11 @@ export const catalogApi = {
         offset,
       }),
     }),
-  similar: (id: number, maxDistance: number) =>
-    request<SimilarPage>(`/api/catalog/images/${id}/similar?max_distance=${maxDistance}`),
+  similar: (id: number, maxDistance: number, rejected: Pick<Filters, "rejected" | "rejectedOnly">) =>
+    request<SimilarPage>(
+      `/api/catalog/images/${id}/similar?max_distance=${maxDistance}` +
+        `&rejected=${rejected.rejected}&rejected_only=${rejected.rejectedOnly}`,
+    ),
   tags: () => request<Tag[]>("/api/catalog/tags"),
   cameras: () => request<Cameras>("/api/catalog/cameras"),
   folders: () => request<CatalogFolder[]>("/api/catalog/folders"),

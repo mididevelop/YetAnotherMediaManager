@@ -34,11 +34,15 @@ async def similar_catalog_images(
     *,
     max_distance: float = DEFAULT_SIMILAR_DISTANCE,
     limit: int = 100,
+    rejected: bool = False,
+    rejected_only: bool = False,
 ) -> SimilarImages | None:
     """Return the catalog images within ``max_distance`` of image ``image_id``.
 
     Only embeddings of the source's model are compared; other versions of the source
-    file and missing files are left out. ``None`` if the image is unknown.
+    file and missing files are left out. Rejected images are left out unless
+    ``rejected`` is set; ``rejected_only`` keeps nothing but them (like the catalog
+    filter). ``None`` if the image is unknown.
     """
     source = await session.get(CatalogImage, image_id)
     if source is None:
@@ -66,13 +70,16 @@ async def similar_catalog_images(
         .limit(limit * 2)
         .subquery()
     )
-    rows = await session.execute(
+    query = (
         select(CatalogImage, nearest.c.distance)
         .join(nearest, nearest.c.file_path == CatalogImage.path)
         .where(CatalogImage.missing.is_(False))
-        .order_by(nearest.c.distance, CatalogImage.id)
-        .limit(limit)
     )
+    if rejected_only:
+        query = query.where(CatalogImage.rejected.is_(True))
+    elif not rejected:
+        query = query.where(CatalogImage.rejected.is_(False))
+    rows = await session.execute(query.order_by(nearest.c.distance, CatalogImage.id).limit(limit))
     return SimilarImages(
         source=source,
         indexed=True,

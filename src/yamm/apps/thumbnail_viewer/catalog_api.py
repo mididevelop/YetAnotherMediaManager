@@ -672,12 +672,22 @@ async def similar_images(
     session: SessionDep,
     max_distance: Annotated[float, Query(ge=0.0, le=1.0)] = DEFAULT_SIMILAR_DISTANCE,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    rejected: bool = False,
+    rejected_only: bool = False,
 ) -> SimilarPageOut:
     """Return visually similar catalog images (stored CNN embeddings, cosine distance).
 
     ``indexed`` is false while the image has not been analysed by a duplicate scan.
+    Rejected images follow ``rejected`` / ``rejected_only`` like the catalog filter.
     """
-    found = await similar_catalog_images(session, image_id, max_distance=max_distance, limit=limit)
+    found = await similar_catalog_images(
+        session,
+        image_id,
+        max_distance=max_distance,
+        limit=limit,
+        rejected=rejected,
+        rejected_only=rejected_only,
+    )
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown image")
     images = [found.source, *(image for image, _ in found.matches)]

@@ -165,7 +165,7 @@ export function CatalogView({
     setError(null);
     try {
       if (filters.similarTo) {
-        const page = await catalogApi.similar(filters.similarTo.id, filters.maxDistance);
+        const page = await catalogApi.similar(filters.similarTo.id, filters.maxDistance, filters);
         if (id !== requestId.current) return;
         setSimilar({ source: page.source, indexed: page.indexed });
         setContent(null);

@@ -101,6 +101,23 @@ async def test_similar_images_nearest_first_within_the_distance(
     assert [i["filename"] for i in one["images"]] == ["closer.jpg"]
 
 
+async def test_similar_images_follow_the_rejected_filter(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    source = await _add(session, "source.jpg", 0.0)
+    await _add(session, "kept.jpg", 0.05)
+    await _add(session, "rejected.jpg", 0.1, rejected=True)
+    url = f"/api/catalog/images/{source}/similar"
+
+    async def names(params: dict[str, str]) -> list[str]:
+        page = (await client.get(url, params=params)).json()
+        return [i["filename"] for i in page["images"]]
+
+    assert await names({}) == ["kept.jpg"]
+    assert await names({"rejected": "true"}) == ["kept.jpg", "rejected.jpg"]
+    assert await names({"rejected": "true", "rejected_only": "true"}) == ["rejected.jpg"]
+
+
 async def test_similar_images_of_an_unscanned_or_unknown_image(
     client: httpx2.AsyncClient, session: AsyncSession
 ) -> None:
