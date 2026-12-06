@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Tests: a test whose background jobs never end fails after two minutes and names the
+  jobs still active with where they wait (`JobRunner.wait_idle` takes a timeout), instead
+  of holding the CI run until it is cancelled.
+- Tests: the browser tests try the reset of the catalog again when PostgreSQL aborts it
+  in a deadlock with a late request of the previous test.
+
 ## [0.65.1] – 2026-12-06
 
 Rejected images in the similar-image view
