@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.65.1] – 2026-12-06
+
+Rejected images in the similar-image view
+
 ### Fixed
 
 - The similar-image view ("≈ Ähnliche") follows the filter for rejected images: hidden
@@ -1394,7 +1398,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.65.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.65.1...HEAD
+[0.65.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.65.0...v0.65.1
 [0.65.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.64.1...v0.65.0
 [0.64.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.63.0...v0.64.0
