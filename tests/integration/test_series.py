@@ -356,6 +356,14 @@ async def test_expand_stacks(session: AsyncSession, ids: dict[int, int]) -> None
     )  # 4 and 5: Darktable group
 
 
+async def test_expand_stacks_in_place(session: AsyncSession, ids: dict[int, int]) -> None:
+    await create_series(session, [ids[3], ids[1], ids[2]], ordered=True)
+    # the series takes the place of its first image given, in series order
+    found = await expand_stacks(session, [ids[4], ids[2], ids[1]], in_place=True)
+    # 4 and 5: the Darktable group, in its order
+    assert found == [ids[4], ids[5], ids[3], ids[1], ids[2]]
+
+
 async def test_series_edit_api(client: httpx2.AsyncClient, ids: dict[int, int]) -> None:
     series = (
         await client.post("/api/catalog/series", json={"image_ids": [ids[1], ids[2]], "name": "A"})

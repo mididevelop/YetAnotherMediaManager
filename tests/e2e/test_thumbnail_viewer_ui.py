@@ -2072,3 +2072,56 @@ def test_slideshow_plays_videos_and_skips_unplayable_ones(app: Page, media_root:
         for file in clips.iterdir():
             file.unlink()
         clips.rmdir()
+
+
+def _shown_names(page: Page, show: Locator, count: int) -> list[str]:
+    """Page through a paused show and return the names of its images in order."""
+    position = show.get_by_label("Position")
+    names = []
+    for n in range(1, count + 1):
+        expect(position).to_have_text(f"{n} / {count}")
+        names.append(show.get_by_role("img").get_attribute("alt") or "")
+        page.keyboard.press("ArrowRight")
+    return names
+
+
+def test_slideshow_follows_the_order_of_the_grid(app: Page) -> None:
+    tiles = app.locator("main li figure").get_by_role("img")
+    for order in ("taken", "name", "rating", "taken_desc"):
+        _more_filters(app)
+        app.get_by_label("Sortierung").select_option(order)
+        expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+        expect(tiles).to_have_count(3)
+        grid = tiles.evaluate_all("imgs => imgs.map(i => i.alt)")
+        show = _start_filter_slideshow(app)
+        app.keyboard.press(" ")
+        assert _shown_names(app, show, 3) == grid, order
+        app.keyboard.press("Escape")
+        expect(show).to_be_hidden()
+
+    # the selection in the order of the grid, whatever the order of the clicks
+    grid = tiles.evaluate_all("imgs => imgs.map(i => i.alt)")
+    for name in reversed(grid):
+        app.get_by_role("checkbox", name=f"{name} auswählen").click()
+    _more_actions(app)
+    app.get_by_role("region", name="Auswahl").get_by_role("button", name="▶ Diashow").click()
+    show = _slideshow(app)
+    expect(show.get_by_role("img")).to_be_visible()
+    app.keyboard.press(" ")
+    assert _shown_names(app, show, 3) == grid
+    app.keyboard.press("Escape")
+
+    # a series in its own order (the order of the series view)
+    app.get_by_role("button", name="▤ Als Serie").click()
+    answer(app, "Alle")
+    app.get_by_role("tab", name="Serien").click()
+    app.get_by_role("button", name="„Alle“ im Katalog öffnen").click()
+    expect(app.get_by_role("status", name="Serie")).to_contain_text("Alle")
+    expect(tiles).to_have_count(3)
+    series = tiles.evaluate_all("imgs => imgs.map(i => i.alt)")
+    app.get_by_role("tab", name="Serien").click()
+    app.get_by_role("button", name="„Alle“ als Diashow").click()
+    expect(show.get_by_role("img")).to_be_visible()
+    app.keyboard.press(" ")
+    assert _shown_names(app, show, 3) == series
+    app.keyboard.press("Escape")

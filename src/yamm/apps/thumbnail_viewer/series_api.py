@@ -207,7 +207,9 @@ async def dissolve(series_id: int, session: SessionDep) -> SeriesCountOut:
 @router.post("/stacks")
 async def stacks(body: SeriesStacks, session: SessionDep) -> SeriesImagesOut:
     """Return the images and every other image of the series they belong to."""
-    return SeriesImagesOut(image_ids=await expand_stacks(session, body.image_ids))
+    return SeriesImagesOut(
+        image_ids=await expand_stacks(session, body.image_ids, in_place=body.in_place)
+    )
 
 
 @router.post("/{series_id}/add")

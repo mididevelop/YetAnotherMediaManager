@@ -347,6 +347,13 @@ _ORDER = {
 _SERIES_ORDER = (CatalogImage.series_pos.asc().nulls_last(), CatalogImage.id)
 
 
+def _ordering(f: ImageFilter, order: SortOrder) -> tuple[ColumnElement, ...]:
+    """Return the order of the images shown for ``f`` (a series in series order, unless by name)."""
+    if f.series_id is not None and order is not SortOrder.NAME:
+        return _SERIES_ORDER
+    return _ORDER[order]
+
+
 async def search_images(
     session: AsyncSession,
     f: ImageFilter,
@@ -373,11 +380,10 @@ async def search_images(
         base = _restrict(select(CatalogImage.id), f, tag_ids)
         total = await session.scalar(select(func.count()).select_from(base.subquery())) or 0
     page = _restrict(select(CatalogImage), f, tag_ids)
-    ordering = (
-        _SERIES_ORDER if f.series_id is not None and order is not SortOrder.NAME else _ORDER[order]
-    )
     images = list(
-        (await session.scalars(page.order_by(*ordering).limit(limit).offset(offset))).all()
+        (
+            await session.scalars(page.order_by(*_ordering(f, order)).limit(limit).offset(offset))
+        ).all()
     )
     tags = await tags_of_images(session, [i.id for i in images]) if with_tags else {}
     return SearchResult(images=images, total=total, tags=tags)
@@ -402,8 +408,14 @@ async def matching_images(
     return list((await session.scalars(stmt.order_by(*order))).all())
 
 
-async def matching_image_ids(session: AsyncSession, f: ImageFilter, *, limit: int) -> list[int]:
-    """Return the ids of *all* images matching ``f`` (at most ``limit``), by id."""
+async def matching_image_ids(
+    session: AsyncSession, f: ImageFilter, *, limit: int, order: SortOrder | None = None
+) -> list[int]:
+    """Return the ids of *all* images matching ``f`` (at most ``limit``).
+
+    With ``order`` they come in the order ``search_images`` shows them (e.g. for a
+    slideshow), else by id.
+    """
     tag_ids: list[int] = []
     if f.tags:
         resolved = await _tag_ids(session, f.tags)
@@ -411,7 +423,8 @@ async def matching_image_ids(session: AsyncSession, f: ImageFilter, *, limit: in
             return []
         tag_ids = resolved
     stmt = _restrict(select(CatalogImage.id), f, tag_ids)
-    return list((await session.scalars(stmt.order_by(CatalogImage.id).limit(limit))).all())
+    ordering = (CatalogImage.id,) if order is None else _ordering(f, order)
+    return list((await session.scalars(stmt.order_by(*ordering).limit(limit))).all())
 
 
 async def image_id_query(session: AsyncSession, f: ImageFilter) -> Select | None:

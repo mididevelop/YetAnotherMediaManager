@@ -394,19 +394,29 @@ async def _text_vector(search: SemanticSearch, query: str) -> list[float]:
 
 
 @router.get("/images/ids")
-async def image_ids(session: SessionDep, image_filter: FilterDep) -> ImageIdsOut:
-    """Return the ids of *all* images matching the filter (e.g. to select them all)."""
-    return await _image_ids(session, image_filter)
+async def image_ids(
+    session: SessionDep, image_filter: FilterDep, order: SortOrder | None = None
+) -> ImageIdsOut:
+    """Return the ids of *all* images matching the filter (e.g. to select them all).
+
+    With ``order`` in the order ``GET /images`` shows them (a series in series order),
+    else by id.
+    """
+    return await _image_ids(session, image_filter, order)
 
 
 @router.post("/images/ids")
-async def image_ids_by_body(body: FilterIn, session: SessionDep) -> ImageIdsOut:
+async def image_ids_by_body(
+    body: FilterIn, session: SessionDep, order: SortOrder | None = None
+) -> ImageIdsOut:
     """Like ``GET /images/ids`` with the filter in the body (long ``paths`` lists fit)."""
-    return await _image_ids(session, to_filter(body))
+    return await _image_ids(session, to_filter(body), order)
 
 
-async def _image_ids(session: AsyncSession, image_filter: ImageFilter) -> ImageIdsOut:
-    ids = await matching_image_ids(session, image_filter, limit=MAX_IDS + 1)
+async def _image_ids(
+    session: AsyncSession, image_filter: ImageFilter, order: SortOrder | None
+) -> ImageIdsOut:
+    ids = await matching_image_ids(session, image_filter, limit=MAX_IDS + 1, order=order)
     if len(ids) > MAX_IDS:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"more than {MAX_IDS} images: narrow the filter"

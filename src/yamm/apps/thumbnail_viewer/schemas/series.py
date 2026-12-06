@@ -57,6 +57,8 @@ class SeriesStacks(BaseModel):
     """Images whose whole series are wanted."""
 
     image_ids: list[int] = Field(min_length=1, max_length=10_000)
+    #: a series' images take the place of its first image, in series order
+    in_place: bool = False
 
 
 class SeriesImagesOut(BaseModel):

@@ -1101,11 +1101,13 @@ Catalog images in full screen, advancing by themselves (`specs/diashow.md`), for
 at them (also on a second screen or a TV's browser) and for sorting them out quickly:
 
 * **Start:** "▶ Diashow" at the right of the image count plays every image of the filter,
-  not only the loaded tiles (by their ids, `POST /api/catalog/images/ids`; a similarity or
-  content ranking plays its loaded hits). "▶ Diashow" under "⋯ Mehr" in the selection
-  bar plays only the selection, in the order of the grid (stacks with all their images).
-  `S` in the lightbox plays the same images from the shown one on. A ▶ next to a
-  collection (on hover) and on every card of the "Serien" tab plays that filter.
+  not only the loaded tiles, in the filter's sort order (by their ids,
+  `POST /api/catalog/images/ids?order=…`; a similarity or content ranking plays its
+  loaded hits). "▶ Diashow" under "⋯ Mehr" in the selection bar plays only the
+  selection, in the order of the grid (a stack with all its images in series order,
+  where the stack is). `S` in the lightbox plays the same images from the shown one on.
+  A ▶ next to a collection (on hover, in its saved sort order) and on every card of the
+  "Serien" tab (in series order) plays that filter.
   **Shift+click** (or Shift+S) opens the settings first; a plain click uses the last ones.
 * **Address:** `…/#slideshow?collection=<id>` (optionally `&shuffle=1&seconds=8`) starts
   a collection's show when the page loads, e.g. in a second window or on a TV; the

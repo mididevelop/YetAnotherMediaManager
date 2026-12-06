@@ -322,20 +322,38 @@ async def split_series(
     return info
 
 
-async def expand_stacks(session: AsyncSession, image_ids: Sequence[int]) -> list[int]:
-    """Return ``image_ids`` followed by the other images of the series they belong to."""
+async def expand_stacks(
+    session: AsyncSession, image_ids: Sequence[int], *, in_place: bool = False
+) -> list[int]:
+    """Return ``image_ids`` followed by the other images of the series they belong to.
+
+    With ``in_place`` a series' images instead take the place of its first image in
+    ``image_ids``, in series order (as a stack opens in the grid, e.g. for a slideshow).
+    """
     ids = list(dict.fromkeys(image_ids))
-    found: set[int] = set()
+    members: dict[int, list[int]] = defaultdict(list)  # series -> images in series order
     for start in range(0, len(ids), CHUNK):
         in_series = select(CatalogImage.series_id).where(
             CatalogImage.id.in_(ids[start : start + CHUNK]), CatalogImage.series_id.is_not(None)
         )
-        found |= set(
-            await session.scalars(
-                select(CatalogImage.id).where(CatalogImage.series_id.in_(in_series))
-            )
+        rows = await session.execute(
+            select(CatalogImage.id, CatalogImage.series_id)
+            .where(CatalogImage.series_id.in_(in_series))
+            .order_by(CatalogImage.series_pos.asc().nulls_last(), CatalogImage.id)
         )
-    return ids + sorted(found - set(ids))
+        for image_id, series_id in rows:
+            if image_id not in members[series_id]:
+                members[series_id].append(image_id)
+    if not in_place:
+        found = {i for images in members.values() for i in images}
+        return ids + sorted(found - set(ids))
+    series_of = {i: series_id for series_id, images in members.items() for i in images}
+    result: dict[int, None] = {}  # ordered set
+    for image_id in ids:
+        series_id = series_of.get(image_id)
+        for i in members[series_id] if series_id is not None else [image_id]:
+            result.setdefault(i)
+    return list(result)
 
 
 async def leave_series(session: AsyncSession, image_ids: Sequence[int]) -> int:

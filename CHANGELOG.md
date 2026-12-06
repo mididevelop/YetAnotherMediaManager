@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The slideshow plays the images in the order the views show them: the filter in its
+  sort order (newest first, oldest first, best rating, folder and name), a series and a
+  series' stack in series order, the selection in the order of the grid with a selected
+  stack's images where the stack is. `GET`/`POST /api/catalog/images/ids` take `order`
+  (as `/images`; without it the ids stay sorted by id), `POST /api/catalog/series/stacks`
+  takes `in_place`. Keys pressed while a show starts no longer reach the grid.
+
 ## [0.64.0] – 2026-12-05
 
 Slideshow of catalog images

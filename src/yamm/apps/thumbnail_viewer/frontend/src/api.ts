@@ -195,9 +195,9 @@ export const catalogApi = {
       method: "POST",
       body: JSON.stringify({ filter: filterBody(filters), order: filters.order, limit, offset, count: offset === 0 }),
     }),
-  /** The ids of all images matching the filter (to select them all). */
+  /** The ids of all images matching the filter, in the order the grid shows them. */
   imageIds: (filters: Filters) =>
-    request<{ ids: number[] }>("/api/catalog/images/ids", {
+    request<{ ids: number[] }>(`/api/catalog/images/ids?order=${filters.order}`, {
       method: "POST",
       body: JSON.stringify(filterBody(filters)),
     }).then((r) => r.ids),
@@ -401,14 +401,17 @@ export const seriesApi = {
       method: "POST",
       body: JSON.stringify({ first_id: firstId, name }),
     }),
-  /** The images and every other image of the series they belong to. */
-  stacks: async (imageIds: number[]): Promise<number[]> => {
+  /**
+   * The images and every other image of the series they belong to; `inPlace`: a series'
+   * images take the place of its first image, in series order (else they follow at the end).
+   */
+  stacks: async (imageIds: number[], inPlace = false): Promise<number[]> => {
     const found = await inChunks(
       imageIds,
       (chunk) =>
         request<{ image_ids: number[] }>("/api/catalog/series/stacks", {
           method: "POST",
-          body: JSON.stringify({ image_ids: chunk }),
+          body: JSON.stringify({ image_ids: chunk, in_place: inPlace }),
         }),
       (a, b) => ({ image_ids: [...a.image_ids, ...b.image_ids] }),
     );

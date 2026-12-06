@@ -319,7 +319,8 @@ export function CatalogView({
   }
 
   useGridKeys({
-    enabled: !slideshow.active && lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null,
+    // a show starting gets no keys of the grid meant for it (e.g. Space to pause)
+    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null,
     images,
     grid: gridRef,
     cursor,
@@ -453,7 +454,11 @@ export function CatalogView({
     slideshow.start(
       {
         label: ids.length === 1 ? "das ausgewählte Bild" : `die ${ids.length.toLocaleString("de-DE")} ausgewählten Bilder`,
-        ids: async () => inGridOrder(await wholeIds(inGridOrder(ids, grid)), grid),
+        // a selected stack plays all its images in series order, where the stack is
+        ids: async () => {
+          const ordered = inGridOrder(ids, grid);
+          return stackActive ? seriesApi.stacks(ordered, true) : ordered;
+        },
       },
       { dialog, onEdited: refreshEdited },
     );
