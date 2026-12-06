@@ -277,6 +277,15 @@ manylinux_2_28 x86_64/aarch64, LibRaw 0.22 eingebaut, kein Systempaket nötig) u
 `2026-05-04 12:30:15` aus; `read_raw` nimmt beide Schreibweisen an. Fehlen Werte (z. B.
 bei CR3), ergänzt `read_raw` sie aus dem EXIF-Block des eingebetteten Vorschaubilds. Mit
 echten CR3- und RAF-Dateien ist das noch zu prüfen, ebenso der Speicherbedarf.
+**Echte Dateien (2026-12-06):** `tests/shared/test_raw_samples.py` prüft RAW-Dateien aus
+`var/raw-samples/` (nicht im Repo, `YAMM_RAW_SAMPLES` nennt einen anderen Ordner; ohne
+Dateien übersprungen). Erste Ergebnisse: Sony ILCE-5000 (ARW) und Nikon Z 6 (NEF) liefern
+alle EXIF-Werte; beim NEF fehlt das Objektiv (`LensModel` leer, manuelles Objektiv). Die
+ARW bettet nur eine 1920×1080-Vorschau ein, einen 16:9-Ausschnitt des 3:2-Bildes.
+`raw_picture` nimmt deshalb keine Vorschau, deren Seitenverhältnis um mehr als 3 % vom Bild
+abweicht, und entwickelt stattdessen (0,3 s, rund 130 MB Spitze bei 20 MB). Das NEF bringt
+eine Vorschau in voller Größe mit: 0,9 s und rund 210 MB Spitze für das Vorschaubild.
+CR3 und RAF sind noch offen.
 **Schritt 2 (2026-12-06):** `import_folder`, `run_import`/`import_darktable` und die
 Überwachung bekommen `raw` (die Funktion des Katalogtyps). Der Ordner-Import prüft das
 Extra selbst (`reads_raw`); der Darktable-Import braucht es nicht und richtet sich nur nach

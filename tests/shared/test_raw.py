@@ -116,6 +116,14 @@ def test_raw_picture_develops_if_the_preview_is_too_small(tmp_path: Path) -> Non
         assert not _is_preview(picture)
 
 
+def test_raw_picture_develops_if_the_preview_is_a_crop(tmp_path: Path) -> None:
+    require_raw()
+    # like Sony's 16:9 preview of a 3:2 picture: it would cut off the top and bottom
+    path = make_dng(tmp_path / "a.dng", size=(64, 48), preview=(64, 36))
+    with raw_picture(path) as picture:
+        assert picture.size == (32, 24) and not _is_preview(picture)
+
+
 def test_raw_errors_are_os_errors(tmp_path: Path) -> None:
     require_raw()
     broken = tmp_path / "broken.nef"

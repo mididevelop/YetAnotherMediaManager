@@ -88,6 +88,10 @@ def _open(path: Path) -> rawpy.RawPy:
         raise RawError(f"cannot read {path.name}: {type(exc).__name__}: {exc}") from exc
 
 
+#: how far a preview's aspect ratio may differ from the picture's (rounding, borders)
+_SHAPE_TOLERANCE: Final = 0.03
+
+
 def _upright(picture: Image.Image, flip: int) -> Image.Image:
     """Turn ``picture`` by LibRaw's ``flip`` and drop its own EXIF (no second turn)."""
     method = _FLIP.get(flip)
@@ -127,10 +131,24 @@ def _develop(raw: rawpy.RawPy, path: Path) -> Image.Image:
     return Image.fromarray(pixels)
 
 
+def _same_shape(preview: Image.Image, raw: rawpy.RawPy) -> bool:
+    """Whether ``preview`` shows the whole picture, not a crop of it.
+
+    Some cameras embed a 16:9 preview of a 3:2 picture (Sony: 1920×1080 for TV sets);
+    such a crop must not become the thumbnail.
+    """
+    width, height = raw.sizes.width, raw.sizes.height
+    if not width or not height or not preview.height:
+        return True
+    ratio = (preview.width / preview.height) / (width / height)
+    return abs(ratio - 1) <= _SHAPE_TOLERANCE
+
+
 def raw_picture(path: Path, min_size: int = 0) -> Image.Image:
     """Return the embedded preview (upright), else the picture developed at half size.
 
-    The preview is used if its longest side is at least ``min_size``. Blocking; raises
+    The preview is used if its longest side is at least ``min_size`` and it has the
+    picture's aspect ratio (not a crop, see :func:`_same_shape`). Blocking; raises
     ``RawError`` if the file cannot be read. The result is an independent image: use it
     in a ``with`` block like :func:`yamm.shared.video.poster_frame`.
     """
@@ -138,7 +156,11 @@ def raw_picture(path: Path, min_size: int = 0) -> Image.Image:
     with _open(path) as raw:
         flip = raw.sizes.flip
         preview = _preview(raw)
-        if preview is not None and max(preview.size) >= max(min_size, 1):
+        if (
+            preview is not None
+            and max(preview.size) >= max(min_size, 1)
+            and _same_shape(preview, raw)
+        ):
             with preview:
                 return _upright(preview, flip)
         if preview is not None:
