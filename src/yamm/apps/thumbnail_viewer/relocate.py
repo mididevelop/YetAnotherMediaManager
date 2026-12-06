@@ -5,7 +5,8 @@ catalog moves to a computer that mounts them elsewhere, the paths are rewritten 
 keeping every rating, tag and edit: catalog images (incl. upscaled originals and the
 JPEGs of RAW+JPEG pairs), the
 lists of removed images, prompts, CNN embeddings, upscale results, watched folders, the
-folder of saved collections and the folders the folder view hides (``hidden_dirs``).
+folder of saved collections, the folders the folder view hides (``hidden_dirs``) and the
+variant folders of the duplicate scan (``variant_dirs``).
 ``--move`` moves the folders (or image files) on disk first, see :mod:`.moving`. Files
 are never touched and the thumbnails stay valid (they belong to the image id).
 
@@ -36,7 +37,6 @@ from sqlalchemy import (
     func,
     or_,
     select,
-    text,
     update,
     values,
 )
@@ -54,7 +54,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogWatchFolder,
 )
 from yamm.apps.upscaler.models import UpscaleResult
-from yamm.shared.catalogs import CatalogInfo, normalise_hidden_dirs
+from yamm.shared.catalogs import change_dir_lists
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -178,26 +178,9 @@ async def move_collections(session: AsyncSession, old: str, new: str) -> int:
     return changed
 
 
-async def move_hidden_dirs(session: AsyncSession, old: str, new: str) -> int:
-    """Move the catalog's hidden folders below ``old``; return how many moved."""
-    migrated = await session.scalar(
-        text(
-            "SELECT 1 FROM information_schema.columns"
-            " WHERE table_name = 'catalog_info' AND column_name = 'hidden_dirs'"
-        )
-    )
-    if not migrated:
-        return 0
-    hidden = list(await session.scalar(select(CatalogInfo.hidden_dirs)) or [])
-    moved = [moved_path(p, old, new) or p for p in hidden]
-    changed = sum(a != b for a, b in zip(hidden, moved, strict=True))
-    if changed:
-        await session.execute(
-            update(CatalogInfo)
-            .values(hidden_dirs=normalise_hidden_dirs(moved))
-            .execution_options(synchronize_session=False)
-        )
-    return changed
+async def move_dir_lists(session: AsyncSession, old: str, new: str) -> int:
+    """Move the catalog's hidden and variant folders below ``old``; return how many moved."""
+    return await change_dir_lists(session, lambda p: moved_path(p, old, new) or p)
 
 
 def _existing(paths: list[str]) -> set[str]:
@@ -287,8 +270,8 @@ async def relocate(
     replaced += await _drop_clashes(session, CatalogWatchFolder, CatalogWatchFolder.path, old, new)
     await _move(session, CatalogWatchFolder, [CatalogWatchFolder.path], old, new)
     collections = await move_collections(session, old, new)
-    if hidden := await move_hidden_dirs(session, old, new):
-        log.info("relocate: %d hidden folders moved", hidden)
+    if listed := await move_dir_lists(session, old, new):
+        log.info("relocate: %d hidden or variant folders moved", listed)
 
     report = RelocateReport(
         old=old,

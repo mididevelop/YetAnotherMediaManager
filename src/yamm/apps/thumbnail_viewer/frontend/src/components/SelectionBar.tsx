@@ -74,6 +74,10 @@ interface Props {
   onJoinGifs?: () => void;
   /** Convert the selected PSD images into JPEG files. */
   onConvertPsd: () => void;
+  /** Make the selection one variant group: the duplicate scan no longer pairs them (absent: not offered). */
+  onMarkVariants?: () => void;
+  /** Take the selected images out of their variant groups. */
+  onUnmarkVariants?: () => void;
 }
 
 type MoveWay = "first" | "left" | "right" | "last";
@@ -129,6 +133,8 @@ export function SelectionBar({
   onDescribe,
   onJoinGifs,
   onConvertPsd,
+  onMarkVariants,
+  onUnmarkVariants,
 }: Props) {
   const protectedFiles = useProtectedFiles();
   // deleting and upscaling go file by file: not for huge selections
@@ -290,6 +296,28 @@ export function SelectionBar({
               className="rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50"
             >
               Aus Serie lösen{inSeries > 1 ? ` (${inSeries})` : ""}
+            </button>
+          )}
+          {onMarkVariants && ids.length > 1 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onMarkVariants}
+              title="Gewollte Varianten: der Duplikat-Scan meldet diese Bilder nicht mehr untereinander (eine Kopie anderswo weiterhin)"
+              className="rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50"
+            >
+              ≠ Varianten
+            </button>
+          )}
+          {onUnmarkVariants && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onUnmarkVariants}
+              title="Die Bilder aus ihrer Variantengruppe nehmen: der Duplikat-Scan vergleicht sie wieder untereinander"
+              className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+            >
+              ≠ aufheben
             </button>
           )}
           {wholeStacks && (

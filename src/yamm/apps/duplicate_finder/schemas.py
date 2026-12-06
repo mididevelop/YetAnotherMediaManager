@@ -94,6 +94,8 @@ class ScanResultOut(BaseModel):
     groups: list[list[DuplicateFileOut]]
     encoded: int
     match: ScanMatch = ScanMatch.CONTENT
+    #: pairs left out because their images are variants of each other (spec: varianten)
+    variant_pairs: int = 0
 
 
 class AnalysisResultOut(BaseModel):
@@ -152,3 +154,22 @@ class StatsOut(BaseModel):
     unanalysed: int = 0
     #: images can be analysed (the ``ml`` extra is installed)
     available: bool = True
+
+
+class VariantsIn(BaseModel):
+    """Catalog images to make one variant group or to take out of their groups."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=100_000)
+
+
+class VariantGroupOut(BaseModel):
+    """A variant group after marking: its number and how many images it holds."""
+
+    group_id: int
+    images: int
+
+
+class VariantsRemovedOut(BaseModel):
+    """How many of the images were in a variant group."""
+
+    removed: int

@@ -29,6 +29,9 @@ from yamm.apps.duplicate_finder.schemas import (
     ScanRequest,
     ScanResultOut,
     StatsOut,
+    VariantGroupOut,
+    VariantsIn,
+    VariantsRemovedOut,
 )
 from yamm.apps.duplicate_finder.service import (
     ScanProgress,
@@ -37,6 +40,13 @@ from yamm.apps.duplicate_finder.service import (
     group_by_name,
     group_duplicates,
     scan_files,
+)
+from yamm.apps.duplicate_finder.variants import (
+    VariantError,
+    drop_variants,
+    mark_variants,
+    unmark_variants,
+    variant_rules,
 )
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter, image_paths
 from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
@@ -265,9 +275,13 @@ class DuplicateFinder:
                 model_suffix=self._model_suffix,
             )
             await session.commit()
+            rules = await variant_rules(session, matches.keys())
+            matches, variant_pairs = drop_variants(matches, rules)
             groups = group_duplicates(matches)
             ids = await catalog_image_ids(session, [p for g in groups for p in g])
-        return await self._result(request, progress, count, encoded, groups, ids)
+        return await self._result(
+            request, progress, count, encoded, groups, ids, variant_pairs=variant_pairs
+        )
 
     @staticmethod
     async def _result(
@@ -277,6 +291,8 @@ class DuplicateFinder:
         encoded: int,
         groups: Sequence[Sequence[Path]],
         ids: Mapping[Path, int],
+        *,
+        variant_pairs: int = 0,
     ) -> ScanResultOut:
         """Describe the groups: files of catalog images, best to keep first."""
 
@@ -299,6 +315,7 @@ class DuplicateFinder:
             groups=await asyncio.to_thread(describe),
             encoded=encoded,
             match=request.match,
+            variant_pairs=variant_pairs,
         )
 
 
@@ -421,6 +438,20 @@ def create_router(
     async def start_scan(body: ScanRequest, finder: finder_dep) -> JobOut:
         """Start a background duplicate scan of catalog images."""
         return job_out(finder.submit(body))
+
+    @router.post("/variants")
+    async def add_variants(body: VariantsIn, session: session_dep) -> VariantGroupOut:
+        """Make the images one variant group: the scan no longer pairs them with each other."""
+        try:
+            group = await mark_variants(session, body.image_ids)
+        except VariantError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        return VariantGroupOut(group_id=group.group_id, images=group.images)
+
+    @router.post("/variants/remove")
+    async def remove_variants(body: VariantsIn, session: session_dep) -> VariantsRemovedOut:
+        """Take the images out of their variant groups."""
+        return VariantsRemovedOut(removed=await unmark_variants(session, body.image_ids))
 
     @router.get("/jobs")
     async def list_jobs(finder: finder_dep) -> list[JobOut]:

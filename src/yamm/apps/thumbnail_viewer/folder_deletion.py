@@ -10,9 +10,9 @@ second deletion of the day with the same paths goes to ``<date>_2`` …) and the
 folders are removed.
 
 Finally the catalog forgets what still pointed below the folder: prompts, CNN
-embeddings, upscale results, entries of removed files, watched folders and the folders
-the folder view hides. Only the catalog in use follows; images another catalog keeps in
-this folder are then missing there.
+embeddings, upscale results, entries of removed files, watched folders, the folders
+the folder view hides and the variant folders. Only the catalog in use follows; images
+another catalog keeps in this folder are then missing there.
 """
 
 import asyncio
@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import ColumnElement, delete, func, or_, select, text, update
+from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -35,7 +35,7 @@ from yamm.apps.thumbnail_viewer.models import (
 )
 from yamm.apps.thumbnail_viewer.removal import delete_images
 from yamm.apps.upscaler.models import UpscaleResult
-from yamm.shared.catalogs import CatalogInfo, normalise_hidden_dirs
+from yamm.shared.catalogs import change_dir_lists
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
 
@@ -151,21 +151,9 @@ async def _forget(session: AsyncSession, folder: str) -> int:
         await session.execute(
             delete(model).where(_under(column, folder)).execution_options(synchronize_session=False)
         )
-    migrated = await session.scalar(
-        text(
-            "SELECT 1 FROM information_schema.columns"
-            " WHERE table_name = 'catalog_info' AND column_name = 'hidden_dirs'"
-        )
+    await change_dir_lists(
+        session, lambda p: None if p == folder or p.startswith(f"{folder}/") else p
     )
-    if migrated:
-        hidden = list(await session.scalar(select(CatalogInfo.hidden_dirs)) or [])
-        kept = [p for p in hidden if p != folder and not p.startswith(f"{folder}/")]
-        if kept != hidden:
-            await session.execute(
-                update(CatalogInfo)
-                .values(hidden_dirs=normalise_hidden_dirs(kept))
-                .execution_options(synchronize_session=False)
-            )
     return len(prompts.all())
 
 

@@ -14,6 +14,7 @@ from yamm.apps.duplicate_finder.service import (
     group_duplicates,
     upsert_embeddings,
 )
+from yamm.apps.duplicate_finder.variants import VariantRules, drop_variants
 
 DIALECT = postgresql.dialect()
 
@@ -98,3 +99,26 @@ def test_group_by_name_ignores_case_and_optionally_the_extension() -> None:
     assert group_by_name(files, with_extension=False) == [
         [Path("/x/a.jpg"), Path("/y/A.JPG"), Path("/y/a.png")]
     ]
+
+
+def test_drop_variants_by_folder_and_group() -> None:
+    a, b = Path("/v/x/a.jpg"), Path("/v/y/b.jpg")
+    c, d = Path("/v2/c.jpg"), Path("/w/d.jpg")
+    result = {
+        a: [Match(b, 0.01), Match(c, 0.02)],
+        b: [Match(a, 0.01)],
+        c: [Match(a, 0.02), Match(d, 0.03)],
+        d: [Match(c, 0.03)],
+    }
+    # nested entries count as the outer one; /v2 is no sub-folder of /v
+    rules = VariantRules(dirs=("/v", "/v/x"))
+    kept, dropped = drop_variants(result, rules)
+    assert dropped == 1
+    assert kept == {a: [Match(c, 0.02)], c: [Match(a, 0.02), Match(d, 0.03)], d: [Match(c, 0.03)]}
+    assert rules.folder_of(Path("/v2/c.jpg")) is None
+
+    kept, dropped = drop_variants(result, VariantRules(groups={c: 7, d: 7, a: 8}))
+    assert dropped == 1
+    assert set(kept) == {a, b, c} and kept[c] == [Match(a, 0.02)]
+    # no rules: the result as it is
+    assert drop_variants(result, VariantRules()) == (result, 0)

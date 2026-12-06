@@ -142,20 +142,24 @@ async def test_relocate_refuses_overlapping_or_invalid_folders(
         await relocate(catalog, old, new)
 
 
-async def test_relocate_moves_hidden_folders(catalog: AsyncSession) -> None:
+async def test_relocate_moves_hidden_and_variant_folders(catalog: AsyncSession) -> None:
     root: Path = catalog.info["root"]
     old, new = root / "old", root / "new"
     hidden = [str(old / "sub"), str(old), str(root / "old2"), "/elsewhere"]
     await catalog.execute(
         text(
-            "INSERT INTO catalog_info (id, name, protect_files, hidden_dirs)"
-            " VALUES (1, 'T', false, :dirs)"
-            " ON CONFLICT (id) DO UPDATE SET hidden_dirs = EXCLUDED.hidden_dirs"
+            "INSERT INTO catalog_info (id, name, protect_files, hidden_dirs, variant_dirs)"
+            " VALUES (1, 'T', false, :dirs, :variants)"
+            " ON CONFLICT (id) DO UPDATE SET hidden_dirs = EXCLUDED.hidden_dirs,"
+            " variant_dirs = EXCLUDED.variant_dirs"
         ),
-        {"dirs": hidden},
+        {"dirs": hidden, "variants": [str(old / "sub"), "/other"]},
     )
     await relocate(catalog, str(old), str(new))
 
     moved = await catalog.scalar(text("SELECT hidden_dirs FROM catalog_info WHERE id = 1"))
     # same prefix (old2) and other folders stay; the result is sorted
     assert moved == sorted(["/elsewhere", str(new), str(new / "sub"), str(root / "old2")])
+    # the variant folders of the duplicate scan follow the same way
+    variants = await catalog.scalar(text("SELECT variant_dirs FROM catalog_info WHERE id = 1"))
+    assert variants == sorted(["/other", str(new / "sub")])

@@ -62,6 +62,7 @@ CATALOG_TABLES = (
     "catalog_tag_closure",
     "catalog_tags",
     "catalog_series",
+    "catalog_variants",
     "image_clip_embeddings",
     "catalog_images",
     "upscale_results",

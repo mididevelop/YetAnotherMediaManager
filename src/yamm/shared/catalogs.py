@@ -16,7 +16,7 @@ import asyncio
 import json
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -33,11 +33,13 @@ from sqlalchemy import (
     false,
     func,
     make_url,
+    select,
     text,
+    update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.catalog_profile import (
@@ -73,7 +75,7 @@ DEFAULT_FOLDER_LIMIT = 2500
 DEFAULT_MAINTENANCE_DAYS = 7
 #: hour of the day (server time) from which a due maintenance run may start
 DEFAULT_MAINTENANCE_HOUR = 3
-#: most folders a catalog may hide in the folder view
+#: most folders a catalog may hide in the folder view (or mark as variant folders)
 MAX_HIDDEN_DIRS = 1000
 #: columns of ``catalog_info`` and their value in a catalog not migrated to them yet
 _OPTIONS: dict[str, object] = {
@@ -86,6 +88,7 @@ _OPTIONS: dict[str, object] = {
     "maintenance_at": None,
     "maintenance_result": None,
     "hidden_dirs": (),
+    "variant_dirs": (),
 }
 _UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
@@ -129,6 +132,8 @@ class CatalogInfo(Base):
     maintenance_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     #: folders (and everything below) the folder view does not show in this catalog
     hidden_dirs: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
+    #: folders (and everything below) whose images are no duplicates of each other
+    variant_dirs: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -158,6 +163,8 @@ class Catalog:
     maintenance_result: dict[str, Any] | None = None
     #: folders the folder view hides in this catalog (absolute, sorted; only display)
     hidden_dirs: tuple[str, ...] = ()
+    #: folders whose images the duplicate scan does not compare with each other
+    variant_dirs: tuple[str, ...] = ()
     #: the catalog type: which features the catalog offers
     kind: CatalogKind = DEFAULT_KIND
 
@@ -278,7 +285,8 @@ async def read_catalog(engine: AsyncEngine, database: str, *, default: bool) -> 
     if row is None:
         return Catalog(database, DEFAULT_NAME, default=True) if default else None
     values = dict(row._mapping)
-    values["hidden_dirs"] = tuple(values.get("hidden_dirs") or ())
+    for dirs in ("hidden_dirs", "variant_dirs"):
+        values[dirs] = tuple(values.get(dirs) or ())
     values["kind"] = _read_kind(values.get("kind", DEFAULT_KIND.value), database)
     return Catalog(
         database,
@@ -319,17 +327,64 @@ def _check_maintenance(days: int | None, hour: int | None) -> None:
         raise CatalogError(f"maintenance hour must be between 0 and 23, not {hour}")
 
 
-def normalise_hidden_dirs(paths: Sequence[str]) -> list[str]:
-    """Return ``paths`` as absolute folders without trailing slash, sorted, no duplicates."""
+#: the folder lists of ``catalog_info`` (``hidden_dirs``, ``variant_dirs``)
+DIR_LISTS = ("hidden_dirs", "variant_dirs")
+
+
+def normalise_dirs(paths: Sequence[str], what: str = "listed") -> list[str]:
+    """Return ``paths`` as absolute folders without trailing slash, sorted, no duplicates.
+
+    ``what`` names the list in errors (``hidden``, ``variant``).
+    """
     folders = set()
     for raw in paths:
         path = PurePosixPath(raw.strip())
         if not path.is_absolute() or str(path) == "/":
-            raise CatalogError(f"a hidden folder must be an absolute path below /, not {raw!r}")
+            raise CatalogError(f"a {what} folder must be an absolute path below /, not {raw!r}")
         folders.add(str(path))
     if len(folders) > MAX_HIDDEN_DIRS:
-        raise CatalogError(f"at most {MAX_HIDDEN_DIRS} folders can be hidden, not {len(folders)}")
+        raise CatalogError(f"at most {MAX_HIDDEN_DIRS} {what} folders, not {len(folders)}")
     return sorted(folders)
+
+
+def normalise_hidden_dirs(paths: Sequence[str]) -> list[str]:
+    """Return the hidden folders ``paths`` normalised (see :func:`normalise_dirs`)."""
+    return normalise_dirs(paths, "hidden")
+
+
+async def change_dir_lists(session: AsyncSession, change: Callable[[str], str | None]) -> int:
+    """Rewrite every entry of the folder lists (:data:`DIR_LISTS`) of the session's catalog.
+
+    ``change`` returns an entry's new path, or ``None`` to drop it. Lists a catalog has
+    no column for yet (not migrated) are skipped. Returns the number of entries changed
+    or dropped; the caller commits.
+    """
+    present = set(
+        await session.scalars(
+            text(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_name = 'catalog_info' AND column_name = ANY(:names)"
+            ),
+            {"names": list(DIR_LISTS)},
+        )
+    )
+    changed = 0
+    for name in DIR_LISTS:
+        if name not in present:
+            continue
+        column = getattr(CatalogInfo, name)
+        entries = list(await session.scalar(select(column)) or [])
+        changes = [change(p) for p in entries]
+        diff = sum(c != p for p, c in zip(entries, changes, strict=True))
+        kept = [c for c in changes if c is not None]
+        if diff:
+            await session.execute(
+                update(CatalogInfo)
+                .values({name: normalise_dirs(kept)})
+                .execution_options(synchronize_session=False)
+            )
+            changed += diff
+    return changed
 
 
 def _quote(database: str) -> str:
@@ -477,12 +532,14 @@ class CatalogManager:
         maintenance_days: int | None = None,
         maintenance_hour: int | None = None,
         hidden_dirs: Sequence[str] | None = None,
+        variant_dirs: Sequence[str] | None = None,
     ) -> Catalog:
         """Change name, colour, type or options (file protection, folders, maintenance).
 
         A new ``kind`` only hides and refuses features: prompts and options stay stored.
 
-        ``hidden_dirs`` replaces the list of folders the folder view hides.
+        ``hidden_dirs`` replaces the list of folders the folder view hides,
+        ``variant_dirs`` the list of folders whose images are no duplicates of each other.
         """
         values: dict[str, object] = {}
         if name is not None:
@@ -512,6 +569,8 @@ class CatalogManager:
             values["maintenance_hour"] = maintenance_hour
         if hidden_dirs is not None:
             values["hidden_dirs"] = normalise_hidden_dirs(hidden_dirs)
+        if variant_dirs is not None:
+            values["variant_dirs"] = normalise_dirs(variant_dirs, "variant")
         if values:
             await self._get(database)
             await self._write(database, **values)

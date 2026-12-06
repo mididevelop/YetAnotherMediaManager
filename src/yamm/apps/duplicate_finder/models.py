@@ -1,9 +1,9 @@
-"""ORM models for image embeddings."""
+"""ORM models of the duplicate finder: image embeddings and variant groups."""
 
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, Index, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Sequence, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.database import Base
@@ -33,3 +33,22 @@ class ImageEmbedding(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+#: numbers of new variant groups
+VARIANT_GROUP_SEQ = Sequence("catalog_variant_group_seq", metadata=Base.metadata)
+
+
+class CatalogVariant(Base):
+    """A catalog image of a variant group: its images are no duplicates of each other.
+
+    The duplicate scan drops the pairs of images in one group (spec: varianten). An image
+    belongs to one group at most; removing it from the catalog removes it from its group.
+    """
+
+    __tablename__ = "catalog_variants"
+
+    image_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_images.id", ondelete="CASCADE"), primary_key=True
+    )
+    group_id: Mapped[int] = mapped_column(Integer, index=True)

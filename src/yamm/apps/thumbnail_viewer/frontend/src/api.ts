@@ -517,6 +517,18 @@ export const duplicatesApi = {
         match,
       }),
     }),
+  /** Make the images one variant group: the scan no longer pairs them with each other. */
+  markVariants: (imageIds: number[]) =>
+    request<{ group_id: number; images: number }>("/api/duplicates/variants", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
+  /** Take the images out of their variant groups. */
+  unmarkVariants: (imageIds: number[]) =>
+    request<{ removed: number }>("/api/duplicates/variants/remove", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
 };
 
 export const searchApi = {

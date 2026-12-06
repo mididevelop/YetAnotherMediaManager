@@ -220,6 +220,8 @@ export interface ScanResult {
   /** Newly computed embeddings (stored ones are reused). */
   encoded: number;
   match?: ScanMatch;
+  /** Pairs left out because their images are variants of each other. */
+  variant_pairs?: number;
 }
 
 /** Outcome of an analysis job (embeddings only, no comparison). */
@@ -1123,6 +1125,8 @@ export interface CatalogInfo {
   maintenance_next: string | null;
   /** Folders (and everything below) the folder view hides in this catalog (absolute paths). */
   hidden_dirs: string[];
+  /** Folders whose images the duplicate scan does not compare with each other (spec: varianten). */
+  variant_dirs: string[];
   /** The catalog type: which features the catalog offers. */
   kind: CatalogKind;
   /** The features of `kind` (computed by the server). */
@@ -1185,6 +1189,8 @@ export interface CatalogUpdate {
   maintenance_hour?: number;
   /** Replaces the list of hidden folders. */
   hidden_dirs?: string[];
+  /** Replaces the list of variant folders. */
+  variant_dirs?: string[];
 }
 
 /** A tag of the source catalog; `exists`: the target has it already. */

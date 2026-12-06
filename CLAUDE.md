@@ -47,6 +47,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - `yamm-upscale-agent`: a small HTTP service running where the GPU is (natively in WSL, or natively on Windows: `docker/upscale-agent/install-windows.ps1`) that upscales for the YAMM container (which cannot start the Windows binary or reach the GPU); clients set `<Upscaler> AgentUrl` (container: `YAMM_AGENT_URL`), upload the image and get the result back over HTTP (no shared folders); `<Upscaler> AgentToken` on both sides secures it.
 5. `duplicate_finder`:
    - Finds visual image duplicates among catalog images; integrated into the `thumbnail_viewer` (Duplikate tab, `/api/duplicates`) like `prompt_manager`: the module provides the router and the scan service, the app hosts it under one address. Duplicates are deleted through the catalog (trash folder with sidecars).
+   - Variants (`specs/varianten.md`): images of a variant folder of the catalog (`variant_dirs`) or of one variant group (`catalog_variants`) are not paired with each other by the scan; a copy elsewhere still is.
    - Uses `imagededup` with CNN/ResNet-50 feature extraction (`CNNEval`).
    - Feature vectors (1024-dimension) are stored in PostgreSQL using `pgvector` (`Vector(1024)`).
    - New catalog images are analysed (embeddings only) in a background job after each import (`<Duplicates> AutoAnalyse`, needs the `ml` extra; `yamm-analyse` in a terminal), so the similar-image search knows them.

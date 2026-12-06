@@ -150,6 +150,10 @@ async def test_create_list_find_change(settings: CatalogSettings) -> None:
     assert (await manager.update(PRIVAT_DB, hidden_dirs=[])).hidden_dirs == ()
     with pytest.raises(CatalogError, match="absolute"):
         await manager.update(PRIVAT_DB, hidden_dirs=["stuff"])
+    variants = await manager.update(PRIVAT_DB, variant_dirs=["/mnt/d/serien/", "/mnt/d/serien"])
+    assert (variants.variant_dirs, variants.hidden_dirs) == (("/mnt/d/serien",), ())
+    with pytest.raises(CatalogError, match="variant folder must be an absolute"):
+        await manager.update(PRIVAT_DB, variant_dirs=["serien"])
     with pytest.raises(CatalogError, match="colour"):
         await manager.update(PRIVAT_DB, color="blau")
 

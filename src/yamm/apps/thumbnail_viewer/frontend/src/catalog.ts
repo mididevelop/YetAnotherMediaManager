@@ -1,3 +1,4 @@
+import { hiddenBy } from "@yamm/ui";
 import { createContext, useContext } from "react";
 import type { CatalogInfo, Feature } from "./types";
 
@@ -69,6 +70,18 @@ export function useFeature(feature: Feature): boolean {
 export function useFolderSplit(): boolean {
   const catalog = useContext(ActiveCatalog);
   return (catalog?.folder_split ?? false) && hasFeature(catalog, "folder_split") && !catalog?.protect_files;
+}
+
+/** Adds (`on`) or removes a variant folder of the catalog in use (null: catalogs cannot be changed). */
+export const SetVariantFolder = createContext<((path: string, on: boolean) => void) | null>(null);
+
+/**
+ * The variant folder (spec: varianten) that covers `folder` (itself or an outer one, null:
+ * none) and the function that changes the list (null: catalogs cannot be changed here).
+ */
+export function useVariantFolder(folder: string): { entry: string | null; set: ((path: string, on: boolean) => void) | null } {
+  const dirs = useContext(ActiveCatalog)?.variant_dirs;
+  return { entry: hiddenBy(folder, dirs), set: useContext(SetVariantFolder) };
 }
 
 /** Tooltip for actions blocked by the file protection. */

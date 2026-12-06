@@ -263,6 +263,32 @@ function FoldersTab({ catalog, onSave }: { catalog: CatalogInfo; onSave: (patch:
           </ul>
         )}
       </Section>
+      <Section title="Varianten-Ordner">
+        <p className="text-xs text-neutral-500">
+          Der Duplikat-Scan meldet Bilder in diesen Ordnern (samt Unterordnern) nicht untereinander, nur Kopien anderswo.
+          Markieren geht in der Ordneransicht und im Menü „📁 Ordner ▾“ des Katalogs.
+        </p>
+        {catalog.variant_dirs.length === 0 ? (
+          <p className="text-xs text-neutral-500">Keine.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5 text-xs">
+            {catalog.variant_dirs.map((path) => (
+              <li key={path} className="flex items-center gap-1 rounded bg-neutral-800 py-0.5 pr-1 pl-2 font-mono">
+                {path}
+                <button
+                  type="button"
+                  onClick={() => onSave({ variant_dirs: catalog.variant_dirs.filter((v) => v !== path) })}
+                  className="rounded px-1 text-neutral-500 hover:bg-neutral-700 hover:text-neutral-100"
+                  title="Bilder darin wieder untereinander vergleichen"
+                  aria-label={`${path} als Varianten-Ordner aufheben`}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { Lightbox, type LightboxItem } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { catalogApi, gifJoinApi, seriesApi } from "../api";
+import { catalogApi, duplicatesApi, gifJoinApi, seriesApi } from "../api";
 import { gridColumns } from "../grid";
 import { useBusy } from "../hooks/useBusy";
 import { useCaptioner } from "../hooks/useCaptioner";
@@ -769,6 +769,20 @@ export function CatalogView({
           onDescribe={captions?.available ? () => setCaptionIds([...selected]) : undefined}
           onJoinGifs={gifJoinEnabled && gifJoin ? () => setGifJoinIds([...selected]) : undefined}
           onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
+          onMarkVariants={() =>
+            void onSelection(async (ids) => {
+              const group = await duplicatesApi.markVariants(ids);
+              setNotice(
+                `${ids.length} Bilder als Varianten markiert (Gruppe mit ${group.images} Bildern): der Duplikat-Scan meldet sie nicht mehr untereinander.`,
+              );
+            })
+          }
+          onUnmarkVariants={() =>
+            void onSelection(async (ids) => {
+              const { removed } = await duplicatesApi.unmarkVariants(ids);
+              setNotice(removed ? `${removed} Bilder aus ihrer Variantengruppe genommen.` : "Keines der Bilder war als Variante markiert.");
+            })
+          }
         />
       )}
       <Suspense fallback={null}>

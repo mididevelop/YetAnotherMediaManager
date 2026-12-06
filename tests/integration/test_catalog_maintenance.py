@@ -17,7 +17,7 @@ import pytest
 from fastapi import FastAPI
 from PIL import Image
 from PIL.TiffImagePlugin import IFDRational
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import FakeCNN
@@ -25,6 +25,7 @@ from tests.shared.test_thumbnails import truncated_jpeg, turned_jpeg
 from yamm.apps.darktable_manager.models import DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.duplicate_finder.models import ImageEmbedding
+from yamm.apps.duplicate_finder.variants import VariantError, mark_variants, unmark_variants
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.catalog import (
     ImageFilter,
@@ -304,6 +305,75 @@ async def test_duplicate_scan_of_catalog_and_delete(
 
     # a2.jpg left the catalog; c1.jpg is gone too, but only a check (maintenance) notices
     assert await _names(session, ImageFilter()) == ["a1.jpg", "b1.jpg", "c1.jpg"]
+
+
+async def _set_variant_dirs(session: AsyncSession, dirs: list[str]) -> None:
+    await session.execute(
+        text(
+            "INSERT INTO catalog_info (id, name, protect_files, variant_dirs)"
+            " VALUES (1, 'T', false, :dirs)"
+            " ON CONFLICT (id) DO UPDATE SET variant_dirs = EXCLUDED.variant_dirs"
+        ),
+        {"dirs": dirs},
+    )
+
+
+async def test_duplicate_scan_leaves_out_variants(
+    session: AsyncSession, pics: Path, tmp_path: Path, test_database: DatabaseSettings
+) -> None:
+    app = _app_on_session(session, tmp_path, test_database, auto_analyse=False)
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
+
+        async def scan() -> dict:
+            started = await client.post("/api/duplicates/scan", json={"folder": str(pics)})
+            job = await _wait(client, f"/api/duplicates/jobs/{started.json()['id']}")
+            assert job["status"] == "done", job["error"]
+            return job["result"]
+
+        result = await scan()
+        (group,) = result["groups"]  # a1.jpg and sub/a2.jpg look alike
+        assert result["variant_pairs"] == 0
+        ids = [f["image_id"] for f in group]
+
+        # a variant folder: its images are no duplicates of each other
+        await _set_variant_dirs(session, [str(pics)])
+        result = await scan()
+        assert (result["groups"], result["variant_pairs"]) == ([], 1)
+        # only images below the same entry: sub/ alone does not cover a1.jpg
+        await _set_variant_dirs(session, [str(pics / "sub"), f"{pics}2"])
+        assert len((await scan())["groups"]) == 1
+        await _set_variant_dirs(session, [])
+
+        # a variant group of single images
+        too_few = await client.post("/api/duplicates/variants", json={"image_ids": ids[:1]})
+        assert too_few.status_code == 422
+        marked = await client.post("/api/duplicates/variants", json={"image_ids": ids})
+        assert marked.status_code == 200, marked.text
+        assert marked.json()["images"] == 2
+        result = await scan()
+        assert (result["groups"], result["variant_pairs"]) == ([], 1)
+        removed = await client.post("/api/duplicates/variants/remove", json={"image_ids": ids})
+        assert removed.json() == {"removed": 2}
+        assert len((await scan())["groups"]) == 1
+        await app.state.yamm.duplicates.jobs.wait_idle()
+
+
+async def test_variant_groups_merge(session: AsyncSession, pics: Path) -> None:
+    ids = {i.filename: i.id for i in (await search_images(session, ImageFilter())).images}
+    first = await mark_variants(session, [ids["a1.jpg"], ids["a2.jpg"]])
+    assert first.images == 2
+    # b1 joins through a2: one group of three
+    merged = await mark_variants(session, [ids["b1.jpg"], ids["a2.jpg"], 999_999])
+    assert (merged.group_id, merged.images) == (first.group_id, 3)
+    # two groups marked together become one (the lower number)
+    assert await unmark_variants(session, [ids["b1.jpg"], ids["c1.jpg"]]) == 1
+    other = await mark_variants(session, [ids["b1.jpg"], ids["c1.jpg"]])
+    assert other.group_id != first.group_id
+    joined = await mark_variants(session, [ids["a1.jpg"], ids["c1.jpg"]])
+    assert (joined.group_id, joined.images) == (min(first.group_id, other.group_id), 4)
+    with pytest.raises(VariantError):
+        await mark_variants(session, [ids["a1.jpg"], 999_999])
 
 
 def _no_cnn() -> object:

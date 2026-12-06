@@ -12,7 +12,7 @@ import {
 } from "@yamm/ui";
 import { useCallback, useContext, useEffect, useState, type MouseEvent } from "react";
 import { filesApi } from "../api";
-import { ActiveCatalog, useFolderSplit } from "../catalog";
+import { ActiveCatalog, useFolderSplit, useVariantFolder } from "../catalog";
 import { gridColumns } from "../grid";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob, MoveTarget, SplitRequest } from "../types";
@@ -110,6 +110,7 @@ export function FolderView({
   const split = useJob("folder-split", onSplitDone);
   const canSplit = useFolderSplit();
   const hiddenDirs = useContext(ActiveCatalog)?.hidden_dirs;
+  const variants = useVariantFolder(folder ?? "");
 
   useEffect(() => {
     mediaApi
@@ -234,6 +235,23 @@ export function FolderView({
             )}
           </span>
         )}
+        {variants.entry && (
+          <span
+            className="flex shrink-0 items-center gap-2 rounded bg-teal-950/60 px-2 py-0.5 text-xs text-teal-200"
+            title={`${variants.entry}: der Duplikat-Scan vergleicht die Bilder darin nicht untereinander`}
+          >
+            ≠ Varianten-Ordner{variants.entry !== current && ` (über ${baseName(variants.entry)})`}
+            {variants.set && (
+              <button
+                type="button"
+                onClick={() => variants.set?.(variants.entry ?? current, false)}
+                className="text-sky-300 hover:underline"
+              >
+                Aufheben
+              </button>
+            )}
+          </span>
+        )}
         <span className="ml-auto flex items-center gap-3">
           <FolderImport folder={current} onImported={onImported} />
         </span>
@@ -277,6 +295,16 @@ export function FolderView({
             title="Nummerierte Unterordner (NN_name) auf eine Höchstzahl Bilder je Ordner bringen"
           >
             ⇶ Ordner aufteilen …
+          </button>
+        )}
+        {!variants.entry && variants.set && (
+          <button
+            type="button"
+            onClick={() => variants.set?.(current, true)}
+            className={action}
+            title="Varianten-Ordner: der Duplikat-Scan meldet die Bilder hier und darunter nicht untereinander, nur Kopien anderswo"
+          >
+            ≠ Keine Duplikate untereinander
           </button>
         )}
         {inCatalog > 0 && (

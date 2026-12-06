@@ -1122,6 +1122,19 @@ them, each with its sub-folders while `recursive`).
 * **"⧉ Vergleichen"** on a group (its best four) or **"⧉ Markierte vergleichen"** (2–4
   marked images) opens the catalog's compare view: images side by side, the active one
   rated, labelled or rejected with `0`–`5` / `R` / `F1`–`F5`.
+* **Variants** (`specs/varianten.md`): images that look alike on purpose (a series, other
+  seeds, a bracketing) are marked as variants of each other, and the scan (by content)
+  no longer pairs them; each of them is still found together with a real copy elsewhere.
+  Two ways: a **variant folder** (all images in it and below, also later ones; "≠ Keine
+  Duplikate untereinander" in the folder view or the catalog's "📁 Ordner ▾" menu, listed
+  in the catalog dialog's tab *Ordner*, stored per catalog as `variant_dirs`, follows
+  moves) or a **variant group** of single images ("≠ Keine Duplikate" on a result group,
+  "≠ Markierte sind Varianten", or "≠ Varianten" / "≠ aufheben" in the catalog's
+  selection bar; table `catalog_variants`, migration `variants`, run `yamm-initdb`). The
+  result names the pairs left out ("n Variantenpaare übergangen"). Comparing by name,
+  "≈ Ähnliche" and the search by content are not affected. API: `POST
+  /api/duplicates/variants` and `/variants/remove` with `image_ids`, `variant_dirs` in
+  `PATCH /api/catalogs/{database}`.
 * **"Im Katalog zeigen →"** shows exactly the files of a group in the catalog (chip
   "Duplikatgruppe") to rate, tag or reject them; "≈ Ähnliche im Katalog" on a tile starts
   the similarity search.

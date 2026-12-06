@@ -1,7 +1,7 @@
 import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogsApi, upscaleApi } from "./api";
-import { ActiveCatalog, hasFeature } from "./catalog";
+import { ActiveCatalog, hasFeature, SetVariantFolder } from "./catalog";
 import { AdminMenu } from "./components/AdminMenu";
 import { CatalogSidebar } from "./components/CatalogSidebar";
 import { CatalogCounts, UnreachableNotice } from "./components/CatalogStatus";
@@ -212,6 +212,20 @@ export default function App() {
     [activeDatabase, hiddenDirs, setCatalogs],
   );
 
+  // folders whose images the duplicate scan does not compare with each other (spec: varianten)
+  const variantDirs = catalogs?.active.variant_dirs;
+  const setVariantFolder = useCallback(
+    (path: string, on: boolean) => {
+      if (!activeDatabase || !variantDirs) return;
+      const next = on ? [...variantDirs, path] : variantDirs.filter((v) => v !== path);
+      catalogsApi
+        .update(activeDatabase, { variant_dirs: next })
+        .then(setCatalogs)
+        .catch((e: Error) => setError(e.message));
+    },
+    [activeDatabase, variantDirs, setCatalogs],
+  );
+
   const onPromptsImported = useCallback(() => {
     reloadImages();
     setPromptKey((k) => k + 1);
@@ -348,6 +362,7 @@ export default function App() {
 
   return (
     <ActiveCatalog.Provider value={catalogs?.active ?? null}>
+      <SetVariantFolder.Provider value={catalogs?.manageable ? setVariantFolder : null}>
       {/* images rated in a show of a collection or series: the catalog view reloads */}
       <SlideshowProvider onEdited={reloadImages}>
       <SidebarLayout sidebar={sidebar} open={menuOpen} onClose={closeMenu} contentRef={contentRef} collapsed={sidebarHidden}>
@@ -551,6 +566,7 @@ export default function App() {
         </Suspense>
       )}
       <DialogHost />
+      </SetVariantFolder.Provider>
     </ActiveCatalog.Provider>
   );
 }

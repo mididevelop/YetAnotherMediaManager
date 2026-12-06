@@ -299,6 +299,25 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
     });
   }
 
+  /** Make the files variants of each other: groups made only of them leave the result. */
+  async function markVariants(files: DuplicateFile[]) {
+    const ids = [...new Set(files.map((f) => f.image_id))];
+    if (ids.length < 2) return;
+    setError(null);
+    try {
+      await duplicatesApi.markVariants(ids);
+      const marked = new Set(ids);
+      setResult(
+        (current) =>
+          current && { ...current, groups: current.groups.filter((group) => !group.every((f) => marked.has(f.image_id))) },
+      );
+      setSelected((current) => new Set([...current].filter((id) => !marked.has(id))));
+      setMessage(`${ids.length} Bilder als Varianten markiert – der nächste Scan meldet sie nicht mehr untereinander.`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   async function deleteSelected() {
     const ids = [...selected];
     if (!ids.length) return;
@@ -413,6 +432,15 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
             <strong>{result.groups.length}</strong> Gruppen · {allFiles.length} Dateien · {result.image_count} Bilder
             verglichen{byName ? "" : ` (${result.encoded} neu analysiert)`} in{" "}
             <span className="font-mono">{result.scope}</span>
+            {(result.variant_pairs ?? 0) > 0 && (
+              <span
+                className="text-neutral-500"
+                title="Paare aus demselben Varianten-Ordner oder derselben Variantengruppe meldet der Scan nicht"
+              >
+                {" "}
+                · {fmt(result.variant_pairs ?? 0)} Variantenpaare übergangen
+              </span>
+            )}
           </span>
           {message && <span className="text-emerald-400">{message}</span>}
           <div className="ml-auto flex gap-2">
@@ -433,6 +461,17 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
             >
               ⧉ Markierte vergleichen
             </button>
+            {!byName && (
+              <button
+                type="button"
+                onClick={() => void markVariants(allFiles.filter((f) => selected.has(f.image_id)))}
+                disabled={selected.size < 2}
+                title="Die markierten Bilder sind gewollte Varianten: der Scan meldet sie nicht mehr untereinander (eine Kopie anderswo weiterhin)"
+                className="rounded-lg border border-teal-800 px-3 py-1.5 text-teal-100 hover:bg-teal-900/40 disabled:border-neutral-800 disabled:text-neutral-600"
+              >
+                ≠ Markierte sind Varianten
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSelected(new Set())}
@@ -491,6 +530,16 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
             >
               ⧉ Vergleichen
             </button>
+            {!byName && (
+              <button
+                type="button"
+                onClick={() => void markVariants(group)}
+                className="text-xs text-teal-300 hover:text-teal-200"
+                title="Die Bilder der Gruppe sind gewollte Varianten (z. B. einer Serie): der Scan meldet sie nicht mehr untereinander"
+              >
+                ≠ Keine Duplikate
+              </button>
+            )}
           </h2>
           <div className="flex flex-wrap gap-3">
             {group.map((file, i) => (

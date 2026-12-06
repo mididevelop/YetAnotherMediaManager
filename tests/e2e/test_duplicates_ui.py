@@ -211,6 +211,26 @@ def test_scan_compares_several_chosen_folders(app: Page, media_root: Path) -> No
     expect(selection.get_by_placeholder("Tags filtern …")).to_be_visible()
 
 
+def test_mark_a_group_as_variants(app: Page) -> None:
+    app.get_by_role("tab", name="Duplikate").click()
+    # a scope of its own: the restored scan of an earlier test must not count as the result
+    app.get_by_label("Name oder Text enthält").fill("a")
+    expect(app.get_by_label("Gewählte Bilder")).to_have_text("Text „a“")
+    app.get_by_role("button", name="Scannen").click()
+    summary = app.get_by_text(re.compile(r"1 Gruppen · 2 Dateien · 2 Bilder verglichen"))
+    expect(summary).to_be_visible(timeout=30_000)
+
+    # a1/a2 are wanted variants: the group leaves the result, the next scan skips the pair
+    app.get_by_role("button", name="≠ Keine Duplikate").click()
+    expect(app.get_by_text("2 Bilder als Varianten markiert", exact=False)).to_be_visible()
+    expect(app.get_by_text("Keine Duplikate gefunden.")).to_be_visible()
+    app.get_by_role("button", name="Scannen").click()
+    expect(app.get_by_text("1 Variantenpaare übergangen", exact=False)).to_be_visible(
+        timeout=30_000
+    )
+    expect(app.get_by_text("Keine Duplikate gefunden.")).to_be_visible()
+
+
 def test_scan_by_file_name(app: Page) -> None:
     app.get_by_role("tab", name="Duplikate").click()
     match = app.get_by_label("Vergleichen nach")

@@ -169,6 +169,8 @@ class CatalogOut(BaseModel):
     maintenance_next: datetime | None
     #: folders (and everything below) the folder view hides in this catalog
     hidden_dirs: list[str]
+    #: folders whose images the duplicate scan does not compare with each other
+    variant_dirs: list[str]
     default: bool
     active: bool
     created_at: datetime | None
@@ -214,6 +216,8 @@ class CatalogUpdateIn(BaseModel):
     maintenance_hour: int | None = Field(None, ge=0, le=23)
     #: replaces the list of hidden folders (absolute paths)
     hidden_dirs: list[str] | None = Field(None, max_length=1000)
+    #: replaces the list of variant folders (absolute paths)
+    variant_dirs: list[str] | None = Field(None, max_length=1000)
 
 
 class CatalogPromptsOut(BaseModel):

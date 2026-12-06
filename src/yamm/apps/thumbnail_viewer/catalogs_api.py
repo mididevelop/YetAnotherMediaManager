@@ -65,6 +65,7 @@ def _out(catalog: Catalog, state: AppState) -> CatalogOut:
         if state.settings.maintenance
         else None,
         hidden_dirs=list(catalog.hidden_dirs),
+        variant_dirs=list(catalog.variant_dirs),
         default=catalog.default,
         active=catalog.database == state.catalog.database,
         created_at=catalog.created_at,
@@ -134,6 +135,7 @@ async def update_catalog(database: str, body: CatalogUpdateIn, state: StateDep) 
             maintenance_days=body.maintenance_days,
             maintenance_hour=body.maintenance_hour,
             hidden_dirs=body.hidden_dirs,
+            variant_dirs=body.variant_dirs,
         )
     except CatalogError as exc:
         raise _error(exc) from exc

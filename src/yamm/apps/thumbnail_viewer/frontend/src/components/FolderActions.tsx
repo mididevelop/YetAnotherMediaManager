@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
+import { PROTECTED_HINT, useProtectedFiles, useVariantFolder } from "../catalog";
 import { folderDeleteOutcome, useFolderDelete, useFolderRemove, useFolderSeries } from "../hooks/useFolderActions";
 import type { CatalogJob } from "../types";
 
@@ -41,6 +41,7 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onFolderR
   );
   const deletion = useFolderDelete(finished);
   const removal = useFolderRemove(onFolderRemoved);
+  const variants = useVariantFolder(folder);
 
   useEffect(() => {
     if (!open) return;
@@ -107,6 +108,28 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onFolderR
           <input type="checkbox" checked={subfolders} onChange={(e) => setSubfolders(e.target.checked)} />
           je Unterordner eine Serie
         </label>
+        {variants.set && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              variants.set?.(variants.entry ?? folder, !variants.entry);
+            }}
+            className={entry}
+          >
+            <span className="text-sm text-teal-200">
+              {variants.entry ? "≠ Varianten-Ordner aufheben" : "≠ Keine Duplikate untereinander"}
+            </span>
+            <span className="text-neutral-400">
+              {variants.entry
+                ? variants.entry === folder
+                  ? "Der Duplikat-Scan vergleicht die Bilder wieder untereinander"
+                  : `Markiert ist ${baseName(variants.entry)} (gilt auch für diesen Ordner)`
+                : "Der Duplikat-Scan meldet Bilder hier und darunter nicht untereinander, nur Kopien anderswo"}
+            </span>
+          </button>
+        )}
         <hr className="my-1 border-neutral-800" />
         <button
           type="button"

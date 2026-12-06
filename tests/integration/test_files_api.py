@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer import api as tv_api
@@ -184,6 +184,14 @@ async def test_delete_a_folder_with_everything_in_it(
     (folder / "leer").mkdir()
     session.add(CatalogWatchFolder(path=str(folder / "sub")))
     session.add(CatalogWatchFolder(path=str(root / "daten" / "B")))
+    await session.execute(
+        text(
+            "INSERT INTO catalog_info (id, name, protect_files, variant_dirs)"
+            " VALUES (1, 'T', false, :dirs)"
+            " ON CONFLICT (id) DO UPDATE SET variant_dirs = EXCLUDED.variant_dirs"
+        ),
+        {"dirs": [str(folder / "sub"), str(root / "daten" / "B")]},
+    )
     await session.flush()
 
     shown = await client.post("/api/files/delete-folder/preview", json={"folder": str(folder)})
@@ -208,6 +216,8 @@ async def test_delete_a_folder_with_everything_in_it(
     assert await _paths(session) == {str(root / "daten" / "B" / "b.jpg")}
     watched = set(await session.scalars(select(CatalogWatchFolder.path)))
     assert watched == {str(root / "daten" / "B")}
+    variants = await session.scalar(text("SELECT variant_dirs FROM catalog_info WHERE id = 1"))
+    assert variants == [str(root / "daten" / "B")]
 
 
 async def test_delete_folder_refused(client: httpx2.AsyncClient) -> None:

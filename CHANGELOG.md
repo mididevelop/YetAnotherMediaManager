@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Variants in the duplicate scan (`specs/varianten.md`): images that look alike on
+  purpose are marked as variants of each other, and the scan by content no longer reports
+  them as duplicates of each other; a real copy elsewhere is still found. A **variant
+  folder** covers all images in it and below (new `catalog_info.variant_dirs`, set in the
+  folder view and the catalog's "📁 Ordner ▾" menu, listed in the catalog dialog, moved
+  along with relocated folders and dropped with deleted ones); a **variant group** joins
+  single images ("≠ Keine Duplikate" on a result group, "≠ Markierte sind Varianten", and
+  "≠ Varianten" / "≠ aufheben" in the catalog's selection bar; new table
+  `catalog_variants`). The scan result counts the pairs left out. Migration `variants`:
+  run `yamm-initdb`.
+
 ## [0.65.2] – 2026-12-06
 
 More robust tests

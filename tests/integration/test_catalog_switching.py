@@ -128,6 +128,11 @@ async def test_create_switch_protect_delete(
     assert all(c["hidden_dirs"] == [] for c in others)
     bad = await client.patch(f"/api/catalogs/{PRIVAT_DB}", json={"hidden_dirs": ["rel"]})
     assert bad.status_code == 422
+    variants = await client.patch(
+        f"/api/catalogs/{PRIVAT_DB}", json={"variant_dirs": ["/mnt/d/serien/"]}
+    )
+    assert variants.json()["active"]["variant_dirs"] == ["/mnt/d/serien"]
+    assert variants.json()["active"]["hidden_dirs"] == ["/mnt/d", "/mnt/e/archiv"]
 
     # catalog type: mixed by default (every feature), photo has no prompts
     assert hidden.json()["active"]["kind"] == "mixed"
