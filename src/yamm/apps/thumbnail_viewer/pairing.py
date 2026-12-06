@@ -9,32 +9,41 @@ turns entries that are already in the catalog into pairs:
   RAW file; rating, tags, texts, series and collections stay (they belong to the id);
 * the RAW file was imported first: the JPEG becomes its companion.
 
+By hand a pair can be split up again (:func:`detach_companions`: the JPEG gets an entry of
+its own with a copy of rating, tags and fields) and two single entries of a RAW file and
+its JPEG can be joined (:func:`join_pair`).
+
 Size, capture date and camera come from the RAW file, missing values from the JPEG;
 tags of both sidecars are added. No file is touched, so this works with file protection
 too. CNN embeddings belong to file paths: the next analysis encodes the pair's ``path``,
 the JPEG's old embedding expires through the database maintenance.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.prompt_manager.models import PromptImage
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
     SOURCE_USER,
     TAKEN_EXIF,
     TAKEN_FILE,
+    TEXT_FIELDS,
     CatalogImage,
     CatalogImageTag,
     CatalogRemovedFile,
+    CatalogSeries,
 )
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
+from yamm.shared.files import is_raw
 from yamm.shared.logging import get_logger
+from yamm.shared.raw import is_companion_candidate
 
 log = get_logger(__name__)
 
@@ -165,3 +174,165 @@ async def attach_companion(
     await session.flush()
     await _add_tags(session, image.id, data.tags)
     log.info("paired %s with the JPEG %s", image.path, jpeg)
+
+
+class PairingError(ValueError):
+    """Two entries cannot be joined to a pair (the message says why, in German)."""
+
+
+#: values a detached JPEG copies from its pair (besides the tags)
+_COPIED = ("rating", "rejected", "color_labels", "taken_at", "taken_source", *CAMERA_FIELDS)
+
+
+@dataclass(frozen=True, slots=True)
+class Detached:
+    """A pair split up by :func:`detach_companions`."""
+
+    #: the RAW entry, now alone
+    raw_id: int
+    #: the JPEG's new entry
+    jpeg_id: int
+
+
+async def detach_companions(
+    session: AsyncSession,
+    image_ids: Sequence[int],
+    size_of: Callable[[Path], tuple[int | None, int | None]],
+) -> list[Detached]:
+    """Split the pairs among ``image_ids``: each JPEG becomes an entry of its own (commits).
+
+    The new entry copies rating, reject, colour labels, texts, capture date, camera and
+    tags of the pair; series, prompt link and upscales stay with the RAW entry. ``size_of``
+    reads the JPEG's dimensions (``None`` if it cannot be read). Entries without a
+    companion are skipped. No file is touched.
+    """
+    pairs = list(
+        await session.scalars(
+            select(CatalogImage)
+            .where(CatalogImage.id.in_(image_ids), CatalogImage.companion_path.is_not(None))
+            .order_by(CatalogImage.id)
+        )
+    )
+    done: list[Detached] = []
+    now = datetime.now()
+    for image in pairs:
+        jpeg = Path(image.companion_path or "")
+        width, height = size_of(jpeg)
+        image.companion_path = None
+        await session.flush()  # free the path before another entry shows it
+        single = CatalogImage(
+            path=str(jpeg),
+            source_path=str(jpeg),
+            folder=str(PurePosixPath(str(jpeg)).parent),
+            filename=jpeg.name,
+            version=0,
+            width=width or image.width,
+            height=height or image.height,
+            media_type=image.media_type,
+            imported_at=now,
+            **{key: getattr(image, key) for key in (*_COPIED, *TEXT_FIELDS)},
+        )
+        single.color_labels = list(image.color_labels or [])
+        session.add(single)
+        await session.flush()
+        tags = await session.execute(
+            select(CatalogImageTag.tag_id, CatalogImageTag.source).where(
+                CatalogImageTag.image_id == image.id
+            )
+        )
+        rows = [{"image_id": single.id, "tag_id": t, "source": src} for t, src in tags.all()]
+        if rows:
+            await session.execute(insert(CatalogImageTag).on_conflict_do_nothing(), rows)
+        done.append(Detached(raw_id=image.id, jpeg_id=single.id))
+        log.info("detached the JPEG %s from %s", jpeg, image.path)
+    await session.commit()
+    return done
+
+
+def _pair_order(first: CatalogImage, second: CatalogImage) -> tuple[CatalogImage, CatalogImage]:
+    """Return (RAW entry, JPEG entry) of two entries that may form a pair, else raise."""
+    raw, jpeg = (first, second) if is_raw(Path(first.path)) else (second, first)
+    if not is_raw(Path(raw.path)) or not is_companion_candidate(Path(jpeg.path)):
+        raise PairingError("Ein Paar braucht eine RAW-Datei und ein JPEG.")
+    if raw.companion_path is not None or jpeg.companion_path is not None:
+        raise PairingError("Einer der Einträge ist schon ein Paar.")
+    raw_path, jpeg_path = PurePosixPath(raw.path), PurePosixPath(jpeg.path)
+    if raw_path.parent != jpeg_path.parent or raw_path.stem.lower() != jpeg_path.stem.lower():
+        raise PairingError(
+            "RAW-Datei und JPEG müssen im selben Ordner liegen und gleich heißen "
+            f"({raw_path.name}, {jpeg_path.name})."
+        )
+    return raw, jpeg
+
+
+async def join_pair(session: AsyncSession, first_id: int, second_id: int) -> tuple[int, int]:
+    """Join the single entries of a RAW file and its JPEG to a pair (commits).
+
+    The RAW entry stays and gets the JPEG as companion (rules of the import: the RAW
+    file's rating, labels and texts win, gaps are filled from the JPEG entry, tags are
+    joined). Series and prompt link move over if the RAW entry has none. The JPEG entry is
+    dropped without being remembered as removed. Returns (RAW id, dropped JPEG id).
+    """
+    if first_id == second_id:
+        raise PairingError("Für ein Paar braucht es zwei verschiedene Einträge.")
+    found = {
+        i.id: i
+        for i in await session.scalars(
+            select(CatalogImage).where(CatalogImage.id.in_([first_id, second_id]))
+        )
+    }
+    if len(found) != 2:  # noqa: PLR2004 - the two entries of a pair
+        raise LookupError("image not found")
+    raw, jpeg = _pair_order(found[first_id], found[second_id])
+    versions = await session.scalar(
+        select(exists().where(CatalogImage.path == jpeg.path, CatalogImage.id != jpeg.id))
+    )
+    if versions:
+        raise PairingError(f"{jpeg.filename} hat mehrere Versionen im Katalog.")
+    _fill_gaps(raw, jpeg)
+    if raw.series_id is None and jpeg.series_id is not None:
+        raw.series_id, raw.series_pos = jpeg.series_id, jpeg.series_pos
+        await session.execute(
+            update(CatalogSeries).where(CatalogSeries.cover_id == jpeg.id).values(cover_id=raw.id)
+        )
+    has_prompt = await session.scalar(select(exists().where(PromptImage.image_id == raw.id)))
+    if not has_prompt:
+        await session.execute(
+            update(PromptImage).where(PromptImage.image_id == jpeg.id).values(image_id=raw.id)
+        )
+    tags = await session.execute(
+        select(CatalogImageTag.tag_id, CatalogImageTag.source).where(
+            CatalogImageTag.image_id == jpeg.id
+        )
+    )
+    rows = [{"image_id": raw.id, "tag_id": t, "source": src} for t, src in tags.all()]
+    if rows:
+        await session.execute(insert(CatalogImageTag).on_conflict_do_nothing(), rows)
+    jpeg_id, jpeg_path = jpeg.id, jpeg.path
+    await session.delete(jpeg)
+    await session.flush()
+    raw.companion_path = jpeg_path
+    await session.execute(delete(CatalogRemovedFile).where(CatalogRemovedFile.path == jpeg_path))
+    await session.commit()
+    log.info("joined %s with the JPEG %s (entry %d dropped)", raw.path, jpeg_path, jpeg_id)
+    return raw.id, jpeg_id
+
+
+def _fill_gaps(raw: CatalogImage, jpeg: CatalogImage) -> None:
+    """Fill what the RAW entry lacks from the JPEG entry (the RAW file's values win)."""
+    if not raw.rating and jpeg.rating:
+        raw.rating = jpeg.rating
+    raw.rejected = raw.rejected or jpeg.rejected
+    if not raw.color_labels and jpeg.color_labels:
+        raw.color_labels = list(jpeg.color_labels)
+    for key in TEXT_FIELDS:
+        if not getattr(raw, key) and getattr(jpeg, key):
+            setattr(raw, key, getattr(jpeg, key))
+    data = PictureData(
+        width=jpeg.width,
+        height=jpeg.height,
+        taken_at=jpeg.taken_at,
+        taken_source=jpeg.taken_source,
+        camera={key: getattr(jpeg, key) for key in CAMERA_FIELDS},
+    )
+    _fill_from(raw, data, prefer=False)

@@ -298,6 +298,18 @@ Audit-Ergebnis `unpaired` ist ein Hinweis: `clean` bleibt wahr, der Exit-Status 
 ein Begleitbild, löscht die Katalogprüfung auch die Vorschaubilder des Eintrags; ein
 zwischengespeichertes JPEG-Vorschaubild bliebe sonst gültig, wenn das JPEG älter als die
 RAW-Datei war.
+**Schritt 5 (2026-12-06):** Die Lightbox bekommt allgemeine Ansichten (`LightboxItem.views`,
+Umschalter in der Kopfzeile); die RAW-Vorschau eines Paars liefert
+`/file?display=true&raw=true`. „nur RAW“ filtert nach der Dateiendung (`media=raw`, auch in
+gespeicherten Filtern). „Begleitbild lösen“ (Infobereich, `POST /images/detach-companion`)
+kopiert Bewertung, Ablehnung, Farben, Texte, Datum, Kamera und Tags; Serie, Prompt und
+Hochskalierungen bleiben beim RAW-Eintrag. „Zu Paar verbinden“ (Auswahlleiste bei genau
+diesen zwei Einträgen, `POST /images/join-pair`) behält den RAW-Eintrag: Bewertung, Farben
+und Texte des JPEG-Eintrags füllen nur Lücken, Ablehnung gilt, wenn einer abgelehnt ist,
+Tags werden vereinigt, Serie und Prompt-Verknüpfung wandern mit, wenn der RAW-Eintrag
+keine hat. Der JPEG-Eintrag entfällt, ohne als entfernt zu gelten. Hat das JPEG mehrere
+Darktable-Versionen, wird nicht verbunden. Keine der beiden Aktionen bewegt Dateien; sie
+gehen deshalb auch mit Dateischutz.
 `raw_picture` gibt wie `poster_frame` ein fertiges Bild zurück (im `with`-Block zu
 benutzen), keinen Kontextmanager. Die Tests erzeugen ihre DNG-Dateien selbst
 (`tests/raw.py`).

@@ -21,6 +21,7 @@ from tests.e2e.conftest import LiveServer, require_frontend
 from tests.e2e.dialogs import answer
 from tests.fakes import FakeCaptioner, FakeEncoder, write_fake_upscayl
 from tests.gifs import cut_gifs
+from tests.raw import make_dng, require_raw
 from tests.video import make_video
 from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.settings import DarktableSettings
@@ -642,6 +643,64 @@ def test_videos_get_a_poster_a_filter_and_a_player(app: Page, media_root: Path) 
         for file in clips.iterdir():
             file.unlink()
         clips.rmdir()
+
+
+def test_raw_pairs_get_a_badge_a_lightbox_switch_and_a_filter(app: Page, media_root: Path) -> None:
+    require_raw()
+    shoot = media_root / "shoot"
+    shoot.mkdir(exist_ok=True)
+    make_dng(shoot / "IMG_1.DNG", preview=(64, 48))
+    Image.new("RGB", (64, 48), "green").save(shoot / "IMG_1.JPG")
+    make_dng(shoot / "IMG_2.DNG", preview=(64, 48))
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(shoot), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("2 neu · 0 schon im Katalog")).to_be_visible()
+
+        app.get_by_role("tab", name="Katalog").click()
+        expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
+        expect(app.get_by_title(re.compile("^Kamera-RAW mit JPEG: IMG_1.DNG"))).to_have_text(
+            "RAW+JPG"
+        )
+        expect(app.get_by_title(re.compile("^Kamera-RAW: IMG_2.DNG"))).to_have_text("RAW")
+        _more_filters(app)
+        app.get_by_label("Art der Dateien").select_option("raw")
+        expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+
+        # the lightbox shows the camera's JPEG first, the RAW preview on request
+        app.get_by_role("img", name="IMG_1.DNG").click()
+        lightbox = app.get_by_role("dialog")
+        views = lightbox.get_by_role("group", name="Ansicht")
+        expect(views.get_by_role("button", name="JPEG")).to_have_attribute("aria-pressed", "true")
+        shown = lightbox.locator("img[src*='display=true']")
+        expect(shown).not_to_have_attribute("src", re.compile("raw=true"))
+        views.get_by_role("button", name="RAW-Vorschau").click()
+        expect(shown).to_have_attribute("src", re.compile("raw=true"))
+        expect(lightbox.get_by_label("Dateien des Paars")).to_contain_text("IMG_1.JPG")
+
+        # detach the JPEG, then join both again
+        lightbox.get_by_role("button", name="⇹ Begleitbild lösen").click()
+        answer(app)
+        expect(app.get_by_role("status")).to_contain_text("1 Begleitbild gelöst.")
+        app.keyboard.press("Escape")
+        app.get_by_label("Art der Dateien").select_option("all")
+        expect(_count(app)).to_have_text(re.compile(r"^6 Bilder"))
+        expect(app.get_by_title(re.compile("^Kamera-RAW: IMG_1.DNG"))).to_have_text("RAW")
+        app.get_by_role("checkbox", name="IMG_1.DNG auswählen").click()
+        app.get_by_role("checkbox", name="IMG_1.JPG auswählen").click()
+        _more_actions(app)
+        app.get_by_role("button", name="⇄ Zu Paar verbinden").click()
+        answer(app)
+        expect(app.get_by_role("status")).to_contain_text("sind jetzt ein Paar")
+        expect(app.get_by_role("img", name="IMG_1.JPG")).to_have_count(0)
+        expect(app.get_by_title(re.compile("^Kamera-RAW mit JPEG: IMG_1.DNG"))).to_have_text(
+            "RAW+JPG"
+        )
+    finally:
+        shutil.rmtree(shoot)
 
 
 def test_gif_snippets_are_joined_in_the_proposed_order(app: Page, media_root: Path) -> None:
@@ -1649,7 +1708,7 @@ def test_status_dialog_lists_the_checks(app: Page) -> None:
     app.get_by_role("menuitem", name=re.compile("^🩺 Status")).click()
     dialog = app.get_by_role("dialog", name="Status")
     rows = dialog.get_by_role("listitem")
-    expect(rows).to_have_count(11)
+    expect(rows).to_have_count(12)  # with "RAW-Dateien" (mixed catalog)
     database = rows.filter(has_text="Datenbank").first
     expect(database).to_have_attribute("data-level", "ok")
     size = rows.filter(has_text="Datenbank-Größe")

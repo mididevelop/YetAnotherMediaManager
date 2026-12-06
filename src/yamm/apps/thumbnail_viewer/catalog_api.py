@@ -202,7 +202,7 @@ def image_filter_query(
     taken_to: datetime | None = None,
     missing: MissingMode = MissingMode.HIDE,
     damaged: bool = False,
-    media: Annotated[str | None, Query(pattern="^(image|video|pdf)$")] = None,
+    media: Annotated[str | None, Query(pattern="^(image|video|pdf|raw)$")] = None,
     extension: Annotated[str | None, Query(pattern="^[A-Za-z0-9]{1,8}$")] = None,
     prompt: str | None = None,
     prompt_hash: str | None = None,
@@ -728,14 +728,19 @@ async def catalog_thumbnail(
 
 @router.get("/images/{image_id}/file")
 async def catalog_file(
-    image_id: int, state: StateDep, session: SessionDep, display: bool = False
+    image_id: int,
+    state: StateDep,
+    session: SessionDep,
+    display: bool = False,
+    raw: bool = False,
 ) -> FileResponse:
     """Return the file of a catalog image; ``display``: what browsers can show of it.
 
-    That is a WEBP copy of a PSD, TIFF or RAW image, or the JPEG of a RAW+JPEG pair as it is.
+    That is a WEBP copy of a PSD, TIFF or RAW image, or the JPEG of a RAW+JPEG pair as it
+    is; with ``raw`` a pair shows the RAW file's own preview instead of its JPEG.
     """
     path, companion = await _catalog_file(session, image_id)
-    if display and companion is not None:
+    if display and companion is not None and not raw:
         return FileResponse(companion)
     if not display or not needs_rendering(path):
         return FileResponse(path)

@@ -293,6 +293,8 @@ def test_catalog_type_in_the_dialog(
     shots.get_by_role("button", name="📷 Aufnahme").click()
     expect(shots.get_by_label("Kamera")).to_be_visible()
     expect(shots.get_by_label("ISO von")).to_have_attribute("placeholder", "400")
+    media = page.get_by_label("Art der Dateien")
+    expect(media.locator("option[value='raw']")).to_have_count(1)
     shots.get_by_label("Belichtung von").fill("1/250")
     shots.get_by_label("Belichtung von").press("Enter")
     more = page.get_by_role("button", name=re.compile(r"^Filter\s*\d*$"))
@@ -332,6 +334,7 @@ def test_catalog_type_in_the_dialog(
     kinds.get_by_role("button", name="KI-Bilder").click()
     expect(kinds.get_by_role("button", name="KI-Bilder")).to_have_attribute("aria-pressed", "true")
     expect(shots).to_have_count(0)
+    expect(media.locator("option[value='raw']")).to_have_count(0)  # no camera RAW files
 
     # mixed again: no question, the prompts and the option are back
     kinds.get_by_role("button", name="Gemischt").click()

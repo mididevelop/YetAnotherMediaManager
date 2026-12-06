@@ -37,6 +37,7 @@ import { SeriesBanner } from "./SeriesBanner";
 import { CaptionBanner } from "./CaptionBanner";
 import { lazyNamed } from "../lazyNamed";
 import { useFeature } from "../catalog";
+import { joinablePair } from "../pairs";
 import { inGridOrder } from "../slideshow/playlist.ts";
 import { filterSource, useSlideshow } from "../slideshow/useSlideshow";
 
@@ -466,7 +467,7 @@ export function CatalogView({
 
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
   const reload = () => void load(0);
-  const { restoreOriginals, removeSelected, deleteSelected } = useRemovalActions({
+  const { restoreOriginals, removeSelected, deleteSelected, detachCompanions, joinPair } = useRemovalActions({
     images,
     selectedCount: selected.size,
     selectionIds,
@@ -553,6 +554,7 @@ export function CatalogView({
                     onShowPromptImages={onShowPromptImages}
                     onPromptSuggestionsChanged={() => refreshImages([current.id])}
                     onRestoreOriginal={(image) => void restoreOriginals([image.id])}
+                    onDetachCompanion={(image) => void detachCompanions([image.id])}
                   />
                 ),
               }
@@ -743,6 +745,7 @@ export function CatalogView({
           onRemove={() => void removeSelected()}
           onDelete={() => void deleteSelected()}
           onRestoreOriginal={() => void restoreOriginals([...selected])}
+          onJoinPair={joinablePair(selectedImages) ? () => void joinPair(selectedImages) : undefined}
           onMakeSeries={() => void seriesActions.makeSeries()}
           onLeaveSeries={() => void seriesActions.leaveSeries()}
           onSetCover={filters.series ? () => void seriesActions.setCover() : undefined}

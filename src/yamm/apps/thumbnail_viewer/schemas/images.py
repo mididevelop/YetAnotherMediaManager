@@ -250,6 +250,32 @@ class DeleteRequest(ImageIdsRequest):
     with_originals: bool = False
 
 
+class PairJoinRequest(BaseModel):
+    """The single entries of a RAW file and its JPEG, to be joined to a pair."""
+
+    image_ids: list[int] = Field(min_length=2, max_length=2)
+
+
+class PairJoinOut(BaseModel):
+    """A joined pair: the RAW entry stays, the JPEG's entry is gone."""
+
+    image_id: int
+    dropped_id: int
+
+
+class DetachedOut(BaseModel):
+    """A pair split up: the RAW entry and the JPEG's new entry."""
+
+    raw_id: int
+    jpeg_id: int
+
+
+class DetachResultOut(BaseModel):
+    """Pairs split up by "Begleitbild lösen"."""
+
+    detached: list[DetachedOut]
+
+
 class RestoreResultOut(BaseModel):
     """Images pointing to their original again; upscaled files moved into the trash."""
 
@@ -324,7 +350,7 @@ class FilterIn(BaseModel):
     #: only images whose file is truncated or unreadable
     damaged: bool = False
     #: only images or only videos
-    media: Literal["image", "video", "pdf"] | None = None
+    media: Literal["image", "video", "pdf", "raw"] | None = None
     #: only files with this extension (``mkv``, without the dot)
     extension: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,8}$")
     prompt: str | None = None

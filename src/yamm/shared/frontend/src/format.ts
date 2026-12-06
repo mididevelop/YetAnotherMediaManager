@@ -39,9 +39,16 @@ export function isPdfName(name: string): boolean {
   return /\.pdf$/i.test(name);
 }
 
+/** Camera RAW files (as the server's `RAW_SUFFIXES`). */
+const RAW_SUFFIX = /\.(cr2|cr3|crw|nef|nrw|arw|srf|sr2|raf|orf|rw2|rwl|pef|srw|dng|3fr|fff|iiq)$/i;
+
+export function isRawName(name: string): boolean {
+  return RAW_SUFFIX.test(name);
+}
+
 /** Images browsers cannot show (as the server's `RENDERED_SUFFIXES`): the lightbox gets a rendered copy. */
 export function needsRendering(name: string): boolean {
-  return /\.(psd|tiff?)$/i.test(name);
+  return /\.(psd|tiff?)$/i.test(name) || isRawName(name);
 }
 
 /** A video's length as `m:ss` (or `h:mm:ss`). */

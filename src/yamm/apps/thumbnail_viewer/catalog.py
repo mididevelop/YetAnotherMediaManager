@@ -34,7 +34,13 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
     CatalogTagClosure,
 )
+from yamm.shared.files import RAW_SUFFIXES
 from yamm.shared.thumbnails import TRUNCATED_MESSAGE
+
+#: ``media_type`` of the filter for camera RAW files (they are images with a RAW suffix)
+MEDIA_RAW: Final = "raw"
+#: a file name of a camera RAW file (case is ignored by the query)
+_RAW_NAME: Final = r"\.(" + "|".join(sorted(s.lstrip(".") for s in RAW_SUFFIXES)) + r")$"
 
 
 class SortOrder(StrEnum):
@@ -105,7 +111,7 @@ class ImageFilter:
     missing: MissingMode = MissingMode.HIDE
     #: only images whose file is damaged (truncated or unreadable)
     damaged_only: bool = False
-    #: only images (``image``) or only videos (``video``)
+    #: only images (``image``), videos (``video``), PDFs (``pdf``) or camera RAW files (``raw``)
     media_type: str | None = None
     #: file name extension without the dot (``mkv``), case-insensitive
     extension: str | None = None
@@ -211,7 +217,9 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.missing.is_(True))
     if f.damaged_only:
         stmt = stmt.where(CatalogImage.file_damage.is_not(None))
-    if f.media_type:
+    if f.media_type == MEDIA_RAW:
+        stmt = stmt.where(CatalogImage.filename.regexp_match(_RAW_NAME, flags="i"))
+    elif f.media_type:
         stmt = stmt.where(CatalogImage.media_type == f.media_type)
     if f.extension:
         suffix = "." + f.extension.lower().lstrip(".")

@@ -926,7 +926,7 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
   (`name.psd.xmp`). Refused with file protection; other selected images are skipped.
 * PSD files cannot be upscaled (Upscayl cannot read them): convert them first.
 
-### Camera RAW files (in progress, `specs/raw.md`)
+### Camera RAW files (`specs/raw.md`)
 
 * Formats: CR2/CR3/CRW, NEF/NRW, ARW/SRF/SR2, RAF, ORF, RW2/RWL, PEF, SRW, DNG, 3FR/FFF/IIQ
   (`shared/files.py: RAW_SUFFIXES`). YAMM never develops RAW files and never writes into
@@ -971,7 +971,16 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
   (`companions_dropped`) and renders the thumbnail from the RAW preview again.
   `yamm-catalog-audit` counts the JPEG of a pair as known, reads RAW files by the catalog
   type and names RAW+JPEG files that are two entries as a hint (`unpaired`, not an error).
-  The UI (badge, lightbox switch, info panel, filter, detach/join) follows (step 5).
+* UI: tiles carry a badge **RAW** or **RAW+JPG**; for a pair the lightbox switches
+  between "JPEG" (default) and "RAW-Vorschau" (`/file?display=true&raw=true`) and the info
+  panel names both files with their sizes. The filter "Art der Dateien" has "nur RAW"
+  (`media=raw`, images with a RAW suffix) in catalogs with `raw`. "⇹ Begleitbild lösen" in
+  the info panel (`POST /api/catalog/images/detach-companion`) makes the JPEG an entry of
+  its own with a copy of rating, labels, texts, camera data and tags. "⇄ Zu Paar verbinden"
+  in the selection bar (selected: a RAW entry and the JPEG entry of the same name and
+  folder; `POST /api/catalog/images/join-pair`) keeps the RAW entry, fills its gaps from
+  the JPEG entry, joins the tags, takes series and prompt link if it has none and drops
+  the JPEG entry. Neither touches a file.
 
 ### Joining GIF snippets (experimental)
 

@@ -23,6 +23,8 @@ interface Props {
   onPromptSuggestionsChanged?: () => void;
   /** Show the original again (only for images showing their upscaled file). */
   onRestoreOriginal?: (image: CatalogImage) => void;
+  /** "Begleitbild lösen": the JPEG of a RAW+JPEG pair becomes an entry of its own. */
+  onDetachCompanion?: (image: CatalogImage) => void;
 }
 
 const dateTimeFormat = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short" });
@@ -45,6 +47,7 @@ export function ImageInfoPanel({
   onShowPromptImages,
   onPromptSuggestionsChanged,
   onRestoreOriginal,
+  onDetachCompanion,
 }: Props) {
   // the catalog type may offer no prompts (they stay stored)
   const prompts = useFeature("prompts");
@@ -149,6 +152,16 @@ export function ImageInfoPanel({
             ↶ Original wiederherstellen
           </button>
         )}
+        {image.companion && onDetachCompanion && (
+          <button
+            type="button"
+            onClick={() => onDetachCompanion(image)}
+            title={`${image.companion.filename} wird ein eigener Eintrag mit einer Kopie von Bewertung, Tags und Feldern`}
+            className="rounded-md border border-violet-800 px-2 py-0.5 text-xs text-violet-200 hover:bg-violet-900/50"
+          >
+            ⇹ Begleitbild lösen
+          </button>
+        )}
       </section>
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
@@ -164,11 +177,29 @@ export function ImageInfoPanel({
             )}
           </>
         )}
-        {image.file_size != null && (
+        {image.raw && image.companion ? (
           <>
-            <dt className="text-neutral-500">Dateigröße</dt>
-            <dd className="text-neutral-200">{formatBytes(image.file_size)}</dd>
+            <dt className="text-neutral-500">Dateien</dt>
+            <dd className="text-neutral-200" aria-label="Dateien des Paars">
+              <div className="break-all">
+                {image.filename}
+                {image.file_size != null && <span className="text-neutral-400"> · {formatBytes(image.file_size)}</span>}
+              </div>
+              <div className="break-all">
+                {image.companion.filename}
+                {image.companion.size != null && (
+                  <span className="text-neutral-400"> · {formatBytes(image.companion.size)}</span>
+                )}
+              </div>
+            </dd>
           </>
+        ) : (
+          image.file_size != null && (
+            <>
+              <dt className="text-neutral-500">Dateigröße</dt>
+              <dd className="text-neutral-200">{formatBytes(image.file_size)}</dd>
+            </>
+          )
         )}
         {image.taken_at && (
           <>

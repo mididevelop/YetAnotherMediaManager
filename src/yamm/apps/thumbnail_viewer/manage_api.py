@@ -23,6 +23,7 @@ from yamm.apps.thumbnail_viewer.filters import to_filter
 from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, import_folder
 from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
 from yamm.apps.thumbnail_viewer.models import TEXT_FIELDS, CatalogCollection
+from yamm.apps.thumbnail_viewer.pairing import PairingError, detach_companions, join_pair
 from yamm.apps.thumbnail_viewer.removal import (
     FolderRemoveError,
     delete_images,
@@ -47,6 +48,8 @@ from yamm.apps.thumbnail_viewer.schemas import (
     DeletePreviewOut,
     DeleteRequest,
     DeleteResultOut,
+    DetachedOut,
+    DetachResultOut,
     ExportRequest,
     FolderImportRequest,
     FolderRemoveOut,
@@ -57,6 +60,8 @@ from yamm.apps.thumbnail_viewer.schemas import (
     JobOut,
     MaintenanceJobOut,
     MaintenanceRequest,
+    PairJoinOut,
+    PairJoinRequest,
     PromptImportRequest,
     RemoveResultOut,
     RestoreResultOut,
@@ -66,6 +71,7 @@ from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
 from yamm.apps.thumbnail_viewer.upscaled import restore_originals
 from yamm.shared.catalog_profile import Feature, has_feature
 from yamm.shared.jobs import CancelToken, Job, Resumer, Work
+from yamm.shared.media import file_info
 from yamm.shared.media_api import allowed_path
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog management"])
@@ -541,6 +547,43 @@ async def restore_original(
     report = await restore_originals(session, body.image_ids, state.settings.trash_dir)
     queue_analysis(state)  # embeddings of originals may be missing (analysed after the switch)
     return RestoreResultOut(restored=report.restored, moved=report.moved, failed=report.failed)
+
+
+def _picture_size(path: Path) -> tuple[int | None, int | None]:
+    try:
+        info = file_info(path)
+    except OSError:
+        return None, None
+    return info.width, info.height
+
+
+@router.post("/images/detach-companion")
+async def detach_companion(
+    body: ImageIdsRequest, state: StateDep, session: SessionDep
+) -> DetachResultOut:
+    """Split RAW+JPEG pairs: each JPEG becomes an entry of its own ("Begleitbild lösen").
+
+    The new entry copies rating, labels, texts and tags; no file is touched (also with
+    file protection). Entries without a JPEG are skipped.
+    """
+    done = await detach_companions(session, body.image_ids, _picture_size)
+    await drop_thumbnails_of(state, [d.raw_id for d in done])  # they showed the JPEG
+    if done:
+        queue_analysis(state)
+    return DetachResultOut(detached=[DetachedOut(raw_id=d.raw_id, jpeg_id=d.jpeg_id) for d in done])
+
+
+@router.post("/images/join-pair")
+async def join_to_pair(body: PairJoinRequest, state: StateDep, session: SessionDep) -> PairJoinOut:
+    """Join the entries of a RAW file and its JPEG (same folder and name) to one pair."""
+    try:
+        raw_id, dropped = await join_pair(session, *body.image_ids)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "image not found") from exc
+    except PairingError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    await drop_thumbnails_of(state, [raw_id, dropped])
+    return PairJoinOut(image_id=raw_id, dropped_id=dropped)
 
 
 def _check_export(body: ExportRequest) -> None:

@@ -26,7 +26,12 @@ from yamm.apps.thumbnail_viewer.audit import UNLISTED, UNPAIRED, audit_catalog
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
 from yamm.apps.thumbnail_viewer.folder_import import import_folder
 from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
-from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogImageTag, CatalogTag
+from yamm.apps.thumbnail_viewer.models import (
+    CatalogImage,
+    CatalogImageTag,
+    CatalogRemovedFile,
+    CatalogTag,
+)
 from yamm.apps.thumbnail_viewer.moving import plan_moves
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.splitting import groups_of, plan_split
@@ -574,3 +579,111 @@ def test_splitting_moves_a_pair_as_one_image(tmp_path: Path) -> None:
         "b.NEF",
         "b.NEF.xmp",
     }
+
+
+async def test_a_pair_shows_its_raw_preview_on_request(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    image = await _pair(client, session, client.root / "shoot")  # type: ignore[attr-defined]
+    url = f"/api/catalog/images/{image.id}/file"
+    jpeg = await client.get(url, params={"display": True})
+    assert jpeg.headers["content-type"] == "image/jpeg"
+    preview = await client.get(url, params={"display": True, "raw": True})
+    assert preview.status_code == 200 and preview.headers["content-type"] == "image/webp"
+
+
+async def test_filter_only_raw(client: httpx2.AsyncClient, session: AsyncSession) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    raw_id = await _add(session, make_dng(root / "a.NEF"))
+    await _add(session, _jpeg(root / "b.jpg"))
+    ids = (await client.get("/api/catalog/images/ids", params={"media": "raw"})).json()["ids"]
+    assert ids == [raw_id]
+    body = {"filter": {"media": "raw"}, "name": "Nur RAW"}
+    saved = await client.post("/api/catalog/collections", json=body)
+    assert saved.status_code == 201, saved.text
+
+
+async def test_detaching_the_companion_makes_a_second_entry(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    image = await _pair(client, session, client.root / "shoot")  # type: ignore[attr-defined]
+    image.title, image.color_labels = "Leuchtturm", [1]
+    await session.commit()
+    pair_id, jpeg_path = image.id, image.companion_path
+    other = next(i for i in await _entries(session) if not i.companion_path)
+
+    done = await client.post(
+        "/api/catalog/images/detach-companion", json={"image_ids": [pair_id, other.id]}
+    )
+    assert done.status_code == 200, done.text
+    [detached] = done.json()["detached"]
+    assert detached["raw_id"] == pair_id
+    await client.state.jobs.wait_idle()  # type: ignore[attr-defined]
+    entries = {i.id: i for i in await _entries(session)}
+    raw, jpeg = entries[pair_id], entries[detached["jpeg_id"]]
+    assert raw.companion_path is None
+    assert (jpeg.path, jpeg.filename, jpeg.width, jpeg.height) == (
+        jpeg_path,
+        "IMG_7.JPG",
+        40,
+        30,
+    )
+    assert (jpeg.rating, jpeg.title, jpeg.color_labels) == (raw.rating, "Leuchtturm", [1])
+    assert jpeg.camera_model == "Testcam"
+    raw_tags = sorted((await _image_out(client, pair_id))["tags"])
+    assert sorted((await _image_out(client, jpeg.id))["tags"]) == raw_tags
+    assert (await _image_out(client, pair_id))["companion"] is None
+
+
+async def test_joining_two_entries_to_a_pair(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    raw_id = await _add(session, make_dng(root / "IMG_9.ARW"))
+    jpeg_path = _jpeg(root / "img_9.jpg")
+    jpeg_id = await _add(session, jpeg_path)
+    entries = {i.id: i for i in await _entries(session)}
+    entries[raw_id].rating = 3
+    entries[jpeg_id].rating, entries[jpeg_id].title = 5, "Abendrot"
+    await session.commit()
+    for image_id, tag in ((raw_id, "Natur"), (jpeg_id, "Urlaub")):
+        tagged = await client.post(
+            "/api/catalog/tagging", json={"image_ids": [image_id], "add": [tag]}
+        )
+        assert tagged.status_code < 300, tagged.text
+
+    joined = await client.post(
+        "/api/catalog/images/join-pair", json={"image_ids": [jpeg_id, raw_id]}
+    )
+    assert joined.status_code == 200, joined.text
+    assert joined.json() == {"image_id": raw_id, "dropped_id": jpeg_id}
+    [image] = await _entries(session)
+    assert (image.id, image.companion_path) == (raw_id, str(jpeg_path))
+    assert (image.rating, image.title) == (3, "Abendrot")  # the RAW entry wins, gaps filled
+    assert sorted((await _image_out(client, raw_id))["tags"]) == ["Natur", "Urlaub"]
+    removed = await session.scalars(select(CatalogRemovedFile.path))
+    assert str(jpeg_path) not in set(removed)  # the folder watch may see it as known
+
+
+@pytest.mark.parametrize(
+    ("names", "reason"),
+    [
+        (("IMG_1.DNG", "IMG_2.JPG"), "gleich heißen"),
+        (("IMG_1.JPG", "IMG_1.jpeg"), "RAW-Datei und ein JPEG"),
+    ],
+)
+async def test_joining_refuses_what_is_no_pair(
+    client: httpx2.AsyncClient, session: AsyncSession, names: tuple[str, str], reason: str
+) -> None:
+    root: Path = client.root  # type: ignore[attr-defined]
+    ids = []
+    for name in names:
+        path = root / name
+        if name.endswith(".DNG"):
+            make_dng(path)
+        else:
+            _jpeg(path)
+        ids.append(await _add(session, path))
+    refused = await client.post("/api/catalog/images/join-pair", json={"image_ids": ids})
+    assert refused.status_code == 422 and reason in refused.json()["detail"]
+    assert len(await _entries(session)) == 2

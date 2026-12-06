@@ -50,6 +50,8 @@ interface Props {
   onRemove: () => void;
   onDelete: () => void;
   onRestoreOriginal: () => void;
+  /** Join the selected RAW file and JPEG to one pair (absent: the selection is no such two). */
+  onJoinPair?: () => void;
   /** Make one series of the selection. */
   onMakeSeries: () => void;
   /** Take the selected images out of their series. */
@@ -115,6 +117,7 @@ export function SelectionBar({
   onRemove,
   onDelete,
   onRestoreOriginal,
+  onJoinPair,
   onMakeSeries,
   onLeaveSeries,
   onSetCover,
@@ -377,6 +380,17 @@ export function SelectionBar({
               className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
             >
               ↶ Original{upscaled > 1 ? `e (${upscaled})` : ""} wiederherstellen
+            </button>
+          )}
+          {onJoinPair && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onJoinPair}
+              title="Die Einträge der RAW-Datei und ihres JPEGs zu einem Paar verbinden"
+              className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
+            >
+              ⇄ Zu Paar verbinden
             </button>
           )}
           <button

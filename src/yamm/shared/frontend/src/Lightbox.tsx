@@ -3,6 +3,13 @@ import { displayUrl, thumbnailUrl } from "./api";
 import { formatBytes, formatDimensions, isPdfName, isVideoName } from "./format";
 import type { FileInfo } from "./types";
 
+/** One way to show an item (e.g. a RAW file's JPEG or its own preview). */
+export interface LightboxView {
+  label: string;
+  src: string;
+  title?: string;
+}
+
 /** A link shown in the lightbox info bar (opens in a new tab). */
 export interface LightboxLink {
   label: string;
@@ -28,6 +35,8 @@ export interface LightboxItem {
   panel?: ReactNode;
   /** Extra keys the page handles for this item, shown with the navigation hint. */
   keys?: string;
+  /** Other ways to show the image, switched in the info bar (the first is shown first). */
+  views?: LightboxView[];
 }
 
 /** Lightbox items for files served by the shared media API (`/api/image`). */
@@ -80,6 +89,10 @@ interface Props {
 
 export function Lightbox({ items, index, onIndex, onClose }: Props) {
   const item = items[index];
+  // the chosen view belongs to one item: another item starts with its first view
+  const [view, setView] = useState<{ key: string; index: number } | null>(null);
+  const viewIndex = item && view?.key === item.key ? view.index : 0;
+  const src = item?.views?.[viewIndex]?.src ?? item?.src;
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -110,6 +123,22 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
           {item.title}
         </span>
         {item.details && <span className="hidden whitespace-nowrap text-neutral-400 sm:inline">{item.details}</span>}
+        {item.views && item.views.length > 1 && (
+          <span className="flex shrink-0 overflow-hidden rounded border border-neutral-700" role="group" aria-label="Ansicht">
+            {item.views.map((v, i) => (
+              <button
+                key={v.label}
+                type="button"
+                onClick={() => setView({ key: item.key, index: i })}
+                title={v.title}
+                aria-pressed={i === viewIndex}
+                className={`whitespace-nowrap px-2 py-0.5 text-xs ${i === viewIndex ? "bg-violet-800 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </span>
+        )}
         {item.links?.map((link) => (
           <a
             key={link.href}
@@ -149,7 +178,7 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
             />
           ) : (
             <img
-              src={item.src}
+              src={src}
               alt={item.title}
               className="max-h-full max-w-full object-contain"
               onClick={(e) => e.stopPropagation()}

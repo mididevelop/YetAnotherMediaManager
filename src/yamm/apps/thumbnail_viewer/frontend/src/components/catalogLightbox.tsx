@@ -9,6 +9,7 @@ import { PlaybackFallback } from "./PlaybackFallback";
  */
 export function catalogLightboxItem(img: CatalogImage, onReplaced?: (id: number) => void): LightboxItem {
   const video = img.media_type === "video";
+  const companion = img.raw ? img.companion : null;
   return {
     key: String(img.id),
     src: catalogDisplayUrl(img.id, img.filename),
@@ -21,9 +22,20 @@ export function catalogLightboxItem(img: CatalogImage, onReplaced?: (id: number)
       formatDimensions(img.width, img.height),
       img.duration != null ? formatClock(img.duration) : null,
       img.file_size != null ? formatBytes(img.file_size) : null,
+      companion ? `+ ${companion.filename}${companion.size != null ? ` ${formatBytes(companion.size)}` : ""}` : null,
     ]
       .filter(Boolean)
       .join(" · "),
+    views: companion
+      ? [
+          { label: "JPEG", src: catalogDisplayUrl(img.id, img.filename), title: `Das JPEG der Kamera: ${companion.filename}` },
+          {
+            label: "RAW-Vorschau",
+            src: catalogDisplayUrl(img.id, img.filename, true),
+            title: `Die Vorschau aus der RAW-Datei: ${img.filename}`,
+          },
+        ]
+      : undefined,
     keys: "0–5 Sterne · R ablehnen · F1–F5 Farben · S Diashow",
     links: img.upscales.map((u) => ({
       label: `⤢ ${u.scale}× ${u.name}`,

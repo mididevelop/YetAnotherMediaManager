@@ -1,6 +1,7 @@
 import { catalogApi } from "../api";
 import { confirmDialog } from "../components/Dialogs";
 import { confirmDelete, describeFiles } from "../deletion";
+import { joinablePair } from "../pairs";
 import type { CatalogImage } from "../types";
 import type { Busy } from "./useBusy";
 
@@ -94,5 +95,43 @@ export function useRemovalActions({
     });
   }
 
-  return { restoreOriginals, removeSelected, deleteSelected };
+  /** "Begleitbild lösen": the JPEGs of the pairs among `ids` become entries of their own. */
+  async function detachCompanions(ids: number[]) {
+    const pairs = images.filter((img) => ids.includes(img.id) && img.companion);
+    if (!pairs.length) return;
+    const ok = await confirmDialog(
+      `${pairs.length === 1 ? `Das JPEG „${pairs[0].companion?.filename}“` : `Die JPEGs von ${pairs.length} Paaren`} als ` +
+        "eigene Einträge in den Katalog aufnehmen?\n\nSie bekommen eine Kopie von Bewertung, Farben, Tags und Feldern; " +
+        "die RAW-Datei bleibt allein. Keine Datei wird verändert.",
+      { title: "Begleitbild lösen", confirmLabel: "Lösen" },
+    );
+    if (!ok) return;
+    await run(async () => {
+      const result = await catalogApi.detachCompanion(pairs.map((img) => img.id));
+      setNotice(`${result.detached.length} Begleitbild${result.detached.length === 1 ? "" : "er"} gelöst.`);
+      reload(); // the JPEGs' new entries join the pages
+    });
+  }
+
+  /** "zu Paar verbinden": the entries of a RAW file and its JPEG become one. */
+  async function joinPair(selection: CatalogImage[]) {
+    const pair = joinablePair(selection);
+    if (!pair) return;
+    const [raw, jpeg] = pair;
+    const ok = await confirmDialog(
+      `„${raw.filename}“ und „${jpeg.filename}“ zu einem Paar verbinden?\n\nDer Eintrag der RAW-Datei bleibt: ` +
+        "ihre Bewertung, Farben und Texte gehen vor, Lücken füllt das JPEG, die Tags beider werden vereinigt. " +
+        "Der Eintrag des JPEGs entfällt; keine Datei wird verändert.",
+      { title: "Zu Paar verbinden", confirmLabel: "Verbinden" },
+    );
+    if (!ok) return;
+    await run(async () => {
+      const result = await catalogApi.joinPair([raw.id, jpeg.id]);
+      setNotice(`${raw.filename} und ${jpeg.filename} sind jetzt ein Paar.`);
+      dropImages(new Set([result.dropped_id]));
+      refreshImages([result.image_id]);
+    });
+  }
+
+  return { restoreOriginals, removeSelected, deleteSelected, detachCompanions, joinPair };
 }

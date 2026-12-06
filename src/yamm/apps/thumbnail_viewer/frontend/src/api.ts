@@ -54,6 +54,8 @@ import type {
   DeletePreview,
   DeleteResult,
   RestoreResult,
+  DetachResult,
+  PairJoinResult,
   Collection,
   MetadataClipboard,
   PasteOptions,
@@ -286,6 +288,18 @@ export const catalogApi = {
   /** Show the original again; the upscaled files go into the trash folder. */
   restoreOriginal: (imageIds: number[]) =>
     request<RestoreResult>("/api/catalog/images/restore-original", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
+  /** Split RAW+JPEG pairs: each JPEG becomes an entry of its own. */
+  detachCompanion: (imageIds: number[]) =>
+    request<DetachResult>("/api/catalog/images/detach-companion", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds }),
+    }),
+  /** Join the entries of a RAW file and its JPEG (same folder and name) to one pair. */
+  joinPair: (imageIds: [number, number]) =>
+    request<PairJoinResult>("/api/catalog/images/join-pair", {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds }),
     }),
@@ -707,6 +721,9 @@ export const catalogThumbnailUrl = (id: number, size = 256, file?: string) =>
   `/api/catalog/images/${id}/thumbnail?size=${size}${file ? `&f=${encodeURIComponent(file)}` : ""}`;
 export const catalogFileUrl = (id: number, file?: string) =>
   `/api/catalog/images/${id}/file${file ? `?f=${encodeURIComponent(file)}` : ""}`;
-/** What the browser can show of the image: its file, or a rendered copy of a PSD or TIFF file. */
-export const catalogDisplayUrl = (id: number, file?: string) =>
-  `/api/catalog/images/${id}/file?display=true${file ? `&f=${encodeURIComponent(file)}` : ""}`;
+/**
+ * What the browser can show of the image: its file, a rendered copy of a PSD, TIFF or RAW file,
+ * or the JPEG of a RAW+JPEG pair (`raw`: the RAW file's own preview instead).
+ */
+export const catalogDisplayUrl = (id: number, file?: string, raw = false) =>
+  `/api/catalog/images/${id}/file?display=true${raw ? "&raw=true" : ""}${file ? `&f=${encodeURIComponent(file)}` : ""}`;

@@ -139,7 +139,7 @@ function moreChips(filters: Filters): Chip[] {
   if (filters.media !== "all") {
     chips.push({
       key: "media",
-      label: { image: "nur Bilder", video: "▶ nur Videos", pdf: "nur PDFs" }[filters.media],
+      label: { image: "nur Bilder", video: "▶ nur Videos", pdf: "nur PDFs", raw: "nur RAW" }[filters.media],
       clear: { media: "all" },
     });
   }
@@ -343,6 +343,7 @@ export function FilterBar({
   // hidden by the catalog type; chips of a saved filter stay so they can be removed
   const prompts = useFeature("prompts");
   const exifFilters = useFeature("exif_filters");
+  const raw = useFeature("raw");
   const chips = moreChips(filters);
   const active =
     filters.tags.length > 0 ||
@@ -541,12 +542,13 @@ export function FilterBar({
             onChange={(e) => onChange({ media: e.target.value as MediaFilter })}
             className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.media !== "all" ? "border-violet-600 text-violet-200" : "border-neutral-700"}`}
             aria-label="Art der Dateien"
-            title="Alle Dateien oder nur Bilder, Videos oder PDFs"
+            title={`Alle Dateien oder nur Bilder, Videos${raw ? ", PDFs oder Kamera-RAW-Dateien" : " oder PDFs"}`}
           >
             <option value="all">Alle Dateiarten</option>
             <option value="image">nur Bilder</option>
             <option value="video">nur Videos</option>
             <option value="pdf">nur PDFs</option>
+            {(raw || filters.media === "raw") && <option value="raw">nur RAW</option>}
           </select>
 
           <select

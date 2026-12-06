@@ -591,6 +591,17 @@ export interface UpscaledOriginal {
   scale: number | null;
 }
 
+/** Pairs split up by "Begleitbild lösen": the RAW entries and the JPEGs' new entries. */
+export interface DetachResult {
+  detached: { raw_id: number; jpeg_id: number }[];
+}
+
+/** A joined pair: the RAW entry stays, the JPEG's entry is gone. */
+export interface PairJoinResult {
+  image_id: number;
+  dropped_id: number;
+}
+
 export interface RestoreResult {
   restored: number;
   moved: Record<string, string>;
@@ -626,7 +637,7 @@ export interface UpscaleJob {
 }
 
 /** Which files the catalog shows: all, only images, only videos or only PDFs. */
-export type MediaFilter = "all" | "image" | "video" | "pdf";
+export type MediaFilter = "all" | "image" | "video" | "pdf" | "raw";
 
 export type SortOrder = "taken_desc" | "taken" | "rating" | "name";
 
