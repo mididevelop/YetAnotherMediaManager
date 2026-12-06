@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from PIL import Image
 from playwright.sync_api import Locator, Page, expect
 from sqlalchemy import delete, insert, select, text
+from sqlalchemy.exc import DBAPIError
 
 from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
@@ -115,12 +116,28 @@ def _catalog_data(root: Path) -> DarktableData:
     return DarktableData(images, complete_hierarchy(TAGS), LINKS)
 
 
-async def _reset_catalog(db: DatabaseSettings, data: DarktableData) -> None:
+#: SQLSTATE of a transaction PostgreSQL aborted to break a deadlock
+DEADLOCK_DETECTED = "40P01"
+
+
+async def _reset_catalog(db: DatabaseSettings, data: DarktableData, attempts: int = 5) -> None:
+    """Empty the catalog tables and import ``data`` afresh.
+
+    The live server may still answer a late request of the previous test; its read
+    locks and the ``TRUNCATE`` can deadlock. PostgreSQL then aborts one of them, and
+    an aborted reset is simply tried again.
+    """
     engine = create_engine(db)
     try:
-        async with create_session_factory(engine)() as session, session.begin():
-            await session.execute(text(f"TRUNCATE {', '.join(CATALOG_TABLES)}"))
-            await import_darktable(session, data)
+        for attempt in range(1, attempts + 1):
+            try:
+                async with create_session_factory(engine)() as session, session.begin():
+                    await session.execute(text(f"TRUNCATE {', '.join(CATALOG_TABLES)}"))
+                    await import_darktable(session, data)
+                return
+            except DBAPIError as exc:
+                if getattr(exc.orig, "sqlstate", None) != DEADLOCK_DETECTED or attempt == attempts:
+                    raise
     finally:
         await engine.dispose()
 
