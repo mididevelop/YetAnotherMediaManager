@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.64.1] – 2026-12-06
+
+Slideshow in the order of the views
+
 ### Fixed
 
 - The slideshow plays the images in the order the views show them: the filter in its
@@ -1340,7 +1344,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.64.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.64.1...HEAD
+[0.64.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.61.0...v0.62.0
