@@ -6,6 +6,47 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Camera RAW files in the catalog (`specs/raw.md`): CR2/CR3/CRW, NEF/NRW, ARW/SRF/SR2,
+  RAF, ORF, RW2/RWL, PEF, SRW, DNG, 3FR/FFF/IIQ, read with the new extra `raw` (`rawpy`
+  with LibRaw bundled, `exifread`; in the Docker image). YAMM never develops RAW files
+  for editing and never writes into them. The thumbnail is the camera's embedded preview,
+  turned upright and decoded at a reduced scale where it is big; a preview that is
+  missing, too small or a crop of the picture (Sony's 16:9 previews of 3:2 pictures) is
+  developed at half size instead. The lightbox gets a WebP display copy; camera, lens,
+  exposure and date come from the RAW file.
+- RAW files are media in catalogs whose type has `raw` (photography and mixed): the
+  folder import, the folder watch and the folder view take them; otherwise the folder
+  import counts them as `skipped_raw` and the Darktable import leaves new RAW images out.
+  `/api/catalog/stats` and the status page report whether RAW files can be read.
+- RAW+JPEG pairs: a RAW file and the JPEG of the same name in one folder are one catalog
+  entry; the RAW file leads, the JPEG is its companion (new column
+  `catalog_images.companion_path`, migration `raw_companion`; run `yamm-initdb`). The
+  JPEG is shown in tiles and the lightbox, size, date and EXIF come from the RAW file,
+  the tags of both sidecars are joined. A JPEG imported before its RAW file becomes the
+  pair (rating, tags and texts stay), a RAW entry gets a JPEG that turns up later.
+  Darktable groups of a RAW file and its JPEG become pairs (`pair_conflicts` names a
+  different JPEG rating).
+- The companion goes along with every file operation: moving (folder view,
+  `yamm-relocate --move`), relocating folders, deleting into the trash (with the
+  sidecars of both), removing (the JPEG stays out of the folder watch) and splitting
+  folders. Upscaling a RAW entry is refused. The catalog check forgets a vanished JPEG,
+  `yamm-catalog-audit` names RAW and JPEG files that are two entries (`unpaired`, a hint).
+- UI: tiles carry a badge RAW or RAW+JPG; the lightbox switches a pair between "JPEG" and
+  "RAW-Vorschau" (`/file?display=true&raw=true`, generic lightbox views); the info panel
+  names both files with their sizes; the filter "Art der Dateien" has "nur RAW"
+  (`media=raw`) in catalogs with `raw`. "⇹ Begleitbild lösen" (info panel,
+  `POST /api/catalog/images/detach-companion`) makes the JPEG an entry of its own,
+  "⇄ Zu Paar verbinden" (selection bar, `POST /api/catalog/images/join-pair`) joins a RAW
+  entry with the JPEG entry of the same name; neither touches a file.
+- Lenses without `LensModel` (manual lenses) are named after EXIF `LensSpecification`
+  (`105mm F1.4`), for JPEGs too; the first catalog check after the update fills in the
+  missing lenses of images imported before (once per catalog, `lenses_named`).
+- `tests/shared/test_raw_samples.py` checks real RAW files from `var/raw-samples/` (not
+  in git): EXIF, preview, time and memory, pair and sidecar, and that the XMP export keeps
+  Darktable's history.
+
 ## [0.64.1] – 2026-12-06
 
 Slideshow in the order of the views
