@@ -24,6 +24,7 @@ _EXPOSURE_TIME, _F_NUMBER, _ISO, _FOCAL_LENGTH, _LENS_MODEL = (
     0x920A,
     0xA434,
 )
+_LENS_MAKE, _LENS_SPECIFICATION = 0xA433, 0xA432
 
 #: how to turn the pixels upright for each EXIF orientation (1: already upright)
 _UPRIGHT = {
@@ -66,6 +67,35 @@ def _exif_number(value: object) -> float | None:
     return number if number > 0 else None
 
 
+def _short(number: float) -> str:
+    return f"{round(number, 1):g}"
+
+
+def lens_name(
+    model: str | None, make: str | None = None, specification: object = None
+) -> str | None:
+    """Name the lens: ``LensModel``, else after ``LensSpecification`` (``105mm F1.4``).
+
+    Manual and adapted lenses often leave ``LensModel`` empty; the camera may still note
+    focal length and aperture range (min/max focal length, smallest f-number at each).
+    ``make`` (``LensMake``) goes in front if known. ``None`` if neither is there.
+    """
+    if model:
+        return model
+    if not isinstance(specification, list | tuple) or len(specification) < 2:  # noqa: PLR2004
+        return None
+    values = [_exif_number(v) for v in specification[:4]]
+    wide, tele = values[0], values[1]
+    if wide is None:
+        return None
+    name = f"{_short(wide)}mm" if tele in (None, wide) else f"{_short(wide)}-{_short(tele)}mm"
+    apertures = [v for v in values[2:4] if v is not None]
+    if apertures:
+        low, high = apertures[0], apertures[-1]
+        name += f" F{_short(low)}" if low == high else f" F{_short(low)}-{_short(high)}"
+    return f"{make} {name}" if make else name
+
+
 def exif_camera(img: Image.Image) -> dict[str, object]:
     """Camera, lens and exposure from the EXIF data (``CAMERA_FIELDS`` keys)."""
     exif = img.getexif()
@@ -77,7 +107,11 @@ def exif_camera(img: Image.Image) -> dict[str, object]:
     return {
         "camera_maker": _exif_text(exif.get(_MAKE)),
         "camera_model": _exif_text(exif.get(_MODEL)),
-        "lens": _exif_text(ifd.get(_LENS_MODEL)),
+        "lens": lens_name(
+            _exif_text(ifd.get(_LENS_MODEL)),
+            _exif_text(ifd.get(_LENS_MAKE)),
+            ifd.get(_LENS_SPECIFICATION),
+        ),
         "exposure_time": round(exposure, 6) if exposure else None,
         "aperture": round(aperture, 2) if aperture else None,
         "iso": round(iso) if iso else None,

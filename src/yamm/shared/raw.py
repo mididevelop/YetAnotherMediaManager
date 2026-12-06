@@ -18,11 +18,14 @@ from typing import TYPE_CHECKING, Any, Final
 
 from PIL import Image
 
-from yamm.shared.exif import exif_camera, exif_date
+from yamm.shared.exif import exif_camera, exif_date, lens_name
 from yamm.shared.files import is_raw
+from yamm.shared.logging import get_logger
 
 if TYPE_CHECKING:
     import rawpy
+
+log = get_logger(__name__)
 
 RAW_MISSING: Final = "RAW files need the raw extra: uv sync --extra raw"
 #: an embedded preview at least this long (longest side) is used for the display copy
@@ -93,15 +96,27 @@ _SHAPE_TOLERANCE: Final = 0.03
 
 
 def _upright(picture: Image.Image, flip: int) -> Image.Image:
-    """Turn ``picture`` by LibRaw's ``flip`` and drop its own EXIF (no second turn)."""
+    """Turn ``picture`` by LibRaw's ``flip`` and drop its own EXIF (no second turn).
+
+    Takes ``picture`` over: it is returned itself if nothing is turned, else closed.
+    """
     method = _FLIP.get(flip)
-    turned = picture.transpose(method) if method is not None else picture.copy()
+    if method is None:
+        picture.load()
+        turned = picture
+    else:
+        with picture:
+            turned = picture.transpose(method)
     turned.info.pop("exif", None)
     return turned
 
 
 def _preview(raw: rawpy.RawPy) -> Image.Image | None:
-    """Decode the embedded preview as stored (not turned); ``None`` if there is none."""
+    """Open the embedded preview as stored (not turned); ``None`` if there is none.
+
+    A JPEG preview is only opened (header and EXIF read, pixels not yet decoded), so
+    ``draft`` can still decode it at a reduced scale.
+    """
     import rawpy  # noqa: PLC0415
 
     try:
@@ -112,9 +127,7 @@ def _preview(raw: rawpy.RawPy) -> Image.Image | None:
         return None
     try:
         if thumb.format == rawpy.ThumbFormat.JPEG:
-            picture = Image.open(io.BytesIO(thumb.data))
-            picture.load()
-            return picture
+            return Image.open(io.BytesIO(thumb.data))
         return Image.fromarray(thumb.data)
     except OSError, ValueError:
         return None
@@ -144,11 +157,26 @@ def _same_shape(preview: Image.Image, raw: rawpy.RawPy) -> bool:
     return abs(ratio - 1) <= _SHAPE_TOLERANCE
 
 
+def _draft(preview: Image.Image, min_size: int) -> None:
+    """Let a JPEG preview decode at the smallest scale whose longest side is ``min_size``."""
+    longest = max(preview.size)
+    if longest <= min_size:
+        return
+    box = (
+        max(1, preview.width * min_size // longest),
+        max(1, preview.height * min_size // longest),
+    )
+    preview.draft("RGB", box)
+
+
 def raw_picture(path: Path, min_size: int = 0) -> Image.Image:
     """Return the embedded preview (upright), else the picture developed at half size.
 
     The preview is used if its longest side is at least ``min_size`` and it has the
-    picture's aspect ratio (not a crop, see :func:`_same_shape`). Blocking; raises
+    picture's aspect ratio (not a crop, see :func:`_same_shape`). A JPEG preview much
+    bigger than ``min_size`` is decoded at a reduced scale (``draft``: 1/2, 1/4 or 1/8,
+    its longest side still at least ``min_size``), which saves most of the memory for
+    thumbnails; ``min_size=0`` decodes it whole. Blocking; raises
     ``RawError`` if the file cannot be read. The result is an independent image: use it
     in a ``with`` block like :func:`yamm.shared.video.poster_frame`.
     """
@@ -161,9 +189,14 @@ def raw_picture(path: Path, min_size: int = 0) -> Image.Image:
             and max(preview.size) >= max(min_size, 1)
             and _same_shape(preview, raw)
         ):
-            with preview:
+            if min_size > 0:
+                _draft(preview, min_size)
+            try:
                 return _upright(preview, flip)
-        if preview is not None:
+            except OSError, ValueError:  # the preview's data is broken: develop
+                preview.close()
+                log.debug("broken preview in %s, developing it", path.name)
+        elif preview is not None:
             preview.close()
         return _develop(raw, path)
 
@@ -212,7 +245,11 @@ def _exifread(path: Path) -> tuple[datetime | None, dict[str, object]]:
     camera: dict[str, object] = {
         "camera_maker": _text(tags.get("Image Make")),
         "camera_model": _text(tags.get("Image Model")),
-        "lens": _text(tags.get("EXIF LensModel")),
+        "lens": lens_name(
+            _text(tags.get("EXIF LensModel")),
+            _text(tags.get("EXIF LensMake")),
+            tags.get("EXIF LensSpecification"),
+        ),
         "exposure_time": round(exposure, 6) if exposure else None,
         "aperture": round(aperture, 2) if aperture else None,
         "iso": round(iso) if iso else None,

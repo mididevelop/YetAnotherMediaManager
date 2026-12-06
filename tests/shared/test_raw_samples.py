@@ -110,8 +110,12 @@ def _embedded(path: Path) -> tuple[int, int] | None:
 
 def _source(size: tuple[int, int], embedded: tuple[int, int] | None) -> str:
     """Where a picture of ``size`` came from: the embedded preview or the development."""
-    if embedded is not None and sorted(size) == sorted(embedded):
-        return "aus der Vorschau"
+    if embedded is None:
+        return "entwickelt"
+    for scale in (1, 2, 4, 8):  # JPEG previews may be decoded at a reduced scale
+        scaled = sorted(-(-side // scale) for side in embedded)
+        if sorted(size) == scaled:
+            return "aus der Vorschau" + (f" (1/{scale})" if scale > 1 else "")
     return "entwickelt"
 
 

@@ -935,9 +935,12 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
   image). The thumbnail is the JPEG preview the camera embedded, turned upright; if there
   is none or it is too small (the display copy wants 2048 px) the file is developed at
   half size with the camera's white balance; so is a preview that is a crop of the picture
-  (Sony embeds 16:9 previews of 3:2 pictures). The lightbox gets a WebP display copy like
+  (Sony embeds 16:9 previews of 3:2 pictures). A big JPEG preview is decoded at a reduced
+  scale for thumbnails (1/2 to 1/8, far less memory). The lightbox gets a WebP display copy like
   PSD and TIFF; `?display=false` returns the RAW file itself. Camera, lens, exposure and
   date come from `exifread`, for formats it cannot parse (CR3) from the preview's EXIF.
+  Without `LensModel` (manual lenses) the lens is named after `LensSpecification`
+  (`105mm F1.4`), for JPEGs too.
 * Real RAW files can be checked with `uv run pytest tests/shared/test_raw_samples.py -s`:
   it reads every RAW file in `var/raw-samples/` (not in git; `YAMM_RAW_SAMPLES` names
   another folder) and prints EXIF, preview source, time and peak memory per file; a

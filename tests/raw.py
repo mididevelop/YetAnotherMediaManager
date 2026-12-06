@@ -104,11 +104,14 @@ def make_dng(
     orientation: int = 1,
     camera: str = "Testcam",
     taken: datetime = datetime(2026, 5, 4, 12, 30, 15),
+    lens: str | None = "YAMM 50mm F2.8",
 ) -> Path:
     """Write a small DNG: a red-ish Bayer mosaic, EXIF data and maybe a JPEG preview.
 
     ``preview`` is the size of the embedded JPEG (``None``: no preview); ``orientation``
-    is the TIFF/EXIF orientation (6: the camera was turned clockwise).
+    is the TIFF/EXIF orientation (6: the camera was turned clockwise). Without ``lens``
+    the file has no ``LensModel``, only a ``LensSpecification`` (105 mm, f/1.4), like a
+    manual lens on a Nikon Z.
     """
     width, height = size
     # RGGB mosaic, 12 bit: red bright, green middle, blue dark
@@ -151,7 +154,10 @@ def make_dng(
     exif.add(34855, _SHORT, [400])  # ISO
     exif.add(36867, _ASCII, taken.strftime("%Y:%m:%d %H:%M:%S"))
     exif.add(37386, _RATIONAL, [(50, 1)])  # FocalLength
-    exif.add(42036, _ASCII, "YAMM 50mm F2.8")  # LensModel
+    if lens is not None:
+        exif.add(42036, _ASCII, lens)  # LensModel
+    else:  # LensSpecification: focal lengths, smallest f-numbers
+        exif.add(42034, _RATIONAL, [(105, 1), (105, 1), (14, 10), (14, 10)])
 
     if preview is None:
         raw.entries.update(camera_tags.entries)

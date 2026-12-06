@@ -124,6 +124,31 @@ def test_raw_picture_develops_if_the_preview_is_a_crop(tmp_path: Path) -> None:
         assert picture.size == (32, 24) and not _is_preview(picture)
 
 
+def test_raw_picture_decodes_a_big_preview_at_a_reduced_scale(tmp_path: Path) -> None:
+    require_raw()
+    path = make_dng(tmp_path / "a.dng", size=(64, 48), preview=(1024, 768))
+    with raw_picture(path, 256) as picture:
+        assert picture.size == (256, 192) and _is_preview(picture)  # JPEG scale 1/4
+    with raw_picture(path, 300) as picture:
+        assert picture.size == (512, 384)  # 1/4 would be smaller than asked
+    with raw_picture(path) as picture:
+        assert picture.size == (1024, 768)  # whole without a size
+
+
+def test_raw_picture_turns_a_reduced_preview(tmp_path: Path) -> None:
+    require_raw()
+    path = make_dng(tmp_path / "a.dng", preview=(1024, 768), orientation=6)
+    with raw_picture(path, 256) as picture:
+        assert picture.size == (192, 256)
+
+
+def test_read_raw_names_the_lens_by_its_specification(tmp_path: Path) -> None:
+    require_raw()
+    info = read_raw(make_dng(tmp_path / "a.dng", lens=None))
+    assert info.camera["lens"] == "105mm F1.4"
+    assert read_exif(tmp_path / "a.dng").lens == "105mm F1.4"
+
+
 def test_raw_errors_are_os_errors(tmp_path: Path) -> None:
     require_raw()
     broken = tmp_path / "broken.nef"

@@ -280,11 +280,17 @@ echten CR3- und RAF-Dateien ist das noch zu prüfen, ebenso der Speicherbedarf.
 **Echte Dateien (2026-12-06):** `tests/shared/test_raw_samples.py` prüft RAW-Dateien aus
 `var/raw-samples/` (nicht im Repo, `YAMM_RAW_SAMPLES` nennt einen anderen Ordner; ohne
 Dateien übersprungen). Erste Ergebnisse: Sony ILCE-5000 (ARW) und Nikon Z 6 (NEF) liefern
-alle EXIF-Werte; beim NEF fehlt das Objektiv (`LensModel` leer, manuelles Objektiv). Die
+alle EXIF-Werte; beim NEF ist `LensModel` leer (manuelles Objektiv). Fehlt `LensModel`,
+nennt YAMM das Objektiv nach `LensSpecification` (`105mm F1.4`, `lens_name` in
+`shared/exif.py`, auch für JPEGs). Die
 ARW bettet nur eine 1920×1080-Vorschau ein, einen 16:9-Ausschnitt des 3:2-Bildes.
 `raw_picture` nimmt deshalb keine Vorschau, deren Seitenverhältnis um mehr als 3 % vom Bild
 abweicht, und entwickelt stattdessen (0,3 s, rund 130 MB Spitze bei 20 MB). Das NEF bringt
 eine Vorschau in voller Größe mit: 0,9 s und rund 210 MB Spitze für das Vorschaubild.
+Seitdem dekodiert `raw_picture(path, min_size)` eine JPEG-Vorschau verkleinert (Pillows
+`draft`, 1/2 bis 1/8, die längste Seite bleibt mindestens `min_size`) und kopiert sie nicht
+mehr, wenn nichts zu drehen ist: 0,13 s und rund 23 MB. `read_raw` liest von der Vorschau
+nur noch den Kopf mit den EXIF-Daten.
 CR3 und RAF sind noch offen.
 **Schritt 2 (2026-12-06):** `import_folder`, `run_import`/`import_darktable` und die
 Überwachung bekommen `raw` (die Funktion des Katalogtyps). Der Ordner-Import prüft das
