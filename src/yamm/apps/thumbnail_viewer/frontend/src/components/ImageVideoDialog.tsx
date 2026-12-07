@@ -1,6 +1,6 @@
 import { Lightbox } from "@yamm/ui";
 import { useContext, useEffect, useRef, useState } from "react";
-import { catalogApi, catalogThumbnailUrl, imageVideoApi } from "../api";
+import { catalogApi, catalogThumbnailUrl, imageVideoApi, type ImageVideoRequest } from "../api";
 import { ActiveCatalog, useProtectedFiles } from "../catalog";
 import {
   formatLength,
@@ -13,6 +13,7 @@ import {
   type ImageVideoSettings,
   type VideoSize,
 } from "../imagevideo/settings";
+import { MAX_MANUAL, moveItem } from "../imagevideo/order";
 import type { CatalogImage, ImageVideoJob, ImageVideoPreview, ImageVideoSkipped } from "../types";
 import { catalogLightboxItem } from "./catalogLightbox";
 
@@ -75,6 +76,10 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
   const [job, setJob] = useState<ImageVideoJob | null>(null);
   const [busy, setBusy] = useState(false);
   const [video, setVideo] = useState<CatalogImage | null>(null);
+  // sorted by hand: the ids in their order and the file names shown in the list
+  const [manual, setManual] = useState<number[] | null>(null);
+  const [names, setNames] = useState<Record<number, string>>({});
+  const dragged = useRef<number | null>(null);
   const running = job !== null && ACTIVE.has(job.status);
   const finished = job?.status === "done";
   const runningRef = useRef(running);
@@ -86,7 +91,7 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
     setError(null);
     const timer = setTimeout(() => {
       imageVideoApi
-        .preview({ imageIds: ids, ...settings })
+        .preview(request())
         .then((p) => current && setPreview(p))
         .catch((e: Error) => {
           if (!current) return;
@@ -98,7 +103,8 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
       current = false;
       clearTimeout(timer);
     };
-  }, [ids, settings, job]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids, settings, job, manual]);
 
   useEffect(() => {
     if (!job || !ACTIVE.has(job.status)) return;
@@ -123,12 +129,35 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
     setSettings((current) => ({ ...current, ...patch }));
   }
 
+  /** What the server gets: the chosen ids, or the hand-sorted ones in their order. */
+  function request(): ImageVideoRequest {
+    if (manual) return { ...settings, imageIds: manual, order: "manual", reverse: false, name };
+    return { ...settings, imageIds: ids, name };
+  }
+
+  /** Sort by hand, starting from the order shown now (only usable images). */
+  async function sortByHand() {
+    if (!preview?.ids.length) return;
+    const order = preview.ids;
+    setManual(order);
+    try {
+      const found = await catalogApi.byId(order);
+      setNames(Object.fromEntries(order.map((id) => [id, found[String(id)]?.filename ?? `#${id}`])));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  function move(from: number, to: number) {
+    setManual((current) => (current ? moveItem(current, from, to) : current));
+  }
+
   async function start() {
     setBusy(true);
     setError(null);
     try {
       if (catalog !== null) saveSettings(catalog, settings);
-      setJob(await imageVideoApi.start({ imageIds: ids, ...settings, name }));
+      setJob(await imageVideoApi.start(request()));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -255,8 +284,14 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
           <span className="flex items-center gap-3">
             <select
               id="iv-order"
-              value={settings.order}
-              onChange={(e) => change({ order: e.target.value as FrameOrder })}
+              value={manual ? "manual" : settings.order}
+              onChange={(e) => {
+                if (e.target.value === "manual") void sortByHand();
+                else {
+                  setManual(null);
+                  change({ order: e.target.value as FrameOrder });
+                }
+              }}
               className={fieldClass}
             >
               {(Object.keys(ORDER_LABELS) as FrameOrder[]).map((order) => (
@@ -264,12 +299,60 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
                   {ORDER_LABELS[order]}
                 </option>
               ))}
+              <option value="manual" disabled={!manual && !preview?.ids.length}>
+                von Hand{preview && !preview.ids.length && !manual ? ` (bis ${MAX_MANUAL} Bilder)` : ""}
+              </option>
             </select>
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={settings.reverse} onChange={(e) => change({ reverse: e.target.checked })} />
-              umgedreht
-            </label>
+            {!manual && (
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={settings.reverse} onChange={(e) => change({ reverse: e.target.checked })} />
+                umgedreht
+              </label>
+            )}
           </span>
+
+          {manual && (
+            <ol aria-label="Reihenfolge" className="col-span-2 flex max-h-64 flex-col gap-1 overflow-y-auto">
+              {manual.map((id, index) => (
+                <li
+                  key={id}
+                  draggable={!locked}
+                  onDragStart={() => (dragged.current = index)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragged.current !== null) move(dragged.current, index);
+                    dragged.current = null;
+                  }}
+                  className="flex cursor-grab items-center gap-2 rounded-md border border-neutral-800 bg-neutral-950 px-2 py-1"
+                >
+                  <span className="w-7 text-right text-xs text-neutral-500">{index + 1}</span>
+                  <img src={catalogThumbnailUrl(id)} alt="" loading="lazy" className="h-9 w-12 rounded bg-black object-contain" />
+                  <span className="min-w-0 flex-1 truncate" title={names[id]}>
+                    {names[id] ?? "…"}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={index === 0}
+                    onClick={() => move(index, index - 1)}
+                    aria-label={`${names[id] ?? id} nach oben`}
+                    className="rounded border border-neutral-700 px-2 py-0.5 hover:bg-neutral-800 disabled:opacity-30"
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    disabled={index === manual.length - 1}
+                    onClick={() => move(index, index + 1)}
+                    aria-label={`${names[id] ?? id} nach unten`}
+                    className="rounded border border-neutral-700 px-2 py-0.5 hover:bg-neutral-800 disabled:opacity-30"
+                  >
+                    ▼
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
 
           <label htmlFor="iv-size" className="text-neutral-300">
             Größe

@@ -336,7 +336,7 @@ export function CatalogView({
 
   useGridKeys({
     // a show starting gets no keys of the grid meant for it (e.g. Space to pause)
-    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null && imageVideoIds === null,
+    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null && imageVideoIds === null && gifJoinIds === null,
     images,
     grid: gridRef,
     cursor,

@@ -60,6 +60,8 @@ MAX_IMAGES: Final = 10_000
 MAX_FRAMES: Final = 36_000
 #: names of unreadable images a job reports at most
 MAX_UNREADABLE: Final = 50
+#: most images the dialog lets you sort by hand (the preview lists their order)
+MAX_MANUAL: Final = 200
 
 _NATURAL_NAME = collate(CatalogImage.filename, "yamm_natural")
 
@@ -122,6 +124,9 @@ class ImageVideoPreviewOut(BaseModel):
     seconds: float
     skipped: SkippedOut
     first: FirstImageOut | None
+    #: the usable images in the video's order (only up to :data:`MAX_MANUAL` images,
+    #: where the dialog offers sorting them by hand; else empty)
+    ids: list[int] = Field(default_factory=list)
 
 
 class ImageVideoJobOut(BaseModel):
@@ -224,6 +229,7 @@ async def preview(body: ImageVideoIn, session: SessionDep) -> ImageVideoPreviewO
         seconds=frames / body.fps,
         skipped=skipped,
         first=first,
+        ids=[s.id for s in sources] if len(sources) <= MAX_MANUAL else [],
     )
 
 

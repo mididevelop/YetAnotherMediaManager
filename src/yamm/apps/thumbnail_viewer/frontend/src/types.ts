@@ -1288,6 +1288,8 @@ export interface ImageVideoPreview {
   seconds: number;
   skipped: ImageVideoSkipped;
   first: { id: number; filename: string } | null;
+  /** the usable images in the video's order, only for few enough to sort by hand */
+  ids: number[];
 }
 
 /** State of a video made from images (same shape as a GIF join). */

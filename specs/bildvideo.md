@@ -1,6 +1,6 @@
 # Video aus Bildern
 
-Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 bis 4 aus Abschnitt 11 sind umgesetzt. Wunsch: aus einzelnen
+Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 bis 5 aus Abschnitt 11 sind umgesetzt. Wunsch: aus einzelnen
 Katalogbildern ein Video erstellen. Den Anfang macht die **Bildfolge**: Jedes Bild ist ein
 Frame, etwa die nummerierten Einzelbilder einer generierten Animation oder ein Zeitraffer.
 Eine Diashow als Video (Sekunden pro Bild, Überblenden) folgt später (Abschnitt 8).
@@ -87,9 +87,13 @@ src/yamm/apps/thumbnail_viewer/frontend/src/imagevideo/useImageVideo.ts  Extra v
   übersprungen: 2 Videos, 1 PDF“).
 - Felder: fps, Wiederholung (1× … 20×, Ping-Pong), Reihenfolge, Umdrehen, Größe, Name, und
   „Tags und Felder des ersten Bildes übernehmen“.
-- **Von Hand sortieren** geht bis 200 Bilder, mit einer Liste kleiner Kacheln und Drag &
-  Drop wie im `GifJoinDialog`. Darüber ist die Option gesperrt, weil sie dort niemand
-  mehr von Hand bedient.
+- **Von Hand sortieren** geht bis 200 Bilder (`MAX_MANUAL`): „von Hand“ in der
+  Reihenfolge zeigt eine Liste mit kleinen Vorschaubildern, Namen und ▲▼ wie im
+  `GifJoinDialog`; ein Eintrag lässt sich auch an eine andere Stelle ziehen. Die Liste
+  beginnt mit der Reihenfolge, die gerade gewählt war, ohne die übersprungenen Bilder
+  (`ids` der Vorab-Abfrage). Darüber ist die Option gesperrt und nennt die Grenze.
+  „Umgedreht“ entfällt dabei. Die Sortierung von Hand gehört zu einem Video und wird
+  nicht gemerkt (`imagevideo/order.ts`).
 - Das erste Bild der gewählten Reihenfolge erscheint als Vorschau mit seinem Namen. So
   fällt eine falsche Sortierung vor dem Rendern auf.
 - „Video erstellen“ startet den Job. Wie beim GIF-Join zeigt der Dialog den Fortschritt.
@@ -226,7 +230,9 @@ Die Vorab-Abfrage nimmt dieselbe Eingabe und liefert `ImageVideoPreviewOut`:
 }
 ```
 
-`unknown` zählt Ids, deren Bilder inzwischen aus dem Katalog entfernt wurden. Mehr als
+`unknown` zählt Ids, deren Bilder inzwischen aus dem Katalog entfernt wurden. `ids`
+nennt die verwendbaren Bilder in der Reihenfolge des Videos, aber nur bis `MAX_MANUAL`
+Bilder (sonst leer): damit beginnt die Sortierung von Hand. Mehr als
 `MAX_FRAMES` Frames ergeben auch hier 422, damit der Dialog die Grenze vor dem Start
 zeigt.
 
@@ -320,7 +326,10 @@ Endpunkt, Dialog und Job:
     Video erstellen, „▶ Ansehen“ öffnet es, Esc schließt die Lightbox, „Schließen“
     meldet es und der Katalog hat ein Bild mehr; der nächste Dialog kennt die
     Einstellungen noch;
-  - das 🎞 einer Serie öffnet den Dialog mit allen Bildern der Serie.
+  - das 🎞 einer Serie öffnet den Dialog mit allen Bildern der Serie;
+  - von Hand sortieren: die Liste beginnt nach Dateiname, ▲▼ und Ziehen ändern sie, das
+    erste Bild und der Name des Videos folgen; der nächste Dialog steht wieder auf
+    Dateiname.
 
 ## 11. Umsetzung in Schritten
 
@@ -334,6 +343,7 @@ Endpunkt, Dialog und Job:
 4. ✓ `ImageVideoDialog.tsx`: Start aus der Auswahlleiste und dem Tab „Serien“, Kopfzeile mit
    Frames und Dauer, Vorschau des ersten Bildes, Fortschritt und „▶ Ansehen“ im Dialog,
    Einstellungen im Browser (`imagevideo/settings.ts`, mit `node --test`).
-5. Von Hand sortieren (bis 200 Bilder) im Dialog.
+5. ✓ Von Hand sortieren (bis 200 Bilder) im Dialog, mit ▲▼ und Ziehen. Dabei auch die
+   Rastertasten während des GIF-Join-Dialogs abgeschaltet (Esc schloss ihn sonst nicht).
 6. Dokumentation: README (Abschnitt „Video aus Bildern“), CHANGELOG („Unreleased“).
 7. Später: Diashow als Video (Abschnitt 8).

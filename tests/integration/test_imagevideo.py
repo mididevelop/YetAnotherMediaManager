@@ -194,6 +194,21 @@ async def test_preview_counts_frames_and_skipped_images(client: httpx2.AsyncClie
         "unknown": 1,
     }
     assert preview["first"]["filename"] == "frame_1.png"
+    order = [images[f"frame_{n}.png"]["id"] for n in (1, 10)]  # usable ones, by name
+    assert preview["ids"] == order
+
+
+async def test_preview_lists_the_order_only_for_few_images(
+    client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    images = await _frames(client)
+    ids = [images[f"frame_{n}.png"]["id"] for n in (10, 1, 2)]
+    body = {"image_ids": ids, "order": "manual", "reverse": True}
+    preview = (await client.post("/api/image-video/preview", json=body)).json()
+    assert preview["ids"] == ids[::-1]
+    monkeypatch.setattr(imagevideo_api, "MAX_MANUAL", 2)
+    preview = (await client.post("/api/image-video/preview", json=body)).json()
+    assert (preview["images"], preview["ids"]) == (3, [])
 
 
 async def test_file_protection_writes_to_the_output_folder(client: httpx2.AsyncClient) -> None:

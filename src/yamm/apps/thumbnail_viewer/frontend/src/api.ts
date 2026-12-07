@@ -625,9 +625,13 @@ export const gifJoinApi = {
   cancel: (id: string) => request<GifMergeJob>(`/api/catalog/gifjoin/${id}/cancel`, { method: "POST" }),
 };
 
-/** The request of a video from images: the ids, the dialog's settings and an optional name. */
-export interface ImageVideoRequest extends ImageVideoSettings {
+/**
+ * The request of a video from images: the ids, the dialog's settings and an optional name;
+ * `manual` keeps the ids in the order given (sorted by hand).
+ */
+export interface ImageVideoRequest extends Omit<ImageVideoSettings, "order"> {
   imageIds: number[];
+  order: ImageVideoSettings["order"] | "manual";
   name?: string;
 }
 

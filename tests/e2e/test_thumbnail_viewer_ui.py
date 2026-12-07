@@ -750,6 +750,12 @@ def test_gif_snippets_are_joined_in_the_proposed_order(app: Page, media_root: Pa
         _more_actions(app)
         app.get_by_role("button", name="⧉ GIFs zusammenführen").click()
         dialog = app.get_by_role("dialog", name="GIFs zusammenführen")
+        # Esc closes the dialog only: the grid keys are off, the selection stays
+        expect(dialog.get_by_role("list", name="Reihenfolge")).to_be_visible()
+        app.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        expect(app.get_by_text("3 ausgewählt")).to_be_visible()
+        app.get_by_role("button", name="⧉ GIFs zusammenführen").click()
         order = dialog.get_by_role("list", name="Reihenfolge").get_by_role("listitem")
         expect(order).to_have_count(3)
         for index, name in enumerate(("part0.gif", "part1.gif", "part2.gif")):
@@ -817,6 +823,41 @@ def test_a_video_is_made_from_selected_images(app: Page, media_root: Path) -> No
         expect(dialog.get_by_label("Ergebnis")).to_have_text("3 Bilder → 12 Frames · 3 s")
         dialog.get_by_role("button", name="Abbrechen").click()
         expect(dialog).to_have_count(0)
+    finally:
+        target.unlink(missing_ok=True)
+
+
+def test_the_images_of_a_video_can_be_sorted_by_hand(app: Page, media_root: Path) -> None:
+    target = media_root / "b" / "city_video.mp4"
+    try:
+        for name in ("city.png", "beach2.png", "beach1.png"):
+            app.get_by_role("checkbox", name=f"{name} auswählen").click()
+        _more_actions(app)
+        app.get_by_role("button", name="🎞 Video erstellen…").click()
+        dialog = app.get_by_role("dialog", name="Video aus Bildern")
+        expect(dialog.get_by_role("img", name="Erstes Bild: beach1.png")).to_be_visible()
+        dialog.get_by_label("Reihenfolge").select_option("manual")
+        order = dialog.get_by_role("list", name="Reihenfolge").get_by_role("listitem")
+        expect(order).to_have_count(3)
+        for index, name in enumerate(("beach1.png", "beach2.png", "city.png")):
+            expect(order.nth(index)).to_contain_text(name)  # starts from the order shown
+        dialog.get_by_role("button", name="city.png nach oben").click()
+        dialog.get_by_role("button", name="city.png nach oben").click()
+        expect(order.first).to_contain_text("city.png")
+        expect(dialog.get_by_role("img", name="Erstes Bild: city.png")).to_be_visible()
+        order.nth(2).drag_to(order.nth(1))  # beach2 before beach1
+        for index, name in enumerate(("city.png", "beach2.png", "beach1.png")):
+            expect(order.nth(index)).to_contain_text(name)
+
+        dialog.get_by_role("button", name="Video erstellen").click()
+        expect(dialog).to_contain_text("Fertig: city_video.mp4", timeout=20_000)
+        assert target.exists()
+        dialog.get_by_role("button", name="Schließen").click()
+
+        # sorting by hand is not remembered: the next dialog starts by name again
+        _more_actions(app)
+        app.get_by_role("button", name="🎞 Video erstellen…").click()
+        expect(dialog.get_by_label("Reihenfolge")).to_have_value("name")
     finally:
         target.unlink(missing_ok=True)
 
