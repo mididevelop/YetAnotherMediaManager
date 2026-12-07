@@ -198,8 +198,8 @@ wie überall nur in die Datenbank.
   über den Katalogfilter „Ordner“.
 - **Musik**, Ken-Burns-Zoom, Bildunterschriften-Layouts und Übergangseffekte jenseits
   des Überblendens.
-- **Export als Video** (MP4 aus der Show). Das wäre mit PyAV (Extra `video`) machbar und
-  ist ein eigenes Thema für später (Abschnitt 8).
+- **Export als Video** (MP4 aus der Show). Das ist ein eigenes Thema:
+  `specs/bildvideo.md`.
 - **Fernsteuerung** einer laufenden Show von einem anderen Gerät aus.
 - Änderungen an der Lightbox.
 
@@ -212,9 +212,10 @@ bekommen. Eine eigene Tabelle braucht es dafür nicht:
   Abschnitt 5. Startet die Show über eine Sammlung, gelten sie vor denen des Browsers.
 - Feste Reihenfolgen (von Hand sortierte Shows) wären eine neue Art Sammlung mit
   Id-Liste statt Filter. Das lohnt sich erst, wenn der Bedarf konkret wird.
-- Ein Video-Export liefe als Job auf einer eigenen Queue und schriebe eine MP4 in einen
-  gewählten Ordner. Das wäre dann ein Backend-Modul `src/yamm/apps/slideshow/` (Router
-  und Dienst, gehostet vom `thumbnail_viewer`, wie `prompt_manager`).
+- Der Video-Export ist in `specs/bildvideo.md` beschrieben (Entscheidung 2026-12-07):
+  kein eigenes Modul `apps/slideshow/`, sondern wie der GIF-Join ein Kern in
+  `shared/image_video.py` und ein Router im `thumbnail_viewer`. Zuerst kommt die
+  Bildfolge, die Diashow als Video folgt dort in Abschnitt 8.
 
 ## 9. Entscheidungen (2026-12-04)
 
