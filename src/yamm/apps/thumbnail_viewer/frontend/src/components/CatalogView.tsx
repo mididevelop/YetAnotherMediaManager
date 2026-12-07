@@ -259,6 +259,16 @@ export function CatalogView({
       .catch((e: Error) => setError(e.message));
   }
 
+  /**
+   * Reload the loaded tiles whose variant group may have changed: `ids` and the images
+   * already in a group (merged groups change their size).
+   */
+  function refreshVariants(ids: number[]) {
+    const changed = new Set(ids);
+    const loaded = imagesRef.current.filter((img) => changed.has(img.id) || img.variant_group).map((img) => img.id);
+    for (let start = 0; start < loaded.length; start += 1000) refreshImages(loaded.slice(start, start + 1000));
+  }
+
   const onConverted = useCallback(
     (ids: number[]) => {
       refreshImages(ids);
@@ -772,6 +782,7 @@ export function CatalogView({
           onMarkVariants={() =>
             void onSelection(async (ids) => {
               const group = await duplicatesApi.markVariants(ids);
+              refreshVariants(ids);
               setNotice(
                 `${ids.length} Bilder als Varianten markiert (Gruppe mit ${group.images} Bildern): der Duplikat-Scan meldet sie nicht mehr untereinander.`,
               );
@@ -780,6 +791,7 @@ export function CatalogView({
           onUnmarkVariants={() =>
             void onSelection(async (ids) => {
               const { removed } = await duplicatesApi.unmarkVariants(ids);
+              refreshVariants(ids);
               setNotice(removed ? `${removed} Bilder aus ihrer Variantengruppe genommen.` : "Keines der Bilder war als Variante markiert.");
             })
           }

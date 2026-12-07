@@ -25,7 +25,12 @@ from tests.shared.test_thumbnails import truncated_jpeg, turned_jpeg
 from yamm.apps.darktable_manager.models import DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.duplicate_finder.models import ImageEmbedding
-from yamm.apps.duplicate_finder.variants import VariantError, mark_variants, unmark_variants
+from yamm.apps.duplicate_finder.variants import (
+    VariantError,
+    mark_variants,
+    unmark_variants,
+    variant_groups_of_images,
+)
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.catalog import (
     ImageFilter,
@@ -351,10 +356,18 @@ async def test_duplicate_scan_leaves_out_variants(
         marked = await client.post("/api/duplicates/variants", json={"image_ids": ids})
         assert marked.status_code == 200, marked.text
         assert marked.json()["images"] == 2
+        # the tiles show the group
+        tiles = await client.get("/api/catalog/images/by-id", params={"ids": ids})
+        group_id = marked.json()["group_id"]
+        assert [t["variant_group"] for t in tiles.json().values()] == [
+            {"id": group_id, "size": 2}
+        ] * 2
         result = await scan()
         assert (result["groups"], result["variant_pairs"]) == ([], 1)
         removed = await client.post("/api/duplicates/variants/remove", json={"image_ids": ids})
         assert removed.json() == {"removed": 2}
+        tiles = await client.get("/api/catalog/images/by-id", params={"ids": ids})
+        assert [t["variant_group"] for t in tiles.json().values()] == [None, None]
         assert len((await scan())["groups"]) == 1
         await app.state.yamm.duplicates.jobs.wait_idle()
 
@@ -372,6 +385,10 @@ async def test_variant_groups_merge(session: AsyncSession, pics: Path) -> None:
     assert other.group_id != first.group_id
     joined = await mark_variants(session, [ids["a1.jpg"], ids["c1.jpg"]])
     assert (joined.group_id, joined.images) == (min(first.group_id, other.group_id), 4)
+    groups = await variant_groups_of_images(session, ids.values())
+    assert set(groups) == {ids[n] for n in ("a1.jpg", "a2.jpg", "b1.jpg", "c1.jpg")}
+    assert set(groups.values()) == {joined}
+    assert await variant_groups_of_images(session, []) == {}
     with pytest.raises(VariantError):
         await mark_variants(session, [ids["a1.jpg"], 999_999])
 

@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
+from yamm.apps.duplicate_finder.variants import VariantGroup, variant_groups_of_images
 from yamm.apps.prompt_manager.queries import (
     prompt_ids_of_images,
     suggestion_targets_of_images,
@@ -96,6 +97,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     TagSynonyms,
     UnreachableFolderOut,
     UpscaleOut,
+    VariantGroupOut,
 )
 from yamm.apps.thumbnail_viewer.series import SeriesInfo, series_of_images
 from yamm.apps.thumbnail_viewer.tagging import (
@@ -146,6 +148,7 @@ def _image_out(
     prompt_targets: Sequence[str] = (),
     file_size: int | None = None,
     companion_size: int | None = None,
+    variant_group: VariantGroup | None = None,
 ) -> CatalogImageOut:
     companion = None
     if image.companion_path:
@@ -181,6 +184,11 @@ def _image_out(
         prompt_targets=list(prompt_targets),
         series=SeriesOut(**asdict(series)) if series else None,
         variants=[str(v) for v in variants],
+        variant_group=(
+            VariantGroupOut(id=variant_group.group_id, size=variant_group.images)
+            if variant_group
+            else None
+        ),
         **{f: getattr(image, f) for f in (*CAMERA_FIELDS, *TEXT_FIELDS)},
     )
 
@@ -449,6 +457,7 @@ async def _images_out(
     prompts = await prompt_ids_of_images(session, ids)
     targets = await suggestion_targets_of_images(session, ids)
     series = await series_of_images(session, ids)
+    variant_groups = await variant_groups_of_images(session, ids)
     files = {i.id: Path(i.original_path or i.path) for i in images}
     variants = await asyncio.to_thread(variants_of, files.values())
     paths = {Path(p) for i in images for p in (i.path, i.companion_path) if p}
@@ -465,6 +474,7 @@ async def _images_out(
             targets.get(i.id, ()),
             sizes.get(Path(i.path)),
             sizes.get(Path(i.companion_path)) if i.companion_path else None,
+            variant_groups.get(i.id),
         )
         for i in images
     }

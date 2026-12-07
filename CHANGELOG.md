@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Images in a variant group get an amber "≠ n" badge on their tile (n = images in the
+  group, the tooltip names the group); marking and unmarking variants updates the tiles
+  right away. Catalog images carry the new field `variant_group`. Images that are
+  variants only through a variant folder get no badge (the folder view shows those).
+
 ## [0.67.0] – 2026-12-07
 
 Browser playback of videos decided at import

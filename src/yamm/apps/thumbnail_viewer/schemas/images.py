@@ -64,6 +64,14 @@ class SeriesOut(BaseModel):
     position: int | None = None
 
 
+class VariantGroupOut(BaseModel):
+    """The variant group of an image: the duplicate scan does not pair its images."""
+
+    id: int
+    #: images in the group (this one included)
+    size: int
+
+
 class CompanionOut(BaseModel):
     """The JPEG of a RAW+JPEG pair."""
 
@@ -127,6 +135,8 @@ class CatalogImageOut(TextFields, CameraFields):
     #: the same image in other formats of its export set (Tornado ``img/.png``, ``.webp``;
     #: not in the catalog)
     variants: list[str] = Field(default_factory=list)
+    #: the variant group the image belongs to (spec: varianten)
+    variant_group: VariantGroupOut | None = None
 
 
 class ImagePageOut(BaseModel):

@@ -80,6 +80,7 @@ from yamm.apps.thumbnail_viewer.schemas.images import (
     SimilarPageOut,
     TextFields,
     UpscaleOut,
+    VariantGroupOut,
 )
 from yamm.apps.thumbnail_viewer.schemas.jobs import (
     JobOut,
@@ -243,6 +244,7 @@ __all__ = [
     "UpscaleOptionsOut",
     "UpscaleOut",
     "UpscaleRequest",
+    "VariantGroupOut",
     "WatchFolderIn",
     "WatchFolderOut",
     "WatchStateOut",

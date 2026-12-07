@@ -69,6 +69,8 @@ gleicht (z. B. eine Kopie außerhalb des Ordners). Das ist gewollt: Die Kopie is
   zusammengelegt. Antwort: `{"group_id", "images"}` (Zahl der Bilder in der Gruppe).
 - `POST /api/duplicates/variants/remove` mit `{"image_ids": [...]}`: Die Bilder verlassen
   ihre Gruppe. Antwort: `{"removed"}`.
+- Katalogbilder (`/api/catalog/images…`) tragen `variant_group: {"id", "size"} | null`:
+  die Variantengruppe des Bildes und die Zahl ihrer Bilder (Nachtrag 2026-12-07).
 
 ## 7. Oberfläche
 
@@ -84,10 +86,15 @@ gleicht (z. B. eine Kopie außerhalb des Ordners). Das ist gewollt: Die Kopie is
   entfernt den Eintrag, der den Ordner abdeckt.
 - **Katalogdialog**, Reiter „Ordner“: der Abschnitt „Varianten-Ordner“ mit den Einträgen,
   jeder mit × entfernbar.
+- **Kachel**: Ein Bild in einer Variantengruppe trägt oben rechts das Abzeichen „≠ n“
+  (n = Bilder der Gruppe; Tooltip mit der Gruppennummer). Nach „≠ Varianten“ und
+  „≠ aufheben“ lädt die Ansicht die betroffenen Kacheln neu. Bilder, die nur über einen
+  Varianten-Ordner Varianten sind, tragen es nicht: Das zeigt die Ordneransicht.
 
 ## 8. Nicht Teil davon
 
-- Kein Abzeichen an der Kachel für Bilder in einer Variantengruppe.
+- Kein Abzeichen an der Kachel für Bilder in einem Varianten-Ordner (nur für Gruppen,
+  siehe 7).
 - Keine Liste aller Variantengruppen. Aufheben geht über die Auswahl.
 - Kein Einfluss auf den Vergleich nach Dateiname.
 
@@ -96,7 +103,8 @@ gleicht (z. B. eine Kopie außerhalb des Ordners). Das ist gewollt: Die Kopie is
 - `drop_variants`: Paar im selben markierten Ordner fällt weg, Paar über die Ordnergrenze
   bleibt, Nachbar mit gleichem Präfix (`/a/b2`) zählt nicht, verschachtelte Einträge,
   Gruppen.
-- Gruppen: Anlegen, Zusammenlegen, Aufheben, weniger als zwei Bilder abgelehnt.
+- Gruppen: Anlegen, Zusammenlegen, Aufheben, weniger als zwei Bilder abgelehnt;
+  `variant_groups_of_images` und `variant_group` der Katalogbilder.
 - Scan über die API: Ein Paar meldet sich, nach dem Markieren nicht mehr.
 - `CatalogManager.update(variant_dirs=…)`, `relocate` zieht `variant_dirs` mit,
   Ordner löschen streicht sie.

@@ -158,3 +158,34 @@ async def unmark_variants(session: AsyncSession, image_ids: Iterable[int]) -> in
         )
         removed += len(result.all())
     return removed
+
+
+async def variant_groups_of_images(
+    session: AsyncSession, image_ids: Iterable[int]
+) -> dict[int, VariantGroup]:
+    """Return the variant group of each of ``image_ids`` that belongs to one.
+
+    A catalog without the migration has no groups (empty result).
+    """
+    ids = sorted(set(image_ids))
+    if not ids or await session.scalar(text("SELECT to_regclass('catalog_variants')")) is None:
+        return {}
+    group_of: dict[int, int] = {}
+    for chunk in _chunks(ids):
+        rows = await session.execute(
+            select(CatalogVariant.image_id, CatalogVariant.group_id).where(
+                CatalogVariant.image_id.in_(chunk)
+            )
+        )
+        group_of |= {image_id: group_id for image_id, group_id in rows}
+    if not group_of:
+        return {}
+    sizes: dict[int, int] = {}
+    for chunk in _chunks(sorted(set(group_of.values()))):
+        rows = await session.execute(
+            select(CatalogVariant.group_id, func.count())
+            .where(CatalogVariant.group_id.in_(chunk))
+            .group_by(CatalogVariant.group_id)
+        )
+        sizes |= {group_id: count for group_id, count in rows}
+    return {i: VariantGroup(g, sizes.get(g, 1)) for i, g in group_of.items()}

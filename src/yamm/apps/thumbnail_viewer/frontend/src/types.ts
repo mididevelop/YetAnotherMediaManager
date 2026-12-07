@@ -87,6 +87,15 @@ export interface CatalogImage extends TextFields, CameraFields {
   series?: SeriesInfo | null;
   /** The same image in other formats of its export set (not in the catalog). */
   variants?: string[];
+  /** The variant group the image belongs to: the duplicate scan does not pair its images. */
+  variant_group?: VariantGroup | null;
+}
+
+/** A variant group (spec: varianten). */
+export interface VariantGroup {
+  id: number;
+  /** images in the group, this one included */
+  size: number;
 }
 
 export type SeriesKind = "camera" | "ai_batch" | "ai_variation" | "similar" | "manual" | "darktable";

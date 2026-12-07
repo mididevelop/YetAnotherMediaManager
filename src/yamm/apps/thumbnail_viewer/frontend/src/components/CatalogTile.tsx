@@ -218,6 +218,15 @@ export function CatalogTile({
             ⧉ {variants.map(variantFormat).join(" ")}
           </span>
         )}
+        {image.variant_group && (
+          <span
+            className="rounded-md bg-amber-700/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            title={`Variantengruppe ${image.variant_group.id} mit ${image.variant_group.size} Bildern: der Duplikat-Scan meldet sie nicht untereinander (aufheben: auswählen, „≠ aufheben“)`}
+            aria-label={`${image.filename}: Variante in einer Gruppe mit ${image.variant_group.size} Bildern`}
+          >
+            ≠ {image.variant_group.size}
+          </span>
+        )}
         {image.prompt_targets.length > 0 && (
           <span
             className="rounded-md bg-sky-700/90 px-1.5 py-0.5 text-xs font-medium text-white"
