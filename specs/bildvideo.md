@@ -1,6 +1,6 @@
 # Video aus Bildern
 
-Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 bis 5 aus Abschnitt 11 sind umgesetzt. Wunsch: aus einzelnen
+Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 bis 6 aus Abschnitt 11 sind umgesetzt; offen ist nur Abschnitt 8 (bei Bedarf). Wunsch: aus einzelnen
 Katalogbildern ein Video erstellen. Den Anfang macht die **Bildfolge**: Jedes Bild ist ein
 Frame, etwa die nummerierten Einzelbilder einer generierten Animation oder ein Zeitraffer.
 Eine Diashow als Video (Sekunden pro Bild, Überblenden) folgt später (Abschnitt 8).
@@ -345,5 +345,5 @@ Endpunkt, Dialog und Job:
    Einstellungen im Browser (`imagevideo/settings.ts`, mit `node --test`).
 5. ✓ Von Hand sortieren (bis 200 Bilder) im Dialog, mit ▲▼ und Ziehen. Dabei auch die
    Rastertasten während des GIF-Join-Dialogs abgeschaltet (Esc schloss ihn sonst nicht).
-6. Dokumentation: README (Abschnitt „Video aus Bildern“), CHANGELOG („Unreleased“).
+6. ✓ Dokumentation: README (Abschnitt „Video aus Bildern“), CHANGELOG („Unreleased“).
 7. Später: Diashow als Video (Abschnitt 8).

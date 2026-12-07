@@ -1035,6 +1035,48 @@ so a seam can be judged by eye.
   the first snippet. The snippets stay as they are. Frame durations and the loop count of
   the first snippet are kept. The queue is not stored: a restart drops a running join.
 
+### Videos from images (`specs/bildvideo.md`)
+
+Catalog images become an MP4 in which **every image is one frame**: the single images of
+an animation, a time lapse. Needs the `video` extra (PyAV); without it the buttons are
+missing and `GET /api/image-video` says `{"available": false}`.
+
+* Start with "⋯ Mehr" → "🎞 Video erstellen…" in the selection bar (stacks count as all
+  their images, up to 10 000 images) or with the 🎞 on a series card in the "Serien" tab
+  (all images of the series, in series order).
+* The dialog shows what comes out ("3 Bilder → 12 Frames · 3 s"), the images left out
+  (rejected images, videos, PDFs, missing files, images removed meanwhile) and the first
+  image, so a wrong order shows before anything is written. Settings: frames per second
+  (1–60, default 12), repeat (1–20×) and ping-pong (forwards and back without showing the
+  ends twice, so the loop is seamless), order (file name with numbers compared as numbers
+  — `frame_2` before `frame_10`, the default —, the grid's order or the date taken, also
+  reversed), size (like the first image, or a short edge of 720, 1080 or 2160 px; the long
+  edge is at most 3840 px), file name, and whether the video takes the rating, colour
+  labels, texts and tags of the first image (default on). The browser remembers the
+  settings per catalog (`localStorage`, `yamm.imagevideo.<catalog>`).
+* **Sorting by hand** ("von Hand", up to 200 images): a list with thumbnails starting from
+  the order chosen before; ▲▼ or dragging moves an image. It is not remembered.
+* The dialog follows the job; "Im Hintergrund" closes it and the job goes on (queue
+  "Bildvideos" in the job overview), "Abbrechen" stops it. Once done, "▶ Ansehen" plays
+  the video in a lightbox.
+* Images of another shape are fitted whole on black; smaller ones are scaled up to the
+  video's size. PSD, TIFF and RAW images are read through their display copy, a RAW+JPEG
+  pair through its JPEG; the EXIF orientation is applied, transparency becomes black, an
+  animated GIF gives its first frame. An image that cannot be read repeats the frame
+  before it and is named in the job's result.
+* The video is H.264 (`yuv420p`, CRF 23, `veryfast`, no sound, `faststart`), written to
+  `<name>.mp4.part` frame by frame and renamed when complete (nothing stays behind on
+  cancelling or an error). It is `<first>_video.mp4` (or the given name; a number is added
+  when taken) next to the first image, below the upscaler's output folder when the catalog
+  protects its files, and becomes a catalog video a browser plays as it is. The images
+  stay as they are.
+* API: `POST /api/image-video/preview` (`image_ids`, `fps`, `repeat`, `pingpong`, `order`
+  = `name`|`grid`|`date`|`manual`, `reverse`, `size` = `first`|`720`|`1080`|`2160`) returns
+  `images`, `frames`, `seconds`, `skipped`, `first` and, up to 200 images, the usable `ids`
+  in the video's order; `POST /api/image-video` (the same plus `name`, `inherit`) starts the
+  job (`GET /{job_id}`, `POST /{job_id}/cancel`). Limits: 10 000 images, 36 000 frames
+  (422 above). The queue is not stored: a restart drops a running video.
+
 ### Thumbnail cache
 
 `<CacheDir>/thumbnails/` holds one folder per catalog, the files named by image id and
@@ -1428,7 +1470,7 @@ The **⟳ button in the header** shows how many jobs are queued or running (with
 done of the running one, the tooltip names it) and opens the overview of all background
 jobs of the catalog, whatever their queue: catalog jobs (imports, checks, exports,
 moving, splitting, PSD → JPEG, hotfolder, backups), upscaling, video copies, GIF joins,
-the analyses for duplicates and the search by content, the image model, and the
+videos from images, the analyses for duplicates and the search by content, the image model, and the
 database maintenance of every catalog (queue "Wartung"). The same
 overview opens directly at `…/#jobs` (a bookmark) and from "Details …" in the status page.
 
@@ -1437,7 +1479,7 @@ overview opens directly at `…/#jobs` (a bookmark) and from "Details …" in th
   from the share done), its step and the file it works on; queued jobs say how many come
   first. Cancellable jobs have "Abbrechen": the folder import (also next to "In Katalog
   aufnehmen" while it runs), the prompt import, "Katalog prüfen", the XMP export, duplicate
-  scans, analyses, video copies and GIF joins. Imports, the check and the export stop
+  scans, analyses, video copies, GIF joins and videos from images. Imports, the check and the export stop
   after the block they are working on (the folder import commits every 200 images, the
   prompt import every folder; the folder import also while it walks the folders and reads
   their prompts); what is done stays, and a cancelled job is not resumed

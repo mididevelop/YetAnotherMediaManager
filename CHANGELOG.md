@@ -6,6 +6,22 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Videos from images (`specs/bildvideo.md`): "⋯ Mehr" → "🎞 Video erstellen…" in the
+  selection bar and a 🎞 on every series card make an MP4 of catalog images, one frame
+  each (frames per second, repeat, ping-pong, order by file name, grid or date or by hand
+  up to 200 images, size). The dialog previews images, frames and length, follows the
+  job (queue "Bildvideos", also in the background) and plays the result. The video lands
+  next to the first image (output folder with file protection) as a new catalog video
+  with the rating, texts and tags of the first image if wished. Needs the `video` extra;
+  API `/api/image-video`.
+
+### Fixed
+
+- Esc in the GIF join dialog closes it again; the grid's keys no longer act while the
+  dialog is open (Esc cleared the selection instead).
+
 ## [0.68.0] – 2026-12-07
 
 Variant groups on the tiles, local image build
