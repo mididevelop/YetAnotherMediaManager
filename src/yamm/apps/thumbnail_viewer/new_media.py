@@ -48,6 +48,17 @@ def free_target(folder: Path, stem: str, suffix: str) -> Path:
     raise NewMediaError("kein freier Dateiname")
 
 
+async def new_image_id(factory: async_sessionmaker[AsyncSession], path: Path) -> int:
+    """Return the id of the catalog image of ``path`` (just imported)."""
+    async with factory() as session:
+        image_id = await session.scalar(
+            select(CatalogImage.id).where(CatalogImage.path == str(path))
+        )
+    if image_id is None:
+        raise NewMediaError(f"{path.name}: nicht in den Katalog aufgenommen")
+    return image_id
+
+
 async def inherit(
     factory: async_sessionmaker[AsyncSession], source_id: int, target_path: Path
 ) -> int:

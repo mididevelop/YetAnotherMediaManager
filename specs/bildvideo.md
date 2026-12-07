@@ -1,6 +1,6 @@
 # Video aus Bildern
 
-Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 und 2 aus Abschnitt 11 sind umgesetzt. Wunsch: aus einzelnen
+Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 bis 3 aus Abschnitt 11 sind umgesetzt. Wunsch: aus einzelnen
 Katalogbildern ein Video erstellen. Den Anfang macht die **Bildfolge**: Jedes Bild ist ein
 Frame, etwa die nummerierten Einzelbilder einer generierten Animation oder ein Zeitraffer.
 Eine Diashow als Video (Sekunden pro Bild, Überblenden) folgt später (Abschnitt 8).
@@ -59,9 +59,11 @@ src/yamm/apps/thumbnail_viewer/frontend/src/components/ImageVideoDialog.tsx
   von beiden Routern benutzt. `INHERITED` geht mit.
 - `_CRF` und `_PRESET` aus `shared/video.py` werden öffentlich (`CRF`, `PRESET`), damit
   beide Kodierer gleich klingen.
-- `deps.py` bekommt `imagevideo_jobs = JobRunner()` und trägt die Queue als „Video“ in die
+- `deps.py` bekommt `imagevideo_jobs = JobRunner()` und trägt die Queue als „Bildvideos“ in die
   Liste der Queues ein (neben `("GIFs", self.gifjoin_jobs)`). So zeigt die
-  Jobs-Übersicht sie automatisch.
+  Jobs-Übersicht sie automatisch. Der Name ist nicht „Video“, weil die Queue „Videos“
+  schon die abspielbaren Kopien umwandelt. Die Art des Jobs heißt `imagevideo`
+  („Video aus Bildern“ in `JobsButton.tsx`).
 
 ## 4. Ablauf
 
@@ -77,7 +79,7 @@ src/yamm/apps/thumbnail_viewer/frontend/src/components/ImageVideoDialog.tsx
 
 ### 4.2 Dialog
 
-- Kopf: „n Bilder → m Frames, Dauer s“. Übersprungene Bilder werden genannt („3
+- Kopf: „n Bilder → m Frames, Dauer s“, aus `POST /api/image-video/preview`. Übersprungene Bilder werden genannt („3
   übersprungen: 2 Videos, 1 PDF“).
 - Felder: fps, Wiederholung (1× … 20×, Ping-Pong), Reihenfolge, Umdrehen, Größe, Name, und
   „Tags und Felder des ersten Bildes übernehmen“.
@@ -179,6 +181,7 @@ def encode_sequence(spec: SequenceSpec, target: Path,
 | Methode | Pfad | Wirkung |
 |---|---|---|
 | `GET` | `/api/image-video` | `{"available": bool}` (Extra `video` installiert) |
+| `POST` | `/api/image-video/preview` | Bilder, Frames, Dauer, Übersprungene, erstes Bild |
 | `POST` | `/api/image-video` | Job starten, 202 mit Job |
 | `GET` | `/api/image-video/{job}` | Zustand des Jobs |
 | `POST` | `/api/image-video/{job}/cancel` | abbrechen |
@@ -205,6 +208,20 @@ Endpunkt dazukommen kann. Bis dahin ist nur `sequence` erlaubt.
 
 Die Ausgabe (`ImageVideoJobOut`) hat die Felder `id`, `status`, `progress`, `error`,
 `image_id` und `filename`, wie `GifMergeJobOut`.
+
+Die Vorab-Abfrage nimmt dieselbe Eingabe und liefert `ImageVideoPreviewOut`:
+
+```json
+{
+  "images": 2, "frames": 6, "seconds": 1.5,
+  "skipped": {"rejected": 1, "videos": 1, "pdfs": 0, "missing": 0, "unknown": 1},
+  "first": {"id": 12, "filename": "frame_1.png"}
+}
+```
+
+`unknown` zählt Ids, deren Bilder inzwischen aus dem Katalog entfernt wurden. Mehr als
+`MAX_FRAMES` Frames ergeben auch hier 422, damit der Dialog die Grenze vor dem Start
+zeigt.
 
 ## 5. Einstellungen
 
@@ -286,7 +303,7 @@ Endpunkt, Dialog und Job:
   - Das Video ist danach ein Katalogeintrag mit den Tags und Feldern des ersten Bildes,
     mit `inherit: false` ohne.
   - Grenzen von fps, Wiederholung und `MAX_FRAMES` führen zu 422.
-  - Der Job erscheint in `/api/jobs` unter der Queue „Video“ mit `done`/`total`.
+  - Der Job erscheint in `/api/jobs` unter der Queue „Bildvideos“ mit `done`/`total`.
 - **GIF-Join:** Die bestehenden Tests laufen nach dem Umzug von `_target`/`_inherit`
   unverändert.
 - **E2E (`tests/e2e/test_thumbnail_viewer_ui.py`):** drei Bilder auswählen, „Video
@@ -299,8 +316,9 @@ Endpunkt, Dialog und Job:
    Die Tests des GIF-Joins sind grün.
 2. ✓ `shared/image_video.py` mit `SequenceSpec`, Frame-Folge (Wiederholung, Ping-Pong),
    Einpassen und `encode_sequence`, mit Tests.
-3. `imagevideo_api.py`: Router, Auswahl und Reihenfolge, Loader, Job auf der Queue
-   „Video“, Aufnahme und Übernehmen, mit API-Tests.
+3. ✓ `imagevideo_api.py`: Router, Vorab-Abfrage, Auswahl und Reihenfolge, Loader, Job
+   auf der Queue „Bildvideos“, Aufnahme und Übernehmen, mit API-Tests
+   (`tests/integration/test_imagevideo.py`).
 4. `ImageVideoDialog.tsx`: Start aus der Auswahlleiste und dem Tab „Serien“, Kopfzeile mit
    Frames und Dauer, Vorschau des ersten Bildes, Meldung mit „öffnen“, Einstellungen im
    Browser.

@@ -90,6 +90,8 @@ class CatalogContext:
         self.playback_jobs = JobRunner()
         #: joining GIF snippets (not stored: lost on restart)
         self.gifjoin_jobs = JobRunner()
+        #: videos made from images (not stored: lost on restart)
+        self.imagevideo_jobs = JobRunner()
         #: duplicate scans, also with their own queue
         self.duplicates = DuplicateFinder(
             self.session_factory,
@@ -129,6 +131,7 @@ class CatalogContext:
             ("Hochskalieren", self.upscale_jobs),
             ("Videos", self.playback_jobs),
             ("GIFs", self.gifjoin_jobs),
+            ("Bildvideos", self.imagevideo_jobs),
             ("Analyse", self.duplicates.jobs),
             ("Bildmodell", self.captions.jobs),
         )
@@ -242,6 +245,11 @@ class AppState:
     def gifjoin_jobs(self) -> JobRunner:
         """Return the queue of joining GIF snippets."""
         return self.context.gifjoin_jobs
+
+    @property
+    def imagevideo_jobs(self) -> JobRunner:
+        """Return the queue of videos made from images."""
+        return self.context.imagevideo_jobs
 
     @property
     def duplicates(self) -> DuplicateFinder:
