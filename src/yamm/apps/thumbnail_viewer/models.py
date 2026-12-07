@@ -136,6 +136,9 @@ class CatalogImage(Base):
     )
     #: length of a video in seconds
     duration: Mapped[float | None] = mapped_column(Float)
+    #: what a browser needs to play a video (``PlaybackPlan``: ``native``, ``remux`` or
+    #: ``transcode``), decided by the import; ``NULL``: no video or not decided yet
+    video_playback: Mapped[str | None] = mapped_column(String(16))
     taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
     #: origin of ``taken_at`` (``TAKEN_*``); ``NULL`` while there is no date
     taken_source: Mapped[str | None] = mapped_column(String(16))

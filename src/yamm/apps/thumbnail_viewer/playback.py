@@ -8,6 +8,10 @@ keeps everything else, like a converted PSD (:mod:`.converting`): tags, rating, 
 prompt, series, embeddings. The old file goes into the trash folder with its own XMP
 sidecars and is remembered as removed, so the folder watch does not bring it back. The
 new file keeps the old one's modification time. Refused with file protection.
+
+Whether a video needs this is decided by the import already (``video_playback``: the
+tile marks it, the lightbox offers the button right away); videos imported before that
+get it from the catalog check (:mod:`.maintenance`).
 """
 
 import asyncio
@@ -123,12 +127,34 @@ async def _point_to(
             width=width,
             height=height,
             duration=duration,
+            video_playback=PlaybackPlan.NATIVE.value,
             missing=False,
             file_damage=None,
             file_error=None,
         )
         .execution_options(synchronize_session=False)
     )
+
+
+async def remember_plan(session: AsyncSession, plans: dict[str, PlaybackPlan]) -> int:
+    """Store what a browser needs for the videos at these paths (the caller commits).
+
+    Returns the number of catalog rows that changed.
+    """
+    changed = 0
+    for path, plan in plans.items():
+        result = await session.execute(
+            update(CatalogImage)
+            .where(
+                CatalogImage.path == path,
+                CatalogImage.media_type == MEDIA_VIDEO,
+                CatalogImage.video_playback.is_distinct_from(plan.value),
+            )
+            .values(video_playback=plan.value)
+            .execution_options(synchronize_session=False)
+        )
+        changed += result.rowcount or 0
+    return changed
 
 
 async def replace_with_playable(
@@ -244,6 +270,9 @@ def _work(
         plan = await asyncio.to_thread(playback_plan, source)
         progress.plan = plan.value
         if plan is PlaybackPlan.NATIVE:
+            async with session_factory() as session:
+                await remember_plan(session, {str(source): plan})
+                await session.commit()
             return {"plan": plan.value}
         target = await replace_with_playable(
             session_factory, source, plan, trash_dir, progress, token

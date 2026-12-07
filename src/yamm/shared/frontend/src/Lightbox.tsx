@@ -28,6 +28,11 @@ export interface LightboxItem {
   poster?: string;
   /** Shown instead of the default notice when the browser cannot play the video. */
   unplayable?: ReactNode;
+  /**
+   * `false`: the video is known to need a conversion, `unplayable` shows at once (with a
+   * button to try the browser anyway) instead of after a failed attempt.
+   */
+  playable?: boolean;
   title: string;
   details?: string;
   links?: LightboxLink[];
@@ -55,6 +60,22 @@ export function fileItems(files: FileInfo[]): LightboxItem[] {
 /** Plays a video; browsers cannot play every container/codec (avi, wmv, ...): then the poster and a download link show. */
 function VideoPlayer({ item }: { item: LightboxItem }) {
   const [failed, setFailed] = useState(false);
+  const [tried, setTried] = useState(false);
+  if (item.playable === false && item.unplayable && !tried && !failed) {
+    return (
+      <div className="flex max-h-full max-w-full flex-col items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        {item.unplayable}
+        <button
+          type="button"
+          className="text-xs text-neutral-400 underline hover:text-neutral-200"
+          onClick={() => setTried(true)}
+          title="Manche Browser spielen das Format doch ab"
+        >
+          Trotzdem im Browser abspielen
+        </button>
+      </div>
+    );
+  }
   if (failed && item.unplayable) return <>{item.unplayable}</>;
   if (failed) {
     return (

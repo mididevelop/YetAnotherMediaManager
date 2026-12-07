@@ -24,6 +24,14 @@ class VideoError(OSError):
     """A video file that cannot be read (or PyAV is not installed)."""
 
 
+class PlaybackPlan(StrEnum):
+    """What a browser needs for a video file."""
+
+    NATIVE = "native"  # plays as it is
+    REMUX = "remux"  # codecs fit, only the container is wrong: repack, no re-encoding
+    TRANSCODE = "transcode"  # codecs a browser cannot play: encode H.264 + AAC
+
+
 @dataclass(frozen=True, slots=True)
 class VideoMeta:
     """Container metadata of a video file."""
@@ -32,6 +40,8 @@ class VideoMeta:
     height: int | None
     duration: float | None
     created_at: datetime | None
+    #: what a browser needs to play the file (``None``: not decided)
+    playback: PlaybackPlan | None = None
 
 
 def video_installed() -> bool:
@@ -69,6 +79,7 @@ def probe(path: Path) -> VideoMeta:
                 stream.codec_context.height or None,
                 seconds,
                 _creation_time(container.metadata.get("creation_time")),
+                _plan_of(path, container, stream),
             )
     except av.error.FFmpegError as exc:
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc
@@ -150,14 +161,6 @@ def _decode_up_to(
     return poster
 
 
-class PlaybackPlan(StrEnum):
-    """What a browser needs for a video file."""
-
-    NATIVE = "native"  # plays as it is
-    REMUX = "remux"  # codecs fit, only the container is wrong: repack, no re-encoding
-    TRANSCODE = "transcode"  # codecs a browser cannot play: encode H.264 + AAC
-
-
 #: containers browsers open (the codecs inside still decide)
 _NATIVE_SUFFIXES = {".mp4": "mp4", ".m4v": "mp4", ".mov": "mp4", ".webm": "webm"}
 #: codecs allowed in an MP4 that every current browser plays
@@ -186,12 +189,19 @@ def playback_plan(path: Path) -> PlaybackPlan:
             video = next((s for s in container.streams if s.type == "video"), None)
             if video is None:
                 raise VideoError(f"no video stream: {path.name}")
-            vcodec = video.codec_context.name
-            acodecs = {s.codec_context.name for s in container.streams if s.type == "audio"}
-            # 10 bit or 4:4:4 H.264 is not played by browsers
-            plain = video.codec_context.pix_fmt in {"yuv420p", "yuvj420p", None, ""}
+            return _plan_of(path, container, video)
     except av.error.FFmpegError as exc:
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc
+
+
+def _plan_of(
+    path: Path, container: av.container.InputContainer, video: av.stream.Stream
+) -> PlaybackPlan:
+    """Decide from the open ``container`` and its ``video`` stream what a browser needs."""
+    vcodec = video.codec_context.name
+    acodecs = {s.codec_context.name for s in container.streams if s.type == "audio"}
+    # 10 bit or 4:4:4 H.264 is not played by browsers
+    plain = video.codec_context.pix_fmt in {"yuv420p", "yuvj420p", None, ""}
     kind = _NATIVE_SUFFIXES.get(path.suffix.lower())
     if kind == "webm" and vcodec in _WEBM_VIDEO and acodecs <= _WEBM_AUDIO:
         return PlaybackPlan.NATIVE

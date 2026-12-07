@@ -10,10 +10,13 @@ from pathlib import Path
 import httpx2
 import pytest
 from PIL import Image
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer import folder_import
+from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
+from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
@@ -81,7 +84,7 @@ async def _wait(client: httpx2.AsyncClient, job: dict) -> dict:
 async def _import(client: httpx2.AsyncClient) -> dict[str, dict]:
     folder = str(client.folder)  # type: ignore[attr-defined]
     job = await client.post("/api/catalog/import/folder", json={"folder": folder})
-    await _wait(client, job.json())
+    client.last_import = await _wait(client, job.json())  # type: ignore[attr-defined]
     page = (await client.get("/api/catalog/images", params={"limit": 100})).json()
     return {i["filename"]: i for i in page["images"]}
 
@@ -113,6 +116,48 @@ async def test_media_filter(client: httpx2.AsyncClient) -> None:
     ids = (await client.get("/api/catalog/images/ids", params={"media": "video"})).json()["ids"]
     assert len(ids) == len(VIDEO_FORMATS)
     assert (await client.get("/api/catalog/images", params={"media": "audio"})).status_code == 422
+
+
+# what a browser needs for each test video (``make_video``'s default codecs)
+_PLANS = {
+    ".mp4": "native",
+    ".webm": "native",
+    ".avi": "transcode",
+    ".mkv": "transcode",
+    ".flv": "transcode",
+    ".wmv": "transcode",
+    ".mpg": "transcode",
+}
+
+
+async def test_import_decides_whether_a_browser_plays_a_video(
+    client: httpx2.AsyncClient,
+) -> None:
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    make_video(folder / "h264.mkv", seconds=1, codec="libx264")
+    images = await _import(client)
+    assert images["photo.png"]["video_playback"] is None
+    assert {s: images[f"clip{s}"]["video_playback"] for s in VIDEO_FORMATS} == _PLANS
+    assert images["h264.mkv"]["video_playback"] == "remux"
+    convert = {n for n, plan in _PLANS.items() if plan != "native"}
+    assert client.last_import["result"]["videos_to_convert"] == len(convert) + 1  # type: ignore[attr-defined]
+    page = (await client.get("/api/catalog/images", params={"media": "convert"})).json()
+    assert {i["filename"] for i in page["images"]} == {*(f"clip{s}" for s in convert), "h264.mkv"}
+
+
+async def test_the_check_decides_it_for_videos_imported_before(
+    client: httpx2.AsyncClient, session: AsyncSession, tmp_path: Path
+) -> None:
+    await _import(client)
+    await session.execute(update(CatalogImage).values(video_playback=None))
+    await session.commit()
+    progress = await run_maintenance(_factory(session), tmp_path / "c", "db", sizes=())
+    assert progress.videos_checked == len(VIDEO_FORMATS)
+    page = (await client.get("/api/catalog/images", params={"limit": 100})).json()
+    plans = {i["filename"]: i["video_playback"] for i in page["images"]}
+    assert plans == {"photo.png": None, **{f"clip{s}": p for s, p in _PLANS.items()}}
+    again = await run_maintenance(_factory(session), tmp_path / "c", "db", sizes=())
+    assert again.videos_checked == 0
 
 
 async def test_extension_filter(client: httpx2.AsyncClient) -> None:
@@ -217,6 +262,7 @@ async def test_a_video_is_replaced_by_a_playable_version(client: httpx2.AsyncCli
     assert image["path"] == str(new) and image["filename"] == "clip_1.mp4"
     assert image["file_size"] == new.stat().st_size and image["rating"] == 4
     assert (image["width"], image["height"]) == (64, 48) and image["duration"] > 0
+    assert image["video_playback"] == "native"
     whole = await client.get(state["url"])
     assert whole.status_code == 200 and whole.headers["content-type"] == "video/mp4"
     # asking again does not start a second job

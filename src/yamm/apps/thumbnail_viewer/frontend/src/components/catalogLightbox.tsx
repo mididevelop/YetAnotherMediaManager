@@ -1,5 +1,6 @@
 import { formatBytes, formatClock, formatDimensions, type LightboxItem } from "@yamm/ui";
 import { catalogDisplayUrl, catalogThumbnailUrl } from "../api";
+import { needsConversion } from "../playback";
 import type { CatalogImage } from "../types";
 import { PlaybackFallback } from "./PlaybackFallback";
 
@@ -17,6 +18,7 @@ export function catalogLightboxItem(img: CatalogImage, onReplaced?: (id: number)
     pdf: img.media_type === "pdf",
     poster: video ? catalogThumbnailUrl(img.id, 512, img.filename) : undefined,
     unplayable: video ? <PlaybackFallback image={img} onReplaced={onReplaced} /> : undefined,
+    playable: video ? !needsConversion(img) : undefined,
     title: img.path,
     details: [
       formatDimensions(img.width, img.height),

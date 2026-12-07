@@ -133,7 +133,9 @@ def _frames(path: Path) -> tuple[list[str], int]:
     ],
 )
 def test_playback_plan(tmp_path: Path, suffix: str, codec: str | None, plan: PlaybackPlan) -> None:
-    assert playback_plan(make_video(tmp_path / f"v{suffix}", codec=codec)) is plan
+    video = make_video(tmp_path / f"v{suffix}", codec=codec)
+    assert playback_plan(video) is plan
+    assert probe(video).playback is plan  # the import decides it with the metadata
 
 
 @pytest.mark.parametrize(("suffix", "codec"), [(".mkv", "libx264"), (".avi", None), (".wmv", None)])

@@ -2,6 +2,7 @@ import { formatBytes, formatClock, formatDimensions } from "@yamm/ui";
 import { useState, type MouseEvent } from "react";
 import { catalogThumbnailUrl } from "../api";
 import { DAMAGE_HINT, describeDamage } from "../damage";
+import { conversionText, needsConversion } from "../playback";
 import type { CatalogImage } from "../types";
 import { SERIES_KINDS } from "../series";
 import { describeOriginal } from "../upscaled";
@@ -159,10 +160,15 @@ export function CatalogTile({
         )}
         {image.media_type === "video" && (
           <span
-            className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white"
-            title="Video – Klick öffnet den Player"
+            className={`absolute right-2 bottom-2 rounded-md px-1.5 py-0.5 text-xs font-medium text-white ${needsConversion(image) ? "bg-amber-700/90" : "bg-black/70"}`}
+            title={
+              needsConversion(image)
+                ? `Video – der Browser spielt es erst nach einer Umwandlung ab.\n${conversionText(image.video_playback)}`
+                : "Video – Klick öffnet den Player"
+            }
           >
-            ▶{image.duration != null ? ` ${formatClock(image.duration)}` : ""}
+            {needsConversion(image) ? "⟳" : "▶"}
+            {image.duration != null ? ` ${formatClock(image.duration)}` : ""}
           </span>
         )}
         {image.file_damage === "truncated" && (

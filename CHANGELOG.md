@@ -6,6 +6,21 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The import decides whether a browser can play a video as it is or needs a conversion
+  (repack or encode; new `catalog_images.video_playback`). Such videos get an amber "⟳"
+  badge on their tile, a "Browser" line in the info panel and a new media filter "Videos
+  zum Umwandeln"; the import result counts them. The lightbox offers the conversion right
+  away instead of after a failed attempt (with "Trotzdem im Browser abspielen"). Videos
+  imported earlier are decided by the next catalog check. Migration `video_playback`:
+  run `yamm-initdb`.
+
+### Fixed
+
+- The result of a catalog check now shows the RAW files that lost their JPEG and the
+  lenses named from the files (the counters were not passed on).
+
 ## [0.66.0] – 2026-12-06
 
 Variants in the duplicate scan

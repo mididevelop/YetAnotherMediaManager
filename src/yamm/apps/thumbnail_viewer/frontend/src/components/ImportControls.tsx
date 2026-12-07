@@ -200,6 +200,12 @@ export function FolderImport({ folder, onImported }: FolderProps) {
           {Number(result.variants_removed) > 0 && ` · ${fmt(result.variants_removed)} früher aufgenommene Varianten entfernt`}
           {Number(result.with_sidecar) > 0 && ` · ${fmt(result.with_sidecar)} mit XMP-Daten`}
           {Number(result.paired) > 0 && ` · ${fmt(result.paired)} RAW+JPEG-Paare`}
+          {Number(result.videos_to_convert) > 0 && (
+            <span className="text-amber-300" title="Der Browser spielt diese Videos erst nach einer Umwandlung ab; Filter „Videos zum Umwandeln“ zeigt sie">
+              {" "}
+              · {fmt(result.videos_to_convert)} Videos zum Umwandeln
+            </span>
+          )}
           {Number(result.unpaired) > 0 && ` · ${fmt(result.unpaired)} RAW+JPEG als zwei Einträge`}
           {Number(result.with_prompt) > 0 && ` · ${fmt(result.with_prompt)} mit Prompt`}
           {Number(result.failed) > 0 && <span className="text-red-300"> · {fmt(result.failed)} nicht lesbar</span>}

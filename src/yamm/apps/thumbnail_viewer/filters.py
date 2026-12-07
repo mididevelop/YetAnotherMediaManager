@@ -143,7 +143,12 @@ def describe_filter(f: FilterIn) -> str:
         parts.append("nur beschädigte")
     if f.media:
         parts.append(
-            {"video": "nur Videos", "pdf": "nur PDFs", "raw": "nur RAW"}.get(f.media, "nur Bilder")
+            {
+                "video": "nur Videos",
+                "pdf": "nur PDFs",
+                "raw": "nur RAW",
+                "convert": "Videos zum Umwandeln",
+            }.get(f.media, "nur Bilder")
         )
     if f.extension:
         parts.append(f"Endung .{f.extension}")

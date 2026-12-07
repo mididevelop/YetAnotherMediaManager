@@ -89,7 +89,8 @@ export function MaintenanceButton({ refreshKey, onChanged, onStatus }: Props) {
       (job.thumbnails_removed ? ` · ${fmt(job.thumbnails_removed)} alte Vorschaubilder gelöscht` : "") +
       (job.prompts_forgotten ? ` · ${fmt(job.prompts_forgotten)} Prompts ohne Datei vergessen` : "") +
       (job.companions_dropped ? ` · ${fmt(job.companions_dropped)} RAW-Dateien ohne ihr JPEG` : "") +
-      (job.lenses_named ? ` · ${fmt(job.lenses_named)} Objektive aus den Dateien nachgetragen` : "");
+      (job.lenses_named ? ` · ${fmt(job.lenses_named)} Objektive aus den Dateien nachgetragen` : "") +
+      (job.videos_checked ? ` · ${fmt(job.videos_checked)} Videos auf Browser-Wiedergabe geprüft` : "");
 
   return (
     <div className="relative">

@@ -139,7 +139,7 @@ function moreChips(filters: Filters): Chip[] {
   if (filters.media !== "all") {
     chips.push({
       key: "media",
-      label: { image: "nur Bilder", video: "▶ nur Videos", pdf: "nur PDFs", raw: "nur RAW" }[filters.media],
+      label: { image: "nur Bilder", video: "▶ nur Videos", pdf: "nur PDFs", raw: "nur RAW", convert: "Videos zum Umwandeln" }[filters.media],
       clear: { media: "all" },
     });
   }
@@ -547,6 +547,9 @@ export function FilterBar({
             <option value="all">Alle Dateiarten</option>
             <option value="image">nur Bilder</option>
             <option value="video">nur Videos</option>
+            <option value="convert" title="Videos, die der Browser erst nach einer Umwandlung abspielt">
+              Videos zum Umwandeln
+            </option>
             <option value="pdf">nur PDFs</option>
             {(raw || filters.media === "raw") && <option value="raw">nur RAW</option>}
           </select>

@@ -39,9 +39,11 @@ from yamm.apps.thumbnail_viewer.models import (
     DAMAGE_TRUNCATED,
     DAMAGE_UNREADABLE,
     MEDIA_IMAGE,
+    MEDIA_VIDEO,
     TAKEN_FILE,
     CatalogImage,
 )
+from yamm.apps.thumbnail_viewer.playback import remember_plan
 from yamm.apps.thumbnail_viewer.removal import remove_variants
 from yamm.apps.thumbnail_viewer.thumbnail_cache import (
     drop_thumbnails,
@@ -63,6 +65,7 @@ from yamm.shared.thumbnails import (
     prune_file_thumbnails,
     upright_marker,
 )
+from yamm.shared.video import PlaybackPlan, playback_plan, video_installed
 
 if TYPE_CHECKING:
     from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -110,6 +113,8 @@ class MaintenanceProgress:
     companions_dropped: int = 0
     #: images without a lens that got one from their file's EXIF (once per catalog)
     lenses_named: int = 0
+    #: videos imported before the import decided whether a browser plays them
+    videos_checked: int = 0
     seconds: float = 0.0
     current: str | None = None
 
@@ -244,6 +249,7 @@ async def run_maintenance(
     forgotten, and the thumbnails of images no longer in the catalog and of vanished files
     of the folder view are deleted. Once per catalog the images without a lens get the one
     their file's EXIF names (also after ``LensSpecification``, see ``lens_marker``).
+    Videos imported before the import decided it learn whether a browser plays them.
     ``cancel`` stops the run between chunks (the clean-up afterwards is left out).
     """
     progress = progress or MaintenanceProgress()
@@ -262,6 +268,7 @@ async def run_maintenance(
     lens_done = lens_marker(cache_dir, database)
     name_lenses = not lens_done.exists()
     lenses: dict[str, str] = {}
+    plans: dict[str, PlaybackPlan] = {}
 
     def check(path: str) -> _Outcome:
         if turn and is_turned(Path(path)):
@@ -270,6 +277,11 @@ async def run_maintenance(
         if name_lenses and path in lensless and outcome.exists:
             if (lens := _lens_of(Path(path))) is not None:
                 lenses[path] = lens
+        if path in unplanned and outcome.exists:
+            try:
+                plans[path] = playback_plan(Path(path))
+            except OSError as exc:
+                log.warning("cannot tell whether a browser plays %s: %s", path, exc)
         return outcome
 
     async with session_factory() as session:
@@ -284,6 +296,8 @@ async def run_maintenance(
                     CatalogImage.taken_at.is_(None),
                     CatalogImage.companion_path,
                     CatalogImage.lens.is_(None) & (CatalogImage.media_type == MEDIA_IMAGE),
+                    CatalogImage.video_playback.is_(None)
+                    & (CatalogImage.media_type == MEDIA_VIDEO),
                 ).order_by(CatalogImage.path, CatalogImage.id)
             )
         ).all()
@@ -293,9 +307,12 @@ async def run_maintenance(
     undated: set[str] = set()
     companions: dict[str, str] = {}
     lensless: set[str] = set()
-    for image_id, path, missing, no_date, companion, no_lens in rows:
+    unplanned: set[str] = set()
+    for image_id, path, missing, no_date, companion, no_lens, no_plan in rows:
         if no_lens:
             lensless.add(path)
+        if no_plan and video_installed():
+            unplanned.add(path)
         if companion is not None:
             companions[path] = companion
         flags[path] = flags.get(path, True) and missing
@@ -335,9 +352,11 @@ async def run_maintenance(
                 elif was_missing:
                     back.append(path)
             named = {p: lenses.pop(p) for p, _ in chunk if p in lenses}
-            if now_missing or back or dates or damages or named:
+            planned = {p: plans.pop(p) for p, _ in chunk if p in plans}
+            if now_missing or back or dates or damages or named or planned:
                 async with session_factory() as session:
                     progress.lenses_named += await _lenses_from_files(session, named)
+                    progress.videos_checked += await remember_plan(session, planned)
                     progress.newly_missing += await mark_missing(session, now_missing, True)
                     progress.found_again += await mark_missing(session, back, False)
                     progress.dated += await _date_from_files(session, dates)

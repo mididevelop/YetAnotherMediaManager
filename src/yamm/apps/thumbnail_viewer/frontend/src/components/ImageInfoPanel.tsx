@@ -2,6 +2,7 @@ import { formatBytes, formatClock, formatDimensions } from "@yamm/ui";
 import { useState, type FormEvent } from "react";
 import { cameraLine } from "../camera";
 import { DAMAGE_HINT, describeDamage } from "../damage";
+import { conversionText, needsConversion } from "../playback";
 import type { CatalogImage, ImageEdit, Tag } from "../types";
 import { describeOriginal } from "../upscaled";
 import { MetaControls } from "./MetaControls";
@@ -173,6 +174,17 @@ export function ImageInfoPanel({
               <>
                 <dt className="text-neutral-500">Laufzeit</dt>
                 <dd className="text-neutral-200">{formatClock(image.duration)}</dd>
+              </>
+            )}
+            {image.media_type === "video" && image.video_playback && (
+              <>
+                <dt className="text-neutral-500">Browser</dt>
+                <dd
+                  className={needsConversion(image) ? "text-amber-300" : "text-neutral-200"}
+                  title={needsConversion(image) ? conversionText(image.video_playback) : undefined}
+                >
+                  {image.video_playback === "native" ? "spielt direkt ab" : image.video_playback === "remux" ? "umpacken nötig" : "umwandeln nötig"}
+                </dd>
               </>
             )}
           </>

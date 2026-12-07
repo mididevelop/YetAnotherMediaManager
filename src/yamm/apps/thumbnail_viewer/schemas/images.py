@@ -89,6 +89,9 @@ class CatalogImageOut(TextFields, CameraFields):
     media_type: str = "image"
     #: length of a video in seconds
     duration: float | None = None
+    #: what a browser needs to play a video: ``native`` (plays as it is), ``remux`` or
+    #: ``transcode`` (convert first); ``None``: no video or not checked yet
+    video_playback: str | None = None
     #: size of the file in bytes (read from the file system; ``None``: not found)
     file_size: int | None = None
     #: the file is a camera RAW file (by its suffix)
@@ -350,7 +353,7 @@ class FilterIn(BaseModel):
     #: only images whose file is truncated or unreadable
     damaged: bool = False
     #: only images or only videos
-    media: Literal["image", "video", "pdf", "raw"] | None = None
+    media: Literal["image", "video", "pdf", "raw", "convert"] | None = None
     #: only files with this extension (``mkv``, without the dot)
     extension: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,8}$")
     prompt: str | None = None

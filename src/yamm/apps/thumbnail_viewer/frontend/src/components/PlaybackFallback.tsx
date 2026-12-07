@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { catalogApi, catalogThumbnailUrl } from "../api";
 import { useProtectedFiles } from "../catalog";
+import { conversionText } from "../playback";
 import type { CatalogImage, Playback } from "../types";
 
 const POLL_MS = 1000;
@@ -66,6 +67,7 @@ export function PlaybackFallback({ image, onReplaced }: { image: CatalogImage; o
 
   const button = "rounded bg-violet-900/60 px-3 py-1 text-sm text-violet-100 hover:bg-violet-700 disabled:opacity-50";
   const native = playback?.plan === "native";
+  const plan = playback?.plan ?? image.video_playback;
   return (
     <div className="flex max-h-full max-w-full flex-col items-center gap-3 text-center" onClick={(e) => e.stopPropagation()}>
       <img
@@ -80,6 +82,7 @@ export function PlaybackFallback({ image, onReplaced }: { image: CatalogImage; o
             ? "Das Format wäre browsertauglich, dieser Browser kann den Codec aber nicht abspielen."
             : "Dieses Video kann der Browser nicht abspielen."}
       </p>
+      {!failed && !native && (plan === "remux" || plan === "transcode") && <p className="text-xs text-neutral-400">{conversionText(plan)}</p>}
       {active && playback && (
         <div className="w-64 text-xs text-neutral-300">
           <div className="h-2 overflow-hidden rounded bg-neutral-800">

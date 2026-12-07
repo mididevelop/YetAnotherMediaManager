@@ -111,4 +111,10 @@ class MaintenanceJobOut(BaseModel):
     variants_removed: int = 0
     #: prompts whose sidecar was deleted on disk, removed from the database
     prompts_forgotten: int = 0
+    #: RAW+JPEG pairs whose JPEG vanished
+    companions_dropped: int = 0
+    #: images without a lens that got one from their file's EXIF
+    lenses_named: int = 0
+    #: videos imported earlier that learnt whether a browser plays them
+    videos_checked: int = 0
     seconds: float

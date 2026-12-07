@@ -64,7 +64,7 @@ from yamm.shared.raw import (
     raw_installed,
     read_raw,
 )
-from yamm.shared.video import VIDEO_MISSING, probe, video_installed
+from yamm.shared.video import VIDEO_MISSING, PlaybackPlan, probe, video_installed
 
 log = get_logger(__name__)
 
@@ -84,6 +84,8 @@ class FolderImportProgress:
     #: such copies imported earlier, now removed from the catalog
     variants_removed: int = 0
     with_sidecar: int = 0
+    #: new videos a browser cannot play as they are (repack or encode them first)
+    videos_to_convert: int = 0
     failed: int = 0
     #: camera RAW files left out (catalog type without ``raw`` or the extra missing)
     skipped_raw: int = 0
@@ -109,6 +111,8 @@ class _FileMeta:
     taken_source: str | None = None
     media_type: str = MEDIA_IMAGE
     duration: float | None = None
+    #: what a browser needs to play a video (``PlaybackPlan``)
+    playback: str | None = None
     sidecar: XmpMetadata | None = None
     error: str | None = None
     camera: dict[str, object] = field(default_factory=dict)
@@ -140,6 +144,7 @@ def _read_video_meta(path: Path) -> _FileMeta:
         source,
         MEDIA_VIDEO,
         meta.duration,
+        meta.playback.value if meta.playback else None,
         read_sidecar(path),
     )
 
@@ -363,6 +368,7 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
                 "taken_source": meta.taken_source,
                 "media_type": meta.media_type,
                 "duration": meta.duration,
+                "video_playback": meta.playback,
                 "companion_path": str(meta.companion) if meta.companion else None,
                 "imported_at": now,
                 "rating": side.rating,
@@ -490,6 +496,9 @@ async def import_folder(
             progress.imported += len(good)
             progress.paired += sum(m.companion is not None for m in good)
             progress.with_sidecar += sum(m.sidecar is not None for m in good)
+            progress.videos_to_convert += sum(
+                m.playback not in {None, PlaybackPlan.NATIVE} for m in good
+            )
             progress.failed += len(metas) - len(good)
             progress.seconds = round(time.perf_counter() - start, 1)
     async with session_factory() as session:

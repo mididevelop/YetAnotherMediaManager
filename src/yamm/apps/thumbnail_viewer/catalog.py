@@ -26,6 +26,7 @@ from yamm.apps.semantic_search.models import ImageClusterMember
 from yamm.apps.thumbnail_viewer.models import (
     DAMAGE_TRUNCATED,
     DAMAGE_UNREADABLE,
+    MEDIA_VIDEO,
     SOURCE_USER,
     TEXT_FIELDS,
     CatalogImage,
@@ -36,9 +37,13 @@ from yamm.apps.thumbnail_viewer.models import (
 )
 from yamm.shared.files import RAW_SUFFIXES
 from yamm.shared.thumbnails import TRUNCATED_MESSAGE
+from yamm.shared.video import PlaybackPlan
 
 #: ``media_type`` of the filter for camera RAW files (they are images with a RAW suffix)
 MEDIA_RAW: Final = "raw"
+#: ``media_type`` of the filter for videos a browser cannot play as they are
+MEDIA_CONVERT: Final = "convert"
+_CONVERT_PLANS: Final = (PlaybackPlan.REMUX.value, PlaybackPlan.TRANSCODE.value)
 #: a file name of a camera RAW file (case is ignored by the query)
 _RAW_NAME: Final = r"\.(" + "|".join(sorted(s.lstrip(".") for s in RAW_SUFFIXES)) + r")$"
 
@@ -219,6 +224,11 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
         stmt = stmt.where(CatalogImage.file_damage.is_not(None))
     if f.media_type == MEDIA_RAW:
         stmt = stmt.where(CatalogImage.filename.regexp_match(_RAW_NAME, flags="i"))
+    elif f.media_type == MEDIA_CONVERT:
+        stmt = stmt.where(
+            CatalogImage.media_type == MEDIA_VIDEO,
+            CatalogImage.video_playback.in_(_CONVERT_PLANS),
+        )
     elif f.media_type:
         stmt = stmt.where(CatalogImage.media_type == f.media_type)
     if f.extension:

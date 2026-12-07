@@ -64,6 +64,8 @@ const LABELS: Record<string, string> = {
   variants: "Varianten",
   variants_removed: "Varianten entfernt",
   with_sidecar: "mit XMP",
+  videos_to_convert: "Videos zum Umwandeln",
+  videos_checked: "Videos geprüft",
   with_prompt: "mit Prompt",
   prompts: "Prompts",
   images: "Bilder",

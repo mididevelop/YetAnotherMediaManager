@@ -96,6 +96,9 @@ MAINTENANCE_COUNTERS = (
     "dated",
     "variants_removed",
     "prompts_forgotten",
+    "companions_dropped",
+    "lenses_named",
+    "videos_checked",
     "seconds",
 )
 

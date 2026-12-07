@@ -48,6 +48,11 @@ export interface CatalogImage extends TextFields, CameraFields {
    */
   media_type: "image" | "video" | "pdf";
   duration: number | null;
+  /**
+   * What a browser needs to play a video, decided by the import: `native` plays as it is,
+   * `remux`/`transcode` need a conversion first; `null`: no video or not checked yet.
+   */
+  video_playback?: "native" | "remux" | "transcode" | null;
   /** Size of the file in bytes (`null`: not found). */
   file_size: number | null;
   /** The file is a camera RAW file (by its suffix). */
@@ -479,6 +484,8 @@ export interface MaintenanceJob {
   companions_dropped?: number;
   /** Images without a lens that got one from their file's EXIF (once per catalog). */
   lenses_named?: number;
+  /** Videos imported earlier that learnt whether a browser plays them. */
+  videos_checked?: number;
   seconds: number;
 }
 
@@ -641,7 +648,8 @@ export interface UpscaleJob {
 }
 
 /** Which files the catalog shows: all, only images, only videos or only PDFs. */
-export type MediaFilter = "all" | "image" | "video" | "pdf" | "raw";
+/** `convert`: videos a browser cannot play as they are (to be repacked or encoded). */
+export type MediaFilter = "all" | "image" | "video" | "pdf" | "raw" | "convert";
 
 export type SortOrder = "taken_desc" | "taken" | "rating" | "name";
 
