@@ -136,6 +136,41 @@ def test_release_commits_tags_and_pushes(repo):
     assert "## [0.11.0] – " in (work / "CHANGELOG.md").read_text(encoding="utf-8")
 
 
+def test_build_and_up_after_tagging(repo, monkeypatch):
+    origin, _ = repo
+    calls: list[tuple[tuple[str, ...], str, str]] = []
+
+    def compose(*args: str, version: str) -> None:
+        calls.append((args, version, _git(origin, "tag", "--list")))
+
+    monkeypatch.setattr(release, "compose", compose)
+    monkeypatch.setattr(release.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert release.main(["minor", "--skip-ci", "--yes", "--up"]) == 0
+    tags = "v0.10.0\nv0.11.0"  # built after the tag is pushed
+    assert calls == [(("build", "yamm"), "0.11.0", tags), (("up", "-d", "yamm"), "0.11.0", tags)]
+
+
+def test_build_refused_without_docker(repo, monkeypatch, capsys):
+    origin, _ = repo
+    monkeypatch.setattr(release.shutil, "which", lambda name: None)
+    assert release.main(["minor", "--skip-ci", "--yes", "--build"]) == 1
+    assert "--build needs Docker" in capsys.readouterr().err
+    assert _git(origin, "tag", "--list") == "v0.10.0"
+
+
+def test_failed_build_after_the_release(repo, monkeypatch, capsys):
+    origin, _ = repo
+
+    def compose(*args: str, version: str) -> None:
+        raise release.ReleaseError("docker compose build failed")
+
+    monkeypatch.setattr(release, "compose", compose)
+    monkeypatch.setattr(release.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert release.main(["patch", "--skip-ci", "--yes", "--build"]) == 1
+    assert "the release itself is done" in capsys.readouterr().err
+    assert _git(origin, "tag", "--list") == "v0.10.0\nv0.10.1"
+
+
 def test_dry_run_changes_nothing(repo, capsys):
     origin, work = repo
     assert release.main(["patch", "--skip-ci", "--dry-run"]) == 0

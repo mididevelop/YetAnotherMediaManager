@@ -94,6 +94,16 @@ uv run scripts/release.py minor -s "One line on what the release brings"
 # --skip-ci skips the CI check (needs gh), --trailer adds a line to commit and tag
 ```
 
+When GitHub Actions does not run (queued, no minutes left), the image can be built on this
+computer instead: `--build` runs `docker compose --profile app build yamm` with the new
+`YAMM_VERSION` after tagging, `--up` also restarts the `yamm` container with it. The image
+gets the name `YAMM_IMAGE` from `.env`; a later `docker compose pull` replaces it with the
+one on GHCR (other computers pulling from GHCR wait for the image workflow).
+
+```bash
+uv run scripts/release.py minor -s "…" --skip-ci --up
+```
+
 The image workflow (`.github/workflows/image.yml`) builds a release tag only when
 `CHANGELOG.md` has its section (`## [0.2.0]`); otherwise it fails before anything is
 pushed.

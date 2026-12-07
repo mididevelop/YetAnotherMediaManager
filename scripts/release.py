@@ -13,6 +13,12 @@ skip). It then writes the CHANGELOG section and compare links, commits
 "Release X.Y.Z", creates the annotated tag ``vX.Y.Z`` and, after a confirmation (``--yes``
 answers it), pushes branch and tag atomically. The tag starts the image workflow (GHCR)
 and the release workflow (GitHub Release from the CHANGELOG section).
+
+Without GitHub Actions (queued runs, no minutes left) ``--build`` builds the YAMM image on
+this computer after tagging (``docker compose --profile app build yamm`` with
+``YAMM_VERSION``), and ``--up`` also restarts the ``yamm`` container with it. The image gets
+the name ``YAMM_IMAGE`` from ``.env``; a later ``docker compose pull`` replaces it with the
+one on GHCR.
 """
 
 from __future__ import annotations
@@ -20,7 +26,9 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -30,6 +38,9 @@ CHANGELOG = ROOT / "CHANGELOG.md"
 BRANCH = "main"
 REMOTE = "origin"
 CI_WORKFLOW = "ci.yml"
+#: the image of this service is built by ``--build``
+COMPOSE = ("docker", "compose", "--profile", "app")
+SERVICE = "yamm"
 
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 _UNRELEASED_HEAD = "## [Unreleased]\n"
@@ -158,6 +169,21 @@ def check_ci(commit: str) -> None:
         raise ReleaseError(f"CI for {commit[:7]} ended with {run['conclusion']}: {run['url']}")
 
 
+def compose(*args: str, version: str) -> None:
+    """Run ``docker compose --profile app`` with ``YAMM_VERSION`` (output to the terminal)."""
+    command = [*COMPOSE, *args]
+    env = os.environ | {"YAMM_VERSION": version}
+    if subprocess.run(command, cwd=ROOT, env=env).returncode:
+        raise ReleaseError(f"{' '.join(command)} failed")
+
+
+def build_image(version: str, *, up: bool) -> None:
+    """Build the YAMM image of ``version`` here; with ``up`` restart its container."""
+    compose("build", SERVICE, version=version)
+    if up:
+        compose("up", "-d", SERVICE, version=version)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Command line entry point."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -168,7 +194,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="show the plan, change nothing")
     parser.add_argument("--skip-ci", action="store_true", help="do not require a green CI run")
     parser.add_argument("-y", "--yes", action="store_true", help="push without asking")
+    parser.add_argument("--build", action="store_true",
+                        help="build the YAMM image here after tagging")  # fmt: skip
+    parser.add_argument("--up", action="store_true",
+                        help="also restart the yamm container (implies --build)")  # fmt: skip
     args = parser.parse_args(argv)
+    args.build = args.build or args.up
 
     try:
         commit = check_repository()
@@ -179,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ReleaseError(f"tag {tag} exists already")
         if not args.skip_ci:
             check_ci(commit)
+        if args.build and shutil.which(COMPOSE[0]) is None:
+            raise ReleaseError(f"{COMPOSE[0]} not found: --build needs Docker")
         today = datetime.date.today()
         changelog = release_changelog(
             CHANGELOG.read_text(encoding="utf-8"), version, today, args.summary
@@ -189,6 +222,10 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"{latest} -> {version} (commit {commit[:7]})\n")
     print(f"## [{version}] – {today.isoformat()}\n{section(changelog, version).rstrip()}\n")
+    if args.build:
+        steps = ["build", *(["up -d"] if args.up else [])]
+        plan = " and ".join(f"{' '.join(COMPOSE)} {step} {SERVICE}" for step in steps)
+        print(f"then: YAMM_VERSION={version} {plan}\n")
     if args.dry_run:
         print("dry run: nothing changed")
         return 0
@@ -206,13 +243,20 @@ def main(argv: list[str] | None = None) -> int:
     if not args.yes and input(f"push {BRANCH} and {tag} to {REMOTE}? [y/N] ").lower() != "y":
         print(f"not pushed; later: git push --atomic {REMOTE} {BRANCH} {tag}")
         print(f"undo: git tag -d {tag} && git reset --hard HEAD~1")
-        return 0
-    try:
-        git("push", "--atomic", REMOTE, BRANCH, tag)
-    except ReleaseError as exc:
-        print(f"release: {exc}", file=sys.stderr)
-        return 1
-    print(f"pushed {tag}; the image workflow builds it")
+    else:
+        try:
+            git("push", "--atomic", REMOTE, BRANCH, tag)
+        except ReleaseError as exc:
+            print(f"release: {exc}", file=sys.stderr)
+            return 1
+        print(f"pushed {tag}; the image workflow builds it")
+    if args.build:
+        try:
+            build_image(version, up=args.up)
+        except ReleaseError as exc:
+            print(f"release: {exc} (the release itself is done)", file=sys.stderr)
+            return 1
+        print(f"image {version} built here" + (", container restarted" if args.up else ""))
     return 0
 
 

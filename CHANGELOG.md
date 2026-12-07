@@ -12,6 +12,9 @@ All notable changes to YAMM. The format follows
   group, the tooltip names the group); marking and unmarking variants updates the tiles
   right away. Catalog images carry the new field `variant_group`. Images that are
   variants only through a variant folder get no badge (the folder view shows those).
+- `scripts/release.py --build` builds the YAMM image on this computer after tagging
+  (`docker compose --profile app build yamm` with the new version), `--up` also restarts
+  the container: a release without waiting for GitHub Actions.
 
 ## [0.67.0] – 2026-12-07
 
