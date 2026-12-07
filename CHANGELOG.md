@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.68.0] – 2026-12-07
+
+Variant groups on the tiles, local image build
+
 ### Added
 
 - Images in a variant group get an amber "≠ n" badge on their tile (n = images in the
@@ -1456,7 +1460,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.67.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.68.0...HEAD
+[0.68.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.65.2...v0.66.0
 [0.65.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.65.1...v0.65.2
