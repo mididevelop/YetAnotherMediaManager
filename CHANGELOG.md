@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.67.0] – 2026-12-07
+
+Browser playback of videos decided at import
+
 ### Added
 
 - The import decides whether a browser can play a video as it is or needs a conversion
@@ -1442,7 +1446,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.66.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.67.0...HEAD
+[0.67.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.65.2...v0.66.0
 [0.65.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.65.1...v0.65.2
 [0.65.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.65.0...v0.65.1
