@@ -1,6 +1,6 @@
 # Video aus Bildern
 
-Stand 2026-12-07 (YAMM 0.68.0). Schritt 1 aus Abschnitt 11 ist umgesetzt. Wunsch: aus einzelnen
+Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 und 2 aus Abschnitt 11 sind umgesetzt. Wunsch: aus einzelnen
 Katalogbildern ein Video erstellen. Den Anfang macht die **Bildfolge**: Jedes Bild ist ein
 Frame, etwa die nummerierten Einzelbilder einer generierten Animation oder ein Zeitraffer.
 Eine Diashow als Video (Sekunden pro Bild, Überblenden) folgt später (Abschnitt 8).
@@ -127,13 +127,15 @@ src/yamm/apps/thumbnail_viewer/frontend/src/components/ImageVideoDialog.tsx
 ```python
 @dataclass(frozen=True, slots=True)
 class SequenceSpec:
-    frames: list[Path]          # schon in Frame-Reihenfolge, Wiederholung eingerechnet
+    frames: Sequence[Path]      # schon in Frame-Reihenfolge, Wiederholung eingerechnet
     fps: int
     size: tuple[int, int]       # gerade Kanten
-    loader: Callable[[Path], Image.Image]   # liefert RGB, gedreht, unskaliert
+    loader: Loader = load_image # liefert RGB, gedreht, unskaliert
 
+def frame_order(count: int, repeat: int = 1, *, pingpong: bool = False) -> list[int]: ...
+def video_size(first: tuple[int, int], choice: VideoSize = VideoSize.FIRST) -> tuple[int, int]: ...
 def encode_sequence(spec: SequenceSpec, target: Path,
-                    on_progress: ProgressFn, check: CheckFn) -> None: ...
+                    on_progress: FrameProgressFn, check: CheckFn) -> SequenceResult: ...
 ```
 
 - Die Ausgabe geht nach `target.with_suffix(".mp4.part")` mit `av.open(..., "w",
@@ -146,15 +148,17 @@ def encode_sequence(spec: SequenceSpec, target: Path,
   wiederverwenden, das ein Element merkt), einpassen,
   `av.VideoFrame.from_image(...).reformat(format="yuv420p")` und kodieren. Vor jedem Frame
   läuft `check()`, damit Abbrechen wirkt. Zum Schluss `encode(None)` zum Leeren.
-- Der **Loader** steht im Router, weil er die Medienwege kennt. Er öffnet das Bild mit
-  Pillow, nimmt bei `needs_rendering` die Darstellungskopie aus dem Cache
+- **Laden:** `load_image` (im Kern, ohne Medienwege) öffnet das Bild mit Pillow, wendet
+  `ImageOps.exif_transpose` an und setzt Alpha auf Schwarz (`prepare`). Bei animierten
+  GIFs nimmt es nur das erste Bild. Der **Loader** des Routers wählt nur die Datei: bei
+  `needs_rendering` die Darstellungskopie aus dem Cache
   (`get_thumbnail(..., (DISPLAY_SIZE, DISPLAY_SIZE))`, also auch PSD, TIFF und RAW),
-  wendet `ImageOps.exif_transpose` an und setzt Alpha auf Schwarz. Bei animierten GIFs
-  nimmt er nur das erste Bild.
+  sonst das Original, und reicht sie an `load_image` weiter.
 - Ein Bild, das sich nicht laden lässt, bricht den Job **nicht** ab. Es wird durch das
   vorige Bild ersetzt (beim ersten durch Schwarz) und im Ergebnis gezählt
   (`unreadable: [Dateiname, …]`).
-- Fortschritt: `{"phase": "encode", "done": i, "total": len(frames), "current": name}`.
+- `on_progress(done, name)` meldet jeden Frame. Der Job macht daraus den Fortschritt
+  `{"phase": "encode", "done": i, "total": len(frames), "current": name}`.
   Diese Schlüssel versteht `summarise` in `jobs_api.py` schon. `image_ids` darf **nicht**
   im Fortschritt stehen, weil `summarise` den Job sonst für Bildtexte hielte.
 
@@ -264,7 +268,7 @@ Endpunkt, Dialog und Job:
 
 ## 10. Tests
 
-- **`tests/test_image_video.py`** (synthetische Bilder, `skipif` ohne PyAV):
+- **`tests/shared/test_image_video.py`** (synthetische Bilder, `skipif` ohne PyAV):
   - Die Frame-Zahl des Videos ist gleich der Länge der Frame-Folge, die Dauer ist
     Frames/fps.
   - Ping-Pong `a b c d` ergibt `a b c d c b`; Wiederholung multipliziert die Folge.
@@ -293,7 +297,7 @@ Endpunkt, Dialog und Job:
 
 1. ✓ `_target`/`_inherit` nach `new_media.py` umziehen, `CRF`/`PRESET` öffentlich machen.
    Die Tests des GIF-Joins sind grün.
-2. `shared/image_video.py` mit `SequenceSpec`, Frame-Folge (Wiederholung, Ping-Pong),
+2. ✓ `shared/image_video.py` mit `SequenceSpec`, Frame-Folge (Wiederholung, Ping-Pong),
    Einpassen und `encode_sequence`, mit Tests.
 3. `imagevideo_api.py`: Router, Auswahl und Reihenfolge, Loader, Job auf der Queue
    „Video“, Aufnahme und Übernehmen, mit API-Tests.
