@@ -630,10 +630,16 @@ def test_videos_get_a_poster_a_filter_and_a_player(app: Page, media_root: Path) 
         picker.get_by_title(str(clips), exact=True).click()
         app.get_by_role("button", name="In Katalog aufnehmen").click()
         expect(app.get_by_text("2 neu · 0 schon im Katalog")).to_be_visible()
+        expect(app.get_by_text("· 1 Videos zum Umwandeln")).to_be_visible()
 
         app.get_by_role("tab", name="Katalog").click()
         expect(_count(app)).to_have_text(re.compile(r"^5 Bilder"))
         _more_filters(app)
+        app.get_by_label("Art der Dateien").select_option("convert")
+        expect(_count(app)).to_have_text(re.compile(r"^1 Bild"))
+        expect(app.get_by_title(re.compile("^Video – der Browser spielt es erst"))).to_have_text(
+            "⟳ 0:02"
+        )
         app.get_by_label("Art der Dateien").select_option("video")
         expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
         expect(app.get_by_title("Video – Klick öffnet den Player").first).to_contain_text("0:02")
@@ -646,6 +652,9 @@ def test_videos_get_a_poster_a_filter_and_a_player(app: Page, media_root: Path) 
         app.get_by_role("img", name="clip.wmv").click()
         expect(dialog).to_contain_text("Dieses Video kann der Browser nicht abspielen")
         expect(dialog.get_by_role("link", name="⬇ Datei herunterladen")).to_be_visible()
+        # the import knew it: no attempt to play, but the browser may still be tried
+        expect(dialog.locator("video")).to_have_count(0)
+        expect(dialog.get_by_role("button", name="Trotzdem im Browser abspielen")).to_be_visible()
         # on request the video is replaced by an mp4 (Playwright's Chromium has no H.264,
         # so it may reject the file; that it was made and offered is what counts)
         dialog.get_by_role("button", name="▶ In Browser-Format umwandeln").click()

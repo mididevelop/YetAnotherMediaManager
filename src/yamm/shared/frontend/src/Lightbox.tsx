@@ -61,7 +61,9 @@ export function fileItems(files: FileInfo[]): LightboxItem[] {
 function VideoPlayer({ item }: { item: LightboxItem }) {
   const [failed, setFailed] = useState(false);
   const [tried, setTried] = useState(false);
-  if (item.playable === false && item.unplayable && !tried && !failed) {
+  // decided once on opening: a video replaced meanwhile is played by `unplayable` itself
+  const [convertFirst] = useState(item.playable === false);
+  if (convertFirst && item.unplayable && !tried && !failed) {
     return (
       <div className="flex max-h-full max-w-full flex-col items-center gap-2" onClick={(e) => e.stopPropagation()}>
         {item.unplayable}
