@@ -72,6 +72,8 @@ interface Props {
   onDescribe?: () => void;
   /** Join the selected GIF snippets into one GIF. */
   onJoinGifs?: () => void;
+  /** Make a video of the selected images, one frame each (absent: no `video` extra). */
+  onImageVideo?: () => void;
   /** Convert the selected PSD images into JPEG files. */
   onConvertPsd: () => void;
   /** Make the selection one variant group: the duplicate scan no longer pairs them (absent: not offered). */
@@ -132,6 +134,7 @@ export function SelectionBar({
   onSuggestTags,
   onDescribe,
   onJoinGifs,
+  onImageVideo,
   onConvertPsd,
   onMarkVariants,
   onUnmarkVariants,
@@ -272,6 +275,21 @@ export function SelectionBar({
               className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
             >
               ⧉ GIFs zusammenführen
+            </button>
+          )}
+          {onImageVideo && (
+            <button
+              type="button"
+              disabled={busy || ids.length > 10_000}
+              onClick={onImageVideo}
+              title={
+                ids.length > 10_000
+                  ? "Höchstens 10.000 Bilder in einem Video"
+                  : "Aus den ausgewählten Bildern ein Video machen, jedes Bild ein Frame (z. B. Einzelbilder einer Animation)"
+              }
+              className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
+            >
+              🎞 Video erstellen…
             </button>
           )}
           {!tooMany && <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />}

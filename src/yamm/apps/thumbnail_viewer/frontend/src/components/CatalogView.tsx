@@ -37,6 +37,7 @@ import { SeriesBanner } from "./SeriesBanner";
 import { CaptionBanner } from "./CaptionBanner";
 import { lazyNamed } from "../lazyNamed";
 import { useFeature } from "../catalog";
+import { useImageVideoAvailable } from "../imagevideo/useImageVideo";
 import { joinablePair } from "../pairs";
 import { inGridOrder } from "../slideshow/playlist.ts";
 import { filterSource, useSlideshow } from "../slideshow/useSlideshow";
@@ -47,6 +48,7 @@ const MetadataDialog = lazyNamed(() => import("./MetadataDialog"), "MetadataDial
 const TagReviewDialog = lazyNamed(() => import("./TagReviewDialog"), "TagReviewDialog");
 const CaptionDialog = lazyNamed(() => import("./CaptionDialog"), "CaptionDialog");
 const GifJoinDialog = lazyNamed(() => import("./GifJoinDialog"), "GifJoinDialog");
+const ImageVideoDialog = lazyNamed(() => import("./ImageVideoDialog"), "ImageVideoDialog");
 const ConvertDialog = lazyNamed(() => import("./ConvertDialog"), "ConvertDialog");
 
 const PAGE_SIZE = 120;
@@ -156,6 +158,9 @@ export function CatalogView({
   const [gifJoinEnabled, setGifJoinEnabled] = useState(false);
   // and offered by the catalog type
   const gifJoin = useFeature("gifjoin");
+  // images of a video being made (`specs/bildvideo.md`), if the server can
+  const [imageVideoIds, setImageVideoIds] = useState<number[] | null>(null);
+  const imageVideo = useImageVideoAvailable();
   // tiles rated or rejected in the show get their new state once it ends
   const slideshow = useSlideshow();
 
@@ -331,7 +336,7 @@ export function CatalogView({
 
   useGridKeys({
     // a show starting gets no keys of the grid meant for it (e.g. Space to pause)
-    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null,
+    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null && imageVideoIds === null,
     images,
     grid: gridRef,
     cursor,
@@ -778,6 +783,7 @@ export function CatalogView({
           onSuggestTags={onSimilarContent ? () => setReviewIds([...selected]) : undefined}
           onDescribe={captions?.available ? () => setCaptionIds([...selected]) : undefined}
           onJoinGifs={gifJoinEnabled && gifJoin ? () => setGifJoinIds([...selected]) : undefined}
+          onImageVideo={imageVideo ? () => void onSelection(async (ids) => setImageVideoIds(ids)) : undefined}
           onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
           onMarkVariants={() =>
             void onSelection(async (ids) => {
@@ -835,6 +841,18 @@ export function CatalogView({
             ids={gifJoinIds}
             onClose={(job) => {
               setGifJoinIds(null);
+              if (!job) return;
+              setNotice(`${job.filename} wurde angelegt.`);
+              void load(0);
+            }}
+          />
+        )}
+        {imageVideoIds !== null && (
+          <ImageVideoDialog
+            ids={imageVideoIds}
+            scope={`${imageVideoIds.length} ausgewählten Bildern`}
+            onClose={(job) => {
+              setImageVideoIds(null);
               if (!job) return;
               setNotice(`${job.filename} wurde angelegt.`);
               void load(0);

@@ -1,4 +1,5 @@
 import { request } from "@yamm/ui";
+import type { ImageVideoSettings } from "./imagevideo/settings";
 import type {
   About,
   JobDetail,
@@ -38,6 +39,8 @@ import type {
   CaptionOptions,
   CaptionJob,
   GifMergeJob,
+  ImageVideoJob,
+  ImageVideoPreview,
   GifProposal,
   SemanticPage,
   SimilarPage,
@@ -620,6 +623,30 @@ export const gifJoinApi = {
     }),
   job: (id: string) => request<GifMergeJob>(`/api/catalog/gifjoin/${id}`),
   cancel: (id: string) => request<GifMergeJob>(`/api/catalog/gifjoin/${id}/cancel`, { method: "POST" }),
+};
+
+/** The request of a video from images: the ids, the dialog's settings and an optional name. */
+export interface ImageVideoRequest extends ImageVideoSettings {
+  imageIds: number[];
+  name?: string;
+}
+
+function imageVideoBody({ imageIds, name, ...settings }: ImageVideoRequest): string {
+  return JSON.stringify({ image_ids: imageIds, mode: "sequence", ...settings, name: name?.trim() || null });
+}
+
+/** Videos from catalog images, one frame each (`specs/bildvideo.md`). */
+export const imageVideoApi = {
+  /** Whether videos can be made (the server has the `video` extra). */
+  status: () => request<{ available: boolean }>("/api/image-video"),
+  /** Images, frames, length and left-out images of a video of `request`. */
+  preview: (request_: ImageVideoRequest) =>
+    request<ImageVideoPreview>("/api/image-video/preview", { method: "POST", body: imageVideoBody(request_) }),
+  /** Make the video (background job on the queue "Bildvideos"). */
+  start: (request_: ImageVideoRequest) =>
+    request<ImageVideoJob>("/api/image-video", { method: "POST", body: imageVideoBody(request_) }),
+  job: (id: string) => request<ImageVideoJob>(`/api/image-video/${id}`),
+  cancel: (id: string) => request<ImageVideoJob>(`/api/image-video/${id}/cancel`, { method: "POST" }),
 };
 
 export const watchApi = {

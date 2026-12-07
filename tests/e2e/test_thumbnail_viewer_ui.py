@@ -782,6 +782,60 @@ def test_gif_snippets_are_joined_in_the_proposed_order(app: Page, media_root: Pa
         shutil.rmtree(folder)
 
 
+def test_a_video_is_made_from_selected_images(app: Page, media_root: Path) -> None:
+    target = media_root / "a" / "beach1_video.mp4"
+    try:
+        for name in ("beach2.png", "beach1.png"):
+            app.get_by_role("checkbox", name=f"{name} auswählen").click()
+        _more_actions(app)
+        app.get_by_role("button", name="🎞 Video erstellen…").click()
+        dialog = app.get_by_role("dialog", name="Video aus Bildern")
+        result = dialog.get_by_label("Ergebnis")
+        expect(result).to_have_text("2 Bilder → 2 Frames · 0,2 s")  # 12 fps by default
+        expect(dialog.get_by_role("img", name="Erstes Bild: beach1.png")).to_be_visible()
+        dialog.get_by_label("Bilder pro Sekunde").fill("4")
+        dialog.get_by_label("Wiederholen").select_option("3")
+        expect(result).to_have_text("2 Bilder → 6 Frames · 1,5 s")
+        dialog.get_by_label("Ping-Pong").check()  # two images: nothing to go back to
+        expect(result).to_have_text("2 Bilder → 6 Frames · 1,5 s")
+
+        dialog.get_by_role("button", name="Video erstellen").click()
+        expect(dialog).to_contain_text("Fertig: beach1_video.mp4", timeout=20_000)
+        assert target.exists() and not target.with_name("beach1_video.mp4.part").exists()
+        dialog.get_by_role("button", name="▶ Ansehen").click()
+        expect(app.locator("video")).to_have_count(1)
+        app.keyboard.press("Escape")
+        dialog.get_by_role("button", name="Schließen").click()
+        expect(app.get_by_role("status")).to_contain_text("beach1_video.mp4 wurde angelegt.")
+        expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
+
+        # the selection stays; the dialog remembers its settings (4 fps, 3×, ping-pong)
+        app.get_by_role("checkbox", name="city.png auswählen").click()
+        _more_actions(app)
+        app.get_by_role("button", name="🎞 Video erstellen…").click()
+        expect(dialog.get_by_label("Bilder pro Sekunde")).to_have_value("4")
+        expect(dialog.get_by_label("Ergebnis")).to_have_text("3 Bilder → 12 Frames · 3 s")
+        dialog.get_by_role("button", name="Abbrechen").click()
+        expect(dialog).to_have_count(0)
+    finally:
+        target.unlink(missing_ok=True)
+
+
+def test_a_series_offers_a_video_of_its_images(app: Page) -> None:
+    for name in ("beach1.png", "city.png"):
+        app.get_by_role("checkbox", name=f"{name} auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="▤ Als Serie").click()
+    answer(app, "Gemischt")
+    app.get_by_role("tab", name="Serien").click()
+    app.get_by_role("button", name="Video aus „Gemischt“").click()
+    dialog = app.get_by_role("dialog", name="Video aus Bildern")
+    expect(dialog.get_by_role("heading")).to_have_text("Video aus der Serie „Gemischt“")
+    expect(dialog.get_by_label("Ergebnis")).to_have_text("2 Bilder → 2 Frames · 0,2 s")
+    app.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+
+
 def test_watch_folder_imports_new_images(app: Page, media_root: Path) -> None:
     folder = media_root / "wach"
     folder.mkdir(exist_ok=True)

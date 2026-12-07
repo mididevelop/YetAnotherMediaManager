@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { catalogThumbnailUrl, seriesApi } from "../api";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { catalogApi, catalogThumbnailUrl, seriesApi } from "../api";
+import { useImageVideoAvailable } from "../imagevideo/useImageVideo";
 import { SERIES_ISSUES, SERIES_KINDS } from "../series";
-import type { SeriesIssueCounts, SeriesQuery, SeriesSummary } from "../types";
+import { ANY_RATING, DEFAULT_FILTERS, type SeriesIssueCounts, type SeriesQuery, type SeriesSummary } from "../types";
 import { seriesSource, useSlideshow } from "../slideshow/useSlideshow";
 import { confirmDialog } from "./Dialogs";
 import { LoadMore } from "./LoadMore";
+import { lazyNamed } from "../lazyNamed";
 
 const PAGE_SIZE = 100;
+
+const ImageVideoDialog = lazyNamed(() => import("./ImageVideoDialog"), "ImageVideoDialog");
 
 interface Props {
   query: SeriesQuery;
@@ -36,6 +40,9 @@ const buttonClass =
 /** Overview of all series: cover, name, size and time span; merge and dissolve several at once. */
 export function SeriesView({ query, reloadKey, onTotal, onIssues, onOpen, onChanged }: Props) {
   const slideshow = useSlideshow();
+  const imageVideo = useImageVideoAvailable();
+  // a series whose images become a video, with their ids in series order
+  const [videoOf, setVideoOf] = useState<{ name: string; ids: number[] } | null>(null);
   const [items, setItems] = useState<SeriesSummary[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -145,6 +152,17 @@ export function SeriesView({ query, reloadKey, onTotal, onIssues, onOpen, onChan
     });
   }
 
+  /** Open the video dialog for all images of `series`, in series order. */
+  async function openVideo(series: SeriesSummary) {
+    setError(null);
+    try {
+      const ids = await catalogApi.imageIds({ ...DEFAULT_FILTERS, ...ANY_RATING, missing: "show", series: { id: series.id, name: series.name } });
+      setVideoOf({ name: series.name, ids });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-neutral-300" role="toolbar" aria-label="Serien">
@@ -228,6 +246,18 @@ export function SeriesView({ query, reloadKey, onTotal, onIssues, onOpen, onChan
               >
                 ▶
               </button>
+              {imageVideo && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void openVideo(series)}
+                  aria-label={`Video aus „${series.name}“`}
+                  title="Aus den Bildern der Serie ein Video machen, jedes Bild ein Frame"
+                  className="absolute top-2 right-10 rounded-md bg-black/60 px-2 py-0.5 text-xs text-white/90 hover:bg-black/80"
+                >
+                  🎞
+                </button>
+              )}
               <div className="flex flex-col gap-0.5 p-2 text-xs text-neutral-400">
                 <strong className="truncate text-sm text-neutral-100" title={series.name}>
                   {series.name}
@@ -261,6 +291,20 @@ export function SeriesView({ query, reloadKey, onTotal, onIssues, onOpen, onChan
         paused={error !== null}
         onLoad={() => void load(items.length)}
       />
+      {videoOf && (
+        <Suspense fallback={null}>
+          <ImageVideoDialog
+            ids={videoOf.ids}
+            scope={`der Serie „${videoOf.name}“`}
+            onClose={(job) => {
+              setVideoOf(null);
+              if (!job) return;
+              setMessage(`${job.filename} wurde angelegt.`);
+              onChanged();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -1,0 +1,384 @@
+import { Lightbox } from "@yamm/ui";
+import { useContext, useEffect, useRef, useState } from "react";
+import { catalogApi, catalogThumbnailUrl, imageVideoApi } from "../api";
+import { ActiveCatalog, useProtectedFiles } from "../catalog";
+import {
+  formatLength,
+  loadSettings,
+  MAX_FPS,
+  MAX_REPEAT,
+  MIN_FPS,
+  saveSettings,
+  type FrameOrder,
+  type ImageVideoSettings,
+  type VideoSize,
+} from "../imagevideo/settings";
+import type { CatalogImage, ImageVideoJob, ImageVideoPreview, ImageVideoSkipped } from "../types";
+import { catalogLightboxItem } from "./catalogLightbox";
+
+interface Props {
+  /** the images of the video (stacks already expanded) */
+  ids: number[];
+  /** what the images are, for the heading ("12 ausgewählte Bilder", "Serie „Lauf“") */
+  scope: string;
+  /** The dialog closed; `job` is the finished video, if one was made. */
+  onClose: (job: ImageVideoJob | null) => void;
+}
+
+const POLL_MS = 700;
+const PREVIEW_DELAY_MS = 250;
+const ACTIVE = new Set(["queued", "running"]);
+
+const ORDER_LABELS: Record<FrameOrder, string> = {
+  name: "Dateiname (frame_2 vor frame_10)",
+  grid: "wie im Raster",
+  date: "Aufnahmedatum",
+};
+const SIZE_LABELS: Record<VideoSize, string> = {
+  first: "wie das erste Bild",
+  "720": "720p",
+  "1080": "1080p",
+  "2160": "2160p (4K)",
+};
+
+/** The images a video leaves out, in words ("2 abgelehnte, 1 Video"); empty if none. */
+export function describeSkipped(skipped: ImageVideoSkipped): string {
+  const parts: [number, string, string][] = [
+    [skipped.rejected, "abgelehntes", "abgelehnte"],
+    [skipped.videos, "Video", "Videos"],
+    [skipped.pdfs, "PDF", "PDFs"],
+    [skipped.missing, "fehlende Datei", "fehlende Dateien"],
+    [skipped.unknown, "entferntes Bild", "entfernte Bilder"],
+  ];
+  return parts
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+    .join(", ");
+}
+
+const stem = (filename: string) => filename.replace(/\.[^.]+$/, "");
+
+const fieldClass =
+  "rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 outline-none focus:border-sky-500 disabled:opacity-50";
+
+/**
+ * "Video aus Bildern" (`specs/bildvideo.md`): every image becomes one frame of an MP4 that
+ * lands in the catalog next to the first image. The images stay as they are.
+ */
+export function ImageVideoDialog({ ids, scope, onClose }: Props) {
+  const catalog = useContext(ActiveCatalog)?.database ?? null;
+  const protectedFiles = useProtectedFiles();
+  const [settings, setSettings] = useState<ImageVideoSettings>(() => loadSettings(catalog ?? ""));
+  const [name, setName] = useState("");
+  const [preview, setPreview] = useState<ImageVideoPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [job, setJob] = useState<ImageVideoJob | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [video, setVideo] = useState<CatalogImage | null>(null);
+  const running = job !== null && ACTIVE.has(job.status);
+  const finished = job?.status === "done";
+  const runningRef = useRef(running);
+  runningRef.current = running;
+
+  useEffect(() => {
+    if (job) return;
+    let current = true;
+    setError(null);
+    const timer = setTimeout(() => {
+      imageVideoApi
+        .preview({ imageIds: ids, ...settings })
+        .then((p) => current && setPreview(p))
+        .catch((e: Error) => {
+          if (!current) return;
+          setPreview(null);
+          setError(e.message);
+        });
+    }, PREVIEW_DELAY_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [ids, settings, job]);
+
+  useEffect(() => {
+    if (!job || !ACTIVE.has(job.status)) return;
+    const timer = setTimeout(() => {
+      imageVideoApi
+        .job(job.id)
+        .then(setJob)
+        .catch((e: Error) => setError(e.message));
+    }, POLL_MS);
+    return () => clearTimeout(timer);
+  }, [job]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape" && !runningRef.current && !video) onClose(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, video]);
+
+  function change(patch: Partial<ImageVideoSettings>) {
+    setSettings((current) => ({ ...current, ...patch }));
+  }
+
+  async function start() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (catalog !== null) saveSettings(catalog, settings);
+      setJob(await imageVideoApi.start({ imageIds: ids, ...settings, name }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancel() {
+    if (job) setJob(await imageVideoApi.cancel(job.id));
+  }
+
+  async function show() {
+    if (job?.image_id == null) return;
+    try {
+      const found = (await catalogApi.byId([job.image_id]))[String(job.image_id)];
+      if (found) setVideo(found);
+      else setError("Das Video ist nicht mehr im Katalog.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  if (video) {
+    return <Lightbox items={[catalogLightboxItem(video)]} index={0} onIndex={() => undefined} onClose={() => setVideo(null)} />;
+  }
+
+  const skipped = preview ? describeSkipped(preview.skipped) : "";
+  const close = () => onClose(finished ? job : null);
+  const locked = job !== null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+      onClick={() => !running && close()}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Video aus Bildern"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-3 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
+      >
+        <h2 className="text-base font-semibold">Video aus {scope}</h2>
+        <p className="text-neutral-400">
+          Jedes Bild wird ein Frame, etwa für die Einzelbilder einer Animation oder einen Zeitraffer. Es entsteht eine
+          MP4 {protectedFiles ? "im Ausgabeordner (Dateischutz)" : "neben dem ersten Bild"}; die Bilder bleiben unverändert.
+        </p>
+
+        <div className="flex items-start gap-3 rounded-md border border-neutral-800 bg-neutral-950 p-2">
+          {preview?.first ? (
+            <figure className="flex shrink-0 flex-col items-center gap-0.5">
+              <img
+                src={catalogThumbnailUrl(preview.first.id)}
+                alt={`Erstes Bild: ${preview.first.filename}`}
+                className="h-28 w-36 rounded bg-black object-contain"
+              />
+              <figcaption className="max-w-36 truncate text-[10px] text-neutral-500" title={preview.first.filename}>
+                erstes Bild: {preview.first.filename}
+              </figcaption>
+            </figure>
+          ) : (
+            <div className="h-28 w-36 shrink-0 rounded bg-black" />
+          )}
+          <div className="flex min-w-0 flex-col gap-1" aria-live="polite">
+            {preview ? (
+              <>
+                <p className="font-medium text-neutral-100" aria-label="Ergebnis">
+                  {preview.images} {preview.images === 1 ? "Bild" : "Bilder"} → {preview.frames} Frames · {formatLength(preview.seconds)}
+                </p>
+                {skipped && <p className="text-xs text-amber-300">Übersprungen: {skipped}</p>}
+                {preview.images === 0 && <p className="text-xs text-red-300">Keines der Bilder kann in ein Video.</p>}
+              </>
+            ) : (
+              !error && <p className="text-neutral-400">Wird berechnet …</p>
+            )}
+          </div>
+        </div>
+
+        <fieldset disabled={locked} className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
+          <label htmlFor="iv-fps" className="text-neutral-300">
+            Bilder pro Sekunde
+          </label>
+          <span className="flex items-center gap-2">
+            <input
+              id="iv-fps"
+              type="number"
+              min={MIN_FPS}
+              max={MAX_FPS}
+              value={settings.fps}
+              onChange={(e) => {
+                const fps = Number(e.target.value);
+                if (Number.isInteger(fps) && fps >= MIN_FPS && fps <= MAX_FPS) change({ fps });
+              }}
+              className={`${fieldClass} w-20`}
+            />
+            <span className="text-xs text-neutral-500">{MIN_FPS}–{MAX_FPS}</span>
+          </span>
+
+          <label htmlFor="iv-repeat" className="text-neutral-300">
+            Wiederholen
+          </label>
+          <span className="flex items-center gap-3">
+            <select
+              id="iv-repeat"
+              value={settings.repeat}
+              onChange={(e) => change({ repeat: Number(e.target.value) })}
+              className={fieldClass}
+            >
+              {Array.from({ length: MAX_REPEAT }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {n}×
+                </option>
+              ))}
+            </select>
+            <label className="flex items-center gap-1.5" title="Vorwärts und zurück, ohne die Endbilder doppelt zu zeigen">
+              <input type="checkbox" checked={settings.pingpong} onChange={(e) => change({ pingpong: e.target.checked })} />
+              Ping-Pong
+            </label>
+          </span>
+
+          <label htmlFor="iv-order" className="text-neutral-300">
+            Reihenfolge
+          </label>
+          <span className="flex items-center gap-3">
+            <select
+              id="iv-order"
+              value={settings.order}
+              onChange={(e) => change({ order: e.target.value as FrameOrder })}
+              className={fieldClass}
+            >
+              {(Object.keys(ORDER_LABELS) as FrameOrder[]).map((order) => (
+                <option key={order} value={order}>
+                  {ORDER_LABELS[order]}
+                </option>
+              ))}
+            </select>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={settings.reverse} onChange={(e) => change({ reverse: e.target.checked })} />
+              umgedreht
+            </label>
+          </span>
+
+          <label htmlFor="iv-size" className="text-neutral-300">
+            Größe
+          </label>
+          <select
+            id="iv-size"
+            value={settings.size}
+            onChange={(e) => change({ size: e.target.value as VideoSize })}
+            className={`${fieldClass} justify-self-start`}
+          >
+            {(Object.keys(SIZE_LABELS) as VideoSize[]).map((size) => (
+              <option key={size} value={size}>
+                {SIZE_LABELS[size]}
+              </option>
+            ))}
+          </select>
+
+          <label htmlFor="iv-name" className="text-neutral-300">
+            Dateiname
+          </label>
+          <span className="flex items-center gap-2">
+            <input
+              id="iv-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={preview?.first ? `${stem(preview.first.filename)}_video` : ""}
+              className={`${fieldClass} min-w-0 flex-1`}
+            />
+            <span className="text-neutral-500">.mp4</span>
+          </span>
+
+          <span />
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={settings.inherit} onChange={(e) => change({ inherit: e.target.checked })} />
+            Bewertung, Texte und Tags des ersten Bildes übernehmen
+          </label>
+        </fieldset>
+
+        {job && (
+          <div className="flex flex-col gap-1.5">
+            <div
+              role="progressbar"
+              aria-valuenow={Math.round(job.progress * 100)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-2 overflow-hidden rounded bg-neutral-800"
+            >
+              <div className="h-full bg-sky-500 transition-all" style={{ width: `${Math.round(job.progress * 100)}%` }} />
+            </div>
+            <p className="text-neutral-300">
+              {job.status === "queued" && "Wartet …"}
+              {job.status === "running" && `Wird geschrieben … ${Math.round(job.progress * 100)} %`}
+              {finished && `Fertig: ${job.filename} wurde im Katalog angelegt.`}
+              {job.status === "cancelled" && "Abgebrochen."}
+              {job.status === "failed" && `Fehlgeschlagen: ${job.error ?? "unbekannter Fehler"}`}
+            </p>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="text-red-300">
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          {running ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onClose(null)}
+                title="Der Job läuft weiter; sein Stand steht in der Jobs-Übersicht (⟳)"
+                className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800"
+              >
+                Im Hintergrund
+              </button>
+              <button
+                type="button"
+                onClick={() => void cancel()}
+                className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800"
+              >
+                Abbrechen
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={close} className="rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800">
+              {job ? "Schließen" : "Abbrechen"}
+            </button>
+          )}
+          {finished && (
+            <button
+              type="button"
+              onClick={() => void show()}
+              className="rounded-lg bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500"
+            >
+              ▶ Ansehen
+            </button>
+          )}
+          {!job && (
+            <button
+              type="button"
+              onClick={() => void start()}
+              disabled={busy || !preview || preview.images === 0}
+              className="rounded-lg bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500 disabled:bg-neutral-800 disabled:text-neutral-500"
+            >
+              Video erstellen
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1271,6 +1271,28 @@ export interface GifMergeJob {
   filename: string | null;
 }
 
+/** Chosen images a video leaves out (`/api/image-video/preview`). */
+export interface ImageVideoSkipped {
+  rejected: number;
+  videos: number;
+  pdfs: number;
+  missing: number;
+  /** removed from the catalog in the meantime */
+  unknown: number;
+}
+
+/** What a video of the chosen images would be. */
+export interface ImageVideoPreview {
+  images: number;
+  frames: number;
+  seconds: number;
+  skipped: ImageVideoSkipped;
+  first: { id: number; filename: string } | null;
+}
+
+/** State of a video made from images (same shape as a GIF join). */
+export type ImageVideoJob = GifMergeJob;
+
 /** An unrated image and the probability that you like it. */
 export interface TasteImage {
   id: number;

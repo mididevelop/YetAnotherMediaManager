@@ -1,6 +1,6 @@
 # Video aus Bildern
 
-Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 bis 3 aus Abschnitt 11 sind umgesetzt. Wunsch: aus einzelnen
+Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 bis 4 aus Abschnitt 11 sind umgesetzt. Wunsch: aus einzelnen
 Katalogbildern ein Video erstellen. Den Anfang macht die **Bildfolge**: Jedes Bild ist ein
 Frame, etwa die nummerierten Einzelbilder einer generierten Animation oder ein Zeitraffer.
 Eine Diashow als Video (Sekunden pro Bild, Überblenden) folgt später (Abschnitt 8).
@@ -52,6 +52,8 @@ src/yamm/apps/thumbnail_viewer/imagevideo_api.py   Router, Job, Zielname, Aufnah
 src/yamm/apps/thumbnail_viewer/new_media.py        gemeinsam mit dem GIF-Join: freier
                                                    Zielname, Felder und Tags übernehmen
 src/yamm/apps/thumbnail_viewer/frontend/src/components/ImageVideoDialog.tsx
+src/yamm/apps/thumbnail_viewer/frontend/src/imagevideo/settings.ts       Einstellungen, Frames zählen
+src/yamm/apps/thumbnail_viewer/frontend/src/imagevideo/useImageVideo.ts  Extra vorhanden?
 ```
 
 - `_target` und `_inherit` wandern aus `gifjoin_api.py` nach `new_media.py`
@@ -69,13 +71,15 @@ src/yamm/apps/thumbnail_viewer/frontend/src/components/ImageVideoDialog.tsx
 
 ### 4.1 Start
 
-- **Auswahlleiste:** „⋯ Mehr“ → „Video erstellen…“ öffnet den Dialog. Stapel zählen als
-  alle ihre Bilder (`wholeIds`).
-- **Tab „Serien“:** Ein Eintrag im Menü einer Serie öffnet den Dialog für alle Bilder der
-  Serie. Die Ids kommen über `POST /api/catalog/images/ids` mit dem Filter der Serie.
-- Ohne Extra `video` ist der Menüpunkt gesperrt und nennt im Tooltip den Grund
-  (`VIDEO_MISSING`). Abgefragt wird das über `GET /api/image-video`, das
-  `{"available": bool}` liefert.
+- **Auswahlleiste:** „⋯ Mehr“ → „🎞 Video erstellen…“ öffnet den Dialog. Stapel zählen
+  als alle ihre Bilder (`wholeIds`). Über 10 000 Bilder ist der Knopf gesperrt.
+- **Tab „Serien“:** Ein 🎞 auf der Karte einer Serie, neben dem ▶ der Diashow, öffnet den
+  Dialog für alle Bilder der Serie (ein Menü je Serie gibt es nicht). Die Ids kommen über
+  `POST /api/catalog/images/ids` mit dem Filter der Serie, also in Serienreihenfolge.
+- Ohne Extra `video` fehlen beide Knöpfe. Abgefragt wird das einmal je Seite über
+  `GET /api/image-video`, das `{"available": bool}` liefert (`useImageVideoAvailable`).
+- Solange der Dialog offen ist, sind die Rastertasten aus (`useGridKeys`), sonst leerte
+  Esc die Auswahl und nähme der Lightbox des Dialogs das Esc weg.
 
 ### 4.2 Dialog
 
@@ -88,9 +92,12 @@ src/yamm/apps/thumbnail_viewer/frontend/src/components/ImageVideoDialog.tsx
   mehr von Hand bedient.
 - Das erste Bild der gewählten Reihenfolge erscheint als Vorschau mit seinem Namen. So
   fällt eine falsche Sortierung vor dem Rendern auf.
-- „Erstellen“ startet den Job und schließt den Dialog. Eine Meldung unten am Rand zeigt den
-  Fortschritt und am Ende „Video erstellt – öffnen“. Ein Klick darauf öffnet das neue
-  Video in der Lightbox.
+- „Video erstellen“ startet den Job. Wie beim GIF-Join zeigt der Dialog den Fortschritt.
+  „Im Hintergrund“ schließt ihn, der Job läuft weiter und steht in der Jobs-Übersicht
+  (⟳). „Abbrechen“ bricht den Job ab.
+- Ist das Video fertig, öffnet „▶ Ansehen“ es in einer Lightbox über dem Dialog. Das geht
+  auch im Tab „Serien“, wo es keine Meldungsleiste gibt. „Schließen“ meldet in der
+  Katalogansicht „<Name> wurde angelegt.“ und lädt sie neu.
 
 ### 4.3 Auswahl der Bilder (Server)
 
@@ -306,9 +313,14 @@ Endpunkt, Dialog und Job:
   - Der Job erscheint in `/api/jobs` unter der Queue „Bildvideos“ mit `done`/`total`.
 - **GIF-Join:** Die bestehenden Tests laufen nach dem Umzug von `_target`/`_inherit`
   unverändert.
-- **E2E (`tests/e2e/test_thumbnail_viewer_ui.py`):** drei Bilder auswählen, „Video
-  erstellen…“ öffnen, „Erstellen“ klicken, auf die Meldung warten, das Video über „öffnen“
-  in der Lightbox abspielen.
+- **Rein (`imagevideo/settings.test.ts`):** Einstellungen je Katalog, kaputter Speicher,
+  Grenzen, Frames zählen wie der Server (Ping-Pong, Wiederholung), Dauer in Worten.
+- **E2E (`tests/e2e/test_thumbnail_viewer_ui.py`):**
+  - zwei Bilder auswählen, Dialog öffnen, fps und Wiederholung ändern (Kopfzeile folgt),
+    Video erstellen, „▶ Ansehen“ öffnet es, Esc schließt die Lightbox, „Schließen“
+    meldet es und der Katalog hat ein Bild mehr; der nächste Dialog kennt die
+    Einstellungen noch;
+  - das 🎞 einer Serie öffnet den Dialog mit allen Bildern der Serie.
 
 ## 11. Umsetzung in Schritten
 
@@ -319,9 +331,9 @@ Endpunkt, Dialog und Job:
 3. ✓ `imagevideo_api.py`: Router, Vorab-Abfrage, Auswahl und Reihenfolge, Loader, Job
    auf der Queue „Bildvideos“, Aufnahme und Übernehmen, mit API-Tests
    (`tests/integration/test_imagevideo.py`).
-4. `ImageVideoDialog.tsx`: Start aus der Auswahlleiste und dem Tab „Serien“, Kopfzeile mit
-   Frames und Dauer, Vorschau des ersten Bildes, Meldung mit „öffnen“, Einstellungen im
-   Browser.
+4. ✓ `ImageVideoDialog.tsx`: Start aus der Auswahlleiste und dem Tab „Serien“, Kopfzeile mit
+   Frames und Dauer, Vorschau des ersten Bildes, Fortschritt und „▶ Ansehen“ im Dialog,
+   Einstellungen im Browser (`imagevideo/settings.ts`, mit `node --test`).
 5. Von Hand sortieren (bis 200 Bilder) im Dialog.
 6. Dokumentation: README (Abschnitt „Video aus Bildern“), CHANGELOG („Unreleased“).
 7. Später: Diashow als Video (Abschnitt 8).
