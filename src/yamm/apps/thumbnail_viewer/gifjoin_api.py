@@ -16,16 +16,17 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep, check_feature
 from yamm.apps.thumbnail_viewer.folder_import import import_folder
 from yamm.apps.thumbnail_viewer.manage_api import queue_analysis
-from yamm.apps.thumbnail_viewer.models import (
-    SOURCE_USER,
-    CatalogImage,
-    CatalogImageTag,
+from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.new_media import (
+    NewMediaError,
+    free_target,
+    inherit,
+    target_folder,
 )
 from yamm.shared.catalog_profile import Feature, has_feature
 from yamm.shared.gifjoin import (
@@ -61,20 +62,6 @@ async def gifjoin_status(state: StateDep) -> dict[str, bool]:
 
 #: job kind of joining GIFs
 GIFJOIN = "gifjoin"
-#: tried one after the other when the name is taken (``name_merged``, ``name_merged2``, ...)
-MAX_NAMES = 1000
-#: fields of the first snippet the joined image inherits
-INHERITED = (
-    "rating",
-    "rejected",
-    "color_labels",
-    "title",
-    "description",
-    "creator",
-    "publisher",
-    "rights",
-    "notes",
-)
 
 
 class GifPieceOut(BaseModel):
@@ -246,42 +233,10 @@ async def frame(
 
 def _target(state: AppState, first: Path, name: str | None) -> Path:
     """Return the free path of the joined file."""
-    folder = state.settings.upscaler.output_dir if state.catalog.protect_files else first.parent
-    stem = name or f"{first.stem}_merged"
-    for number in range(1, MAX_NAMES):
-        candidate = folder / f"{stem}{'' if number == 1 else number}.gif"
-        if not candidate.exists():
-            return candidate
-    raise HTTPException(status.HTTP_409_CONFLICT, "kein freier Dateiname")
-
-
-async def _inherit(
-    factory: async_sessionmaker[AsyncSession], source_id: int, target_path: Path
-) -> int:
-    """Give the image of ``target_path`` the tags and fields of ``source_id``; return its id."""
-    async with factory() as session:
-        new = await session.scalar(
-            select(CatalogImage).where(CatalogImage.path == str(target_path))
-        )
-        source = await session.get(CatalogImage, source_id)
-        if new is None:
-            raise GifJoinError(f"{target_path.name}: nicht in den Katalog aufgenommen")
-        if source is not None:
-            for field in INHERITED:
-                value = getattr(source, field)
-                setattr(new, field, list(value) if isinstance(value, list) else value)
-            tag_ids = (
-                await session.scalars(
-                    select(CatalogImageTag.tag_id).where(CatalogImageTag.image_id == source_id)
-                )
-            ).all()
-            if tag_ids:
-                await session.execute(
-                    insert(CatalogImageTag).on_conflict_do_nothing(),
-                    [{"image_id": new.id, "tag_id": t, "source": SOURCE_USER} for t in tag_ids],
-                )
-        await session.commit()
-        return new.id
+    try:
+        return free_target(target_folder(state, first), name or f"{first.stem}_merged", ".gif")
+    except NewMediaError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
 
 def _work(
@@ -300,7 +255,7 @@ def _work(
 
         await asyncio.to_thread(merge_gifs, sources, target, set_fraction, token.check)
         await import_folder(factory, target.parent, files=[target])
-        image_id = await _inherit(factory, first_id, target)
+        image_id = await inherit(factory, first_id, target)
         queue_analysis(state)
         return {"image_id": image_id, "filename": target.name}
 

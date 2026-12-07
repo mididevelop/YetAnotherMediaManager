@@ -169,9 +169,9 @@ _MP4_AUDIO = {"aac", "mp3", "opus"}
 _WEBM_VIDEO = {"vp8", "vp9", "av1"}
 _WEBM_AUDIO = {"vorbis", "opus"}
 
-#: video encoder settings of the transcode (``veryfast``: speed over file size)
-_CRF = "23"
-_PRESET = "veryfast"
+#: H.264 encoder settings of every video YAMM writes (``veryfast``: speed over file size)
+CRF = "23"
+PRESET = "veryfast"
 _AUDIO_RATE = 48000
 
 type ProgressFn = Callable[[float], None]
@@ -323,7 +323,7 @@ def _transcode(
         video.codec_context.height // 2 * 2,
     )
     vout.pix_fmt = "yuv420p"
-    vout.options = {"crf": _CRF, "preset": _PRESET}
+    vout.options = {"crf": CRF, "preset": PRESET}
     aout = resampler = None
     if audio is not None:
         aout = out.add_stream("aac", rate=_AUDIO_RATE)

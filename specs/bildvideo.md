@@ -1,6 +1,6 @@
 # Video aus Bildern
 
-Stand 2026-12-07 (YAMM 0.68.0). Noch nichts umgesetzt. Wunsch: aus einzelnen
+Stand 2026-12-07 (YAMM 0.68.0). Schritt 1 aus Abschnitt 11 ist umgesetzt. Wunsch: aus einzelnen
 Katalogbildern ein Video erstellen. Den Anfang macht die **Bildfolge**: Jedes Bild ist ein
 Frame, etwa die nummerierten Einzelbilder einer generierten Animation oder ein Zeitraffer.
 Eine Diashow als Video (Sekunden pro Bild, Überblenden) folgt später (Abschnitt 8).
@@ -291,7 +291,7 @@ Endpunkt, Dialog und Job:
 
 ## 11. Umsetzung in Schritten
 
-1. `_target`/`_inherit` nach `new_media.py` umziehen, `CRF`/`PRESET` öffentlich machen.
+1. ✓ `_target`/`_inherit` nach `new_media.py` umziehen, `CRF`/`PRESET` öffentlich machen.
    Die Tests des GIF-Joins sind grün.
 2. `shared/image_video.py` mit `SequenceSpec`, Frame-Folge (Wiederholung, Ping-Pong),
    Einpassen und `encode_sequence`, mit Tests.
