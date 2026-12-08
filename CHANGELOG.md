@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.71.0] – 2026-12-08
+
+Flowing order and cross-fades for videos from images
+
 ### Added
 
 - Videos from images: flowing order ("fließend") puts similar images next to each other,
@@ -1508,7 +1512,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.70.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.71.0...HEAD
+[0.71.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.70.0...v0.71.0
 [0.70.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.67.0...v0.68.0
