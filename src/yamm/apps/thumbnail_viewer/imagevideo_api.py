@@ -69,7 +69,7 @@ router = APIRouter(prefix="/api/image-video", tags=["image-video"])
 IMAGEVIDEO: Final = "imagevideo"
 #: most images of one video
 MAX_IMAGES: Final = 10_000
-#: most frames of one video (about 2 h at the fade rate of 24 fps)
+#: most frames of one video (about 100 min at the fade rate of 30 fps)
 MAX_FRAMES: Final = 180_000
 #: names of unreadable images a job reports at most
 MAX_UNREADABLE: Final = 50

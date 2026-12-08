@@ -878,10 +878,10 @@ def test_a_series_offers_a_video_of_its_images(app: Page) -> None:
     dialog.get_by_label("Einheit des Tempos").select_option("seconds")
     dialog.get_by_label("Sekunden pro Bild").fill("2.5")
     expect(dialog.get_by_label("Übergang")).to_have_value("fade")
-    expect(result).to_have_text("2 Bilder → 120 Frames · 5 s")
+    expect(result).to_have_text("2 Bilder → 150 Frames · 5 s")
     dialog.get_by_label("Dauer des Überblendens").fill("1.5")
     expect(dialog).to_contain_text("gekürzt auf 1,2 s")
-    expect(result).to_have_text("2 Bilder → 120 Frames · 5 s")  # the server took it
+    expect(result).to_have_text("2 Bilder → 150 Frames · 5 s")  # the server took it
     dialog.get_by_label("Übergang").select_option("cut")  # cuts: held at 2 fps
     expect(result).to_have_text("2 Bilder → 10 Frames · 5 s")
     # flowing order: images without image vectors come last, the dialog says so

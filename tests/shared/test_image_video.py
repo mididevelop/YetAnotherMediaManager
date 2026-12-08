@@ -12,6 +12,7 @@ from yamm.shared.image_video import (
     MAX_LONG_EDGE,
     SequenceSpec,
     VideoSize,
+    ease,
     encode_sequence,
     fade_frames,
     fit,
@@ -276,10 +277,18 @@ def test_flow_order_of_few_images_keeps_them(count: int) -> None:
 
 
 @pytest.mark.parametrize(
-    ("fade", "hold", "frames"), [(0.6, 48, 14), (0.2, 48, 5), (2.0, 96, 48), (0.2, 10, 5)]
+    ("fade", "hold", "frames"), [(0.6, 60, 18), (0.2, 60, 6), (2.0, 120, 60), (0.5, 30, 15)]
 )
 def test_fade_frames(fade: float, hold: int, frames: int) -> None:
     assert fade_frames(fade, hold) == frames
+
+
+def test_fades_start_and_end_gently() -> None:
+    shares = [ease(step / 10) for step in range(11)]
+    assert shares[0] == 0 and shares[5] == 0.5 and shares[10] == 1
+    assert shares == sorted(shares)
+    steps = [b - a for a, b in zip(shares, shares[1:], strict=False)]
+    assert steps[0] < steps[4] and steps[-1] < steps[5]  # slow at both ends
 
 
 @pytest.mark.parametrize(("fade", "hold"), [(0.1, 50), (2.5, 200), (1.0, 40)])
@@ -289,8 +298,9 @@ def test_fade_limits(fade: float, hold: int) -> None:
 
 
 def test_held_frames_at_the_fade_rate() -> None:
-    assert hold_frames(2, FADE_FPS) == 48
-    assert hold_frames(2.5, FADE_FPS) == 60  # every half second is whole frames
+    assert FADE_FPS == 30  # two refreshes of a 60 Hz screen per frame
+    assert hold_frames(2, FADE_FPS) == 60
+    assert hold_frames(2.5, FADE_FPS) == 75  # every half second is whole frames
     assert frame_order(2, hold=48) == [0] * 48 + [1] * 48
 
 
@@ -306,6 +316,18 @@ def test_images_cross_fade_into_each_other(tmp_path: Path) -> None:
     assert all(_close(p, RED) for p in decoded[:6])
     mixed = decoded[6:10]
     reds = [p[0] for p in mixed]
-    assert reds == sorted(reds, reverse=True) and 30 < reds[0] < 230  # red fades out
+    assert reds == sorted(reds, reverse=True) and 30 < reds[0] < 250  # red fades out
     assert not any(_close(p, RED) or _close(p, BLUE) for p in mixed[1:3])
     assert all(_close(p, BLUE) for p in decoded[10:])  # the last image does not fade
+
+
+@needs_av
+def test_fading_videos_have_no_b_frames(tmp_path: Path) -> None:
+    import av  # noqa: PLC0415 - optional extra
+
+    red, blue = _image(tmp_path / "a.png", RED), _image(tmp_path / "b.png", BLUE)
+    frames = [[red, blue][i] for i in frame_order(2, hold=20)]
+    encode_sequence(SequenceSpec(frames, 30, (64, 48), fade=8), tmp_path / "fade.mp4")
+    with av.open(str(tmp_path / "fade.mp4")) as video:
+        types = {f.pict_type for f in video.decode(video.streams.video[0])}
+    assert types and av.video.frame.PictureType.B not in types

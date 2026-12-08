@@ -1059,8 +1059,12 @@ missing and `GET /api/image-video` says `{"available": false}`.
 * **Transition** (with seconds per image only): cross-fade ("Überblenden", the default,
   0.2–2 s, default 0.6 s, at most half the time of an image; the dialog says when it is
   shortened) or cut ("Schnitt"). A fade takes its frames from the end of the image's time,
-  so the length stays the same. Cross-fading videos run at 24 fps, cut ones at 2 fps.
-  Encoding at 24 fps takes about as long as the video plays (1080p).
+  so the length stays the same, and it starts and ends gently (smoothstep). Cross-fading
+  videos run at 30 fps (every frame stands for two refreshes of a 60 Hz screen; 24 fps
+  judders there) and without B-frames (they interpolate a fade in stairs), cut ones at
+  2 fps. Encoding at 30 fps takes about as long as the video plays (1080p); for a
+  slideshow a size of 1080 is plenty and plays more easily than photos at full size (up
+  to 3840 px).
 * **Flowing order** ("fließend", for photo series, up to 3000 images): similar images
   follow each other, from the image vectors of the duplicate analysis (CNN) or, where more
   images have them, of the search by content (SigLIP), never mixed. The first image by

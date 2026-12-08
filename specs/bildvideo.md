@@ -123,7 +123,7 @@ src/yamm/apps/thumbnail_viewer/frontend/src/imagevideo/useImageVideo.ts  Extra v
    aneinandergehängt; ein Video mit Ping-Pong und n = 2 endet also auf `b`, wodurch
    die Schleife beim Abspielen nahtlos ist.
 4. Grenzen: höchstens `MAX_IMAGES = 10_000` Bilder und `MAX_FRAMES = 180_000` Frames
-   (rund 2 h bei 24 fps beim Überblenden). Darüber antwortet der Server mit 422 und dem Text der Grenze.
+   (rund 100 min bei 30 fps beim Überblenden). Darüber antwortet der Server mit 422 und dem Text der Grenze.
 
 ### 4.4 Größe
 
@@ -309,10 +309,19 @@ Endpunkt, Dialog und Job:
    gemischt; das erste Bild nach Namen bleibt vorn, ein Nächster-Nachbar-Weg wird mit
    2-opt höchstens 3 s lang verkürzt (`flow_order`), Bilder ohne Vektor kommen ans Ende
    (`unordered`), höchstens 3000 Bilder. Mit Sekunden pro Bild blendet
-   `transition: "fade"` (Standard im Dialog) über: 24 fps, 0,2–2 s, höchstens die halbe
+   `transition: "fade"` (Standard im Dialog) über: 30 fps (zuerst 24 fps, siehe Entscheidung 6), 0,2–2 s, höchstens die halbe
    Zeit eines Bildes; die Überblend-Frames liegen am Ende der Zeit eines Bildes, die Länge
    bleibt gleich. Ein Schnitt bleibt bei 2 fps. Die lokale LLM ordnet nicht: Vektoren
    sind schneller und vergleichen das Aussehen direkt.
+6. **Überblenden mit 30 fps und weichem Verlauf (2026-12-08):** Mit 24 fps ruckelten
+   Überblendungen: ein 60‑Hz-Bildschirm zeigt die Frames abwechselnd 2 und 3 Bildwechsel
+   lang. Die Kodierung selbst war gleichmäßig (gemessen: gleich große Änderung von Frame zu
+   Frame). Mit 30 fps steht jeder Frame genau 2 Bildwechsel lang, jede halbe Sekunde
+   bleibt eine ganze Zahl Frames. Der Verlauf folgt `ease` (smoothstep) statt linear, so
+   setzt die Überblendung nicht schlagartig ein und hört nicht schlagartig auf. Videos
+   mit Überblenden haben keine B-Frames (`bframes=0`): x264 interpolierte die Überblendung
+   sonst in Treppen (Paare gleicher Schritte, dann ein Sprung); das kostet nur in den
+   Überblendungen etwas Platz, Standbilder bleiben fast umsonst.
 
 ## 10. Tests
 

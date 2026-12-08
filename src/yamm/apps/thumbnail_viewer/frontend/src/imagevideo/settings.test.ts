@@ -81,12 +81,12 @@ test("seconds per image hold every image at 2 fps", () => {
   assert.equal(holdFrames({ ...seconds, pace: "fps" }), 1);
 });
 
-test("cross-fading images run at 24 fps, the fade fits into half an image", () => {
+test("cross-fading images run at 30 fps, the fade fits into half an image", () => {
   const fading = { pace: "seconds", secondsPerImage: 2, fps: 4, transition: "fade", fadeSeconds: 0.6 } as const;
-  assert.equal(frameRate(fading), 24);
-  assert.equal(holdFrames(fading), 48);
-  assert.equal(frameCount(3, { ...fading, repeat: 1, pingpong: false }), 144); // fades overlap
-  assert.equal(holdFrames({ ...fading, secondsPerImage: 2.5 }), 60);
+  assert.equal(frameRate(fading), 30);
+  assert.equal(holdFrames(fading), 60);
+  assert.equal(frameCount(3, { ...fading, repeat: 1, pingpong: false }), 180); // fades overlap
+  assert.equal(holdFrames({ ...fading, secondsPerImage: 2.5 }), 75);
   assert.equal(effectiveFade(fading), 0.6);
   assert.equal(effectiveFade({ ...fading, fadeSeconds: 2 }), 1); // half of 2 s
   assert.equal(effectiveFade({ ...fading, secondsPerImage: 0.5 }), 0.2); // 0.25 down to tenths

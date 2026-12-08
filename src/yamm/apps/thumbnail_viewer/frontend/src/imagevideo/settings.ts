@@ -37,7 +37,7 @@ export const MIN_FPS = 1;
 export const MAX_FPS = 60;
 export const MAX_REPEAT = 20;
 /** Videos that cross-fade run at this frame rate (the server's `FADE_FPS`). */
-export const FADE_FPS = 24;
+export const FADE_FPS = 30;
 export const MIN_FADE_SECONDS = 0.2;
 export const MAX_FADE_SECONDS = 2;
 /** Images held for whole seconds are written at this frame rate (the server's `HOLD_FPS`). */

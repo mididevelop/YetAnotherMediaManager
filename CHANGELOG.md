@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Videos from images cross-fade at 30 fps instead of 24 (24 fps alternates two and three
+  refreshes of a 60 Hz screen, so fades juddered), without B-frames (they turned a fade
+  into stairs; such videos grow a little), and a fade now starts and ends gently.
+
 ## [0.71.0] – 2026-12-08
 
 Flowing order and cross-fades for videos from images

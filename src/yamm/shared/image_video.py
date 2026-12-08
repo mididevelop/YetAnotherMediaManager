@@ -27,9 +27,10 @@ MAX_REPEAT: Final = 20
 #: frame rate of a video whose images stand for whole seconds ("Sekunden pro Bild"):
 #: an image is held for several equal frames, so its time can be set in half seconds
 HOLD_FPS: Final = 2
-#: frame rate of a video whose images cross-fade into each other (smooth fades; every
-#: half second is a whole number of frames)
-FADE_FPS: Final = 24
+#: frame rate of a video whose images cross-fade into each other: every frame stands for
+#: two refreshes of a 60 Hz screen (24 fps alternates two and three, a fade judders), and
+#: every half second is a whole number of frames
+FADE_FPS: Final = 30
 #: longest time one image may stand, in seconds
 MAX_SECONDS_PER_IMAGE: Final = 60
 #: shortest and longest cross-fade, in seconds
@@ -107,6 +108,14 @@ def hold_frames(seconds_per_image: float, fps: int = HOLD_FPS) -> int:
     if not 1 <= frames <= MAX_SECONDS_PER_IMAGE * fps:
         raise ValueError(f"an image stands 1/{fps}..{MAX_SECONDS_PER_IMAGE} s")
     return frames
+
+
+def ease(share: float) -> float:
+    """How far a cross-fade has got at ``share`` of its time (smoothstep).
+
+    The fade starts and ends gently instead of changing at full speed at once.
+    """
+    return share * share * (3 - 2 * share)
 
 
 def fade_frames(fade_seconds: float, hold: int, fps: int = FADE_FPS) -> int:
@@ -271,6 +280,9 @@ def encode_sequence(
             stream = out.add_stream("libx264", rate=Fraction(spec.fps))
             stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
             stream.options = {"crf": CRF, "preset": PRESET}
+            if spec.fade:
+                # B-frames interpolate a fade in stairs (pairs of equal steps, then a jump)
+                stream.options["x264-params"] = "bframes=0"
             time_base = Fraction(1, spec.fps)
             written = 0
 
@@ -295,7 +307,7 @@ def encode_sequence(
                     break
                 upcoming = load(following, picture)
                 for step in range(1, fade + 1):
-                    mixed = Image.blend(picture, upcoming, step / (fade + 1))
+                    mixed = Image.blend(picture, upcoming, ease(step / (fade + 1)))
                     emit(av.VideoFrame.from_image(mixed).reformat(format="yuv420p"), path.name)
                 picture = upcoming
             out.mux(stream.encode(None))

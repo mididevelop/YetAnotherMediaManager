@@ -388,16 +388,16 @@ async def test_images_cross_fade_at_24_fps(client: httpx2.AsyncClient) -> None:
     preview = (
         await client.post("/api/image-video/preview", json={"image_ids": ids, **body})
     ).json()
-    assert (preview["frames"], preview["seconds"]) == (72, 3.0)  # the fades overlap
+    assert (preview["frames"], preview["seconds"]) == (90, 3.0)  # the fades overlap
     job = await _video(client, ids, **body)
     assert job["status"] == "done", job["error"]
     folder: Path = client.folder  # type: ignore[attr-defined]
     colours = _colours(folder / "frame_1_video.mp4")
-    assert len(colours) == 72
-    # 24 frames an image, the last 10 of the first two blend into the next one
-    assert colours[:14] == [RED] * 14 and colours[-24:] == [BLUE] * 24
-    assert colours[14:24] != [RED] * 10  # red goes over into green
-    assert GREEN in colours[24:38]
+    assert len(colours) == 90
+    # 30 frames an image, the last 12 of the first two blend into the next one
+    assert colours[:18] == [RED] * 18 and colours[-30:] == [BLUE] * 30
+    assert colours[18:30] != [RED] * 12  # red goes over into green
+    assert GREEN in colours[30:48]
 
 
 async def test_a_fade_needs_seconds_per_image_and_room(client: httpx2.AsyncClient) -> None:
