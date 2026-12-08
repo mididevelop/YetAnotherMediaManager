@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.71.1] – 2026-12-08
+
+Smooth cross-fades for videos from images
+
 ### Changed
 
 - Videos from images cross-fade at 30 fps instead of 24 (24 fps alternates two and three
@@ -1518,7 +1522,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.71.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.71.1...HEAD
+[0.71.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.71.0...v0.71.1
 [0.71.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.70.0...v0.71.0
 [0.70.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.68.0...v0.69.0
