@@ -1046,8 +1046,10 @@ missing and `GET /api/image-video` says `{"available": false}`.
   (all images of the series, in series order).
 * The dialog shows what comes out ("3 Bilder → 12 Frames · 3 s"), the images left out
   (rejected images, videos, PDFs, missing files, images removed meanwhile) and the first
-  image, so a wrong order shows before anything is written. Settings: frames per second
-  (1–60, default 12), repeat (1–20×) and ping-pong (forwards and back without showing the
+  image, so a wrong order shows before anything is written. Settings: the pace as frames
+  per second (1–60, default 4; for the single images of an animation) or as seconds per
+  image (0.5–60 s in half seconds; for photos: the video runs at 2 fps and holds every
+  image for several equal frames), repeat (1–20×) and ping-pong (forwards and back without showing the
   ends twice, so the loop is seamless), order (file name with numbers compared as numbers
   — `frame_2` before `frame_10`, the default —, the grid's order or the date taken, also
   reversed), size (like the first image, or a short edge of 720, 1080 or 2160 px; the long
@@ -1070,7 +1072,7 @@ missing and `GET /api/image-video` says `{"available": false}`.
   when taken) next to the first image, below the upscaler's output folder when the catalog
   protects its files, and becomes a catalog video a browser plays as it is. The images
   stay as they are.
-* API: `POST /api/image-video/preview` (`image_ids`, `fps`, `repeat`, `pingpong`, `order`
+* API: `POST /api/image-video/preview` (`image_ids`, `fps` or `seconds_per_image`, `repeat`, `pingpong`, `order`
   = `name`|`grid`|`date`|`manual`, `reverse`, `size` = `first`|`720`|`1080`|`2160`) returns
   `images`, `frames`, `seconds`, `skipped`, `first` and, up to 200 images, the usable `ids`
   in the video's order; `POST /api/image-video` (the same plus `name`, `inherit`) starts the

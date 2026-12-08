@@ -7,10 +7,13 @@ import {
   loadSettings,
   MAX_FPS,
   MAX_REPEAT,
+  MAX_SECONDS_PER_IMAGE,
   MIN_FPS,
+  MIN_SECONDS_PER_IMAGE,
   saveSettings,
   type FrameOrder,
   type ImageVideoSettings,
+  type Pace,
   type VideoSize,
 } from "../imagevideo/settings";
 import { MAX_MANUAL, moveItem } from "../imagevideo/order";
@@ -237,23 +240,51 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
         </div>
 
         <fieldset disabled={locked} className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
-          <label htmlFor="iv-fps" className="text-neutral-300">
-            Bilder pro Sekunde
+          <label htmlFor="iv-pace" className="text-neutral-300">
+            Tempo
           </label>
           <span className="flex items-center gap-2">
-            <input
-              id="iv-fps"
-              type="number"
-              min={MIN_FPS}
-              max={MAX_FPS}
-              value={settings.fps}
-              onChange={(e) => {
-                const fps = Number(e.target.value);
-                if (Number.isInteger(fps) && fps >= MIN_FPS && fps <= MAX_FPS) change({ fps });
-              }}
-              className={`${fieldClass} w-20`}
-            />
-            <span className="text-xs text-neutral-500">{MIN_FPS}–{MAX_FPS}</span>
+            {settings.pace === "fps" ? (
+              <input
+                id="iv-pace"
+                type="number"
+                min={MIN_FPS}
+                max={MAX_FPS}
+                value={settings.fps}
+                aria-label="Bilder pro Sekunde"
+                onChange={(e) => {
+                  const fps = Number(e.target.value);
+                  if (Number.isInteger(fps) && fps >= MIN_FPS && fps <= MAX_FPS) change({ fps });
+                }}
+                className={`${fieldClass} w-20`}
+              />
+            ) : (
+              <input
+                id="iv-pace"
+                type="number"
+                min={MIN_SECONDS_PER_IMAGE}
+                max={MAX_SECONDS_PER_IMAGE}
+                step={0.5}
+                value={settings.secondsPerImage}
+                aria-label="Sekunden pro Bild"
+                onChange={(e) => {
+                  const seconds = Number(e.target.value);
+                  if (seconds >= MIN_SECONDS_PER_IMAGE && seconds <= MAX_SECONDS_PER_IMAGE && Number.isInteger(seconds * 2))
+                    change({ secondsPerImage: seconds });
+                }}
+                className={`${fieldClass} w-20`}
+              />
+            )}
+            <select
+              value={settings.pace}
+              onChange={(e) => change({ pace: e.target.value as Pace })}
+              aria-label="Einheit des Tempos"
+              title="Bilder pro Sekunde für die Einzelbilder einer Animation, Sekunden pro Bild für Fotos"
+              className={fieldClass}
+            >
+              <option value="fps">Bilder pro Sekunde ({MIN_FPS}–{MAX_FPS})</option>
+              <option value="seconds">Sekunden pro Bild (0,5–{MAX_SECONDS_PER_IMAGE})</option>
+            </select>
           </span>
 
           <label htmlFor="iv-repeat" className="text-neutral-300">

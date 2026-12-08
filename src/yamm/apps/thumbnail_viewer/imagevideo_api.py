@@ -34,8 +34,10 @@ from yamm.apps.thumbnail_viewer.new_media import (
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.shared.files import needs_rendering
 from yamm.shared.image_video import (
+    HOLD_FPS,
     MAX_FPS,
     MAX_REPEAT,
+    MAX_SECONDS_PER_IMAGE,
     MIN_FPS,
     Loader,
     SequenceResult,
@@ -43,6 +45,7 @@ from yamm.shared.image_video import (
     VideoSize,
     encode_sequence,
     frame_order,
+    hold_frames,
     load_image,
     video_size,
 )
@@ -86,7 +89,12 @@ class ImageVideoIn(BaseModel):
 
     image_ids: list[int] = Field(min_length=1, max_length=MAX_IMAGES)
     mode: VideoMode = VideoMode.SEQUENCE
-    fps: int = Field(12, ge=MIN_FPS, le=MAX_FPS)
+    fps: int = Field(4, ge=MIN_FPS, le=MAX_FPS)
+    #: instead of ``fps``: how long every image stands, in half seconds (images are held
+    #: for several equal frames at :data:`HOLD_FPS`)
+    seconds_per_image: Annotated[
+        float | None, Field(ge=1 / HOLD_FPS, le=MAX_SECONDS_PER_IMAGE, multiple_of=0.5)
+    ] = None
     repeat: int = Field(1, ge=1, le=MAX_REPEAT)
     pingpong: bool = False
     order: FrameOrder = FrameOrder.NAME
@@ -96,6 +104,16 @@ class ImageVideoIn(BaseModel):
     name: Annotated[str | None, Field(pattern=r"^[^/\\\x00]{1,200}$")] = None
     #: give the video the fields and tags of the first image
     inherit: bool = True
+
+    @property
+    def rate(self) -> int:
+        """Return the frame rate of the video."""
+        return self.fps if self.seconds_per_image is None else HOLD_FPS
+
+    @property
+    def hold(self) -> int:
+        """Return how many equal frames every image gets."""
+        return 1 if self.seconds_per_image is None else hold_frames(self.seconds_per_image)
 
 
 class SkippedOut(BaseModel):
@@ -201,12 +219,12 @@ async def _sources(
 
 def _frames(count: int, body: ImageVideoIn) -> list[int]:
     """Return the frame order of ``count`` images or raise 422 above :data:`MAX_FRAMES`."""
-    order = frame_order(count, body.repeat, pingpong=body.pingpong)
+    order = frame_order(count, body.repeat, pingpong=body.pingpong, hold=body.hold)
     if len(order) > MAX_FRAMES:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"{len(order)} Frames sind zu viele für ein Video (höchstens {MAX_FRAMES}), "
-            "bitte weniger Bilder oder Wiederholungen wählen",
+            "bitte weniger Bilder, Wiederholungen oder Sekunden pro Bild wählen",
         )
     return order
 
@@ -226,7 +244,7 @@ async def preview(body: ImageVideoIn, session: SessionDep) -> ImageVideoPreviewO
     return ImageVideoPreviewOut(
         images=len(sources),
         frames=frames,
-        seconds=frames / body.fps,
+        seconds=frames / body.rate,
         skipped=skipped,
         first=first,
         ids=[s.id for s in sources] if len(sources) <= MAX_MANUAL else [],
@@ -270,7 +288,7 @@ def _encode(
     if first is None:
         raise VideoError("Keines der Bilder lässt sich lesen")
     spec = SequenceSpec(
-        [sources[i].path for i in order], body.fps, video_size(first.size, body.size), load
+        [sources[i].path for i in order], body.rate, video_size(first.size, body.size), load
     )
 
     def advance(done: int, name: str) -> None:
@@ -353,7 +371,7 @@ async def start(body: ImageVideoIn, state: StateDep, session: SessionDep) -> Ima
     progress, token = ImageVideoProgress(total=len(order)), CancelToken()
     job = state.imagevideo_jobs.submit(
         IMAGEVIDEO,
-        {"images": len(sources), "frames": len(order), "fps": body.fps, "target": str(target)},
+        {"images": len(sources), "frames": len(order), "fps": body.rate, "target": str(target)},
         _work(state, sources, order, body, target, progress, token),
         progress=progress,
         cancel_token=token,

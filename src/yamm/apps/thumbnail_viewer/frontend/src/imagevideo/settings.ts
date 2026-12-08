@@ -6,10 +6,16 @@
 
 export type FrameOrder = "grid" | "name" | "date";
 export type VideoSize = "first" | "720" | "1080" | "2160";
+/** The pace as frames per second (an animation) or as seconds per image (photos). */
+export type Pace = "fps" | "seconds";
 
 export interface ImageVideoSettings {
+  /** Which of `fps` and `secondsPerImage` sets the pace. */
+  pace: Pace;
   /** Frames per second (1–60). */
   fps: number;
+  /** How long every image stands (0.5–60 s in half seconds). */
+  secondsPerImage: number;
   /** How often the sequence runs (1–20). */
   repeat: number;
   /** Forwards and back without showing the ends twice. */
@@ -24,9 +30,15 @@ export interface ImageVideoSettings {
 export const MIN_FPS = 1;
 export const MAX_FPS = 60;
 export const MAX_REPEAT = 20;
+/** Images held for whole seconds are written at this frame rate (the server's `HOLD_FPS`). */
+export const HOLD_FPS = 2;
+export const MIN_SECONDS_PER_IMAGE = 1 / HOLD_FPS;
+export const MAX_SECONDS_PER_IMAGE = 60;
 
 export const DEFAULT_SETTINGS: Readonly<ImageVideoSettings> = {
-  fps: 12,
+  pace: "fps",
+  fps: 4,
+  secondsPerImage: 2,
   repeat: 1,
   pingpong: false,
   order: "name",
@@ -58,6 +70,12 @@ function whole(value: unknown, min: number, max: number, fallback: number): numb
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
 }
 
+/** A time per image rounded to half seconds within the limits, or `fallback`. */
+export function halfSeconds(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(MAX_SECONDS_PER_IMAGE, Math.max(MIN_SECONDS_PER_IMAGE, Math.round(value * HOLD_FPS) / HOLD_FPS));
+}
+
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
@@ -71,7 +89,9 @@ export function normalizeSettings(raw: unknown): ImageVideoSettings {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const d = DEFAULT_SETTINGS;
   return {
+    pace: oneOf(r.pace, ["fps", "seconds"], d.pace),
     fps: whole(r.fps, MIN_FPS, MAX_FPS, d.fps),
+    secondsPerImage: halfSeconds(r.secondsPerImage, d.secondsPerImage),
     repeat: whole(r.repeat, 1, MAX_REPEAT, d.repeat),
     pingpong: flag(r.pingpong, d.pingpong),
     order: oneOf(r.order, ORDERS, d.order),
@@ -104,11 +124,24 @@ export function saveSettings(
   }
 }
 
+/** The frame rate of the video. */
+export function frameRate(settings: Pick<ImageVideoSettings, "pace" | "fps">): number {
+  return settings.pace === "seconds" ? HOLD_FPS : settings.fps;
+}
+
+/** How many equal frames every image gets (more than one only with seconds per image). */
+export function holdFrames(settings: Pick<ImageVideoSettings, "pace" | "secondsPerImage">): number {
+  return settings.pace === "seconds" ? Math.round(settings.secondsPerImage * HOLD_FPS) : 1;
+}
+
 /** Frames of a sequence of `images` images, as the server counts them (`frame_order`). */
-export function frameCount(images: number, settings: Pick<ImageVideoSettings, "repeat" | "pingpong">): number {
+export function frameCount(
+  images: number,
+  settings: Pick<ImageVideoSettings, "repeat" | "pingpong" | "pace" | "secondsPerImage">,
+): number {
   if (images < 1) return 0;
   const run = settings.pingpong ? Math.max(1, 2 * images - 2) : images;
-  return run * settings.repeat;
+  return run * holdFrames(settings) * settings.repeat;
 }
 
 /** A length in seconds as people read it: "0,5 s", "12 s", "1:05 min". */

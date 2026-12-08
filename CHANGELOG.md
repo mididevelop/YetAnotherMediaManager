@@ -6,6 +6,17 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Videos from images: the pace can also be set as seconds per image (0.5–60 s in half
+  seconds), for photo series; such videos run at 2 fps and hold every image for several
+  equal frames. API: `seconds_per_image`.
+
+### Changed
+
+- Videos from images start at 4 frames per second instead of 12 (a value the browser
+  already remembers stays).
+
 ## [0.69.0] – 2026-12-07
 
 Videos from images

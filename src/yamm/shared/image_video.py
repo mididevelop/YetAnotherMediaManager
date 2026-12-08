@@ -23,6 +23,11 @@ MIN_FPS: Final = 1
 MAX_FPS: Final = 60
 #: how often a sequence may run in one video
 MAX_REPEAT: Final = 20
+#: frame rate of a video whose images stand for whole seconds ("Sekunden pro Bild"):
+#: an image is held for several equal frames, so its time can be set in half seconds
+HOLD_FPS: Final = 2
+#: longest time one image may stand, in seconds
+MAX_SECONDS_PER_IMAGE: Final = 60
 
 type Loader = Callable[[Path], Image.Image]
 #: frames written so far and the name of the image of the last one
@@ -62,20 +67,31 @@ class SequenceResult:
     unreadable: list[str]
 
 
-def frame_order(count: int, repeat: int = 1, *, pingpong: bool = False) -> list[int]:
+def frame_order(count: int, repeat: int = 1, *, pingpong: bool = False, hold: int = 1) -> list[int]:
     """Return the image indices of the frames of a sequence of ``count`` images.
 
     ``pingpong`` runs forwards and back without showing the ends twice (``a b c d c b``),
-    so that the repeated or looped video goes on seamlessly; ``repeat`` chains the run.
+    so that the repeated or looped video goes on seamlessly; ``repeat`` chains the run;
+    ``hold`` gives every image that many equal frames (``a a b b`` for 2).
     """
     if count < 1:
         raise ValueError("a sequence needs at least one image")
     if not 1 <= repeat <= MAX_REPEAT:
         raise ValueError(f"repeat must be 1..{MAX_REPEAT}")
+    if not 1 <= hold <= MAX_SECONDS_PER_IMAGE * HOLD_FPS:
+        raise ValueError(f"hold must be 1..{MAX_SECONDS_PER_IMAGE * HOLD_FPS}")
     run = list(range(count))
     if pingpong:
         run += list(range(count - 2, 0, -1))
-    return run * repeat
+    return [index for index in run for _ in range(hold)] * repeat
+
+
+def hold_frames(seconds_per_image: float) -> int:
+    """Return the frames at :data:`HOLD_FPS` that show an image ``seconds_per_image`` long."""
+    frames = round(seconds_per_image * HOLD_FPS)
+    if not 1 <= frames <= MAX_SECONDS_PER_IMAGE * HOLD_FPS:
+        raise ValueError(f"an image stands 1/{HOLD_FPS}..{MAX_SECONDS_PER_IMAGE} s")
+    return frames
 
 
 def _even(value: float) -> int:

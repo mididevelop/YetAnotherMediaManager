@@ -4,6 +4,9 @@ import {
   DEFAULT_SETTINGS,
   formatLength,
   frameCount,
+  frameRate,
+  halfSeconds,
+  holdFrames,
   loadSettings,
   normalizeSettings,
   saveSettings,
@@ -58,13 +61,33 @@ test("invalid values are clamped or replaced", () => {
 });
 
 test("frames are counted as the server orders them", () => {
-  assert.equal(frameCount(0, { repeat: 3, pingpong: true }), 0);
-  assert.equal(frameCount(4, { repeat: 1, pingpong: false }), 4);
-  assert.equal(frameCount(3, { repeat: 2, pingpong: false }), 6);
-  assert.equal(frameCount(4, { repeat: 1, pingpong: true }), 6); // a b c d c b
-  assert.equal(frameCount(3, { repeat: 2, pingpong: true }), 8);
-  assert.equal(frameCount(2, { repeat: 1, pingpong: true }), 2);
-  assert.equal(frameCount(1, { repeat: 1, pingpong: true }), 1);
+  const fps = { pace: "fps", secondsPerImage: 2 } as const;
+  assert.equal(frameCount(0, { ...fps, repeat: 3, pingpong: true }), 0);
+  assert.equal(frameCount(4, { ...fps, repeat: 1, pingpong: false }), 4);
+  assert.equal(frameCount(3, { ...fps, repeat: 2, pingpong: false }), 6);
+  assert.equal(frameCount(4, { ...fps, repeat: 1, pingpong: true }), 6); // a b c d c b
+  assert.equal(frameCount(3, { ...fps, repeat: 2, pingpong: true }), 8);
+  assert.equal(frameCount(2, { ...fps, repeat: 1, pingpong: true }), 2);
+  assert.equal(frameCount(1, { ...fps, repeat: 1, pingpong: true }), 1);
+});
+
+test("seconds per image hold every image at 2 fps", () => {
+  const seconds = { pace: "seconds", secondsPerImage: 1.5, fps: 30 } as const;
+  assert.equal(frameRate(seconds), 2);
+  assert.equal(holdFrames(seconds), 3);
+  assert.equal(frameCount(3, { ...seconds, repeat: 2, pingpong: false }), 18);
+  assert.equal(frameRate({ pace: "fps", fps: 30 }), 30);
+  assert.equal(holdFrames({ pace: "fps", secondsPerImage: 1.5 }), 1);
+});
+
+test("the pace defaults to 4 frames per second, seconds per image are kept in half seconds", () => {
+  assert.equal(DEFAULT_SETTINGS.fps, 4);
+  assert.equal(DEFAULT_SETTINGS.pace, "fps");
+  assert.equal(normalizeSettings({ pace: "seconds", secondsPerImage: 2.3 }).secondsPerImage, 2.5);
+  assert.equal(normalizeSettings({ secondsPerImage: 0.1 }).secondsPerImage, 0.5);
+  assert.equal(normalizeSettings({ secondsPerImage: 90 }).secondsPerImage, 60);
+  assert.equal(normalizeSettings({ pace: "minutes" }).pace, "fps");
+  assert.equal(halfSeconds("3", 2), 2);
 });
 
 test("lengths read naturally", () => {

@@ -31,8 +31,11 @@ Eine Diashow als Video (Sekunden pro Bild, Überblenden) folgt später (Abschnit
 
 - **Bildfolge:** Ausgewählte Katalogbilder werden in fester Reihenfolge zu einer MP4
   (H.264, `yuv420p`, ohne Ton), wobei jedes Bild einen Frame ergibt.
-- **Takt:** 1–60 fps, Standard 12. Die Folge läuft einmal, n-mal (bis 20) oder als
-  **Ping-Pong** (vorwärts, dann rückwärts, ohne die Endbilder doppelt zu zeigen).
+- **Takt:** 1–60 fps, Standard 4. Alternativ **Sekunden pro Bild** (0,5–60 s in halben
+  Sekunden) für Fotoserien: Das Video läuft dann mit `HOLD_FPS = 2`, und jedes Bild
+  bekommt so viele gleiche Frames, wie seine Zeit verlangt (`hold`; 2,5 s = 5 Frames).
+  Gleiche Frames kosten in H.264 kaum Platz. Die Folge läuft einmal, n-mal (bis 20) oder
+  als **Ping-Pong** (vorwärts, dann rückwärts, ohne die Endbilder doppelt zu zeigen).
 - **Reihenfolge:** wie im Raster, nach Dateiname (natürlich), nach Aufnahmedatum oder von
   Hand. Jede Reihenfolge lässt sich umdrehen.
 - **Ergebnis:** Die MP4 wird ein neuer Katalogeintrag und übernimmt auf Wunsch (Standard
@@ -203,7 +206,8 @@ Eingabe (`ImageVideoIn`, Pydantic, Grenzen im Modell):
 {
   "image_ids": [1, 2, 3],
   "mode": "sequence",
-  "fps": 12,
+  "fps": 4,
+  "seconds_per_image": null,
   "repeat": 1,
   "pingpong": false,
   "order": "grid | name | date | manual",
@@ -245,7 +249,7 @@ Wiederholung, Größe, Übernehmen) merkt sich der Browser je Katalog
 
 | Einstellung | Werte | Standard |
 |---|---|---|
-| fps | 1–60 | 12 |
+| Tempo | Bilder pro Sekunde (1–60) oder Sekunden pro Bild (0,5–60) | 4 Bilder pro Sekunde (2 s pro Bild) |
 | Wiederholung | 1–20, Ping-Pong an/aus | 1, aus |
 | Reihenfolge | Raster, Dateiname, Datum, von Hand; umdrehen | Dateiname |
 | Größe | wie erstes Bild, 720p, 1080p, 2160p | wie erstes Bild |
@@ -295,6 +299,10 @@ Endpunkt, Dialog und Job:
 3. **Schlank wie der GIF-Join:** Kern in `shared/image_video.py`, Router im
    `thumbnail_viewer`. Es gibt kein Modul `apps/slideshow/`; `specs/diashow.md`
    Abschnitt 8 verweist hierher.
+4. **Sekunden pro Bild und Standard 4 fps (2026-12-08):** Mit 12 fps liefen Fotoserien zu
+   schnell durch. „Sekunden pro Bild“ hält jedes Bild auf mehreren Frames (Abschnitt 2),
+   ohne auf den Diashow-Modus (Abschnitt 8) zu warten. Ein im Browser schon gespeicherter
+   Wert bleibt, bis er im Dialog geändert wird.
 
 ## 10. Tests
 

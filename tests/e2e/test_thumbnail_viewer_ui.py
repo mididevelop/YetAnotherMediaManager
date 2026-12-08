@@ -797,7 +797,7 @@ def test_a_video_is_made_from_selected_images(app: Page, media_root: Path) -> No
         app.get_by_role("button", name="🎞 Video erstellen…").click()
         dialog = app.get_by_role("dialog", name="Video aus Bildern")
         result = dialog.get_by_label("Ergebnis")
-        expect(result).to_have_text("2 Bilder → 2 Frames · 0,2 s")  # 12 fps by default
+        expect(result).to_have_text("2 Bilder → 2 Frames · 0,5 s")  # 4 fps by default
         expect(dialog.get_by_role("img", name="Erstes Bild: beach1.png")).to_be_visible()
         dialog.get_by_label("Bilder pro Sekunde").fill("4")
         dialog.get_by_label("Wiederholen").select_option("3")
@@ -872,7 +872,12 @@ def test_a_series_offers_a_video_of_its_images(app: Page) -> None:
     app.get_by_role("button", name="Video aus „Gemischt“").click()
     dialog = app.get_by_role("dialog", name="Video aus Bildern")
     expect(dialog.get_by_role("heading")).to_have_text("Video aus der Serie „Gemischt“")
-    expect(dialog.get_by_label("Ergebnis")).to_have_text("2 Bilder → 2 Frames · 0,2 s")
+    result = dialog.get_by_label("Ergebnis")
+    expect(result).to_have_text("2 Bilder → 2 Frames · 0,5 s")
+    # photos: every image stands for seconds (held at 2 fps)
+    dialog.get_by_label("Einheit des Tempos").select_option("seconds")
+    dialog.get_by_label("Sekunden pro Bild").fill("2.5")
+    expect(result).to_have_text("2 Bilder → 10 Frames · 5 s")
     app.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
 

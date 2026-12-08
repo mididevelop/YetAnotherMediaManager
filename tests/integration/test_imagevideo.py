@@ -17,7 +17,7 @@ from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
 from yamm.shared.thumbnails import DISPLAY_SIZE
-from yamm.shared.video import video_installed
+from yamm.shared.video import probe, video_installed
 
 from ..video import make_video
 from .catalog_data import clear_catalog
@@ -171,6 +171,32 @@ async def test_grid_order_reversed_with_pingpong(client: httpx2.AsyncClient) -> 
     folder: Path = client.folder  # type: ignore[attr-defined]
     assert job["filename"] == "hin.mp4"
     assert _colours(folder / "hin.mp4") == [RED, BLUE, GREEN, BLUE]
+
+
+async def test_seconds_per_image_hold_every_image(client: httpx2.AsyncClient) -> None:
+    images = await _frames(client)
+    ids = [i["id"] for i in images.values()]
+    body = {"image_ids": ids, "fps": 30, "seconds_per_image": 1.5}
+    preview = (await client.post("/api/image-video/preview", json=body)).json()
+    assert (preview["frames"], preview["seconds"]) == (9, 4.5)  # 3 frames each at 2 fps
+    job = await _video(client, ids, fps=30, seconds_per_image=1.5)
+    assert job["status"] == "done", job["error"]
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    target = folder / "frame_1_video.mp4"
+    assert _colours(target) == [RED] * 3 + [GREEN] * 3 + [BLUE] * 3
+    assert probe(target).duration == pytest.approx(4.5, abs=0.1)
+    for bad in (0.2, 1.2, 61):
+        response = await client.post(
+            "/api/image-video/preview", json={"image_ids": ids, "seconds_per_image": bad}
+        )
+        assert response.status_code == 422, bad
+
+
+async def test_four_frames_per_second_by_default(client: httpx2.AsyncClient) -> None:
+    images = await _frames(client)
+    body = {"image_ids": [i["id"] for i in images.values()]}
+    preview = (await client.post("/api/image-video/preview", json=body)).json()
+    assert preview["seconds"] == 0.75
 
 
 async def test_preview_counts_frames_and_skipped_images(client: httpx2.AsyncClient) -> None:

@@ -12,6 +12,7 @@ from yamm.shared.image_video import (
     encode_sequence,
     fit,
     frame_order,
+    hold_frames,
     load_image,
     part_path,
     video_size,
@@ -66,6 +67,24 @@ def test_pingpong_repeated_loops_seamlessly() -> None:
 def test_frame_order_limits(count: int, repeat: int) -> None:
     with pytest.raises(ValueError):
         frame_order(count, repeat)
+
+
+def test_hold_gives_every_image_equal_frames() -> None:
+    assert frame_order(2, hold=3) == [0, 0, 0, 1, 1, 1]
+    assert frame_order(3, 2, pingpong=True, hold=2) == [0, 0, 1, 1, 2, 2, 1, 1] * 2
+
+
+@pytest.mark.parametrize(("seconds", "frames"), [(0.5, 1), (1, 2), (2.5, 5), (60, 120)])
+def test_seconds_per_image_become_held_frames(seconds: float, frames: int) -> None:
+    assert hold_frames(seconds) == frames
+
+
+@pytest.mark.parametrize("seconds", [0.1, 61])
+def test_seconds_per_image_limits(seconds: float) -> None:
+    with pytest.raises(ValueError):
+        hold_frames(seconds)
+    with pytest.raises(ValueError):
+        frame_order(2, hold=0)
 
 
 # -- size ---------------------------------------------------------------------------------

@@ -635,8 +635,14 @@ export interface ImageVideoRequest extends Omit<ImageVideoSettings, "order"> {
   name?: string;
 }
 
-function imageVideoBody({ imageIds, name, ...settings }: ImageVideoRequest): string {
-  return JSON.stringify({ image_ids: imageIds, mode: "sequence", ...settings, name: name?.trim() || null });
+function imageVideoBody({ imageIds, name, pace, secondsPerImage, ...settings }: ImageVideoRequest): string {
+  return JSON.stringify({
+    image_ids: imageIds,
+    mode: "sequence",
+    ...settings,
+    seconds_per_image: pace === "seconds" ? secondsPerImage : null,
+    name: name?.trim() || null,
+  });
 }
 
 /** Videos from catalog images, one frame each (`specs/bildvideo.md`). */
