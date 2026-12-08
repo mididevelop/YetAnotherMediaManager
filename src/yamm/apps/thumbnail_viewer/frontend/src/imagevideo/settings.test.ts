@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   DEFAULT_SETTINGS,
+  effectiveFade,
   formatLength,
   frameCount,
   frameRate,
@@ -61,7 +62,7 @@ test("invalid values are clamped or replaced", () => {
 });
 
 test("frames are counted as the server orders them", () => {
-  const fps = { pace: "fps", secondsPerImage: 2 } as const;
+  const fps = { pace: "fps", secondsPerImage: 2, fps: 4, transition: "fade", fadeSeconds: 0.6 } as const;
   assert.equal(frameCount(0, { ...fps, repeat: 3, pingpong: true }), 0);
   assert.equal(frameCount(4, { ...fps, repeat: 1, pingpong: false }), 4);
   assert.equal(frameCount(3, { ...fps, repeat: 2, pingpong: false }), 6);
@@ -72,12 +73,35 @@ test("frames are counted as the server orders them", () => {
 });
 
 test("seconds per image hold every image at 2 fps", () => {
-  const seconds = { pace: "seconds", secondsPerImage: 1.5, fps: 30 } as const;
+  const seconds = { pace: "seconds", secondsPerImage: 1.5, fps: 30, transition: "cut", fadeSeconds: 0.6 } as const;
   assert.equal(frameRate(seconds), 2);
   assert.equal(holdFrames(seconds), 3);
   assert.equal(frameCount(3, { ...seconds, repeat: 2, pingpong: false }), 18);
-  assert.equal(frameRate({ pace: "fps", fps: 30 }), 30);
-  assert.equal(holdFrames({ pace: "fps", secondsPerImage: 1.5 }), 1);
+  assert.equal(frameRate({ pace: "fps", fps: 30, transition: "fade" }), 30);
+  assert.equal(holdFrames({ ...seconds, pace: "fps" }), 1);
+});
+
+test("cross-fading images run at 24 fps, the fade fits into half an image", () => {
+  const fading = { pace: "seconds", secondsPerImage: 2, fps: 4, transition: "fade", fadeSeconds: 0.6 } as const;
+  assert.equal(frameRate(fading), 24);
+  assert.equal(holdFrames(fading), 48);
+  assert.equal(frameCount(3, { ...fading, repeat: 1, pingpong: false }), 144); // fades overlap
+  assert.equal(holdFrames({ ...fading, secondsPerImage: 2.5 }), 60);
+  assert.equal(effectiveFade(fading), 0.6);
+  assert.equal(effectiveFade({ ...fading, fadeSeconds: 2 }), 1); // half of 2 s
+  assert.equal(effectiveFade({ ...fading, secondsPerImage: 0.5 }), 0.2); // 0.25 down to tenths
+  assert.equal(effectiveFade({ ...fading, secondsPerImage: 0.5, fadeSeconds: 0.2 }), 0.2);
+  assert.equal(effectiveFade({ ...fading, secondsPerImage: 2.5, fadeSeconds: 1.5 }), 1.2); // not 1.3 > 1.25
+  assert.equal(effectiveFade({ ...fading, transition: "cut" }), null);
+  assert.equal(effectiveFade({ ...fading, pace: "fps" }), null);
+});
+
+test("fades are kept in tenths of a second, flowing order is remembered", () => {
+  assert.equal(DEFAULT_SETTINGS.transition, "fade");
+  assert.equal(normalizeSettings({ fadeSeconds: 0.66 }).fadeSeconds, 0.7);
+  assert.equal(normalizeSettings({ fadeSeconds: 9 }).fadeSeconds, 2);
+  assert.equal(normalizeSettings({ transition: "wipe" }).transition, "fade");
+  assert.equal(normalizeSettings({ order: "flow" }).order, "flow");
 });
 
 test("the pace defaults to 4 frames per second, seconds per image are kept in half seconds", () => {

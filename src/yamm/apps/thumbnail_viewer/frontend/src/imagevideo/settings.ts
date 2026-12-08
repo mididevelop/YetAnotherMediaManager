@@ -4,7 +4,9 @@
  * defaults. The name is never kept: it belongs to one video.
  */
 
-export type FrameOrder = "grid" | "name" | "date";
+export type FrameOrder = "grid" | "name" | "date" | "flow";
+/** How one image goes over into the next (with seconds per image only). */
+export type Transition = "cut" | "fade";
 export type VideoSize = "first" | "720" | "1080" | "2160";
 /** The pace as frames per second (an animation) or as seconds per image (photos). */
 export type Pace = "fps" | "seconds";
@@ -25,11 +27,19 @@ export interface ImageVideoSettings {
   size: VideoSize;
   /** The video takes the fields and tags of the first image. */
   inherit: boolean;
+  /** Cut or cross-fade between images (only with seconds per image). */
+  transition: Transition;
+  /** Length of a cross-fade (0.2–2 s; at most half the time of an image). */
+  fadeSeconds: number;
 }
 
 export const MIN_FPS = 1;
 export const MAX_FPS = 60;
 export const MAX_REPEAT = 20;
+/** Videos that cross-fade run at this frame rate (the server's `FADE_FPS`). */
+export const FADE_FPS = 24;
+export const MIN_FADE_SECONDS = 0.2;
+export const MAX_FADE_SECONDS = 2;
 /** Images held for whole seconds are written at this frame rate (the server's `HOLD_FPS`). */
 export const HOLD_FPS = 2;
 export const MIN_SECONDS_PER_IMAGE = 1 / HOLD_FPS;
@@ -39,6 +49,8 @@ export const DEFAULT_SETTINGS: Readonly<ImageVideoSettings> = {
   pace: "fps",
   fps: 4,
   secondsPerImage: 2,
+  transition: "fade",
+  fadeSeconds: 0.6,
   repeat: 1,
   pingpong: false,
   order: "name",
@@ -47,7 +59,7 @@ export const DEFAULT_SETTINGS: Readonly<ImageVideoSettings> = {
   inherit: true,
 };
 
-export const ORDERS: readonly FrameOrder[] = ["name", "grid", "date"];
+export const ORDERS: readonly FrameOrder[] = ["name", "flow", "grid", "date"];
 export const SIZES: readonly VideoSize[] = ["first", "720", "1080", "2160"];
 
 /** The `localStorage` key of the settings for `catalog` (its database name). */
@@ -98,6 +110,11 @@ export function normalizeSettings(raw: unknown): ImageVideoSettings {
     reverse: flag(r.reverse, d.reverse),
     size: oneOf(r.size, SIZES, d.size),
     inherit: flag(r.inherit, d.inherit),
+    transition: oneOf(r.transition, ["cut", "fade"], d.transition),
+    fadeSeconds:
+      typeof r.fadeSeconds === "number" && Number.isFinite(r.fadeSeconds)
+        ? Math.min(MAX_FADE_SECONDS, Math.max(MIN_FADE_SECONDS, Math.round(r.fadeSeconds * 10) / 10))
+        : d.fadeSeconds,
   };
 }
 
@@ -125,19 +142,41 @@ export function saveSettings(
 }
 
 /** The frame rate of the video. */
-export function frameRate(settings: Pick<ImageVideoSettings, "pace" | "fps">): number {
-  return settings.pace === "seconds" ? HOLD_FPS : settings.fps;
+export function frameRate(settings: Pick<ImageVideoSettings, "pace" | "fps" | "transition">): number {
+  if (settings.pace !== "seconds") return settings.fps;
+  return settings.transition === "fade" ? FADE_FPS : HOLD_FPS;
+}
+
+/**
+ * The cross-fade the server gets: at most half the time of an image, and none below the
+ * shortest fade or without seconds per image (`null`: cuts).
+ */
+export function effectiveFade(
+  settings: Pick<ImageVideoSettings, "pace" | "transition" | "fadeSeconds" | "secondsPerImage">,
+): number | null {
+  if (settings.pace !== "seconds" || settings.transition !== "fade") return null;
+  const fade = Math.min(settings.fadeSeconds, settings.secondsPerImage / 2);
+  // down to tenths: rounding up could exceed half the time of an image
+  const tenths = Math.floor(fade * 10 + 1e-9) / 10;
+  return tenths >= MIN_FADE_SECONDS ? tenths : null;
 }
 
 /** How many equal frames every image gets (more than one only with seconds per image). */
-export function holdFrames(settings: Pick<ImageVideoSettings, "pace" | "secondsPerImage">): number {
-  return settings.pace === "seconds" ? Math.round(settings.secondsPerImage * HOLD_FPS) : 1;
+export function holdFrames(
+  settings: Pick<ImageVideoSettings, "pace" | "secondsPerImage" | "fps" | "transition" | "fadeSeconds">,
+): number {
+  if (settings.pace !== "seconds") return 1;
+  const rate = effectiveFade(settings) === null ? HOLD_FPS : FADE_FPS;
+  return Math.round(settings.secondsPerImage * rate);
 }
 
 /** Frames of a sequence of `images` images, as the server counts them (`frame_order`). */
 export function frameCount(
   images: number,
-  settings: Pick<ImageVideoSettings, "repeat" | "pingpong" | "pace" | "secondsPerImage">,
+  settings: Pick<
+    ImageVideoSettings,
+    "repeat" | "pingpong" | "pace" | "secondsPerImage" | "fps" | "transition" | "fadeSeconds"
+  >,
 ): number {
   if (images < 1) return 0;
   const run = settings.pingpong ? Math.max(1, 2 * images - 2) : images;

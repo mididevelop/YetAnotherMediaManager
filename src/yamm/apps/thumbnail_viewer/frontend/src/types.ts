@@ -1290,6 +1290,8 @@ export interface ImageVideoPreview {
   first: { id: number; filename: string } | null;
   /** the usable images in the video's order, only for few enough to sort by hand */
   ids: number[];
+  /** ordered by similarity: images not analysed yet (no vectors), placed at the end */
+  unordered: number;
 }
 
 /** State of a video made from images (same shape as a GIF join). */

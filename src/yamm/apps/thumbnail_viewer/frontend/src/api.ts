@@ -1,5 +1,5 @@
 import { request } from "@yamm/ui";
-import type { ImageVideoSettings } from "./imagevideo/settings";
+import { effectiveFade, type ImageVideoSettings } from "./imagevideo/settings";
 import type {
   About,
   JobDetail,
@@ -635,12 +635,16 @@ export interface ImageVideoRequest extends Omit<ImageVideoSettings, "order"> {
   name?: string;
 }
 
-function imageVideoBody({ imageIds, name, pace, secondsPerImage, ...settings }: ImageVideoRequest): string {
+function imageVideoBody(request_: ImageVideoRequest): string {
+  const { imageIds, name, pace, secondsPerImage, transition: _transition, fadeSeconds: _fade, ...settings } = request_;
+  const fade = effectiveFade(request_);
   return JSON.stringify({
     image_ids: imageIds,
     mode: "sequence",
     ...settings,
     seconds_per_image: pace === "seconds" ? secondsPerImage : null,
+    transition: fade === null ? "cut" : "fade",
+    ...(fade === null ? {} : { fade_seconds: fade }),
     name: name?.trim() || null,
   });
 }

@@ -2090,6 +2090,7 @@ raw = [
 ]
 video = [
     { name = "av" },
+    { name = "numpy" },
 ]
 
 [package.dev-dependencies]
@@ -2112,6 +2113,7 @@ requires-dist = [
     { name = "exifread", marker = "extra == 'raw'", specifier = ">=3.5" },
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "imagededup", marker = "extra == 'ml'", specifier = ">=0.3.3.post2" },
+    { name = "numpy", marker = "extra == 'video'", specifier = ">=2.5" },
     { name = "pgvector", specifier = ">=0.5.1" },
     { name = "pillow", specifier = ">=12.3.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },

@@ -122,8 +122,8 @@ src/yamm/apps/thumbnail_viewer/frontend/src/imagevideo/useImageVideo.ts  Extra v
    ergibt `a b c d c b`, einmal gespielt. Mit Wiederholung n wird diese Folge n-mal
    aneinandergehängt; ein Video mit Ping-Pong und n = 2 endet also auf `b`, wodurch
    die Schleife beim Abspielen nahtlos ist.
-4. Grenzen: höchstens `MAX_IMAGES = 10_000` Bilder und `MAX_FRAMES = 36_000` Frames
-   (10 min bei 60 fps). Darüber antwortet der Server mit 422 und dem Text der Grenze.
+4. Grenzen: höchstens `MAX_IMAGES = 10_000` Bilder und `MAX_FRAMES = 180_000` Frames
+   (rund 2 h bei 24 fps beim Überblenden). Darüber antwortet der Server mit 422 und dem Text der Grenze.
 
 ### 4.4 Größe
 
@@ -284,8 +284,8 @@ Wenn die Bildfolge sich bewährt hat, kommt `mode: "slideshow"` dazu, mit demsel
 Endpunkt, Dialog und Job:
 
 - Anzeigedauer 1–60 s pro Bild, Bildrate 25 oder 30.
-- Übergang Schnitt oder Überblenden (0,2–2 s), Überblenden über `Image.blend` aus vorigem
-  und nächstem Bild. Im Speicher liegen dann zwei Bilder.
+- ~~Übergang Schnitt oder Überblenden (0,2–2 s), Überblenden über `Image.blend` aus vorigem
+  und nächstem Bild. Im Speicher liegen dann zwei Bilder.~~ Erledigt (Entscheidung 5).
 - Einpassen: ganzes Bild (Schwarz), bildfüllend beschnitten oder ganzes Bild auf
   unscharfem Hintergrund aus demselben Bild.
 - Start auch aus der Diashow-Bedienleiste mit den Einstellungen der laufenden Show
@@ -303,6 +303,16 @@ Endpunkt, Dialog und Job:
    schnell durch. „Sekunden pro Bild“ hält jedes Bild auf mehreren Frames (Abschnitt 2),
    ohne auf den Diashow-Modus (Abschnitt 8) zu warten. Ein im Browser schon gespeicherter
    Wert bleibt, bis er im Dialog geändert wird.
+5. **Fließende Reihenfolge und Überblenden (2026-12-08):** Für Fotoserien ordnet
+   `order: "flow"` ähnliche Bilder nacheinander: die Vektoren der Duplikat-Analyse (CNN,
+   über den Dateipfad) oder, wo mehr Bilder welche haben, der Inhaltssuche (SigLIP), nie
+   gemischt; das erste Bild nach Namen bleibt vorn, ein Nächster-Nachbar-Weg wird mit
+   2-opt höchstens 3 s lang verkürzt (`flow_order`), Bilder ohne Vektor kommen ans Ende
+   (`unordered`), höchstens 3000 Bilder. Mit Sekunden pro Bild blendet
+   `transition: "fade"` (Standard im Dialog) über: 24 fps, 0,2–2 s, höchstens die halbe
+   Zeit eines Bildes; die Überblend-Frames liegen am Ende der Zeit eines Bildes, die Länge
+   bleibt gleich. Ein Schnitt bleibt bei 2 fps. Die lokale LLM ordnet nicht: Vektoren
+   sind schneller und vergleichen das Aussehen direkt.
 
 ## 10. Tests
 

@@ -1,6 +1,7 @@
 """Videos from catalog images: preview, job, new catalog video, order, limits."""
 
 import asyncio
+import math
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -11,6 +12,8 @@ import pytest
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
+from yamm.apps.semantic_search.models import CLIP_EMBEDDING_DIM, ImageClipEmbedding
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer import imagevideo_api
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -293,3 +296,117 @@ async def test_tiff_frames_are_read_through_the_display_copy(client: httpx2.Asyn
     assert _colours(folder / "a_video.mp4") == [RED, GREEN]
     cache = client.state.settings.cache_dir  # type: ignore[attr-defined]
     assert any(cache.rglob(f"{images['b.tif']['id']}_{DISPLAY_SIZE}.webp"))
+
+
+def _vector(angle: float, dim: int) -> list[float]:
+    """A unit vector at ``angle`` in the first plane: neighbours in angle look alike."""
+    return [math.cos(angle), math.sin(angle)] + [0.0] * (dim - 2)
+
+
+async def _shots(client: httpx2.AsyncClient) -> dict[str, dict]:
+    """Import shot_1 … shot_5 (named in the order of shooting, not of their look)."""
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    for n in range(1, 6):
+        Image.new("RGB", (64, 48), (40 * n, 0, 0)).save(folder / f"shot_{n}.png")
+    return await _import(client)
+
+
+async def _flow_preview(client: httpx2.AsyncClient, ids: list[int]) -> dict:
+    response = await client.post(
+        "/api/image-video/preview", json={"image_ids": ids, "order": "flow"}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_flow_order_puts_alike_images_next_to_each_other(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    images = await _shots(client)
+    # the look: shot_1 near shot_4 near shot_2 near shot_5; shot_3 is not analysed yet
+    angles = {1: 0.0, 4: 0.1, 2: 0.25, 5: 0.4}
+    for n, angle in angles.items():
+        path = images[f"shot_{n}.png"]["path"]
+        session.add(
+            ImageEmbedding(file_path=path, embedding=_vector(angle, EMBEDDING_DIM), model_name="t")
+        )
+    await session.commit()
+    ids = [i["id"] for i in images.values()]
+    preview = await _flow_preview(client, ids)
+    names = {i["id"]: name for name, i in images.items()}
+    assert [names[i] for i in preview["ids"]] == [
+        "shot_1.png",
+        "shot_4.png",
+        "shot_2.png",
+        "shot_5.png",
+        "shot_3.png",
+    ]
+    assert (preview["unordered"], preview["first"]["filename"]) == (1, "shot_1.png")
+
+    # once shot_3 is analysed it finds its place (the cached order is not used any more)
+    path = images["shot_3.png"]["path"]
+    session.add(
+        ImageEmbedding(file_path=path, embedding=_vector(0.05, EMBEDDING_DIM), model_name="t")
+    )
+    await session.commit()
+    preview = await _flow_preview(client, ids)
+    assert [names[i] for i in preview["ids"]][:3] == ["shot_1.png", "shot_3.png", "shot_4.png"]
+    assert preview["unordered"] == 0
+
+
+async def test_flow_order_falls_back_to_content_vectors(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    images = await _shots(client)
+    for n, angle in {1: 0.0, 2: 0.3, 3: 0.1, 4: 0.4, 5: 0.2}.items():
+        image_id = images[f"shot_{n}.png"]["id"]
+        session.add(
+            ImageClipEmbedding(
+                image_id=image_id, embedding=_vector(angle, CLIP_EMBEDDING_DIM), model_name="t"
+            )
+        )
+    await session.commit()
+    preview = await _flow_preview(client, [i["id"] for i in images.values()])
+    names = {i["id"]: name for name, i in images.items()}
+    order = [names[i] for i in preview["ids"]]
+    assert order == ["shot_1.png", "shot_3.png", "shot_5.png", "shot_2.png", "shot_4.png"]
+    assert preview["unordered"] == 0
+
+
+async def test_flow_order_without_any_vectors_keeps_the_names(client: httpx2.AsyncClient) -> None:
+    images = await _shots(client)
+    preview = await _flow_preview(client, [i["id"] for i in images.values()])
+    names = {i["id"]: name for name, i in images.items()}
+    assert [names[i] for i in preview["ids"]] == [f"shot_{n}.png" for n in range(1, 6)]
+    assert preview["unordered"] == 5
+
+
+async def test_images_cross_fade_at_24_fps(client: httpx2.AsyncClient) -> None:
+    images = await _frames(client)
+    ids = [i["id"] for i in images.values()]
+    body = {"seconds_per_image": 1, "transition": "fade", "fade_seconds": 0.4}
+    preview = (
+        await client.post("/api/image-video/preview", json={"image_ids": ids, **body})
+    ).json()
+    assert (preview["frames"], preview["seconds"]) == (72, 3.0)  # the fades overlap
+    job = await _video(client, ids, **body)
+    assert job["status"] == "done", job["error"]
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    colours = _colours(folder / "frame_1_video.mp4")
+    assert len(colours) == 72
+    # 24 frames an image, the last 10 of the first two blend into the next one
+    assert colours[:14] == [RED] * 14 and colours[-24:] == [BLUE] * 24
+    assert colours[14:24] != [RED] * 10  # red goes over into green
+    assert GREEN in colours[24:38]
+
+
+async def test_a_fade_needs_seconds_per_image_and_room(client: httpx2.AsyncClient) -> None:
+    images = await _frames(client)
+    ids = [i["id"] for i in images.values()]
+    for body in (
+        {"transition": "fade"},
+        {"seconds_per_image": 1, "transition": "fade", "fade_seconds": 0.6},
+        {"seconds_per_image": 5, "transition": "fade", "fade_seconds": 2.5},
+    ):
+        response = await client.post("/api/image-video/preview", json={"image_ids": ids, **body})
+        assert response.status_code == 422, body

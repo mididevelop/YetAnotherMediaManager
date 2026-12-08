@@ -1048,14 +1048,25 @@ missing and `GET /api/image-video` says `{"available": false}`.
   (rejected images, videos, PDFs, missing files, images removed meanwhile) and the first
   image, so a wrong order shows before anything is written. Settings: the pace as frames
   per second (1–60, default 4; for the single images of an animation) or as seconds per
-  image (0.5–60 s in half seconds; for photos: the video runs at 2 fps and holds every
-  image for several equal frames), repeat (1–20×) and ping-pong (forwards and back without showing the
+  image (0.5–60 s in half seconds; for photos: the video holds every image for several
+  equal frames), repeat (1–20×) and ping-pong (forwards and back without showing the
   ends twice, so the loop is seamless), order (file name with numbers compared as numbers
-  — `frame_2` before `frame_10`, the default —, the grid's order or the date taken, also
+  — `frame_2` before `frame_10`, the default —, flowing, the grid's order or the date taken, also
   reversed), size (like the first image, or a short edge of 720, 1080 or 2160 px; the long
   edge is at most 3840 px), file name, and whether the video takes the rating, colour
   labels, texts and tags of the first image (default on). The browser remembers the
   settings per catalog (`localStorage`, `yamm.imagevideo.<catalog>`).
+* **Transition** (with seconds per image only): cross-fade ("Überblenden", the default,
+  0.2–2 s, default 0.6 s, at most half the time of an image; the dialog says when it is
+  shortened) or cut ("Schnitt"). A fade takes its frames from the end of the image's time,
+  so the length stays the same. Cross-fading videos run at 24 fps, cut ones at 2 fps.
+  Encoding at 24 fps takes about as long as the video plays (1080p).
+* **Flowing order** ("fließend", for photo series, up to 3000 images): similar images
+  follow each other, from the image vectors of the duplicate analysis (CNN) or, where more
+  images have them, of the search by content (SigLIP), never mixed. The first image by
+  name stays first; a nearest-neighbour path is shortened by 2-opt for up to 3 s. Images
+  without a vector come last in name order, and the dialog says how many. Needs numpy (in
+  the `video` extra); the order is cached until vectors are added.
 * **Sorting by hand** ("von Hand", up to 200 images): a list with thumbnails starting from
   the order chosen before; ▲▼ or dragging moves an image. It is not remembered.
 * The dialog follows the job; "Im Hintergrund" closes it and the job goes on (queue
@@ -1073,10 +1084,11 @@ missing and `GET /api/image-video` says `{"available": false}`.
   protects its files, and becomes a catalog video a browser plays as it is. The images
   stay as they are.
 * API: `POST /api/image-video/preview` (`image_ids`, `fps` or `seconds_per_image`, `repeat`, `pingpong`, `order`
-  = `name`|`grid`|`date`|`manual`, `reverse`, `size` = `first`|`720`|`1080`|`2160`) returns
-  `images`, `frames`, `seconds`, `skipped`, `first` and, up to 200 images, the usable `ids`
-  in the video's order; `POST /api/image-video` (the same plus `name`, `inherit`) starts the
-  job (`GET /{job_id}`, `POST /{job_id}/cancel`). Limits: 10 000 images, 36 000 frames
+  = `name`|`flow`|`grid`|`date`|`manual`, `reverse`, `size` = `first`|`720`|`1080`|`2160`,
+  `transition` = `cut`|`fade`, `fade_seconds`) returns `images`, `frames`, `seconds`,
+  `skipped`, `first`, `unordered` (images without a vector in the flowing order) and, up
+  to 200 images, the usable `ids` in the video's order; `POST /api/image-video` (the same plus `name`, `inherit`) starts the
+  job (`GET /{job_id}`, `POST /{job_id}/cancel`). Limits: 10 000 images, 180 000 frames
   (422 above). The queue is not stored: a restart drops a running video.
 
 ### Thumbnail cache

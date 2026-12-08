@@ -874,10 +874,19 @@ def test_a_series_offers_a_video_of_its_images(app: Page) -> None:
     expect(dialog.get_by_role("heading")).to_have_text("Video aus der Serie „Gemischt“")
     result = dialog.get_by_label("Ergebnis")
     expect(result).to_have_text("2 Bilder → 2 Frames · 0,5 s")
-    # photos: every image stands for seconds (held at 2 fps)
+    # photos: every image stands for seconds and cross-fades into the next (24 fps)
     dialog.get_by_label("Einheit des Tempos").select_option("seconds")
     dialog.get_by_label("Sekunden pro Bild").fill("2.5")
+    expect(dialog.get_by_label("Übergang")).to_have_value("fade")
+    expect(result).to_have_text("2 Bilder → 120 Frames · 5 s")
+    dialog.get_by_label("Dauer des Überblendens").fill("1.5")
+    expect(dialog).to_contain_text("gekürzt auf 1,2 s")
+    expect(result).to_have_text("2 Bilder → 120 Frames · 5 s")  # the server took it
+    dialog.get_by_label("Übergang").select_option("cut")  # cuts: held at 2 fps
     expect(result).to_have_text("2 Bilder → 10 Frames · 5 s")
+    # flowing order: images without image vectors come last, the dialog says so
+    dialog.get_by_label("Reihenfolge").select_option("flow")
+    expect(dialog).to_contain_text("2 Bilder sind noch nicht analysiert")
     app.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
 

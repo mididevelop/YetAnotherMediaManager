@@ -54,6 +54,7 @@ clip = [
 # Videos in the catalog: metadata and poster frames (PyAV bundles ffmpeg).
 video = [
     "av>=19",
+    "numpy>=2.5",
 ]
 # Camera RAW files: embedded preview, development as fallback (LibRaw), EXIF data.
 raw = [

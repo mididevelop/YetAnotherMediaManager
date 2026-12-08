@@ -5,6 +5,7 @@ after the other, so a sequence of thousands of images needs no more memory than 
 PyAV comes with the optional extra ``video``; the pure helpers work without it.
 """
 
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -26,8 +27,20 @@ MAX_REPEAT: Final = 20
 #: frame rate of a video whose images stand for whole seconds ("Sekunden pro Bild"):
 #: an image is held for several equal frames, so its time can be set in half seconds
 HOLD_FPS: Final = 2
+#: frame rate of a video whose images cross-fade into each other (smooth fades; every
+#: half second is a whole number of frames)
+FADE_FPS: Final = 24
 #: longest time one image may stand, in seconds
 MAX_SECONDS_PER_IMAGE: Final = 60
+#: shortest and longest cross-fade, in seconds
+MIN_FADE_SECONDS: Final = 0.2
+MAX_FADE_SECONDS: Final = 2.0
+#: most frames an image may be held for (the longest time at the fastest rate)
+MAX_HOLD: Final = MAX_SECONDS_PER_IMAGE * FADE_FPS
+#: most images ordered by similarity (the distance matrix grows with their square)
+MAX_FLOW_IMAGES: Final = 3000
+#: time the improvement of an order by similarity may take, in seconds
+FLOW_SECONDS: Final = 3.0
 
 type Loader = Callable[[Path], Image.Image]
 #: frames written so far and the name of the image of the last one
@@ -55,6 +68,8 @@ class SequenceSpec:
     size: tuple[int, int]
     #: opens an image as RGB, upright and unscaled (:func:`load_image`)
     loader: Loader = field(default_factory=lambda: load_image)
+    #: frames at the end of every image that cross-fade into the next one (0: cuts)
+    fade: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,20 +93,79 @@ def frame_order(count: int, repeat: int = 1, *, pingpong: bool = False, hold: in
         raise ValueError("a sequence needs at least one image")
     if not 1 <= repeat <= MAX_REPEAT:
         raise ValueError(f"repeat must be 1..{MAX_REPEAT}")
-    if not 1 <= hold <= MAX_SECONDS_PER_IMAGE * HOLD_FPS:
-        raise ValueError(f"hold must be 1..{MAX_SECONDS_PER_IMAGE * HOLD_FPS}")
+    if not 1 <= hold <= MAX_HOLD:
+        raise ValueError(f"hold must be 1..{MAX_HOLD}")
     run = list(range(count))
     if pingpong:
         run += list(range(count - 2, 0, -1))
     return [index for index in run for _ in range(hold)] * repeat
 
 
-def hold_frames(seconds_per_image: float) -> int:
-    """Return the frames at :data:`HOLD_FPS` that show an image ``seconds_per_image`` long."""
-    frames = round(seconds_per_image * HOLD_FPS)
-    if not 1 <= frames <= MAX_SECONDS_PER_IMAGE * HOLD_FPS:
-        raise ValueError(f"an image stands 1/{HOLD_FPS}..{MAX_SECONDS_PER_IMAGE} s")
+def hold_frames(seconds_per_image: float, fps: int = HOLD_FPS) -> int:
+    """Return the frames at ``fps`` that show an image ``seconds_per_image`` long."""
+    frames = round(seconds_per_image * fps)
+    if not 1 <= frames <= MAX_SECONDS_PER_IMAGE * fps:
+        raise ValueError(f"an image stands 1/{fps}..{MAX_SECONDS_PER_IMAGE} s")
     return frames
+
+
+def fade_frames(fade_seconds: float, hold: int, fps: int = FADE_FPS) -> int:
+    """Return the frames of a cross-fade of ``fade_seconds`` at ``fps``.
+
+    A fade takes its frames from the end of an image that stands ``hold`` frames; it may
+    take at most half of them, so every image is seen on its own.
+    """
+    if not MIN_FADE_SECONDS <= fade_seconds <= MAX_FADE_SECONDS:
+        raise ValueError(f"a fade takes {MIN_FADE_SECONDS}..{MAX_FADE_SECONDS} s")
+    frames = max(1, round(fade_seconds * fps))
+    if frames > hold // 2:
+        raise ValueError("a fade takes at most half the time of an image")
+    return frames
+
+
+def flow_order(vectors: Sequence[Sequence[float]], *, budget: float = FLOW_SECONDS) -> list[int]:
+    """Return an order of the images of ``vectors`` in which neighbours look alike.
+
+    The path starts at the first image; it is built by always going to the nearest image
+    left (cosine distance) and then improved by reversing stretches of it (2-opt) for at
+    most ``budget`` seconds. Needs numpy (extra ``video``).
+    """
+    import numpy as np  # noqa: PLC0415 - optional extra
+
+    count = len(vectors)
+    if count < 3:
+        return list(range(count))
+    matrix = np.asarray(vectors, dtype=np.float32)
+    matrix /= np.maximum(np.linalg.norm(matrix, axis=1, keepdims=True), 1e-12)
+    distance = 1.0 - matrix @ matrix.T
+    order = [0]
+    left = np.ones(count, dtype=bool)
+    left[0] = False
+    for _ in range(count - 1):
+        row = np.where(left, distance[order[-1]], np.inf)
+        nearest = int(np.argmin(row))
+        order.append(nearest)
+        left[nearest] = False
+    path = np.array(order)
+    deadline = time.monotonic() + budget
+    improved = True
+    while improved and time.monotonic() < deadline:
+        improved = False
+        for i in range(1, count - 1):
+            # reverse path[i..j]: the edges (i-1, i) and (j, j+1) become (i-1, j) and (i, j+1)
+            before, first = path[i - 1], path[i]
+            ends = path[i + 1 :]
+            nexts = np.append(path[i + 2 :], -1)
+            gain = distance[before, first] - distance[before, ends]
+            inner = nexts >= 0
+            gain[inner] += distance[ends[inner], nexts[inner]] - distance[first, nexts[inner]]
+            j = int(np.argmax(gain))
+            if gain[j] > 1e-6:
+                path[i : i + j + 2] = path[i : i + j + 2][::-1].copy()
+                improved = True
+            if time.monotonic() >= deadline:
+                break
+    return [int(i) for i in path]
 
 
 def _even(value: float) -> int:
@@ -144,6 +218,17 @@ def part_path(target: Path) -> Path:
     return target.with_name(f"{target.name}.part")
 
 
+def _runs(frames: Sequence[Path]) -> list[tuple[Path, int]]:
+    """Group equal neighbouring frames: ``[a, a, b]`` -> ``[(a, 2), (b, 1)]``."""
+    runs: list[tuple[Path, int]] = []
+    for path in frames:
+        if runs and runs[-1][0] == path:
+            runs[-1] = (path, runs[-1][1] + 1)
+        else:
+            runs.append((path, 1))
+    return runs
+
+
 def encode_sequence(
     spec: SequenceSpec,
     target: Path,
@@ -154,7 +239,8 @@ def encode_sequence(
 
     The file is written next to ``target`` (``.part``) and renamed when complete; on an
     error or when ``check`` raises (cancelling) the partial file is removed. An image that
-    cannot be read is replaced by the frame before it (black for the first one).
+    cannot be read is replaced by the frame before it (black for the first one). With
+    ``spec.fade`` the last frames of every image blend into the next one.
     """
     if not spec.frames:
         raise ValueError("a sequence needs at least one frame")
@@ -169,6 +255,15 @@ def encode_sequence(
 
     part = part_path(target)
     unreadable: list[str] = []
+
+    def load(path: Path, before: Image.Image) -> Image.Image:
+        try:
+            return fit(spec.loader(path), spec.size)
+        except OSError, ValueError, Image.DecompressionBombError:
+            if path.name not in unreadable:
+                unreadable.append(path.name)
+            return before
+
     try:
         with av.open(
             str(part), "w", format="mp4", container_options={"movflags": "+faststart"}
@@ -177,21 +272,32 @@ def encode_sequence(
             stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
             stream.options = {"crf": CRF, "preset": PRESET}
             time_base = Fraction(1, spec.fps)
-            last_path: Path | None = None
-            picture = Image.new("RGB", spec.size)
-            for index, path in enumerate(spec.frames):
+            written = 0
+
+            def emit(frame: av.VideoFrame, name: str) -> None:
+                nonlocal written
                 check()
-                if path != last_path:
-                    try:
-                        picture = fit(spec.loader(path), spec.size)
-                    except OSError, ValueError, Image.DecompressionBombError:
-                        if path.name not in unreadable:
-                            unreadable.append(path.name)
-                    last_path = path
-                frame = av.VideoFrame.from_image(picture).reformat(format="yuv420p")
-                frame.pts, frame.time_base = index, time_base
+                frame.pts, frame.time_base = written, time_base
                 out.mux(stream.encode(frame))
-                on_progress(index + 1, path.name)
+                written += 1
+                on_progress(written, name)
+
+            runs = _runs(spec.frames)
+            picture = load(runs[0][0], Image.new("RGB", spec.size))
+            for number, (path, length) in enumerate(runs):
+                following = runs[number + 1][0] if number + 1 < len(runs) else None
+                fade = min(spec.fade, length - 1) if following is not None else 0
+                # an image held for many frames is converted once and sent again
+                still = av.VideoFrame.from_image(picture).reformat(format="yuv420p")
+                for _ in range(length - fade):
+                    emit(still, path.name)
+                if following is None:
+                    break
+                upcoming = load(following, picture)
+                for step in range(1, fade + 1):
+                    mixed = Image.blend(picture, upcoming, step / (fade + 1))
+                    emit(av.VideoFrame.from_image(mixed).reformat(format="yuv420p"), path.name)
+                picture = upcoming
             out.mux(stream.encode(None))
         part.replace(target)
     except av.error.FFmpegError as exc:

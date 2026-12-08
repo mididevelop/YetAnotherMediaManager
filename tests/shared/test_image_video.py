@@ -1,16 +1,21 @@
 """Videos from images: frame order, size, fitting and the MP4 encoding."""
 
+import itertools
+import math
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
 from yamm.shared.image_video import (
+    FADE_FPS,
     MAX_LONG_EDGE,
     SequenceSpec,
     VideoSize,
     encode_sequence,
+    fade_frames,
     fit,
+    flow_order,
     frame_order,
     hold_frames,
     load_image,
@@ -226,3 +231,81 @@ def test_encoding_limits(
 ) -> None:
     with pytest.raises(ValueError):
         encode_sequence(SequenceSpec(frames, fps, size), tmp_path / "out.mp4")
+
+
+# -- order by similarity ------------------------------------------------------------------
+
+
+def test_flow_order_puts_alike_images_next_to_each_other() -> None:
+    # points on a line, shuffled: the flowing order walks along the line from the first
+    positions = [0.0, 0.7, 0.2, 0.9, 0.4, 0.1, 0.5]
+    vectors = [[1.0, p] for p in positions]  # the angle grows with p
+    order = flow_order(vectors)
+    assert order[0] == 0
+    walked = [positions[i] for i in order]
+    assert walked == sorted(walked)
+
+
+def _path_cost(order: list[int], vectors: list[list[float]]) -> float:
+    def distance(a: list[float], b: list[float]) -> float:
+        return 1 - sum(x * y for x, y in zip(a, b, strict=True))
+
+    return sum(distance(vectors[a], vectors[b]) for a, b in itertools.pairwise(order))
+
+
+def test_flow_order_repairs_the_detour_of_going_to_the_nearest() -> None:
+    # on a circle from 0: the nearest (0.4) first, then 0.8, then all the way back to
+    # -0.6 is longer than first going to -0.6 and then across to 0.4 and 0.8
+    angles = [0.0, 0.4, -0.6, 0.8]
+    vectors = [[math.cos(a), math.sin(a)] for a in angles]
+    greedy = [0, 1, 3, 2]
+    best = min(
+        ([0, *rest] for rest in itertools.permutations(range(1, len(angles)))),
+        key=lambda order: _path_cost(order, vectors),
+    )
+    assert _path_cost(best, vectors) < _path_cost(greedy, vectors)
+    assert flow_order(vectors) == best
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_flow_order_of_few_images_keeps_them(count: int) -> None:
+    assert flow_order([[1.0, 0.0]] * count) == list(range(count))
+
+
+# -- cross-fades --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fade", "hold", "frames"), [(0.6, 48, 14), (0.2, 48, 5), (2.0, 96, 48), (0.2, 10, 5)]
+)
+def test_fade_frames(fade: float, hold: int, frames: int) -> None:
+    assert fade_frames(fade, hold) == frames
+
+
+@pytest.mark.parametrize(("fade", "hold"), [(0.1, 50), (2.5, 200), (1.0, 40)])
+def test_fade_limits(fade: float, hold: int) -> None:
+    with pytest.raises(ValueError):
+        fade_frames(fade, hold)
+
+
+def test_held_frames_at_the_fade_rate() -> None:
+    assert hold_frames(2, FADE_FPS) == 48
+    assert hold_frames(2.5, FADE_FPS) == 60  # every half second is whole frames
+    assert frame_order(2, hold=48) == [0] * 48 + [1] * 48
+
+
+@needs_av
+def test_images_cross_fade_into_each_other(tmp_path: Path) -> None:
+    red, blue = _image(tmp_path / "a.png", RED), _image(tmp_path / "b.png", BLUE)
+    frames = [[red, blue][i] for i in frame_order(2, hold=10)]
+    target = tmp_path / "out.mp4"
+    result = encode_sequence(SequenceSpec(frames, 25, (64, 48), fade=4), target)
+    assert result.frames == 20
+    decoded = [f.getpixel((32, 24)) for f in _decoded(target)]
+    assert len(decoded) == 20  # the fade takes its frames from the first image
+    assert all(_close(p, RED) for p in decoded[:6])
+    mixed = decoded[6:10]
+    reds = [p[0] for p in mixed]
+    assert reds == sorted(reds, reverse=True) and 30 < reds[0] < 230  # red fades out
+    assert not any(_close(p, RED) or _close(p, BLUE) for p in mixed[1:3])
+    assert all(_close(p, BLUE) for p in decoded[10:])  # the last image does not fade

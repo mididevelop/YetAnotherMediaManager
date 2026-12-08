@@ -9,17 +9,21 @@ images stay as they are.
 """
 
 import asyncio
+import importlib.util
+from collections import OrderedDict
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Final
+from typing import Annotated, Final, Self
 
 from fastapi import APIRouter, HTTPException, status
 from PIL import Image
-from pydantic import BaseModel, Field
-from sqlalchemy import collate, select
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import collate, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from yamm.apps.duplicate_finder.models import ImageEmbedding
+from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
 from yamm.apps.thumbnail_viewer.folder_import import import_folder
 from yamm.apps.thumbnail_viewer.manage_api import queue_analysis
@@ -34,16 +38,22 @@ from yamm.apps.thumbnail_viewer.new_media import (
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.shared.files import needs_rendering
 from yamm.shared.image_video import (
+    FADE_FPS,
     HOLD_FPS,
+    MAX_FADE_SECONDS,
+    MAX_FLOW_IMAGES,
     MAX_FPS,
     MAX_REPEAT,
     MAX_SECONDS_PER_IMAGE,
+    MIN_FADE_SECONDS,
     MIN_FPS,
     Loader,
     SequenceResult,
     SequenceSpec,
     VideoSize,
     encode_sequence,
+    fade_frames,
+    flow_order,
     frame_order,
     hold_frames,
     load_image,
@@ -59,8 +69,8 @@ router = APIRouter(prefix="/api/image-video", tags=["image-video"])
 IMAGEVIDEO: Final = "imagevideo"
 #: most images of one video
 MAX_IMAGES: Final = 10_000
-#: most frames of one video (10 min at 60 fps)
-MAX_FRAMES: Final = 36_000
+#: most frames of one video (about 2 h at the fade rate of 24 fps)
+MAX_FRAMES: Final = 180_000
 #: names of unreadable images a job reports at most
 MAX_UNREADABLE: Final = 50
 #: most images the dialog lets you sort by hand (the preview lists their order)
@@ -82,6 +92,14 @@ class FrameOrder(StrEnum):
     NAME = "name"  # folder, then file name with numbers compared as numbers
     DATE = "date"  # taken, then like ``name``
     MANUAL = "manual"  # as the ids came, sorted by hand in the dialog
+    FLOW = "flow"  # alike images next to each other (image vectors), from the first by name
+
+
+class Transition(StrEnum):
+    """How one image goes over into the next (with seconds per image only)."""
+
+    CUT = "cut"
+    FADE = "fade"
 
 
 class ImageVideoIn(BaseModel):
@@ -104,16 +122,43 @@ class ImageVideoIn(BaseModel):
     name: Annotated[str | None, Field(pattern=r"^[^/\\\x00]{1,200}$")] = None
     #: give the video the fields and tags of the first image
     inherit: bool = True
+    #: cut or cross-fade between images (a fade needs ``seconds_per_image``)
+    transition: Transition = Transition.CUT
+    #: length of a cross-fade in seconds, at most half the time of an image
+    fade_seconds: float = Field(0.6, ge=MIN_FADE_SECONDS, le=MAX_FADE_SECONDS)
+
+    @model_validator(mode="after")
+    def _fade_fits(self) -> Self:
+        """Refuse a fade without seconds per image or longer than half an image's time."""
+        if self.transition is Transition.FADE:
+            if self.seconds_per_image is None:
+                raise ValueError("Überblenden geht nur mit Sekunden pro Bild")
+            if self.fade_seconds > self.seconds_per_image / 2:
+                raise ValueError(
+                    "Das Überblenden darf höchstens die halbe Zeit eines Bildes dauern"
+                )
+        return self
 
     @property
     def rate(self) -> int:
         """Return the frame rate of the video."""
-        return self.fps if self.seconds_per_image is None else HOLD_FPS
+        if self.seconds_per_image is None:
+            return self.fps
+        return FADE_FPS if self.transition is Transition.FADE else HOLD_FPS
 
     @property
     def hold(self) -> int:
         """Return how many equal frames every image gets."""
-        return 1 if self.seconds_per_image is None else hold_frames(self.seconds_per_image)
+        if self.seconds_per_image is None:
+            return 1
+        return hold_frames(self.seconds_per_image, self.rate)
+
+    @property
+    def fade(self) -> int:
+        """Return the frames of every cross-fade (0: cuts)."""
+        if self.transition is Transition.CUT:
+            return 0
+        return fade_frames(self.fade_seconds, self.hold, self.rate)
 
 
 class SkippedOut(BaseModel):
@@ -145,6 +190,8 @@ class ImageVideoPreviewOut(BaseModel):
     #: the usable images in the video's order (only up to :data:`MAX_MANUAL` images,
     #: where the dialog offers sorting them by hand; else empty)
     ids: list[int] = Field(default_factory=list)
+    #: ordered by similarity: images without image vectors (not analysed yet), at the end
+    unordered: int = 0
 
 
 class ImageVideoJobOut(BaseModel):
@@ -181,11 +228,15 @@ class ImageVideoProgress:
 
 async def _sources(
     session: AsyncSession, ids: list[int], order: FrameOrder, reverse: bool
-) -> tuple[list[Source], SkippedOut]:
-    """Return the usable images of ``ids`` in the video's order and what was left out."""
+) -> tuple[list[Source], SkippedOut, int]:
+    """Return the usable images of ``ids`` in the video's order and what was left out.
+
+    The third value counts the images an order by similarity could not place (no image
+    vectors; they come last).
+    """
     ids = list(dict.fromkeys(ids))
     stmt = select(CatalogImage).where(CatalogImage.id.in_(ids))
-    if order is FrameOrder.NAME:
+    if order in {FrameOrder.NAME, FrameOrder.FLOW}:
         stmt = stmt.order_by(CatalogImage.folder, _NATURAL_NAME, CatalogImage.id)
     elif order is FrameOrder.DATE:
         stmt = stmt.order_by(
@@ -212,9 +263,85 @@ async def _sources(
         else:
             companion = Path(image.companion_path) if image.companion_path else None
             sources.append(Source(image.id, Path(image.path), image.filename, companion))
+    unordered = 0
+    if order is FrameOrder.FLOW:
+        sources, unordered = await _flowing(session, sources)
     if reverse:
         sources.reverse()
-    return sources, skipped
+    return sources, skipped, unordered
+
+
+#: orders by similarity computed lately: (catalog, image ids by name, vectors there) ->
+#: (ids in flowing order, images without vectors)
+_FLOW_CACHE: OrderedDict[tuple[object, ...], tuple[list[int], int]] = OrderedDict()
+_FLOW_CACHE_SIZE: Final = 16
+
+
+def _cnn_query(sources: list[Source]):  # noqa: ANN202 - a SQLAlchemy select
+    return select(ImageEmbedding.file_path, ImageEmbedding.embedding).where(
+        ImageEmbedding.file_path.in_([str(source.path) for source in sources])
+    )
+
+
+def _clip_query(sources: list[Source]):  # noqa: ANN202 - a SQLAlchemy select
+    return select(ImageClipEmbedding.image_id, ImageClipEmbedding.embedding).where(
+        ImageClipEmbedding.image_id.in_([source.id for source in sources])
+    )
+
+
+async def _counts(session: AsyncSession, sources: list[Source]) -> tuple[int, int]:
+    """Return how many of ``sources`` have CNN vectors and how many SigLIP vectors."""
+    cnn = await session.scalar(select(func.count()).select_from(_cnn_query(sources).subquery()))
+    clip = await session.scalar(select(func.count()).select_from(_clip_query(sources).subquery()))
+    return cnn or 0, clip or 0
+
+
+async def _vectors(
+    session: AsyncSession, sources: list[Source], counts: tuple[int, int]
+) -> dict[int, object]:
+    """Return image vectors of ``sources`` by image id: CNN ones, else SigLIP ones.
+
+    The kind that covers more of the images is taken (CNN on a tie: it compares the look,
+    pose and colours rather than the content); the two are never mixed.
+    """
+    cnn, clip = counts
+    if cnn >= clip:
+        by_path = {str(source.path): source.id for source in sources}
+        rows = (await session.execute(_cnn_query(sources))).all()
+        return {by_path[path]: vector for path, vector in rows}
+    return dict((await session.execute(_clip_query(sources))).all())
+
+
+async def _flowing(session: AsyncSession, sources: list[Source]) -> tuple[list[Source], int]:
+    """Order ``sources`` (by name) so that alike images follow each other.
+
+    Images without vectors keep their order by name after the others. The result is kept
+    for a few selections (until vectors are added), so changing other settings in the
+    dialog does not compute it again.
+    """
+    if len(sources) > MAX_FLOW_IMAGES:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Nach Ähnlichkeit lassen sich höchstens {MAX_FLOW_IMAGES} Bilder ordnen",
+        )
+    if importlib.util.find_spec("numpy") is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, VIDEO_MISSING)
+    counts = await _counts(session, sources)
+    # the catalog: a session is bound to an engine or (in tests) to a connection
+    engine = getattr(session.bind, "engine", session.bind)
+    key = (str(getattr(engine, "url", "")), tuple(s.id for s in sources), counts)
+    if (cached := _FLOW_CACHE.get(key)) is None:
+        vectors = await _vectors(session, sources, counts)
+        placed = [s for s in sources if s.id in vectors]
+        order = await asyncio.to_thread(flow_order, [vectors[s.id] for s in placed])
+        ids = [placed[i].id for i in order] + [s.id for s in sources if s.id not in vectors]
+        cached = (ids, len(sources) - len(placed))
+        _FLOW_CACHE[key] = cached
+        while len(_FLOW_CACHE) > _FLOW_CACHE_SIZE:
+            _FLOW_CACHE.popitem(last=False)
+    _FLOW_CACHE.move_to_end(key)
+    by_id = {s.id: s for s in sources}
+    return [by_id[i] for i in cached[0]], cached[1]
 
 
 def _frames(count: int, body: ImageVideoIn) -> list[int]:
@@ -238,7 +365,7 @@ async def image_video_status() -> dict[str, bool]:
 @router.post("/preview")
 async def preview(body: ImageVideoIn, session: SessionDep) -> ImageVideoPreviewOut:
     """Tell how many images and frames a video of the chosen images has, and how long it runs."""
-    sources, skipped = await _sources(session, body.image_ids, body.order, body.reverse)
+    sources, skipped, unordered = await _sources(session, body.image_ids, body.order, body.reverse)
     frames = len(_frames(len(sources), body)) if sources else 0
     first = FirstImageOut(id=sources[0].id, filename=sources[0].filename) if sources else None
     return ImageVideoPreviewOut(
@@ -248,6 +375,7 @@ async def preview(body: ImageVideoIn, session: SessionDep) -> ImageVideoPreviewO
         skipped=skipped,
         first=first,
         ids=[s.id for s in sources] if len(sources) <= MAX_MANUAL else [],
+        unordered=unordered,
     )
 
 
@@ -288,7 +416,11 @@ def _encode(
     if first is None:
         raise VideoError("Keines der Bilder lässt sich lesen")
     spec = SequenceSpec(
-        [sources[i].path for i in order], body.rate, video_size(first.size, body.size), load
+        [sources[i].path for i in order],
+        body.rate,
+        video_size(first.size, body.size),
+        load,
+        fade=body.fade,
     )
 
     def advance(done: int, name: str) -> None:
@@ -356,7 +488,9 @@ async def start(body: ImageVideoIn, state: StateDep, session: SessionDep) -> Ima
     """Make a video of the chosen images, one frame each (background job)."""
     if not video_installed():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, VIDEO_MISSING)
-    sources, _skipped = await _sources(session, body.image_ids, body.order, body.reverse)
+    sources, _skipped, _unordered = await _sources(
+        session, body.image_ids, body.order, body.reverse
+    )
     if not sources:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Keine Bilder für ein Video")
     order = _frames(len(sources), body)

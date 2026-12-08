@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Videos from images: flowing order ("fließend") puts similar images next to each other,
+  from the vectors of the duplicate analysis or the search by content (up to 3000 images;
+  images without a vector come last). API: `order=flow`, `unordered` in the preview.
+- Videos from images: cross-fades between images (0.2–2 s, at most half the time of an
+  image) with seconds per image; such videos run at 24 fps. API: `transition`,
+  `fade_seconds`.
+
+### Changed
+
+- Videos from images allow up to 180 000 frames (was 36 000); the `video` extra needs numpy.
+
 ## [0.70.0] – 2026-12-08
 
 Seconds per image for videos from images

@@ -11,8 +11,12 @@ import {
   MIN_FPS,
   MIN_SECONDS_PER_IMAGE,
   saveSettings,
+  effectiveFade,
+  MAX_FADE_SECONDS,
+  MIN_FADE_SECONDS,
   type FrameOrder,
   type ImageVideoSettings,
+  type Transition,
   type Pace,
   type VideoSize,
 } from "../imagevideo/settings";
@@ -35,6 +39,7 @@ const ACTIVE = new Set(["queued", "running"]);
 
 const ORDER_LABELS: Record<FrameOrder, string> = {
   name: "Dateiname (frame_2 vor frame_10)",
+  flow: "fließend (ähnliche Bilder nacheinander)",
   grid: "wie im Raster",
   date: "Aufnahmedatum",
 };
@@ -188,6 +193,7 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
   }
 
   const skipped = preview ? describeSkipped(preview.skipped) : "";
+  const fade = effectiveFade(settings);
   const close = () => onClose(finished ? job : null);
   const locked = job !== null;
 
@@ -231,6 +237,12 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
                   {preview.images} {preview.images === 1 ? "Bild" : "Bilder"} → {preview.frames} Frames · {formatLength(preview.seconds)}
                 </p>
                 {skipped && <p className="text-xs text-amber-300">Übersprungen: {skipped}</p>}
+                {preview.unordered > 0 && (
+                  <p className="text-xs text-amber-300" title="Analyse für die Ähnlichkeitssuche (⚙ oder nach dem Import)">
+                    {preview.unordered} {preview.unordered === 1 ? "Bild ist" : "Bilder sind"} noch nicht analysiert und
+                    {preview.unordered === 1 ? " kommt" : " kommen"} ans Ende.
+                  </p>
+                )}
                 {preview.images === 0 && <p className="text-xs text-red-300">Keines der Bilder kann in ein Video.</p>}
               </>
             ) : (
@@ -286,6 +298,45 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
               <option value="seconds">Sekunden pro Bild (0,5–{MAX_SECONDS_PER_IMAGE})</option>
             </select>
           </span>
+
+          {settings.pace === "seconds" && (
+            <>
+              <label htmlFor="iv-transition" className="text-neutral-300">
+                Übergang
+              </label>
+              <span className="flex items-center gap-2">
+                <select
+                  id="iv-transition"
+                  value={settings.transition}
+                  onChange={(e) => change({ transition: e.target.value as Transition })}
+                  className={fieldClass}
+                >
+                  <option value="fade">Überblenden</option>
+                  <option value="cut">Schnitt</option>
+                </select>
+                {settings.transition === "fade" && (
+                  <>
+                    <input
+                      type="number"
+                      min={MIN_FADE_SECONDS}
+                      max={MAX_FADE_SECONDS}
+                      step={0.1}
+                      value={settings.fadeSeconds}
+                      aria-label="Dauer des Überblendens"
+                      onChange={(e) => {
+                        const seconds = Number(e.target.value);
+                        if (seconds >= MIN_FADE_SECONDS && seconds <= MAX_FADE_SECONDS) change({ fadeSeconds: seconds });
+                      }}
+                      className={`${fieldClass} w-20`}
+                    />
+                    <span className="text-xs text-neutral-500">
+                      s{fade !== null && fade < settings.fadeSeconds ? ` (gekürzt auf ${fade.toLocaleString("de-DE")} s: höchstens die halbe Zeit eines Bildes)` : ""}
+                    </span>
+                  </>
+                )}
+              </span>
+            </>
+          )}
 
           <label htmlFor="iv-repeat" className="text-neutral-300">
             Wiederholen
