@@ -24,6 +24,7 @@ export function filterKey(filters: Partial<Filters>): string {
   const normalized = {
     ...f,
     tags: [...f.tags].sort(),
+    excludeTags: [...f.excludeTags].sort(),
     colors: [...f.colors].sort(),
     prompt: f.prompt.trim(),
     filename: f.filename.trim(),
@@ -67,6 +68,7 @@ export function describe(filters: Partial<Filters>): string {
   if (f.folder) parts.push(`📁 ${f.folder.split("/").filter(Boolean).slice(-1)[0]}`);
   if (f.untagged) parts.push("ohne Tags");
   if (f.tags.length) parts.push(f.tags.map((t) => t.split("|").pop()).join(f.match === "all" ? " + " : " | "));
+  if (f.excludeTags.length && !f.untagged) parts.push(f.excludeTags.map((t) => `−${t.split("|").pop()}`).join(" "));
   if (f.ratingOp === "eq") parts.push(f.minRating ? `★=${f.minRating}` : "unbewertet");
   else if (f.ratingOp === "le") parts.push(`★≤${f.minRating}`);
   else if (f.minRating) parts.push(`★≥${f.minRating}`);

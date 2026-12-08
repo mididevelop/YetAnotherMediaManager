@@ -112,6 +112,7 @@ function filterBody(filters: Filters) {
     tags: filters.tags,
     match: filters.match,
     children: filters.children,
+    exclude_tags: filters.excludeTags,
     untagged: filters.untagged,
     min_rating: filters.minRating,
     rating_op: filters.ratingOp,

@@ -41,6 +41,7 @@ from yamm.apps.thumbnail_viewer.series import (
     split_series,
 )
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.tagging import assign_tags
 from yamm.shared.database import DatabaseSettings
 
 from .catalog_data import load_catalog
@@ -112,6 +113,10 @@ async def test_stack_shows_the_cover_or_the_first_match(
     ]
     paths = await image_paths(session, ImageFilter(stack_series=True))
     assert [p.name for p in paths] == ["img2.jpg", "img4.jpg"]
+    # an excluded tag on the cover: the first other member stands for the series
+    await assign_tags(session, [ids[2]], ["Raus"])
+    excluded = await _shown(session, stack_series=True, exclude_tags=("Raus",))
+    assert sorted(excluded) == sorted([ids[1], ids[4]])
 
 
 async def test_removing_images_dissolves_too_small_series(

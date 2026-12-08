@@ -40,9 +40,22 @@ export function useCatalogFilters(showCatalog: () => void) {
     });
   }, []);
 
+  /** Want images with the tag `path` (or no longer); an exclusion of it ends. */
   function toggleTag(path: string) {
     update({
       tags: filters.tags.includes(path) ? filters.tags.filter((t) => t !== path) : [...filters.tags, path],
+      excludeTags: filters.excludeTags.filter((t) => t !== path),
+      untagged: false,
+    });
+  }
+
+  /** Leave out images with the tag `path` (or no longer); wanting it ends. */
+  function toggleExcludedTag(path: string) {
+    update({
+      excludeTags: filters.excludeTags.includes(path)
+        ? filters.excludeTags.filter((t) => t !== path)
+        : [...filters.excludeTags, path],
+      tags: filters.tags.filter((t) => t !== path),
       untagged: false,
     });
   }
@@ -120,6 +133,7 @@ export function useCatalogFilters(showCatalog: () => void) {
     update,
     recent,
     toggleTag,
+    toggleExcludedTag,
     showFiles,
     openSeries,
     closeSeries,

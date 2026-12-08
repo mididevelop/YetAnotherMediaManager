@@ -21,6 +21,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         tags=tuple(f.tags),
         match_all=f.match == "all",
         include_children=f.children,
+        exclude_tags=tuple(f.exclude_tags),
         untagged_only=f.untagged,
         min_rating=f.min_rating,
         rating_op=RatingOp(f.rating_op),
@@ -106,6 +107,8 @@ def describe_filter(f: FilterIn) -> str:
         parts.append("ohne Tags")
     elif f.tags:
         parts.append(f"Tags: {(' + ' if f.match == 'all' else ' | ').join(f.tags)}")
+    if f.exclude_tags and not f.untagged:
+        parts.append(f"ohne Tag: {', '.join(f.exclude_tags)}")
     if f.min_rating or f.rating_op == "eq":
         parts.append(f"★ {_RATING_OPS[f.rating_op]} {f.min_rating}")
     if f.rejected_only:

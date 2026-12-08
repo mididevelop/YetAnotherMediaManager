@@ -347,6 +347,7 @@ export function FilterBar({
   const chips = moreChips(filters);
   const active =
     filters.tags.length > 0 ||
+    filters.excludeTags.length > 0 ||
     filters.untagged ||
     filters.minRating > 0 ||
     filters.ratingOp !== defaults.ratingOp ||
@@ -369,6 +370,7 @@ export function FilterBar({
 
   const showChips =
     filters.tags.length > 0 ||
+    filters.excludeTags.length > 0 ||
     filters.untagged ||
     filters.folder ||
     filters.promptHash ||
@@ -761,6 +763,17 @@ export function FilterBar({
                 {tag.replaceAll("|", " › ")} ✕
               </button>
             </span>
+          ))}
+          {filters.excludeTags.map((tag) => (
+            <button
+              key={`not-${tag}`}
+              type="button"
+              onClick={() => onChange({ excludeTags: filters.excludeTags.filter((t) => t !== tag) })}
+              className="rounded-full bg-red-900/60 px-2 py-0.5 text-red-50 hover:bg-red-800"
+              title="Bilder mit diesem Tag werden ausgeblendet – Ausschluss entfernen"
+            >
+              ohne {tag.replaceAll("|", " › ")} ✕
+            </button>
           ))}
         </div>
       )}

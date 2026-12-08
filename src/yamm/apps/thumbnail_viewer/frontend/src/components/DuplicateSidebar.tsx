@@ -53,7 +53,13 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
 
   function toggleTag(path: string) {
     const next = filters.tags.includes(path) ? filters.tags.filter((t) => t !== path) : [...filters.tags, path];
-    patch({ tags: next, untagged: false });
+    patch({ tags: next, excludeTags: filters.excludeTags.filter((t) => t !== path), untagged: false });
+  }
+
+  function toggleExcluded(path: string) {
+    const left = filters.excludeTags;
+    const next = left.includes(path) ? left.filter((t) => t !== path) : [...left, path];
+    patch({ excludeTags: next, tags: filters.tags.filter((t) => t !== path), untagged: false });
   }
 
   const folderRow = (folder: string, count: number) => {
@@ -134,13 +140,20 @@ export function DuplicateSidebar({ folders, tags, scope, onChange }: Props) {
         <FoldHeading folded={tagsFolded} onToggle={toggleTags}>
           Tags
           {tagsFolded && filters.tags.length > 0 && chosenHint(`${filters.tags.length} gewählt`)}
+          {tagsFolded && filters.excludeTags.length > 0 && chosenHint(`${filters.excludeTags.length} ausgeschlossen`)}
         </FoldHeading>
         {!tagsFolded && <TagMatch filters={filters} onChange={patch} />}
       </div>
       {tagsFolded ? (
         <div className="flex-1" />
       ) : (
-        <TagTree tags={tags} selected={filters.tags} onToggle={toggleTag} />
+        <TagTree
+          tags={tags}
+          selected={filters.tags}
+          onToggle={toggleTag}
+          excluded={filters.excludeTags}
+          onExclude={toggleExcluded}
+        />
       )}
     </nav>
   );

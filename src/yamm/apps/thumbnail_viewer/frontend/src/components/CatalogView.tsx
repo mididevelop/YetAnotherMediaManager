@@ -59,7 +59,7 @@ interface Props {
   /** Changes after a sync to force a reload. */
   reloadKey: number;
   tags: Tag[];
-  onTag: (path: string) => void;
+  onTag: (path: string, exclude: boolean) => void;
   onTagsChanged: (tags: Tag[]) => void;
   upscaleOptions: UpscaleOptions | null;
   onUpscaleStarted: (job: UpscaleJob) => void;

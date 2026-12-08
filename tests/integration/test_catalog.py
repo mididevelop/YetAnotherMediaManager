@@ -115,6 +115,30 @@ async def test_parent_tag_matches_children_unless_disabled(session: AsyncSession
     assert await _names(session, combo) == ["img4.jpg"]
 
 
+async def test_excluded_tags(session: AsyncSession) -> None:
+    await _sync(session)
+    everything = ["img1.jpg", "img2.jpg", "img3.jpg", "img4.jpg"]
+
+    async def shown(*exclude: str, **kw: object) -> list[str]:
+        f = ImageFilter(exclude_tags=exclude, include_rejected=True, **kw)  # type: ignore[arg-type]
+        return await _names(session, f)
+
+    # alone, case-insensitive; any of several excluded tags removes an image
+    assert await shown("caribbean") == ["img2.jpg", "img3.jpg", "img4.jpg"]
+    assert await shown("Caribbean", "bikini|red") == ["img2.jpg", "img3.jpg"]
+    # a parent tag excludes its sub-tags too, unless sub-tags are switched off
+    assert await shown("bikini") == ["img1.jpg", "img2.jpg"]
+    assert await shown("bikini", include_children=False) == everything
+    # together with wanted tags, AND and OR alike
+    assert await shown("Caribbean", tags=("Beach",)) == ["img2.jpg", "img4.jpg"]
+    either = await shown("bikini", tags=("Beach", "Caribbean"), match_all=False)
+    assert either == ["img1.jpg", "img2.jpg"]
+    # an unknown excluded tag excludes nothing; a tag both wanted and excluded: nothing
+    assert await shown("nope") == everything
+    assert await shown("Caribbean", "nope") == ["img2.jpg", "img3.jpg", "img4.jpg"]
+    assert await shown("Beach", tags=("Beach",)) == []
+
+
 async def test_untagged_only(session: AsyncSession) -> None:
     images = [*IMAGES, _img(5, "/pics/b"), _img(6, "/pics/b", rejected=True)]
     await _sync(session, images=images)

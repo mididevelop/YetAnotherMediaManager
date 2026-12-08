@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Catalog filter: tags can be excluded (⊘ in the tag tree, Alt+click on a tile's tag):
+  images carrying any excluded tag (or one of its sub-tags, unless "+Unter" is off) are
+  left out, alone or together with the wanted tags; shown as red "ohne …" chips. Works in
+  the duplicate scan's scope too. API: `exclude` (query) / `exclude_tags` (`FilterIn`);
+  unknown excluded tags are ignored.
+
 ## [0.71.1] – 2026-12-08
 
 Smooth cross-fades for videos from images

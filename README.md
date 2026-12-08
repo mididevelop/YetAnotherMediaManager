@@ -543,7 +543,8 @@ filled. Afterwards YAMM owns all data:
 | `catalog_image_tags` | M:N image ↔ tag | PK (image, tag) + (tag, image) |
 
 `yamm.apps.thumbnail_viewer.catalog.search_images()` filters by several tags in one
-grouped query (AND or OR, optionally including sub-tags via the closure), rating,
+grouped query (AND or OR, optionally including sub-tags via the closure; excluded tags
+via a `NOT EXISTS` anti-join), rating,
 reject state, color labels, folder (optionally recursive) and date range.
 
 ### Thumbnail viewer UI
@@ -551,7 +552,9 @@ reject state, color labels, folder (optionally recursive) and date range.
 `uv run yamm-thumbnails` (http://127.0.0.1:8001). The left column has four tabs:
 
 * **Katalog** – catalog folders and the tag tree (checkboxes, hierarchical counts,
-  quick filter). The filter bar combines tags (AND/OR, incl. sub-tags), stars like in
+  quick filter; ⊘ excludes a tag, as does Alt+click on a tile's tag). The filter bar
+  combines tags (AND/OR, incl. sub-tags) and excluded tags ("ohne …": images with any of
+  them are left out), stars like in
   Darktable ("ab" ≥, "genau" =, "bis" ≤; "genau" without stars = unrated), color labels
   (any, or all of them via ODER/UND once two are chosen), part of the file name or a
   descriptive field (case-insensitive), camera and lens, a date range (von–bis, both days included), rejected images

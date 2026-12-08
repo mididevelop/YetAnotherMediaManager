@@ -12,8 +12,11 @@ interface Props {
   tags: Tag[];
   folders: CatalogFolder[];
   selectedTags: string[];
+  /** tags whose images the filter leaves out */
+  excludedTags: string[];
   folder: string | null;
   onToggleTag: (path: string) => void;
+  onExcludeTag: (path: string) => void;
   onFolder: (folder: string | null) => void;
   onCreateTag: (path: string) => Promise<boolean>;
   onRenameTag: (tag: Tag, name: string) => Promise<boolean>;
@@ -36,8 +39,10 @@ export function CatalogSidebar({
   tags,
   folders,
   selectedTags,
+  excludedTags,
   folder,
   onToggleTag,
+  onExcludeTag,
   onFolder,
   onCreateTag,
   onRenameTag,
@@ -83,6 +88,11 @@ export function CatalogSidebar({
           {tagsFolded && selectedTags.length > 0 && (
             <span className="ml-1 font-normal tracking-normal normal-case text-sky-300">· {selectedTags.length} gewählt</span>
           )}
+          {tagsFolded && excludedTags.length > 0 && (
+            <span className="ml-1 font-normal tracking-normal normal-case text-red-300">
+              · {excludedTags.length} ausgeschlossen
+            </span>
+          )}
         </FoldHeading>
         {!tagsFolded && <TagMatch filters={filters} onChange={onFiltersChange} />}
       </div>
@@ -93,6 +103,8 @@ export function CatalogSidebar({
           tags={tags}
           selected={selectedTags}
           onToggle={onToggleTag}
+          excluded={excludedTags}
+          onExclude={onExcludeTag}
           onCreate={onCreateTag}
           onRename={onRenameTag}
           onDelete={onDeleteTag}

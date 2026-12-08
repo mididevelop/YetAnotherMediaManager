@@ -7,7 +7,7 @@ export interface TileActions {
   hover: (index: number) => void;
   select: (index: number, event: MouseEvent) => void;
   open: (index: number) => void;
-  tag: (path: string) => void;
+  tag: (path: string, exclude: boolean) => void;
   rate: (image: CatalogImage, rating: number) => void;
   reject: (image: CatalogImage) => void;
   removeTag: (image: CatalogImage, path: string) => void;

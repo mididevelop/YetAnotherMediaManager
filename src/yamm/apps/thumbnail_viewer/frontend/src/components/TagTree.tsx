@@ -5,6 +5,9 @@ interface Props {
   tags: Tag[];
   selected: string[];
   onToggle: (path: string) => void;
+  /** tags whose images are left out; with `onExclude` each row can exclude its tag (⊘) */
+  excluded?: string[];
+  onExclude?: (path: string) => void;
   /** without `onCreate`, `onRename` and `onDelete` the tree only chooses tags */
   onCreate?: (path: string) => Promise<boolean>;
   onRename?: (tag: Tag, name: string) => Promise<boolean>;
@@ -30,9 +33,20 @@ const lower = (text: string) => text.toLocaleLowerCase("de");
  * Hierarchical tag list with checkboxes, hierarchical counts and a quick filter.
  * Every tag can be renamed, deleted, given synonyms (≈) and merged into another tag (⤵)
  * if the handlers are given; tags created in YAMM are marked (●). The quick filter finds
- * tags by their synonyms too.
+ * tags by their synonyms too. With `onExclude` a tag can be excluded instead (⊘, red).
  */
-export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete, onSynonyms, onMerge }: Props) {
+export function TagTree({
+  tags,
+  selected,
+  onToggle,
+  excluded = [],
+  onExclude,
+  onCreate,
+  onRename,
+  onDelete,
+  onSynonyms,
+  onMerge,
+}: Props) {
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [creating, setCreating] = useState<string | null>(null);
@@ -90,10 +104,16 @@ export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete
     const kids = children.get(tag.id) ?? [];
     const open = needle !== "" || !collapsed.has(tag.id);
     const checked = selected.includes(tag.path);
+    const left = excluded.includes(tag.path);
+    const rowStyle = checked
+      ? "bg-sky-600/25 text-white"
+      : left
+        ? "bg-red-900/30 text-red-200"
+        : "text-neutral-300 hover:bg-neutral-800";
     return (
       <li key={tag.id}>
         <div
-          className={`group/tag flex items-center gap-1 rounded-md pr-2 text-sm ${checked ? "bg-sky-600/25 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
+          className={`group/tag flex items-center gap-1 rounded-md pr-2 text-sm ${rowStyle}`}
           style={{ paddingLeft: `${tag.depth * 14 + 4}px` }}
         >
           <button
@@ -138,7 +158,9 @@ export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete
                   onChange={() => onToggle(tag.path)}
                   className="size-3.5 shrink-0 accent-sky-500"
                 />
-                <span className={`truncate ${tag.total === 0 ? "text-neutral-500" : ""}`}>{tag.name}</span>
+                <span className={`truncate ${tag.total === 0 ? "text-neutral-500" : ""} ${left ? "line-through" : ""}`}>
+                  {tag.name}
+                </span>
                 {tag.synonyms.length > 0 && (
                   <span className="shrink-0 text-[10px] text-violet-300" title={`Synonyme: ${tag.synonyms.join(", ")}`}>
                     ≈
@@ -188,6 +210,18 @@ export function TagTree({ tags, selected, onToggle, onCreate, onRename, onDelete
                     </button>
                   )}
                 </span>
+              )}
+              {onExclude && (
+                <button
+                  type="button"
+                  onClick={() => onExclude(tag.path)}
+                  className={`shrink-0 text-xs ${left ? "text-red-400 hover:text-red-200" : "hidden text-neutral-500 group-hover/tag:inline hover:text-red-400"}`}
+                  aria-pressed={left}
+                  aria-label={`${tag.path} ausschließen`}
+                  title={left ? "Nicht mehr ausschließen" : "Bilder mit diesem Tag ausblenden"}
+                >
+                  ⊘
+                </button>
               )}
               <span className="ml-1 shrink-0 font-mono text-xs text-neutral-500">{tag.total}</span>
             </>

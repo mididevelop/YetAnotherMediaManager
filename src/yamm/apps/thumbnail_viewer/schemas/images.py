@@ -343,6 +343,8 @@ class FilterIn(BaseModel):
     tags: list[str] = Field(default_factory=list)
     match: Literal["all", "any"] = "all"
     children: bool = True
+    #: leave out images carrying any of these tags (with sub-tags if ``children``)
+    exclude_tags: list[str] = Field(default_factory=list)
     #: only images without any tag (together with ``tags`` nothing matches)
     untagged: bool = False
     min_rating: int = Field(0, ge=0, le=5)

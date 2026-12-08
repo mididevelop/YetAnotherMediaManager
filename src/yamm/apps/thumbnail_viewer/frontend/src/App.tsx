@@ -91,7 +91,8 @@ export default function App() {
     tags,
     setTags: meta.setTags,
     filterTags: filters.tags,
-    onFilterTags: (next) => updateFilters({ tags: next }),
+    excludedTags: filters.excludeTags,
+    onFilterTags: (patch) => updateFilters(patch),
     onImagesChanged: reloadImages,
     onError: setError,
   });
@@ -331,8 +332,10 @@ export default function App() {
             tags={tags}
             folders={meta.folders}
             selectedTags={filters.tags}
+            excludedTags={filters.excludeTags}
             folder={filters.folder}
             onToggleTag={catalog.toggleTag}
+            onExcludeTag={catalog.toggleExcludedTag}
             onFolder={(f) => updateFilters({ folder: f })}
             onCreateTag={tagActions.create}
             onRenameTag={tagActions.rename}
@@ -488,7 +491,11 @@ export default function App() {
                 tileSize={tileSize}
                 reloadKey={reloadKey}
                 tags={tags}
-                onTag={(path) => !filters.tags.includes(path) && catalog.toggleTag(path)}
+                onTag={(path, exclude) => {
+                  if (exclude) {
+                    if (!filters.excludeTags.includes(path)) catalog.toggleExcludedTag(path);
+                  } else if (!filters.tags.includes(path)) catalog.toggleTag(path);
+                }}
                 onTagsChanged={meta.setTags}
                 upscaleOptions={upscaleOptions}
                 onUpscaleStarted={() => setUpscaleKey((k) => k + 1)}

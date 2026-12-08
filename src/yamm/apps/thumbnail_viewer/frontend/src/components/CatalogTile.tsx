@@ -23,7 +23,8 @@ interface Props {
   onHover?: () => void;
   onSelect: (event: MouseEvent) => void;
   onOpen: () => void;
-  onTag: (path: string) => void;
+  /** filter by the tag; `exclude` (Alt+click): leave out its images instead */
+  onTag: (path: string, exclude: boolean) => void;
   onRemoveTag: (path: string) => void;
   onRate: (rating: number) => void;
   /** Toggle the reject flag. */
@@ -316,9 +317,9 @@ export function CatalogTile({
                 >
                   <button
                     type="button"
-                    onClick={() => onTag(tag)}
+                    onClick={(e) => onTag(tag, e.altKey)}
                     className="rounded px-1.5 py-0.5 hover:bg-sky-700 hover:text-white"
-                    title={`${tag}${own ? "" : " (aus dem Darktable-Import)"} – nach diesem Tag filtern`}
+                    title={`${tag}${own ? "" : " (aus dem Darktable-Import)"} – nach diesem Tag filtern, Alt+Klick: Bilder mit ihm ausblenden`}
                   >
                     {tag.split("|").pop()}
                   </button>

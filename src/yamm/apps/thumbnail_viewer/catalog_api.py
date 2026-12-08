@@ -197,6 +197,7 @@ def image_filter_query(
     tags: Annotated[list[str], Query()] = [],  # noqa: B006 - FastAPI copies defaults
     match: Annotated[str, Query(pattern="^(all|any)$")] = "all",
     children: bool = True,
+    exclude: Annotated[list[str], Query()] = [],  # noqa: B006
     untagged: bool = False,
     min_rating: Annotated[int, Query(ge=0, le=5)] = 0,
     rating_op: RatingOp = RatingOp.GE,
@@ -237,6 +238,7 @@ def image_filter_query(
         tags=tuple(tags),
         match_all=match == "all",
         include_children=children,
+        exclude_tags=tuple(exclude),
         untagged_only=untagged,
         min_rating=min_rating,
         rating_op=rating_op,
@@ -290,6 +292,8 @@ async def images(
     count: bool = True,
 ) -> ImagePageOut:
     """Search the catalog: several tags (AND/OR, incl. sub-tags) plus metadata filters.
+
+    ``exclude`` leaves out images carrying any of these tags.
 
     ``prompt`` searches the images' prompts (words, "phrases", ``or``, ``-word``).
     ``count=false`` leaves ``total`` out (``null``), e.g. for the next pages.

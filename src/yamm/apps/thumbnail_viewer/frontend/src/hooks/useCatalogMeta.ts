@@ -29,16 +29,25 @@ export function useCatalogMeta(onError: (message: string) => void) {
 interface TagActionsOptions {
   tags: Tag[];
   setTags: (tags: Tag[]) => void;
-  /** the tag paths of the catalog filter, kept consistent with renames and deletions */
+  /** the wanted and excluded tag paths of the catalog filter, kept consistent with renames and deletions */
   filterTags: string[];
-  onFilterTags: (tags: string[]) => void;
+  excludedTags: string[];
+  onFilterTags: (patch: { tags: string[]; excludeTags: string[] }) => void;
   /** tags of images changed (tile labels must be reloaded) */
   onImagesChanged: () => void;
   onError: (message: string | null) => void;
 }
 
 /** Create, rename, delete and merge tags of the tag tree and edit their synonyms. */
-export function useTagActions({ tags, setTags, filterTags, onFilterTags, onImagesChanged, onError }: TagActionsOptions) {
+export function useTagActions({
+  tags,
+  setTags,
+  filterTags,
+  excludedTags,
+  onFilterTags,
+  onImagesChanged,
+  onError,
+}: TagActionsOptions) {
   /** Run a tag mutation; on success replace the tree and keep the filter consistent. */
   async function mutate(action: () => Promise<Tag[]>, fixFilter?: (paths: string[]) => string[]) {
     try {
@@ -46,7 +55,11 @@ export function useTagActions({ tags, setTags, filterTags, onFilterTags, onImage
       setTags(await action());
       if (fixFilter) {
         const next = fixFilter(filterTags);
-        if (next.join("\n") !== filterTags.join("\n")) onFilterTags(next);
+        // a tag merged into a wanted one is no longer excluded
+        const nextExcluded = fixFilter(excludedTags).filter((p) => !next.includes(p));
+        if (next.join("\n") !== filterTags.join("\n") || nextExcluded.join("\n") !== excludedTags.join("\n")) {
+          onFilterTags({ tags: next, excludeTags: nextExcluded });
+        }
       }
       return true;
     } catch (e) {

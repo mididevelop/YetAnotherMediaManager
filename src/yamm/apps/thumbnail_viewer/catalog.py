@@ -3,6 +3,7 @@
 Multi-tag search runs as one grouped query over ``catalog_image_tags`` joined with the
 tag closure: with ``match_all`` an image must hit *every* requested tag (``Beach`` AND
 ``Caribbean``); with ``include_children`` a tag also matches all of its sub-tags.
+``exclude_tags`` leaves out every image carrying any of them (sub-tags likewise).
 With ``stack_series`` a series shows as one image: its cover, or the first matching
 member when the cover does not match.
 """
@@ -80,6 +81,8 @@ class ImageFilter:
     tags: tuple[str, ...] = ()
     match_all: bool = True
     include_children: bool = True
+    #: leave out images carrying any of these tags (with sub-tags if ``include_children``)
+    exclude_tags: tuple[str, ...] = ()
     #: only images without any tag (together with ``tags`` nothing matches)
     untagged_only: bool = False
     #: star value compared with ``rating_op``
@@ -172,14 +175,37 @@ class SearchResult:
     tags: dict[int, ImageTags] = field(default_factory=dict)
 
 
-async def _tag_ids(session: AsyncSession, paths: Sequence[str]) -> list[int] | None:
-    """Resolve tag paths (case-insensitive); ``None`` if any of them is unknown."""
+@dataclass(frozen=True, slots=True)
+class _TagIds:
+    """The filter's tags resolved to ids: wanted ones and excluded ones."""
+
+    include: list[int] = field(default_factory=list)
+    exclude: list[int] = field(default_factory=list)
+
+
+async def _known_tags(session: AsyncSession, paths: Iterable[str]) -> dict[str, int]:
+    """Map the known ones of ``paths`` (case-folded) to their tag ids."""
     wanted = {p.casefold() for p in paths}
     rows = await session.execute(
         select(CatalogTag.id, CatalogTag.path).where(func.lower(CatalogTag.path).in_(wanted))
     )
-    found = {path.casefold(): tid for tid, path in rows}
-    return None if set(found) != wanted else list(found.values())
+    return {path.casefold(): tid for tid, path in rows}
+
+
+async def _tag_ids(session: AsyncSession, f: ImageFilter) -> _TagIds | None:
+    """Resolve the filter's tag paths (case-insensitive).
+
+    ``None`` if a wanted tag is unknown (nothing can match); an unknown excluded tag
+    excludes nothing and is skipped.
+    """
+    include: list[int] = []
+    if f.tags:
+        found = await _known_tags(session, f.tags)
+        if set(found) != {p.casefold() for p in f.tags}:
+            return None
+        include = list(found.values())
+    exclude = list((await _known_tags(session, f.exclude_tags)).values()) if f.exclude_tags else []
+    return _TagIds(include, exclude)
 
 
 def in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
@@ -193,20 +219,32 @@ def in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
     )
 
 
-def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
-    """Add all non-tag criteria plus the tag sub-query to ``stmt``."""
+def _tagged_with(ids: list[int], include_children: bool) -> Select:
+    """Select the ids of images carrying one of the tags ``ids`` (or a sub-tag of them)."""
+    matched = (
+        select(CatalogImageTag.image_id)
+        .join(CatalogTagClosure, CatalogTagClosure.descendant_id == CatalogImageTag.tag_id)
+        .where(CatalogTagClosure.ancestor_id.in_(ids))
+    )
+    if not include_children:
+        matched = matched.where(CatalogTagClosure.depth == 0)
+    return matched
+
+
+def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: _TagIds) -> Select:
+    """Add all non-tag criteria plus the tag sub-queries to ``stmt``."""
     # AND: one semi-join per tag (a GROUP BY ... HAVING count would hide the number of
     # matches from the planner); OR: one for all of them
-    groups = [[t] for t in tag_ids] if f.match_all else [tag_ids] if tag_ids else []
+    wanted = tag_ids.include
+    groups = [[t] for t in wanted] if f.match_all else [wanted] if wanted else []
     for ids in groups:
-        matched = (
-            select(CatalogImageTag.image_id)
-            .join(CatalogTagClosure, CatalogTagClosure.descendant_id == CatalogImageTag.tag_id)
-            .where(CatalogTagClosure.ancestor_id.in_(ids))
+        stmt = stmt.where(CatalogImage.id.in_(_tagged_with(ids, f.include_children)))
+    if tag_ids.exclude:
+        # correlated NOT EXISTS: PostgreSQL plans it as an anti-join (NOT IN it cannot)
+        hit = _tagged_with(tag_ids.exclude, f.include_children).where(
+            CatalogImageTag.image_id == CatalogImage.id
         )
-        if not f.include_children:
-            matched = matched.where(CatalogTagClosure.depth == 0)
-        stmt = stmt.where(CatalogImage.id.in_(matched))
+        stmt = stmt.where(~hit.exists())
     if f.untagged_only:
         tagged = select(CatalogImageTag.image_id).where(CatalogImageTag.image_id == CatalogImage.id)
         stmt = stmt.where(~tagged.exists())
@@ -295,7 +333,7 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
     return _apply_prompt_filters(stmt, f)
 
 
-def _series_covers(f: ImageFilter, tag_ids: list[int]) -> Select:
+def _series_covers(f: ImageFilter, tag_ids: _TagIds) -> Select:
     """Select the id of the first image matching ``f`` per series (cover first).
 
     Only images of a series are sorted: images without one need no representative.
@@ -314,7 +352,7 @@ def _series_covers(f: ImageFilter, tag_ids: list[int]) -> Select:
     )
 
 
-def _restrict(stmt: Select, f: ImageFilter, tag_ids: list[int]) -> Select:
+def _restrict(stmt: Select, f: ImageFilter, tag_ids: _TagIds) -> Select:
     """Restrict ``stmt`` (over ``catalog_images``) to the images ``f`` shows.
 
     Stacked, a series shows only its first matching image (:func:`_series_covers`). The
@@ -386,12 +424,9 @@ async def search_images(
 
     Without ``with_total`` the matches are not counted (e.g. for the next page).
     """
-    tag_ids: list[int] = []
-    if f.tags:
-        resolved = await _tag_ids(session, f.tags)
-        if resolved is None:
-            return SearchResult(images=[], total=0)
-        tag_ids = resolved
+    tag_ids = await _tag_ids(session, f)
+    if tag_ids is None:
+        return SearchResult(images=[], total=0)
 
     total = None
     if with_total:
@@ -415,12 +450,9 @@ async def matching_images(
     if image_ids:
         stmt = stmt.where(CatalogImage.id.in_(list(image_ids)))
     elif f is not None:
-        tag_ids: list[int] = []
-        if f.tags:
-            resolved = await _tag_ids(session, f.tags)
-            if resolved is None:
-                return []
-            tag_ids = resolved
+        tag_ids = await _tag_ids(session, f)
+        if tag_ids is None:
+            return []
         stmt = _restrict(stmt, f, tag_ids)
     order = (CatalogImage.folder, _NATURAL_NAME, CatalogImage.version)
     return list((await session.scalars(stmt.order_by(*order))).all())
@@ -434,12 +466,9 @@ async def matching_image_ids(
     With ``order`` they come in the order ``search_images`` shows them (e.g. for a
     slideshow), else by id.
     """
-    tag_ids: list[int] = []
-    if f.tags:
-        resolved = await _tag_ids(session, f.tags)
-        if resolved is None:
-            return []
-        tag_ids = resolved
+    tag_ids = await _tag_ids(session, f)
+    if tag_ids is None:
+        return []
     stmt = _restrict(select(CatalogImage.id), f, tag_ids)
     ordering = (CatalogImage.id,) if order is None else _ordering(f, order)
     return list((await session.scalars(stmt.order_by(*ordering).limit(limit))).all())
@@ -447,23 +476,17 @@ async def matching_image_ids(
 
 async def image_id_query(session: AsyncSession, f: ImageFilter) -> Select | None:
     """Return a query of the ids of all images matching ``f`` (``None``: unknown tag)."""
-    tag_ids: list[int] = []
-    if f.tags:
-        resolved = await _tag_ids(session, f.tags)
-        if resolved is None:
-            return None
-        tag_ids = resolved
+    tag_ids = await _tag_ids(session, f)
+    if tag_ids is None:
+        return None
     return _restrict(select(CatalogImage.id), f, tag_ids)
 
 
 async def image_paths(session: AsyncSession, f: ImageFilter) -> list[Path]:
     """Return the files of *all* images matching ``f`` (no paging), sorted by path."""
-    tag_ids: list[int] = []
-    if f.tags:
-        resolved = await _tag_ids(session, f.tags)
-        if resolved is None:
-            return []
-        tag_ids = resolved
+    tag_ids = await _tag_ids(session, f)
+    if tag_ids is None:
+        return []
     stmt = _restrict(select(CatalogImage.path).distinct(), f, tag_ids)
     return [Path(p) for p in (await session.scalars(stmt.order_by(CatalogImage.path))).all()]
 
