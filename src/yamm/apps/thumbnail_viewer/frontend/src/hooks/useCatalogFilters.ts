@@ -16,6 +16,8 @@ export function useCatalogFilters(showCatalog: () => void) {
   const [filters, setFilters] = useState<Filters>(() => load(FILTERS_KEY, DEFAULT_FILTERS));
   // the filter before a series was opened, restored by "Zurück"
   const seriesReturn = useRef<Filters | null>(null);
+  // the filter before the similarity view was opened, restored when it is closed
+  const similarReturn = useRef<Filters | null>(null);
   const [recent, setRecent] = useState<Partial<Filters>[]>(() => loadValue<Partial<Filters>[]>(RECENT_KEY, []));
 
   // remember a filter once it has stayed unchanged for a moment (not every keystroke)
@@ -85,9 +87,13 @@ export function useCatalogFilters(showCatalog: () => void) {
     update(before ? { ...before, series: null } : { series: null });
   }
 
-  /** Show the images visually similar to `image` (other filters reset, like for prompts). */
+  /**
+   * Show the images visually similar to `image` (other filters reset, like for prompts);
+   * closing the similarity view restores the filter from before.
+   */
   const showSimilar = useCallback(
     (image: Pick<CatalogImage, "id" | "filename" | "folder">) => {
+      if (!filters.similarTo) similarReturn.current = filters;
       update({
         ...DEFAULT_FILTERS,
         ...ANY_RATING,
@@ -96,8 +102,15 @@ export function useCatalogFilters(showCatalog: () => void) {
         similarTo: { id: image.id, name: image.filename, folder: image.folder },
       });
     },
-    [update, filters.order, filters.maxDistance],
+    [update, filters],
   );
+
+  /** End the similarity view: back to the filter it was opened from (the threshold stays). */
+  function closeSimilar() {
+    const before = similarReturn.current;
+    similarReturn.current = null;
+    update(before ? { ...before, maxDistance: filters.maxDistance, similarTo: null } : { similarTo: null });
+  }
 
   function showSimilarFile(file: DuplicateFile) {
     showSimilar({ id: file.image_id, filename: file.name, folder: file.path.slice(0, file.path.lastIndexOf("/")) });
@@ -140,6 +153,7 @@ export function useCatalogFilters(showCatalog: () => void) {
     openCluster,
     showSimilar,
     showSimilarFile,
+    closeSimilar,
     showSimilarContent,
     showPromptImages,
   };

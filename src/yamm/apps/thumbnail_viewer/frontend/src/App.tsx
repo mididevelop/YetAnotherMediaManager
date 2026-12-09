@@ -271,6 +271,7 @@ export default function App() {
   // the "✕" of a filter chip: a series or topic entered from its overview leads back there
   function changeFilters(patch: Partial<Filters>) {
     if (patch.series === null && filters.series) closeSeries();
+    else if (patch.similarTo === null && filters.similarTo && Object.keys(patch).length === 1) catalog.closeSimilar();
     else if (patch.cluster === null && filters.cluster && backToTopics) {
       setBackToTopics(false);
       updateFilters(patch);

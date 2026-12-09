@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- "≈ Ähnliche Bilder": closing the similarity view (✕ on its chip) brings back the catalog
+  filter it was opened from instead of leaving it reset (the similarity threshold stays).
+
 ## [0.72.0] – 2026-12-08
 
 Exclude tags in the catalog filter
