@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.72.1] – 2026-12-09
+
+Restore the catalog filter after the similarity view
+
 ### Changed
 
 - "≈ Ähnliche Bilder": closing the similarity view (✕ on its chip) brings back the catalog
@@ -1539,7 +1543,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.1...HEAD
+[0.72.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.0...v0.72.1
 [0.72.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.71.1...v0.72.0
 [0.71.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.71.0...v0.71.1
 [0.71.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.70.0...v0.71.0
