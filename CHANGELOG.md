@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.72.6] – 2026-12-11
+
+ruff checks ASYNC and PERF
+
 ### Changed
 
 - ruff also checks the rule groups `ASYNC` (blocking calls in async functions) and `PERF`
@@ -1602,7 +1606,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.5...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.6...HEAD
+[0.72.6]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.5...v0.72.6
 [0.72.5]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.4...v0.72.5
 [0.72.4]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.3...v0.72.4
 [0.72.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.2...v0.72.3
