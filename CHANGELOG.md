@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.72.4] – 2026-12-11
+
+Stricter type checking
+
 ### Changed
 
 - Type checking is stricter: basedpyright mode "standard" plus five rules of "strict"
@@ -1578,7 +1582,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.3...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.4...HEAD
+[0.72.4]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.3...v0.72.4
 [0.72.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.2...v0.72.3
 [0.72.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.1...v0.72.2
 [0.72.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.0...v0.72.1
