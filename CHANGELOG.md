@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- YAMM runs on Python 3.15 (`.python-version`, `requires-python >= 3.15`, image
+  `python:3.15-slim-bookworm` with 3.15.3, ruff `py315`, basedpyright 3.15); the image
+  is about as large as before (2.19 GB). pydantic 2.14.4
+  (pydantic-core 2.50.5), PyYAML 6.0.4 and httptools 0.9.0 have wheels for it; every
+  extra has (torch 2.15 CPU, PyAV, pypdfium2, rawpy, Pillow). For a checkout (tools,
+  tests, the Windows upscale agent): `uv self update` (uv 0.13 or newer knows Python
+  3.15.2), then `uv sync` – it creates `.venv` anew.
+
 ## [0.73.0] – 2026-12-11
 
 Embeddings in half precision, deeper vector searches

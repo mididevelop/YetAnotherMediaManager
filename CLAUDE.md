@@ -2,7 +2,7 @@ You are an expert Senior Python & Full-Stack Architect tasked with building "Yet
 Follow all architectural guidelines, technical stacks, and implementation instructions specified below without deviation.
 
 ### 1. SYSTEM ENVIRONMENT & TECH STACK
-- Python Version: Python 3.14 (Set as strict target runtime)
+- Python Version: Python 3.15 (Set as strict target runtime)
 - Package Manager: `uv`
 - Database: PostgreSQL with `pgvector` extension enabled
 - Backend Framework: FastAPI (async)
@@ -61,7 +61,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - The same model converts an image's prompt for SDXL, Midjourney or Flux (`prompt_manager/convert.py`: mechanical parts in code, wording by the model); results are stored as proposals beside the image (`prompt_suggestions`), never in the sidecar.
 
 ### 3. CODING CONVENTIONS & GUIDELINES
-- Always write type-hinted, clean Python 3.14 code.
+- Always write type-hinted, clean Python 3.15 code.
 - Manage all dependencies exclusively via `uv`.
 - Keep API endpoints modular and decoupled from underlying CLI tools or ML engines.
 

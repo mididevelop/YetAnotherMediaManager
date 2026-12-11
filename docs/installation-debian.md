@@ -75,7 +75,7 @@ Docker startet beim Hochfahren automatisch (`systemctl is-enabled docker` zeigt
 
 ## 3. uv installieren und das Projekt holen
 
-`uv` verwaltet Python (3.14 lädt es selbst herunter) und die Kommandozeilen-Werkzeuge
+`uv` verwaltet Python (3.15 lädt es selbst herunter) und die Kommandozeilen-Werkzeuge
 von YAMM:
 
 ```bash
@@ -99,7 +99,7 @@ Klonen (der Ort ist frei wählbar; die Anleitung nimmt `~/projects`):
 mkdir -p ~/projects && cd ~/projects
 git clone git@github.com:mididevelop/YetAnotherMediaManager.git
 cd YetAnotherMediaManager
-uv sync                   # Python 3.14 + Abhängigkeiten für die Werkzeuge
+uv sync                   # Python 3.15 + Abhängigkeiten für die Werkzeuge
 uv run yamm-version       # z. B. 0.2.1.dev5+g0be4c94d6
 ```
 

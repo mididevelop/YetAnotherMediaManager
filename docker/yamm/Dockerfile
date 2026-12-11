@@ -15,7 +15,7 @@ RUN npm run build
 # --- 2. Python environment (imagededup builds a C++ extension) -----------------------------
 # both Python stages use the same base image (the venv links to its /usr/local/bin/python3);
 # uv is only needed for the build, the runtime image stays without it
-FROM python:3.14-slim-bookworm AS python
+FROM python:3.15-slim-bookworm AS python
 COPY --from=ghcr.io/astral-sh/uv:0.9.30 /uv /usr/local/bin/uv
 RUN apt-get update \
     && apt-get install -y --no-install-recommends g++ \
@@ -49,7 +49,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-default-groups --extra ml --extra clip --extra video --extra raw --reinstall-package yamm
 
 # --- 3. runtime ------------------------------------------------------------------------------
-FROM python:3.14-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 # pg_dump/pg_restore 18 for backups (the server is PostgreSQL 18)
 RUN apt-get update \

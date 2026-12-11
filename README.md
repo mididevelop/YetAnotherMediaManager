@@ -1,6 +1,6 @@
 # YetAnotherMediaManager (YAMM)
 
-Mono-repo for media management tools (Python 3.14, FastAPI, PostgreSQL + pgvector, React/TypeScript).
+Mono-repo for media management tools (Python 3.15, FastAPI, PostgreSQL + pgvector, React/TypeScript).
 
 ## Layout
 
