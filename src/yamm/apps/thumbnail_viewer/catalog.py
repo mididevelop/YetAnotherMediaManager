@@ -19,7 +19,6 @@ from typing import Any, Final
 
 from sqlalchemy import (
     ColumnElement,
-    Select,
     SQLColumnExpression,
     collate,
     distinct,
@@ -46,7 +45,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
     CatalogTagClosure,
 )
-from yamm.shared.database import affected_rows
+from yamm.shared.database import AnySelect, affected_rows
 from yamm.shared.files import RAW_SUFFIXES
 from yamm.shared.thumbnails import TRUNCATED_MESSAGE
 from yamm.shared.video import PlaybackPlan
@@ -230,7 +229,7 @@ def in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
     )
 
 
-def _tagged_with(ids: list[int], include_children: bool) -> Select:
+def _tagged_with(ids: list[int], include_children: bool) -> AnySelect:
     """Select the ids of images carrying one of the tags ``ids`` (or a sub-tag of them)."""
     matched = (
         select(CatalogImageTag.image_id)
@@ -242,7 +241,7 @@ def _tagged_with(ids: list[int], include_children: bool) -> Select:
     return matched
 
 
-def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: _TagIds) -> Select:
+def _apply_filters(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySelect:
     """Add all non-tag criteria plus the tag sub-queries to ``stmt``."""
     # AND: one semi-join per tag (a GROUP BY ... HAVING count would hide the number of
     # matches from the planner); OR: one for all of them
@@ -344,7 +343,7 @@ def _apply_filters(stmt: Select, f: ImageFilter, tag_ids: _TagIds) -> Select:
     return _apply_prompt_filters(stmt, f)
 
 
-def _series_covers(f: ImageFilter, tag_ids: _TagIds) -> Select:
+def _series_covers(f: ImageFilter, tag_ids: _TagIds) -> AnySelect:
     """Select the id of the first image matching ``f`` per series (cover first).
 
     Only images of a series are sorted: images without one need no representative.
@@ -363,7 +362,7 @@ def _series_covers(f: ImageFilter, tag_ids: _TagIds) -> Select:
     )
 
 
-def _restrict(stmt: Select, f: ImageFilter, tag_ids: _TagIds) -> Select:
+def _restrict(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySelect:
     """Restrict ``stmt`` (over ``catalog_images``) to the images ``f`` shows.
 
     Stacked, a series shows only its first matching image (:func:`_series_covers`). The
@@ -379,7 +378,7 @@ def _restrict(stmt: Select, f: ImageFilter, tag_ids: _TagIds) -> Select:
     return stmt
 
 
-def _apply_prompt_filters(stmt: Select, f: ImageFilter) -> Select:
+def _apply_prompt_filters(stmt: AnySelect, f: ImageFilter) -> AnySelect:
     """Restrict ``stmt`` to images whose prompt matches ``f``."""
     text = f.prompt_text.strip() if f.prompt_text else ""
     if text or f.prompt_hash or f.has_prompt:
@@ -488,7 +487,7 @@ async def matching_image_ids(
     return list((await session.scalars(stmt.order_by(*ordering).limit(limit))).all())
 
 
-async def image_id_query(session: AsyncSession, f: ImageFilter) -> Select | None:
+async def image_id_query(session: AsyncSession, f: ImageFilter) -> AnySelect | None:
     """Return a query of the ids of all images matching ``f`` (``None``: unknown tag)."""
     tag_ids = await _tag_ids(session, f)
     if tag_ids is None:

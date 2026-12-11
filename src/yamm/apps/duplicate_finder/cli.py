@@ -9,7 +9,7 @@ terminal: the CNN embeddings (similar-image search, duplicate scans) and, with
 import argparse
 import asyncio
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from yamm.apps.duplicate_finder.api import (
     ThumbnailInput,
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from imagededup.methods import CNN
 
 
-async def _report_until_done(progress: ScanProgress, task: asyncio.Task) -> None:
+async def _report_until_done(progress: ScanProgress, task: asyncio.Task[Any]) -> None:
     while not task.done():
         await asyncio.wait({task}, timeout=10)
         if progress.phase == "encoding":

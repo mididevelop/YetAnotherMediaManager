@@ -134,13 +134,19 @@ ignore = [
 convention = "pep257"
 
 [tool.basedpyright]
-# type checking of src/ (CI lint job and pre-commit); start at "basic", tighten later
+# type checking of src/ (CI typecheck job and pre-commit)
 include = ["src"]
 exclude = ["**/frontend/**", "**/node_modules/**", "**/__pycache__/**"]
 pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
-typeCheckingMode = "basic"
+typeCheckingMode = "standard"
+# chosen rules of "strict" (the rest of strict mostly reports untyped libraries)
+reportMissingTypeArgument = "error"
+reportDeprecated = "error"
+reportUnnecessaryComparison = "error"
+reportPrivateUsage = "error"
+reportMatchNotExhaustive = "error"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import batched
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PIL import UnidentifiedImageError
 from sqlalchemy import DateTime, String, column, select, update, values
@@ -390,7 +390,7 @@ async def run_maintenance(
     return progress
 
 
-async def _report_until_done(progress: MaintenanceProgress, task: asyncio.Task) -> None:
+async def _report_until_done(progress: MaintenanceProgress, task: asyncio.Task[Any]) -> None:
     while not task.done():
         await asyncio.wait({task}, timeout=5)
         if progress.total:

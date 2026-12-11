@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Type checking is stricter: basedpyright mode "standard" plus five rules of "strict"
+  (missing type arguments, deprecated APIs, comparisons that are always true or false,
+  private names, non-exhaustive `match`). Context managers are annotated as `Generator`,
+  `AnySelect` (`shared/database.py`) types queries passed between functions, rows of
+  `catalog_info` are read with `.mappings()` instead of `Row._mapping`. Where imagededup
+  and PyAV return `None` despite their annotations, small helpers say so.
+
 ## [0.72.3] – 2026-12-11
 
 Type checking with basedpyright

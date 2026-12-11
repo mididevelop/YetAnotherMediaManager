@@ -128,6 +128,11 @@ def poster_frame(path: Path) -> Image.Image:
     raise VideoError(f"no frame to decode: {path.name}")
 
 
+def _seconds(frame: av.VideoFrame) -> float | None:
+    """Return the frame's time in seconds (``None`` without a timestamp; the stubs omit it)."""
+    return frame.time
+
+
 def _decode_up_to(
     container: av.container.InputContainer,
     stream: VideoStream,
@@ -160,7 +165,7 @@ def _decode_up_to(
             continue
         for frame in frames:
             poster = frame
-            if frame.time is None or frame.time >= target:
+            if (seconds := _seconds(frame)) is None or seconds >= target:
                 return poster
     if poster is None and failure is not None:
         raise failure
@@ -275,7 +280,7 @@ def _remux(
         mapping[audio.index] = out.add_stream_from_template(audio)
     # Matroska packets come without decode times until the demuxer knows the reorder depth:
     # hold them back and count backwards from the first known time
-    pending: dict[int, list[av.Packet]] = {index: [] for index in mapping}
+    pending: dict[int, list[av.Packet[av.stream.Stream]]] = {index: [] for index in mapping}
     for packet in src.demux(*[s for s in (video, audio) if s is not None]):
         check()
         if packet.size == 0:  # the flush packet at the end
@@ -302,7 +307,7 @@ def _frame_step(stream: av.stream.Stream) -> int:
 
 
 def _mux_remuxed(
-    packet: av.Packet,
+    packet: av.Packet[av.stream.Stream],
     mapping: dict[int, av.stream.Stream],
     out: av.container.OutputContainer,
     src: av.container.InputContainer,

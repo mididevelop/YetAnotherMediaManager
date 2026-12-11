@@ -104,8 +104,9 @@ async def read_info(engine: AsyncEngine) -> dict[str, object] | None:
         )
         # columns of later migrations may be missing in a catalog not migrated yet
         columns = [c for c in INFO_COLUMNS if c in present]
-        row = (await conn.execute(text(f"SELECT {', '.join(columns)} FROM {INFO_TABLE}"))).first()
-    return dict(row._mapping) if row else None
+        query = text(f"SELECT {', '.join(columns)} FROM {INFO_TABLE}")
+        row = (await conn.execute(query)).mappings().first()
+    return dict(row) if row else None
 
 
 async def write_info(engine: AsyncEngine, info: dict[str, object]) -> None:

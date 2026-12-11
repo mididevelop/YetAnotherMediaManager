@@ -6,10 +6,11 @@ another); :func:`resumers` tells the runner how to continue each kind after a re
 
 import asyncio
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
@@ -184,7 +185,7 @@ def _darktable_work(state: AppState, progress: DarktableImportProgress) -> Work:
 
 
 def _folder_work(
-    state: AppState, params: dict, progress: FolderImportProgress, cancel: CancelToken
+    state: AppState, params: dict[str, Any], progress: FolderImportProgress, cancel: CancelToken
 ) -> Work:
     files = params.get("files")  # new images found by the folder watch
     return lambda: import_folder(
@@ -223,7 +224,7 @@ def queue_folder_import(
 
 
 def _prompt_work(
-    state: AppState, params: dict, progress: PromptImportProgress, cancel: CancelToken
+    state: AppState, params: dict[str, Any], progress: PromptImportProgress, cancel: CancelToken
 ) -> Work:
     folder = params.get("folder")
     return lambda: import_prompts(
@@ -252,7 +253,7 @@ def queue_prompt_import(state: AppState, folder: Path | None = None, recursive: 
 
 
 def _xmp_work(
-    state: AppState, params: dict, progress: XmpExportProgress, cancel: CancelToken
+    state: AppState, params: dict[str, Any], progress: XmpExportProgress, cancel: CancelToken
 ) -> Work:
     request = ExportRequest.model_validate(params)
     return lambda: export_xmp(
@@ -639,7 +640,7 @@ def _collection_out(collection: CatalogCollection) -> CollectionOut:
 
 
 @contextmanager
-def _collection_errors() -> Iterator[None]:
+def _collection_errors() -> Generator[None]:
     try:
         yield
     except CollectionExistsError as exc:

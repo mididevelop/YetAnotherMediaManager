@@ -145,7 +145,7 @@ frontend `package.json` files are private and keep `0.0.0`.
 
 `.pre-commit-config.yaml` checks every commit: ruff (fix + format, the version from
 `uv.lock`), the types of `src/` (basedpyright, `[tool.basedpyright]` in `pyproject.toml`,
-mode "basic"; it resolves the imports of every module, so the `.venv` needs all extras;
+mode "standard" plus chosen rules of "strict"; it resolves the imports of every module, so the `.venv` needs all extras;
 CI checks it in its own job), the frontends' TypeScript (`npm run typecheck`, only when `.ts`/`.tsx` files
 change), merge conflicts, files over 1 MB, YAML/TOML syntax, trailing whitespace and
 final newlines (`json_prompt_examples/` stays untouched). Once per clone:

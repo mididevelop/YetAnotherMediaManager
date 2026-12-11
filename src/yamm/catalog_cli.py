@@ -203,6 +203,8 @@ async def _run(
                 print(f"safety backup: {safety.path} (yamm-restore brings the catalog back)")
             await manager.delete(catalog.database)
             print(f"catalog {catalog.name!r} deleted")
+        case unknown:  # argparse allows no other command
+            raise CatalogError(f"unknown command {unknown!r}")
 
 
 @friendly_errors

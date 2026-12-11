@@ -7,7 +7,7 @@ Imports, edits, removal, exports and saved filters live in :mod:`manage_api`.
 """
 
 import asyncio
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
@@ -499,7 +499,7 @@ async def _tree(session: AsyncSession) -> list[TagOut]:
 
 
 @contextmanager
-def _tagging_errors() -> Iterator[None]:
+def _tagging_errors() -> Generator[None]:
     """Translate tagging exceptions into HTTP errors."""
     try:
         yield

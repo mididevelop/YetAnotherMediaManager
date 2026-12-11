@@ -7,11 +7,12 @@ compares it with the stored image vectors, so it needs no ML libraries.
 
 from collections.abc import Sequence
 
-from sqlalchemy import Select, func, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
+from yamm.shared.database import AnySelect
 
 #: results of a search by default (nearest first; there is no distance threshold:
 #: SigLIP's text-to-image distances differ too much between queries)
@@ -37,7 +38,7 @@ async def nearest_images(
     session: AsyncSession,
     vector: Sequence[float],
     model_name: str,
-    candidates: Select | None = None,
+    candidates: AnySelect | None = None,
     *,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
@@ -74,7 +75,7 @@ async def image_vector(session: AsyncSession, image_id: int, model_name: str) ->
 
 
 async def analysed_images(
-    session: AsyncSession, model_name: str, candidates: Select | None = None
+    session: AsyncSession, model_name: str, candidates: AnySelect | None = None
 ) -> int:
     """Return the number of catalog images with an embedding of ``model_name``.
 

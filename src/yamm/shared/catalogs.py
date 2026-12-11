@@ -278,13 +278,15 @@ async def read_catalog(engine: AsyncEngine, database: str, *, default: bool) -> 
             options = [o for o in _OPTIONS if o in present]
             columns = ", ".join(["name", "color", "protect_files", "created_at", *options])
             row = (
-                await conn.execute(text(f"SELECT {columns} FROM catalog_info WHERE id = 1"))
-            ).first()
+                (await conn.execute(text(f"SELECT {columns} FROM catalog_info WHERE id = 1")))
+                .mappings()
+                .first()
+            )
     except DBAPIError:
         row = None  # no catalog_info: not a catalog (or not migrated yet)
     if row is None:
         return Catalog(database, DEFAULT_NAME, default=True) if default else None
-    values = dict(row._mapping)
+    values = dict(row)
     for dirs in ("hidden_dirs", "variant_dirs"):
         values[dirs] = tuple(values.get(dirs) or ())
     values["kind"] = _read_kind(values.get("kind", DEFAULT_KIND.value), database)

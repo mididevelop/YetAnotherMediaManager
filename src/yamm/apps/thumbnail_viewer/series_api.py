@@ -1,6 +1,6 @@
 """Series endpoints (``/api/catalog/series``): create, change, dissolve and detect series."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import asdict
 from typing import Annotated
@@ -62,7 +62,7 @@ MAX_PROPOSALS = 2000
 
 
 @contextmanager
-def _series_errors() -> Iterator[None]:
+def _series_errors() -> Generator[None]:
     """Translate series exceptions into HTTP errors."""
     try:
         yield

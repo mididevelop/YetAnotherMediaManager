@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Self
 
-from sqlalchemy import CursorResult, Result, Table
+from sqlalchemy import CursorResult, Result, Select, Table
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -14,6 +14,9 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase
 
 from yamm.shared.config import as_bool
+
+#: a ``SELECT`` of any columns (queries handed between functions and refined there)
+type AnySelect = Select[*tuple[Any, ...]]
 
 
 class Base(DeclarativeBase):

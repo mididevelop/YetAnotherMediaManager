@@ -24,6 +24,7 @@ from yamm.shared.logging import get_logger
 from yamm.shared.thumbnails import tolerant_decoding
 
 if TYPE_CHECKING:
+    import numpy as np
     from imagededup.methods import CNN
 
 log = get_logger(__name__)
@@ -322,6 +323,15 @@ def group_by_name(files: Iterable[Path], *, with_extension: bool = True) -> list
 type SourceFile = Callable[[Path], Path]
 
 
+def _encode_image(cnn: CNN, path: Path) -> np.ndarray | None:
+    """Return the CNN vector of ``path``, ``None`` if imagededup cannot read it.
+
+    imagededup logs unreadable files and returns ``None``, although its annotation
+    promises an array.
+    """
+    return cnn.encode_image(image_file=path)
+
+
 def _encode_files(
     cnn: CNN,
     files: Sequence[Path],
@@ -347,10 +357,10 @@ def _encode_files(
             read = source(file) if source is not None else file
             # imagededup logs unreadable files and returns None; a truncated file is read
             # in tolerant mode (the missing part is grey)
-            vector = cnn.encode_image(image_file=read)
+            vector = _encode_image(cnn, read)
             if vector is None:
                 with tolerant_decoding():
-                    vector = cnn.encode_image(image_file=read)
+                    vector = _encode_image(cnn, read)
             if vector is None:
                 raise ValueError("image cannot be read")
             encoded[file] = to_vector(vector)

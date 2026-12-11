@@ -26,7 +26,7 @@ browsers cannot show (PSD, TIFF, RAW): the lightbox shows it instead of the file
 import os
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,7 +72,7 @@ class _DecodeMode:
         self._tolerant = False
 
     @contextmanager
-    def strict(self) -> Iterator[None]:
+    def strict(self) -> Generator[None]:
         with self._cond:
             self._cond.wait_for(lambda: not self._tolerant)
             self._strict += 1
@@ -84,7 +84,7 @@ class _DecodeMode:
                 self._cond.notify_all()
 
     @contextmanager
-    def tolerant(self) -> Iterator[None]:
+    def tolerant(self) -> Generator[None]:
         with self._cond:
             self._cond.wait_for(lambda: not self._tolerant and not self._strict)
             self._tolerant = True
@@ -241,7 +241,7 @@ def remove_legacy_thumbnails(cache_dir: Path) -> int:
 
 
 @contextmanager
-def tolerant_decoding() -> Iterator[None]:
+def tolerant_decoding() -> Generator[None]:
     """Decode truncated files in Pillow's tolerant mode within the block (one at a time)."""
     with _mode.tolerant():
         yield
