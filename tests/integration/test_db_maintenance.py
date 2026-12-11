@@ -144,7 +144,7 @@ async def test_maintain_prunes_removed_images_embeddings_vacuums_and_records(
             await conn.execute(
                 text(
                     "INSERT INTO image_embeddings (file_path, embedding, model_name)"
-                    " VALUES (:p, CAST(:v AS vector), 'cnn')"
+                    " VALUES (:p, CAST(:v AS halfvec), 'cnn')"
                 ),
                 {"p": path, "v": vector},
             )

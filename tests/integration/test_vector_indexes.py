@@ -43,7 +43,7 @@ async def _add(engine: AsyncEngine, count: int) -> None:
             text(
                 "INSERT INTO image_embeddings (file_path, embedding, model_name)"
                 " SELECT '/m/' || i || '.jpg',"
-                " array_fill((i % 97 + 1)::real / 97, ARRAY[1024])::vector, 'cnn'"
+                " array_fill((i % 97 + 1)::real / 97, ARRAY[1024])::halfvec, 'cnn'"
                 " FROM generate_series(1, :n) i"
             ),
             {"n": count},

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pgvector.sqlalchemy import Vector
+from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,7 +21,7 @@ class ImageClipEmbedding(Base):
             "ix_image_clip_embeddings_embedding_hnsw",
             "embedding",
             postgresql_using="hnsw",
-            postgresql_ops={"embedding": "vector_cosine_ops"},
+            postgresql_ops={"embedding": "halfvec_cosine_ops"},
             # pgvector's defaults, written down so a rebuild is reproducible
             postgresql_with={"m": 16, "ef_construction": 64},
         ),
@@ -30,7 +30,7 @@ class ImageClipEmbedding(Base):
     image_id: Mapped[int] = mapped_column(
         ForeignKey("catalog_images.id", ondelete="CASCADE"), primary_key=True
     )
-    embedding: Mapped[list[float]] = mapped_column(Vector(CLIP_EMBEDDING_DIM))
+    embedding: Mapped[list[float]] = mapped_column(HALFVEC(CLIP_EMBEDDING_DIM))
     model_name: Mapped[str] = mapped_column(String(128))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

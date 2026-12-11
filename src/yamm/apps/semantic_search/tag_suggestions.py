@@ -39,13 +39,13 @@ from yamm.apps.captioner.models import TagProposal
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
 from yamm.apps.prompt_manager.models import SEARCH_CONFIG
 from yamm.apps.semantic_search.models import ImageClipEmbedding
-from yamm.apps.semantic_search.search import prepare_scan
 from yamm.apps.thumbnail_viewer.models import (
     CatalogImage,
     CatalogImageTag,
     CatalogTag,
     CatalogTagClosure,
 )
+from yamm.shared.vector_search import prepare_scan
 
 if TYPE_CHECKING:
     import numpy as np

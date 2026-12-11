@@ -6,6 +6,21 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The CNN and SigLIP embeddings are stored in half precision (`halfvec`): tables and HNSW
+  indexes take less than half the room (`yamm_gross`: 1.4 GB → 0.6 GB and
+  0.6 GB → 0.26 GB) and are rebuilt faster. Cosine distances change by at most 0.0002; in
+  a comparison on two catalogs no duplicate pair changed sides and the indexes' recall
+  dropped by at most half a percentage point. The migration converts both columns and
+  rebuilds their indexes: on a large catalog the first start takes a minute or two
+  (`yamm-restore` migrates older backups the same way).
+- Vector searches look deeper into the HNSW index (`hnsw.ef_search` at least 200 instead
+  of pgvector's 40, `shared/vector_search.py`): similar images and the duplicate lookup of
+  one image find 97.9 % instead of 92.7 % of the true 20 nearest (measured on 108 000
+  vectors) at about 4 ms a query; the semantic search, which already went deeper for long
+  result lists, uses the same floor.
+
 ## [0.72.6] – 2026-12-11
 
 ruff checks ASYNC and PERF

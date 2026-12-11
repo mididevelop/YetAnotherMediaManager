@@ -15,6 +15,7 @@ from yamm.apps.duplicate_finder.service import (
     upsert_embeddings,
 )
 from yamm.apps.duplicate_finder.variants import VariantRules, drop_variants
+from yamm.shared.vector_search import DEFAULT_EF_SEARCH
 
 DIALECT = postgresql.dialect()
 
@@ -36,11 +37,11 @@ class RecordingSession:
 def test_table_ddl() -> None:
     ddl = str(CreateTable(ImageEmbedding.__table__).compile(dialect=DIALECT))
     assert "image_embeddings" in ddl
-    assert f"VECTOR({EMBEDDING_DIM})" in ddl
+    assert f"HALFVEC({EMBEDDING_DIM})" in ddl
     assert "UNIQUE (file_path)" in ddl
     (index,) = ImageEmbedding.__table__.indexes
     index_ddl = str(CreateIndex(index).compile(dialect=DIALECT))
-    assert "USING hnsw" in index_ddl and "vector_cosine_ops" in index_ddl
+    assert "USING hnsw" in index_ddl and "halfvec_cosine_ops" in index_ddl
 
 
 async def test_upsert_uses_on_conflict() -> None:
@@ -54,7 +55,12 @@ async def test_upsert_uses_on_conflict() -> None:
 async def test_find_similar_orders_by_cosine_distance() -> None:
     session = RecordingSession()
     matches = await find_similar(session, [0.0] * EMBEDDING_DIM, exclude=Path("/img/a.png"))  # type: ignore[arg-type]
-    (sql,) = session.statements
+    *settings, sql = session.statements
+    # deeper than pgvector's default of 40, iterative so a filter cannot thin out the rows
+    assert settings[:2] == [
+        f"SET LOCAL hnsw.ef_search = {DEFAULT_EF_SEARCH}",
+        "SET LOCAL hnsw.iterative_scan = strict_order",
+    ]
     assert "<=>" in sql and "ORDER BY" in sql and "LIMIT" in sql
     assert matches[0].file_path == Path("/img/b.png")
 

@@ -50,7 +50,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - Finds visual image duplicates among catalog images; integrated into the `thumbnail_viewer` (Duplikate tab, `/api/duplicates`) like `prompt_manager`: the module provides the router and the scan service, the app hosts it under one address. Duplicates are deleted through the catalog (trash folder with sidecars).
    - Variants (`specs/varianten.md`): images of a variant folder of the catalog (`variant_dirs`) or of one variant group (`catalog_variants`) are not paired with each other by the scan; a copy elsewhere still is.
    - Uses `imagededup` with CNN/ResNet-50 feature extraction (`CNNEval`).
-   - Feature vectors (1024-dimension) are stored in PostgreSQL using `pgvector` (`Vector(1024)`).
+   - Feature vectors (1024-dimension) are stored in PostgreSQL using `pgvector` in half precision (`HALFVEC(1024)`, HNSW with `halfvec_cosine_ops`; index scans search `hnsw.ef_search` ≥ 200 deep, `shared/vector_search.py`).
    - New catalog images are analysed (embeddings only) in a background job after each import (`<Duplicates> AutoAnalyse`, needs the `ml` extra; `yamm-analyse` in a terminal), so the similar-image search knows them.
    - Search execution supports both SQL-level cosine distance query (`<->` / `cosine_distance`) for single image lookup, and `imagededup.methods.CNN.find_duplicates()` for batch folder scans.
 6. `semantic_search`:

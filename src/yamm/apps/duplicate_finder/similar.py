@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.shared.vector_search import prepare_scan
 
 #: default cosine distance for "similar" (looser than the duplicate threshold of 0.05)
 DEFAULT_SIMILAR_DISTANCE = 0.15
@@ -57,6 +58,7 @@ async def similar_catalog_images(
     if found is None:
         return SimilarImages(source=source, indexed=False)
     embedding, model_name = found
+    await prepare_scan(session, limit * 2)
     distance = ImageEmbedding.embedding.cosine_distance(embedding)
     # nearest embeddings first (index-friendly), then the catalog rows of those files
     nearest = (

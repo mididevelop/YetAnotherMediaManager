@@ -7,31 +7,17 @@ compares it with the stored image vectors, so it needs no ML libraries.
 
 from collections.abc import Sequence
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
 from yamm.shared.database import AnySelect
+from yamm.shared.vector_search import prepare_scan
 
 #: results of a search by default (nearest first; there is no distance threshold:
 #: SigLIP's text-to-image distances differ too much between queries)
 DEFAULT_LIMIT = 200
-#: rows an iterative index scan may visit (pgvector's default of 20 000 would end deep
-#: pages of a big catalog early)
-_MAX_SCAN_TUPLES = 1_000_000
-
-
-async def prepare_scan(session: AsyncSession, rows: int) -> None:
-    """Let the index scans of this transaction return ``rows`` nearest images per vector.
-
-    An HNSW scan returns at most ``ef_search`` rows, fewer when a filter drops some;
-    iterative scans go on until enough rows passed the filter (pgvector >= 0.8).
-    """
-    ef_search = min(max(rows, 40), 1000)
-    await session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
-    await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-    await session.execute(text(f"SET LOCAL hnsw.max_scan_tuples = {_MAX_SCAN_TUPLES}"))
 
 
 async def nearest_images(

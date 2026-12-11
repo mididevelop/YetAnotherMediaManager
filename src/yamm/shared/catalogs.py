@@ -643,7 +643,7 @@ class CatalogManager:
                     await conn.execute(
                         text(
                             "INSERT INTO image_embeddings (file_path, embedding, model_name)"
-                            " VALUES (:path, CAST(:embedding AS vector), :model)"
+                            " VALUES (:path, CAST(:embedding AS halfvec), :model)"
                             " ON CONFLICT (file_path) DO NOTHING"
                         ),
                         [{"path": p, "embedding": e, "model": m} for _, p, e, m in rows],

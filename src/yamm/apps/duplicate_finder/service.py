@@ -22,6 +22,7 @@ from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
 from yamm.shared.thumbnails import tolerant_decoding
+from yamm.shared.vector_search import prepare_scan
 
 if TYPE_CHECKING:
     import numpy as np
@@ -100,6 +101,7 @@ async def find_similar(
 
     Pass ``model_name`` to ignore embeddings computed by a different extractor.
     """
+    await prepare_scan(session, limit)
     distance = ImageEmbedding.embedding.cosine_distance(embedding)
     stmt = (
         select(ImageEmbedding.file_path, distance.label("distance"))
