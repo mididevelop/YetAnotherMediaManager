@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.72.2] – 2026-12-11
+
+Refuse changes from other web sites; PostgreSQL only on localhost
+
 ### Security
 
 - Requests that change something (not `GET`/`HEAD`/`OPTIONS`) are refused with 403 when
@@ -1552,7 +1556,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.2...HEAD
+[0.72.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.1...v0.72.2
 [0.72.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.0...v0.72.1
 [0.72.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.71.1...v0.72.0
 [0.71.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.71.0...v0.71.1
