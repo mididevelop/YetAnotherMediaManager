@@ -163,7 +163,9 @@ GitHub Actions; minor and patch updates come grouped, one pull request per ecosy
 
 PostgreSQL 18 with `pgvector` runs in Docker; the defaults match `<Database> Url` of
 the setup templates (`yamm:yamm@localhost:5432/yamm`). User, password and port come
-from `.env` (written by `yamm-setup`).
+from `.env` (written by `yamm-setup`). The database only listens on this computer
+(`127.0.0.1`); `POSTGRES_BIND=0.0.0.0` in `.env` opens it to the network, so set a
+`POSTGRES_PASSWORD` of your own first.
 
 ```bash
 docker compose up -d      # starts yamm-postgres, creates the vector extension on first start
@@ -400,6 +402,12 @@ another computer in the home network:
    (`networkingMode=mirrored` in `%UserProfile%\.wslconfig`).
 
 The native server logs a warning when it listens beyond this computer without a password.
+
+Requests that change something (anything but `GET`/`HEAD`/`OPTIONS`) must come from
+YAMM's own page: another web site open in the same browser cannot make it send one
+(`Sec-Fetch-Site`, else `Origin` against the host; requests without these headers, e.g.
+from scripts, pass). A reverse proxy in front of YAMM without HTTPS has to keep the
+`Host` header.
 
 ### Migrations (Alembic)
 

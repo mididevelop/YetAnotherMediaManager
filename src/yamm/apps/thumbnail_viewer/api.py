@@ -67,6 +67,7 @@ from yamm.apps.thumbnail_viewer.deps import (
     require_feature,
 )
 from yamm.apps.thumbnail_viewer.lifecycle import open_initial, preflight
+from yamm.apps.thumbnail_viewer.origin import same_origin_only
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.shared.catalog_profile import Feature
 from yamm.shared.catalogs import add_catalog_argument, cli_database
@@ -164,6 +165,9 @@ def create_app(
         if request.url.path.startswith("/api/"):
             response.headers[CATALOG_HEADER] = state.catalog.database
         return response
+
+    # no request of another site may change anything (CSRF), with or without password
+    app.middleware("http")(same_origin_only)
 
     if state.settings.password:
         # added last, so it runs first: nothing is answered without the password

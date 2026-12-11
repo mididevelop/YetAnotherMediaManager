@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Requests that change something (not `GET`/`HEAD`/`OPTIONS`) are refused with 403 when
+  another web site sends them through the browser (CSRF; checked by `Sec-Fetch-Site`,
+  else `Origin` against the host). Before, a page on any site could e.g. trigger
+  `POST /api/catalog/images/remove-missing`, even with a password set.
+- Docker: PostgreSQL listens on `127.0.0.1` only (was `0.0.0.0`, with the default
+  password); `POSTGRES_BIND=0.0.0.0` in `.env` opens it to the network.
+
 ## [0.72.1] – 2026-12-09
 
 Restore the catalog filter after the similarity view

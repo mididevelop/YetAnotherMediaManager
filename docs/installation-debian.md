@@ -129,7 +129,9 @@ lässt es stehen; `--force` ersetzt sie und hebt die alten als `*.bak` auf.
 
 `YAMM_UID`/`YAMM_GID` hat `yamm-setup` schon auf den eigenen Benutzer gesetzt. Ein
 eigenes Datenbank-Passwort: `POSTGRES_PASSWORD` ändern und dasselbe Passwort in
-`config/yamm.json` unter `Database` → `Url` eintragen.
+`config/yamm.json` unter `Database` → `Url` eintragen. Die Datenbank ist nur auf
+diesem Rechner erreichbar (`127.0.0.1`); `POSTGRES_BIND=0.0.0.0` öffnet sie fürs Netz –
+dann unbedingt vorher ein eigenes Passwort setzen.
 
 ### 4.2 `config/yamm.json`
 
