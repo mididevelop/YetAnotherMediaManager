@@ -20,7 +20,7 @@ Optional, am Ende beschrieben: Zugriff aus dem Heimnetz, einen bestehenden Katal
 übernehmen, Hochskalieren mit Upscayl.
 
 Zeitbedarf: etwa 30 Minuten, davon 10–15 Minuten für den ersten Image-Build (das
-Image ist rund 2 GB groß, es enthält PyTorch für die Duplikatsuche).
+Image ist rund 1,7 GB groß, es enthält PyTorch für die Duplikatsuche).
 
 ---
 

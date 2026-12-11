@@ -47,6 +47,18 @@ ARG YAMM_VERSION=""
 RUN --mount=type=cache,target=/root/.cache/uv \
     SETUPTOOLS_SCM_PRETEND_VERSION="${YAMM_VERSION:-0+unknown}" \
     uv sync --frozen --no-default-groups --extra ml --extra clip --extra video --extra raw --reinstall-package yamm
+# what a CPU server never runs (~340 MB): torch's C++ test programs and test data, its
+# headers (only for compiling extensions; YAMM uses no torch.compile), protoc, the test
+# suites of the scientific packages, and the symbol tables of torch's libraries (the
+# dynamic symbols stay; only C++ backtraces lose function names);
+# torch_shm_manager stays (shared memory between processes)
+RUN cd /opt/venv/lib/python3.15/site-packages \
+    && rm -rf torch/test torch/include torch/lib/libtorchbind_test.so \
+    && find torch/bin -mindepth 1 -maxdepth 1 ! -name torch_shm_manager -exec rm -rf {} + \
+    && for pkg in numpy scipy sklearn pywt matplotlib networkx sympy pandas; do \
+        [ -d "$pkg" ] && find "$pkg" -type d -name tests -prune -exec rm -rf {} +; \
+    done; \
+    strip --strip-unneeded torch/lib/libtorch_cpu.so torch/lib/libtorch_python.so
 
 # --- 3. runtime ------------------------------------------------------------------------------
 FROM python:3.15-slim-bookworm

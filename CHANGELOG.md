@@ -25,6 +25,11 @@ All notable changes to YAMM. The format follows
   `CatalogView` keep their parts in `catalogDialog/`, `filterBar/` and `catalogView/`;
   `CatalogView` loads its pages with `useCatalogPages` and shows its notice with undo and
   Strg+Z through `useUndoNotice`.
+- The Docker image is smaller: 1.72 GB instead of 2.19 GB, about 380 MB instead of 465 MB
+  compressed. The build leaves out what a CPU server never runs: torch's C++ test programs
+  and test data, its headers, protoc, the test suites of numpy, scipy and the other
+  scientific packages, and the symbol tables of torch's libraries (C++ backtraces lose
+  function names). Duplicate and content vectors are unchanged (checked bit for bit).
 
 ## [0.75.0] – 2026-12-11
 
