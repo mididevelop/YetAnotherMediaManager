@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path, PurePath
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from PIL import UnidentifiedImageError
 from sqlalchemy import select
@@ -113,6 +113,7 @@ from yamm.apps.thumbnail_viewer.tagging import (
 )
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
+from yamm.shared.cached_files import cached_file
 from yamm.shared.export_sets import variants_of
 from yamm.shared.files import is_raw, needs_rendering
 from yamm.shared.logging import get_logger
@@ -723,11 +724,12 @@ async def similar_images(
 
 @router.get("/images/{image_id}/thumbnail")
 async def catalog_thumbnail(
+    request: Request,
     image_id: int,
     state: StateDep,
     session: SessionDep,
     size: Annotated[int, Query(ge=32, le=1024)] = 256,
-) -> FileResponse:
+) -> Response:
     """Return a cached WEBP thumbnail of a catalog image.
 
     Decoding a file for a new thumbnail stores whether it is damaged (see maintenance).
@@ -746,19 +748,18 @@ async def catalog_thumbnail(
     if thumb.created:
         if await mark_damage(session, {str(path): FileDamage.decoded(thumb.truncated)}):
             await session.commit()
-    return FileResponse(
-        thumb.path, media_type="image/webp", headers={"Cache-Control": "max-age=86400"}
-    )
+    return cached_file(request, thumb.path, "image/webp")
 
 
 @router.get("/images/{image_id}/file")
 async def catalog_file(
+    request: Request,
     image_id: int,
     state: StateDep,
     session: SessionDep,
     display: bool = False,
     raw: bool = False,
-) -> FileResponse:
+) -> Response:
     """Return the file of a catalog image; ``display``: what browsers can show of it.
 
     That is a WEBP copy of a PSD, TIFF or RAW image, or the JPEG of a RAW+JPEG pair as it
@@ -776,6 +777,4 @@ async def catalog_file(
         )
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
-    return FileResponse(
-        copy.path, media_type="image/webp", headers={"Cache-Control": "max-age=86400"}
-    )
+    return cached_file(request, copy.path, "image/webp")

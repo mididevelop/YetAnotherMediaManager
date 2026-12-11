@@ -16,11 +16,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from PIL import UnidentifiedImageError
 from pydantic import BaseModel
 
+from yamm.shared.cached_files import cached_file
 from yamm.shared.exif import read_exif
 from yamm.shared.files import is_media, needs_rendering
 from yamm.shared.media import (
@@ -170,20 +171,21 @@ def create_media_router(get_media: Callable[..., MediaSettings]) -> APIRouter:
 
     @router.get("/thumbnail")
     def thumbnail(
-        media: MediaDep, path: str, size: Annotated[int, Query(ge=32, le=1024)] = 256
-    ) -> FileResponse:
+        request: Request,
+        media: MediaDep,
+        path: str,
+        size: Annotated[int, Query(ge=32, le=1024)] = 256,
+    ) -> Response:
         """Return a cached WEBP thumbnail (sync: runs in FastAPI's thread pool)."""
         image = allowed_path(media, path, image=True)
         try:
             thumb = get_thumbnail(image, media.cache_dir, (size, size))
         except (UnidentifiedImageError, OSError) as exc:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
-        return FileResponse(
-            thumb, media_type="image/webp", headers={"Cache-Control": "max-age=86400"}
-        )
+        return cached_file(request, thumb, "image/webp")
 
     @router.get("/image")
-    def image(media: MediaDep, path: str, display: bool = False) -> FileResponse:
+    def image(request: Request, media: MediaDep, path: str, display: bool = False) -> Response:
         """Return the original file; ``display``: a WEBP copy of a PSD or TIFF image.
 
         Browsers cannot show PSD and TIFF files; the display copy is cached like a
@@ -196,8 +198,6 @@ def create_media_router(get_media: Callable[..., MediaSettings]) -> APIRouter:
             copy = get_thumbnail(file, media.cache_dir, (DISPLAY_SIZE, DISPLAY_SIZE))
         except (UnidentifiedImageError, OSError) as exc:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
-        return FileResponse(
-            copy, media_type="image/webp", headers={"Cache-Control": "max-age=86400"}
-        )
+        return cached_file(request, copy, "image/webp")
 
     return router

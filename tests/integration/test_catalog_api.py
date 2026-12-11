@@ -131,6 +131,12 @@ async def test_thumbnail_and_file_by_id(client: httpx2.AsyncClient) -> None:
     by_name = {i["filename"]: i["id"] for i in page["images"]}
     thumb = await client.get(f"/api/catalog/images/{by_name['img1.jpg']}/thumbnail")
     assert thumb.status_code == 200 and thumb.headers["content-type"] == "image/webp"
+    assert thumb.headers["cache-control"] == "no-cache"
+    again = await client.get(
+        f"/api/catalog/images/{by_name['img1.jpg']}/thumbnail",
+        headers={"If-None-Match": thumb.headers["etag"]},
+    )
+    assert again.status_code == 304
     assert (await client.get(f"/api/catalog/images/{by_name['img1.jpg']}/file")).status_code == 200
     missing = await client.get(f"/api/catalog/images/{by_name['img3.jpg']}/thumbnail")
     assert missing.status_code == 404

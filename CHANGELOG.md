@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Browsers show a redrawn thumbnail at once (e.g. turned upright by the catalog check, or
+  of a file edited in place) instead of their copy of up to 24 hours: thumbnails and
+  display copies (catalog and folder view) go out with `Cache-Control: no-cache` and an
+  ETag of inode, change time, modification time and size; while it is unchanged the
+  server answers `304 Not Modified` (`shared/cached_files.py`).
+
 ## [0.72.4] – 2026-12-11
 
 Stricter type checking

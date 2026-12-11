@@ -49,6 +49,23 @@ def test_images_and_thumbnail(client: TestClient, root: Path) -> None:
     assert thumb.status_code == 200 and thumb.headers["content-type"] == "image/webp"
 
 
+def test_thumbnail_is_revalidated(client: TestClient, root: Path, tmp_path: Path) -> None:
+    """The browser asks each time (no-cache) and gets 304 until the thumbnail changes."""
+    params = {"path": str(root / "2024" / "a.png"), "size": 32}
+    first = client.get("/api/thumbnail", params=params)
+    etag = first.headers["etag"]
+    assert first.status_code == 200 and first.headers["cache-control"] == "no-cache"
+
+    same = client.get("/api/thumbnail", params=params, headers={"If-None-Match": etag})
+    assert same.status_code == 304 and same.content == b"" and same.headers["etag"] == etag
+
+    # drawn again while the image is unchanged (e.g. after the upright check dropped it)
+    (cached,) = (tmp_path / "cache").rglob("a.png_32.webp")
+    cached.unlink()
+    redrawn = client.get("/api/thumbnail", params=params, headers={"If-None-Match": etag})
+    assert redrawn.status_code == 200 and redrawn.headers["etag"] != etag
+
+
 def test_exif_of_an_image(client: TestClient, root: Path) -> None:
     exif = Image.Exif()
     exif[0x010F] = "Canon"
