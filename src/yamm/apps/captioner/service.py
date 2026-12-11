@@ -112,7 +112,7 @@ async def prompt_hint(session: AsyncSession, image_id: int) -> str | None:
 def _texts(caption: Caption, wanted: Sequence[str]) -> dict[str, str]:
     """Return the caption's texts for the ``wanted`` fields (empty ones left out)."""
     texts = {"title": caption.title, "description": caption.description}
-    return {f: texts[f][:MAX_TEXT] for f in wanted if texts.get(f)}
+    return {f: text[:MAX_TEXT] for f in wanted if (text := texts.get(f))}
 
 
 async def caption_images(

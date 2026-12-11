@@ -34,6 +34,7 @@ from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage, Catalog
 from yamm.apps.thumbnail_viewer.relocate import RelocateError, relocate_file
 from yamm.apps.thumbnail_viewer.removal import sidecars_of
 from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
+from yamm.shared.database import affected_rows
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobStatus
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
@@ -153,7 +154,7 @@ async def remember_plan(session: AsyncSession, plans: dict[str, PlaybackPlan]) -
             .values(video_playback=plan.value)
             .execution_options(synchronize_session=False)
         )
-        changed += result.rowcount or 0
+        changed += affected_rows(result)
     return changed
 
 

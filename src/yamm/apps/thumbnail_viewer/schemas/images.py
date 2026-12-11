@@ -347,7 +347,7 @@ class FilterIn(BaseModel):
     exclude_tags: list[str] = Field(default_factory=list)
     #: only images without any tag (together with ``tags`` nothing matches)
     untagged: bool = False
-    min_rating: int = Field(0, ge=0, le=5)
+    min_rating: int = Field(default=0, ge=0, le=5)
     rating_op: Literal["ge", "eq", "le"] = "ge"
     rejected: bool = False
     rejected_only: bool = False
@@ -400,8 +400,8 @@ class ImageSearchRequest(BaseModel):
     filter: FilterIn = Field(default_factory=FilterIn)
     #: a :class:`~yamm.apps.thumbnail_viewer.catalog.SortOrder` value
     order: Literal["taken", "taken_desc", "rating", "name"] = "taken_desc"
-    limit: int = Field(200, ge=1, le=500)
-    offset: int = Field(0, ge=0)
+    limit: int = Field(default=200, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
     #: ``False`` leaves ``total`` out (the next pages)
     count: bool = True
 
@@ -412,8 +412,8 @@ class SemanticSearchRequest(BaseModel):
     filter: FilterIn = Field(default_factory=FilterIn)
     q: str | None = Field(default=None, max_length=500)
     like: int | None = Field(default=None, ge=1)
-    limit: int = Field(200, ge=1, le=500)
-    offset: int = Field(0, ge=0)
+    limit: int = Field(default=200, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
 
 
 class ExportRequest(BaseModel):
@@ -430,7 +430,7 @@ class ImageEditRequest(TextFields):
     """
 
     image_ids: list[int] = Field(min_length=1, max_length=10_000)
-    rating: int | None = Field(None, ge=0, le=5)
+    rating: int | None = Field(default=None, ge=0, le=5)
     rejected: bool | None = None
     add_labels: list[int] = Field(default_factory=list)
     remove_labels: list[int] = Field(default_factory=list)

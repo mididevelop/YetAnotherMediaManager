@@ -54,7 +54,7 @@ from yamm.backup import database_of
 from yamm.shared.catalogs import add_catalog_argument, cli_database
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
-from yamm.shared.database import create_engine, create_session_factory
+from yamm.shared.database import affected_rows, create_engine, create_session_factory, table_of
 from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.exif import is_turned, read_exif
 from yamm.shared.jobs import CancelToken
@@ -195,7 +195,7 @@ async def _date_from_files(session: AsyncSession, dates: dict[str, datetime]) ->
     """Give images at these paths without any date their file's modification time."""
     if not dates:
         return 0
-    table = CatalogImage.__table__
+    table = table_of(CatalogImage)
     data = values(column("file", String), column("taken", DateTime), name="file_dates").data(
         list(dates.items())
     )
@@ -204,14 +204,14 @@ async def _date_from_files(session: AsyncSession, dates: dict[str, datetime]) ->
         .where(table.c.path == data.c.file, table.c.taken_at.is_(None))
         .values(taken_at=data.c.taken, taken_source=TAKEN_FILE)
     )
-    return result.rowcount or 0
+    return affected_rows(result)
 
 
 async def _lenses_from_files(session: AsyncSession, lenses: dict[str, str]) -> int:
     """Give images at these paths without a lens the one their file names."""
     if not lenses:
         return 0
-    table = CatalogImage.__table__
+    table = table_of(CatalogImage)
     data = values(column("file", String), column("lens", String), name="file_lenses").data(
         list(lenses.items())
     )
@@ -220,7 +220,7 @@ async def _lenses_from_files(session: AsyncSession, lenses: dict[str, str]) -> i
         .where(table.c.path == data.c.file, table.c.lens.is_(None))
         .values(lens=data.c.lens)
     )
-    return result.rowcount or 0
+    return affected_rows(result)
 
 
 def _lens_of(path: Path) -> str | None:

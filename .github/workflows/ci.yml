@@ -21,10 +21,21 @@ jobs:
         with:
           enable-cache: true
       # the pre-commit hooks (ruff, whitespace, YAML/TOML, large files); tsc runs in the
-      # test job, which builds the frontends
+      # test job, which builds the frontends, basedpyright in the typecheck job (all extras)
       - run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
         env:
-          SKIP: frontend-typecheck
+          SKIP: frontend-typecheck,basedpyright
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0  # publishes no major-version tag
+        with:
+          enable-cache: true
+      # every extra: the checker resolves the imports of all modules (CPU-only torch)
+      - run: uv sync --frozen --all-extras
+      - run: uv run --frozen basedpyright
 
   docker:
     # the YAMM image must keep building (not pushed anywhere)

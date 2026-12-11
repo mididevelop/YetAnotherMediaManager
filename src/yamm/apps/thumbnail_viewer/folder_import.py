@@ -505,11 +505,11 @@ async def import_folder(
         progress.variants_removed = await remove_variants(session)
     if prompts:
         progress.current = "Prompts"
-        read = await import_prompts(
+        prompt_import = await import_prompts(
             session_factory, prompt_roots, recursive=prompt_recursive, cancel=cancel
         )
-        progress.prompts = read.files - read.ignored
-        progress.with_prompt = read.linked
+        progress.prompts = prompt_import.files - prompt_import.ignored
+        progress.with_prompt = prompt_import.linked
     progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None
     log.info("folder import of %s done: %s", folder, progress)

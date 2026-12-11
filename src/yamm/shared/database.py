@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Self
 
+from sqlalchemy import CursorResult, Result, Table
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -62,3 +63,20 @@ async def session_scope(
         except Exception:
             await session.rollback()
             raise
+
+
+def affected_rows(result: Result[Any]) -> int:
+    """Return how many rows an ``UPDATE``, ``DELETE`` or ``INSERT`` changed (0 if unknown).
+
+    ``Session.execute`` is typed to return ``Result``; for these statements it is a
+    ``CursorResult``, which alone carries ``rowcount``.
+    """
+    return (result.rowcount or 0) if isinstance(result, CursorResult) else 0
+
+
+def table_of(model: type[Base]) -> Table:
+    """Return the ``Table`` of a mapped class (``__table__`` is typed as ``FromClause``)."""
+    table = model.__table__
+    if not isinstance(table, Table):
+        raise TypeError(f"{model.__name__} is not mapped to a table")
+    return table

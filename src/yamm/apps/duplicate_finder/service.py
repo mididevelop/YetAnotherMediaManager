@@ -465,7 +465,8 @@ async def scan_files(
     cnn = await load_cnn()
     result = await asyncio.to_thread(
         cnn.find_duplicates,
-        encoding_map=encoding_map,
+        # imagededup annotates ``Dict[str, list]`` but works on (and itself builds) arrays
+        encoding_map=encoding_map,  # pyright: ignore[reportArgumentType]
         min_similarity_threshold=min_similarity,
         scores=True,
         num_sim_workers=1,

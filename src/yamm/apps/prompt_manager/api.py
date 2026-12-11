@@ -1,3 +1,6 @@
+# The router factory's dependency aliases (``Annotated[..., Depends(arg)]``) use its own
+# arguments, so they cannot be module-level type aliases; FastAPI resolves them at runtime.
+# pyright: reportInvalidTypeForm=false
 """Prompt endpoints (``/api/prompts``), mounted by the app that owns the database session.
 
 Importing sidecars is long-running and therefore a job of the hosting app; this router
@@ -7,8 +10,9 @@ the app provides.
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, TypedDict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select
@@ -39,10 +43,24 @@ from yamm.apps.prompt_manager.schemas import (
     UnlinkedPromptOut,
 )
 
-SessionFactory = Callable[[], AsyncIterator[AsyncSession]]
+#: a FastAPI dependency yielding the request's session (it may take dependencies itself)
+SessionFactory = Callable[..., AsyncIterator[AsyncSession]]
 
 
-def _params(prompt: Prompt) -> dict[str, object]:
+class _Params(TypedDict):
+    """The generation parameters of ``PromptParams``, read from a ``Prompt``."""
+
+    model: str | None
+    sampler: str | None
+    seed: int | None
+    steps: int | None
+    cfg_scale: float | None
+    width: int | None
+    height: int | None
+    generated_at: datetime | None
+
+
+def _params(prompt: Prompt) -> _Params:
     return {
         "model": prompt.model,
         "sampler": prompt.sampler,

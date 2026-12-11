@@ -7,7 +7,7 @@ can be imported without the ``clip`` extra.
 import importlib.util
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from yamm.apps.semantic_search.models import CLIP_EMBEDDING_DIM
 
@@ -83,7 +83,7 @@ class SiglipEncoder:
             )
             return self._unit_vectors(self._model.get_text_features(**inputs))
 
-    def _unit_vectors(self, output: object) -> list[list[float]]:
+    def _unit_vectors(self, output: Any) -> list[list[float]]:
         # transformers 5 returns a model output whose pooled vector is the embedding
         features = getattr(output, "pooler_output", output)
         if features.shape[-1] != CLIP_EMBEDDING_DIM:

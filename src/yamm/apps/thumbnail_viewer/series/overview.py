@@ -3,8 +3,9 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import ColumnElement, Subquery, and_, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, Result, Subquery, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer.models import (
@@ -142,7 +143,7 @@ async def list_series(
         where.append(flags[issue])
     total = await session.scalar(select(func.count()).select_from(stats).where(*where))
     direction = order.desc().nulls_last() if descending else order.asc().nulls_last()
-    rows = await session.execute(
+    rows: Result[*tuple[Any, ...]] = await session.execute(
         select(
             stats.c.id,
             stats.c.name,
@@ -161,8 +162,18 @@ async def list_series(
     )
     names = list(flags)
     items = [
-        SeriesSummary(*row[:8], issues=[n for n, on in zip(names, row[8:], strict=True) if on])
-        for row in rows
+        SeriesSummary(
+            series_id,
+            name,
+            kind,
+            size,
+            cover_id,
+            first_taken,
+            last_taken,
+            folders,
+            issues=[n for n, on in zip(names, found, strict=True) if on],
+        )
+        for series_id, name, kind, size, cover_id, first_taken, last_taken, folders, *found in rows
     ]
     return SeriesPage(total or 0, items)
 

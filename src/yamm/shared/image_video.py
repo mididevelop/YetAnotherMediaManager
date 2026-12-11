@@ -260,7 +260,7 @@ def encode_sequence(
         raise ValueError(f"the video size must be even: {spec.size}")
     if not video_installed():
         raise VideoError(VIDEO_MISSING)
-    import av  # noqa: PLC0415 - optional extra
+    import av.error  # noqa: PLC0415 - optional extra
 
     part = part_path(target)
     unreadable: list[str] = []

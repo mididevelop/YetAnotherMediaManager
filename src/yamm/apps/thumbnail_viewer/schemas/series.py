@@ -12,7 +12,7 @@ class SeriesCreate(BaseModel):
     """Images that form a new series (they leave their old series)."""
 
     image_ids: list[int] = Field(min_length=2, max_length=10_000)
-    name: str | None = Field(None, max_length=200)
+    name: str | None = Field(default=None, max_length=200)
 
 
 class SeriesFromFolder(BaseModel):
@@ -25,7 +25,7 @@ class SeriesFromFolder(BaseModel):
 class SeriesChange(BaseModel):
     """New name and/or cover of a series; omitted fields stay."""
 
-    name: str | None = Field(None, min_length=1, max_length=200)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
     cover_id: int | None = None
 
 
@@ -50,7 +50,7 @@ class SeriesSplit(BaseModel):
     """The member that starts the new series, and its name."""
 
     first_id: int
-    name: str | None = Field(None, max_length=200)
+    name: str | None = Field(default=None, max_length=200)
 
 
 class SeriesStacks(BaseModel):
@@ -78,16 +78,16 @@ class SeriesDetectRequest(BaseModel):
 
     filter: FilterIn = Field(default_factory=FilterIn)
     #: most seconds between two shots of a burst
-    camera_gap: float = Field(2.0, gt=0, le=3600)
+    camera_gap: float = Field(default=2.0, gt=0, le=3600)
     #: most seconds between two generated images of a batch or variation
-    ai_gap: float = Field(300.0, gt=0, le=86_400)
+    ai_gap: float = Field(default=300.0, gt=0, le=86_400)
     #: limit AI series by ``ai_gap``; off: any time apart
     check_ai_gap: bool = True
     #: split bursts where the picture changes (stored embeddings, cosine distance)
     check_look: bool = True
-    max_distance: float = Field(0.1, gt=0, le=1)
+    max_distance: float = Field(default=0.1, gt=0, le=1)
     #: fewest images of a proposed series
-    min_images: int = Field(3, ge=2, le=10_000)
+    min_images: int = Field(default=3, ge=2, le=10_000)
 
 
 class SeriesProposalIn(BaseModel):
@@ -170,4 +170,4 @@ class SeriesIssuesOut(BaseModel):
 class SeriesRepair(BaseModel):
     """Series to repair (renumber, new cover); omitted: all that need it."""
 
-    series_ids: list[int] | None = Field(None, max_length=1000)
+    series_ids: list[int] | None = Field(default=None, max_length=1000)

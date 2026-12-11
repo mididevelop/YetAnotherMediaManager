@@ -72,7 +72,8 @@ def first_page(path: Path, dpi: int = RENDER_DPI) -> Image.Image:
     try:
         if len(doc) == 0:
             raise PdfError(f"{path.name} has no pages")
-        bitmap = doc[0].render(scale=_scale(dpi))
+        # pypdfium2 infers ``int`` from its default; any positive float is meant
+        bitmap = doc[0].render(scale=_scale(dpi))  # pyright: ignore[reportArgumentType]
         return bitmap.to_pil().convert("RGB")
     except pdfium.PdfiumError as exc:
         raise PdfError(f"cannot render {path.name}: {exc}") from exc

@@ -11,6 +11,7 @@ images stay as they are.
 import asyncio
 import importlib.util
 from collections import OrderedDict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -107,13 +108,13 @@ class ImageVideoIn(BaseModel):
 
     image_ids: list[int] = Field(min_length=1, max_length=MAX_IMAGES)
     mode: VideoMode = VideoMode.SEQUENCE
-    fps: int = Field(4, ge=MIN_FPS, le=MAX_FPS)
+    fps: int = Field(default=4, ge=MIN_FPS, le=MAX_FPS)
     #: instead of ``fps``: how long every image stands, in half seconds (images are held
     #: for several equal frames at :data:`HOLD_FPS`)
     seconds_per_image: Annotated[
         float | None, Field(ge=1 / HOLD_FPS, le=MAX_SECONDS_PER_IMAGE, multiple_of=0.5)
     ] = None
-    repeat: int = Field(1, ge=1, le=MAX_REPEAT)
+    repeat: int = Field(default=1, ge=1, le=MAX_REPEAT)
     pingpong: bool = False
     order: FrameOrder = FrameOrder.NAME
     reverse: bool = False
@@ -125,7 +126,7 @@ class ImageVideoIn(BaseModel):
     #: cut or cross-fade between images (a fade needs ``seconds_per_image``)
     transition: Transition = Transition.CUT
     #: length of a cross-fade in seconds, at most half the time of an image
-    fade_seconds: float = Field(0.6, ge=MIN_FADE_SECONDS, le=MAX_FADE_SECONDS)
+    fade_seconds: float = Field(default=0.6, ge=MIN_FADE_SECONDS, le=MAX_FADE_SECONDS)
 
     @model_validator(mode="after")
     def _fade_fits(self) -> Self:
@@ -298,7 +299,7 @@ async def _counts(session: AsyncSession, sources: list[Source]) -> tuple[int, in
 
 async def _vectors(
     session: AsyncSession, sources: list[Source], counts: tuple[int, int]
-) -> dict[int, object]:
+) -> dict[int, Sequence[float]]:
     """Return image vectors of ``sources`` by image id: CNN ones, else SigLIP ones.
 
     The kind that covers more of the images is taken (CNN on a tie: it compares the look,

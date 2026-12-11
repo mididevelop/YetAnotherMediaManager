@@ -188,12 +188,12 @@ class CatalogCreateIn(BaseModel):
     """A new catalog; optionally with the embeddings of another one, and switched to."""
 
     name: str = Field(min_length=1, max_length=64)
-    color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     kind: CatalogKind = DEFAULT_KIND
     protect_files: bool = False
     folder_split: bool = False
     hotfolder: bool = False
-    folder_limit: int = Field(2500, ge=1, le=1_000_000)
+    folder_limit: int = Field(default=2500, ge=1, le=1_000_000)
     #: database of the catalog whose CNN embeddings are copied
     embeddings_from: str | None = None
     #: database of the catalog whose tag tree is copied (without ``tags_exclude``)
@@ -205,19 +205,19 @@ class CatalogCreateIn(BaseModel):
 class CatalogUpdateIn(BaseModel):
     """Changes of a catalog (``None``: unchanged)."""
 
-    name: str | None = Field(None, min_length=1, max_length=64)
-    color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     kind: CatalogKind | None = None
     protect_files: bool | None = None
     folder_split: bool | None = None
     hotfolder: bool | None = None
-    folder_limit: int | None = Field(None, ge=1, le=1_000_000)
-    maintenance_days: int | None = Field(None, ge=0, le=365)
-    maintenance_hour: int | None = Field(None, ge=0, le=23)
+    folder_limit: int | None = Field(default=None, ge=1, le=1_000_000)
+    maintenance_days: int | None = Field(default=None, ge=0, le=365)
+    maintenance_hour: int | None = Field(default=None, ge=0, le=23)
     #: replaces the list of hidden folders (absolute paths)
-    hidden_dirs: list[str] | None = Field(None, max_length=1000)
+    hidden_dirs: list[str] | None = Field(default=None, max_length=1000)
     #: replaces the list of variant folders (absolute paths)
-    variant_dirs: list[str] | None = Field(None, max_length=1000)
+    variant_dirs: list[str] | None = Field(default=None, max_length=1000)
 
 
 class CatalogPromptsOut(BaseModel):

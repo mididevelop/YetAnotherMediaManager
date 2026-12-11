@@ -74,9 +74,8 @@ class Proposal:
 
 
 def _grey(frame: Image.Image) -> Grey:
-    return list(
-        frame.convert("L").resize((SIDE, SIDE), Image.Resampling.BILINEAR).get_flattened_data()
-    )
+    # one byte per pixel in mode "L"
+    return list(frame.convert("L").resize((SIDE, SIDE), Image.Resampling.BILINEAR).tobytes())
 
 
 def _distance(a: Grey, b: Grey) -> float:

@@ -1,3 +1,6 @@
+# The router factory's dependency aliases (``Annotated[..., Depends(arg)]``) use its own
+# arguments, so they cannot be module-level type aliases; FastAPI resolves them at runtime.
+# pyright: reportInvalidTypeForm=false
 """Router of the semantic search (``/api/search``), hosted by the thumbnail viewer.
 
 Statistics, the analysis job (started by hand; it also runs after each import) and tag

@@ -6,7 +6,7 @@ hours for thousands of images and must not hold up the analyses after an import.
 """
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -133,7 +133,7 @@ class ImageCaptioner:
         jobs = self.jobs.list()
         return next((j for j in jobs if j.kind == CAPTIONS and j.status in ACTIVE), None)
 
-    def resumers(self) -> Mapping[str, Resumer]:
+    def resumers(self) -> dict[str, Resumer]:
         """Continue an interrupted run after a restart where it stopped."""
 
         def resume(job: Job) -> Work | None:

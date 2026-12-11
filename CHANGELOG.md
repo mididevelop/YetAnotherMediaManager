@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Type checking: basedpyright (mode "basic", `[tool.basedpyright]` in `pyproject.toml`)
+  checks `src/` in pre-commit and in a CI job of its own (`uv sync --all-extras`). The
+  168 findings of the first run are fixed in the code; none was a runtime error. Along
+  the way: video streams are read as typed `VideoStream`/`AudioStream`, positional
+  pydantic `Field` defaults became `default=`, helpers `affected_rows` and `table_of`
+  (`shared/database.py`) replace the untyped `rowcount`/`__table__` uses.
+
 ## [0.72.2] – 2026-12-11
 
 Refuse changes from other web sites; PostgreSQL only on localhost

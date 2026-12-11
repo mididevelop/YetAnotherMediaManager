@@ -6,8 +6,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Result, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
@@ -175,9 +176,18 @@ def _grouped[K](
     return groups
 
 
+def _ai_time(i: Candidate) -> datetime:
+    assert i.time is not None  # only dated images are grouped
+    return i.time
+
+
+def _taken(i: Candidate) -> datetime:
+    assert i.taken_at is not None  # only images with a capture time are grouped
+    return i.taken_at
+
+
 def _ai_order(i: Candidate) -> tuple[datetime, int, str]:
-    assert i.time is not None
-    return i.time, i.seed if i.seed is not None else 0, i.filename
+    return _ai_time(i), i.seed if i.seed is not None else 0, i.filename
 
 
 def propose_ai(images: Sequence[Candidate], options: DetectOptions) -> list[Proposal]:
@@ -187,13 +197,13 @@ def propose_ai(images: Sequence[Candidate], options: DetectOptions) -> list[Prop
     taken: set[int] = set()
     batches = _grouped(dated, lambda i: (i.folder, i.model, i.prompt_hash, i.width, i.height))
     for group in batches.values():
-        for run in _runs(sorted(group, key=_ai_order), lambda i: i.time, options.ai_gap):
+        for run in _runs(sorted(group, key=_ai_order), _ai_time, options.ai_gap):
             if len(run) >= options.min_images:
                 proposals.append(_proposal(SERIES_AI_BATCH, run))
                 taken.update(i.id for i in run)
     rest = [i for i in dated if i.id not in taken and i.seed is not None]
     for group in _grouped(rest, lambda i: (i.folder, i.model, i.seed)).values():
-        for run in _runs(sorted(group, key=_ai_order), lambda i: i.time, options.ai_gap):
+        for run in _runs(sorted(group, key=_ai_order), _ai_time, options.ai_gap):
             if len(run) >= options.min_images:
                 proposals.append(_proposal(SERIES_AI_VARIATION, run))
     return proposals
@@ -212,11 +222,7 @@ def time_runs(images: Sequence[Candidate], options: DetectOptions) -> list[list[
             continue
         gap = options.camera_gap if camera else options.ai_gap
         ordered = sorted(group, key=lambda i: (i.taken_at, natural_key(i.filename)))
-        runs += [
-            run
-            for run in _runs(ordered, lambda i: i.taken_at, gap)
-            if len(run) >= options.min_images
-        ]
+        runs += [run for run in _runs(ordered, _taken, gap) if len(run) >= options.min_images]
     return runs
 
 
@@ -250,7 +256,8 @@ async def candidates(session: AsyncSession, f: ImageFilter) -> list[Candidate]:
     ids = await image_id_query(session, f)
     if ids is None:
         return []
-    rows = await session.execute(
+    # SQLAlchemy types rows of at most 10 columns
+    rows: Result[*tuple[Any, ...]] = await session.execute(
         select(
             CatalogImage.id,
             CatalogImage.folder,

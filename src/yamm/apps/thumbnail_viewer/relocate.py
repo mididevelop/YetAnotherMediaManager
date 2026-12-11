@@ -55,6 +55,7 @@ from yamm.apps.thumbnail_viewer.models import (
 )
 from yamm.apps.upscaler.models import UpscaleResult
 from yamm.shared.catalogs import change_dir_lists
+from yamm.shared.database import affected_rows
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -123,7 +124,7 @@ async def _move(
         .values({c.key: _moved(c, old, new) for c in columns})
         .execution_options(synchronize_session=False)
     )
-    return result.rowcount or 0
+    return affected_rows(result)
 
 
 async def _drop_clashes(session: AsyncSession, model: Any, key: Column, old: str, new: str) -> int:
@@ -137,7 +138,7 @@ async def _drop_clashes(session: AsyncSession, model: Any, key: Column, old: str
         .where(_under(key, old), clash.exists())
         .execution_options(synchronize_session=False)
     )
-    return result.rowcount or 0
+    return affected_rows(result)
 
 
 async def _image_clashes(session: AsyncSession, old: str, new: str) -> int:
@@ -380,23 +381,33 @@ def _pairs(pairs: Sequence[tuple[str, str]]) -> Any:
     ).data(rows)
 
 
-async def _move_exact(session: AsyncSession, key: Column, pairs: Any, **extra: Any) -> int:
+def _model(key: InstrumentedAttribute[Any]) -> type[Any]:
+    """Return the mapped class ``key`` belongs to."""
+    model = key.class_
+    assert isinstance(model, type)  # a class attribute, never one of an alias
+    return model
+
+
+async def _move_exact(
+    session: AsyncSession, key: InstrumentedAttribute[Any], pairs: Any, **extra: Any
+) -> int:
     """Set ``key`` from ``m.old`` to ``m.new`` (plus ``extra`` columns); rows changed."""
     result = await session.execute(
-        update(key.class_)
+        update(_model(key))
         .where(key == pairs.c.old)
         .values({key.key: pairs.c.new, **extra})
         .execution_options(synchronize_session=False)
     )
-    return result.rowcount or 0
+    return affected_rows(result)
 
 
-async def _drop_exact(session: AsyncSession, key: Column, pairs: Any) -> None:
+async def _drop_exact(session: AsyncSession, key: InstrumentedAttribute[Any], pairs: Any) -> None:
     """Delete rows at ``m.old`` whose ``m.new`` is taken already (unique ``key``)."""
-    other = aliased(key.class_)
+    model = _model(key)
+    other = aliased(model)
     taken = select(getattr(other, key.key)).where(getattr(other, key.key) == pairs.c.new)
     await session.execute(
-        delete(key.class_)
+        delete(model)
         .where(key == pairs.c.old, taken.exists())
         .execution_options(synchronize_session=False)
     )

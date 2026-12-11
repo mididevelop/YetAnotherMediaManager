@@ -1,3 +1,6 @@
+# The router factory's dependency aliases (``Annotated[..., Depends(arg)]``) use its own
+# arguments, so they cannot be module-level type aliases; FastAPI resolves them at runtime.
+# pyright: reportInvalidTypeForm=false
 """Router of the duplicate finder (``/api/duplicates``), hosted by the thumbnail viewer.
 
 Scans compare catalog images (a folder and/or tags of the catalog): stored embeddings are
@@ -182,7 +185,7 @@ class DuplicateFinder:
         jobs = self.jobs.list()
         return next((j for j in jobs if j.kind == ANALYSIS and j.status in ACTIVE), None)
 
-    def resumers(self) -> Mapping[str, Resumer]:
+    def resumers(self) -> dict[str, Resumer]:
         """Rerun interrupted scans and analyses after a restart (stored embeddings are reused)."""
 
         def resume(job: Job) -> Work:
@@ -347,7 +350,7 @@ async def companion_paths(session: AsyncSession, paths: Sequence[Path]) -> dict[
                 CatalogImage.path.in_(chunk), CatalogImage.companion_path.is_not(None)
             )
         )
-        found |= {Path(path): Path(companion) for path, companion in rows}
+        found |= {Path(path): Path(companion) for path, companion in rows if companion}
     return found
 
 

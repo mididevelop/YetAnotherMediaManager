@@ -15,9 +15,19 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
-from sqlalchemy import ColumnElement, Select, collate, distinct, func, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    SQLColumnExpression,
+    collate,
+    distinct,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +46,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
     CatalogTagClosure,
 )
+from yamm.shared.database import affected_rows
 from yamm.shared.files import RAW_SUFFIXES
 from yamm.shared.thumbnails import TRUNCATED_MESSAGE
 from yamm.shared.video import PlaybackPlan
@@ -393,17 +404,20 @@ def _apply_prompt_filters(stmt: Select, f: ImageFilter) -> Select:
 #: file name compared with digit runs as numbers (p2 before p10, p0 before p01 before p10)
 _NATURAL_NAME = collate(CatalogImage.filename, "yamm_natural")
 
-_ORDER = {
+_ORDER: dict[SortOrder, tuple[SQLColumnExpression[Any], ...]] = {
     SortOrder.TAKEN: (CatalogImage.taken_at.asc().nulls_last(), CatalogImage.id),
     SortOrder.TAKEN_DESC: (CatalogImage.taken_at.desc().nulls_last(), CatalogImage.id),
     SortOrder.RATING: (CatalogImage.rating.desc(), CatalogImage.taken_at.desc(), CatalogImage.id),
     SortOrder.NAME: (CatalogImage.folder, _NATURAL_NAME, CatalogImage.id),
 }
 #: the images of one series are always shown in series order
-_SERIES_ORDER = (CatalogImage.series_pos.asc().nulls_last(), CatalogImage.id)
+_SERIES_ORDER: tuple[SQLColumnExpression[Any], ...] = (
+    CatalogImage.series_pos.asc().nulls_last(),
+    CatalogImage.id,
+)
 
 
-def _ordering(f: ImageFilter, order: SortOrder) -> tuple[ColumnElement, ...]:
+def _ordering(f: ImageFilter, order: SortOrder) -> tuple[SQLColumnExpression[Any], ...]:
     """Return the order of the images shown for ``f`` (a series in series order, unless by name)."""
     if f.series_id is not None and order is not SortOrder.NAME:
         return _SERIES_ORDER
@@ -503,7 +517,7 @@ async def mark_missing(
         .where(CatalogImage.path.in_(wanted), CatalogImage.missing.is_not(missing))
         .values(missing=missing)
     )
-    return result.rowcount or 0
+    return affected_rows(result)
 
 
 @dataclass(frozen=True, slots=True)
@@ -529,7 +543,7 @@ async def mark_damage(session: AsyncSession, states: Mapping[str, FileDamage]) -
             .where(CatalogImage.path.in_(fine), CatalogImage.file_damage.is_not(None))
             .values(file_damage=None, file_error=None)
         )
-        changed += result.rowcount or 0
+        changed += affected_rows(result)
     for path, state in sorted(states.items()):
         if state.damage is None:
             continue
@@ -544,7 +558,7 @@ async def mark_damage(session: AsyncSession, states: Mapping[str, FileDamage]) -
             )
             .values(file_damage=state.damage, file_error=state.error)
         )
-        changed += result.rowcount or 0
+        changed += affected_rows(result)
     return changed
 
 
@@ -759,6 +773,6 @@ async def camera_counts(session: AsyncSession) -> tuple[list[CameraCount], list[
         .order_by(func.count().desc(), CatalogImage.lens)
     )
     return (
-        [CameraCount(name, count, maker) for name, count, maker in cameras],
-        [CameraCount(name, count) for name, count in lenses],
+        [CameraCount(name, count, maker) for name, count, maker in cameras if name],
+        [CameraCount(name, count) for name, count in lenses if name],
     )

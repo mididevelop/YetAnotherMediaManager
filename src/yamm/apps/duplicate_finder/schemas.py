@@ -40,7 +40,7 @@ class ScanRequest(BaseModel):
     recursive: bool = True
     tags: list[str] = Field(default_factory=list)
     match_all: bool = True
-    min_similarity: float = Field(0.95, ge=0.5, le=1.0)
+    min_similarity: float = Field(default=0.95, ge=0.5, le=1.0)
     match: ScanMatch = ScanMatch.CONTENT
 
     def to_filter(self) -> ImageFilter:

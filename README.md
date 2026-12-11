@@ -32,6 +32,7 @@ uv sync --extra raw       # rawpy + exifread: camera RAW files (preview, EXIF)
 uv run yamm-setup linux   # or windows-wsl: config/yamm.json, .env, docker-compose.override.yml
 uv run pytest
 uv run ruff format . && uv run ruff check .
+uv run basedpyright       # type check of src/ (needs every extra: uv sync --all-extras)
 ```
 
 The configuration is `config/yamm.json` (JSON) or `config/yamm.conf` (Apache-style
@@ -143,7 +144,9 @@ frontend `package.json` files are private and keep `0.0.0`.
 ### Pre-commit hooks and dependency updates
 
 `.pre-commit-config.yaml` checks every commit: ruff (fix + format, the version from
-`uv.lock`), the frontends' TypeScript (`npm run typecheck`, only when `.ts`/`.tsx` files
+`uv.lock`), the types of `src/` (basedpyright, `[tool.basedpyright]` in `pyproject.toml`,
+mode "basic"; it resolves the imports of every module, so the `.venv` needs all extras;
+CI checks it in its own job), the frontends' TypeScript (`npm run typecheck`, only when `.ts`/`.tsx` files
 change), merge conflicts, files over 1 MB, YAML/TOML syntax, trailing whitespace and
 final newlines (`json_prompt_examples/` stays untouched). Once per clone:
 

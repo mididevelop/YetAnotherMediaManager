@@ -126,9 +126,10 @@ def _preview(raw: rawpy.RawPy) -> Image.Image | None:
     except rawpy.LibRawError:
         return None
     try:
-        if thumb.format == rawpy.ThumbFormat.JPEG:
-            return Image.open(io.BytesIO(thumb.data))
-        return Image.fromarray(thumb.data)
+        data = thumb.data  # JPEG bytes or a bitmap array
+        if isinstance(data, bytes):
+            return Image.open(io.BytesIO(data)) if thumb.format == rawpy.ThumbFormat.JPEG else None
+        return Image.fromarray(data)
     except OSError, ValueError:
         return None
 

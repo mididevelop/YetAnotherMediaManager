@@ -28,6 +28,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
     CatalogTagClosure,
 )
+from yamm.shared.database import affected_rows, table_of
 
 MAX_PART_LENGTH = 100
 MAX_DEPTH = 8
@@ -223,13 +224,14 @@ async def _merge(session: AsyncSession, source: CatalogTag, target: CatalogTag) 
         kid.parent_id = target.id  # deleting ``source`` would cascade to it otherwise
     await session.flush()
     for model in (CatalogImageTag, TagProposal):
-        keys = [c.name for c in model.__table__.primary_key.columns]
-        others = [c for c in model.__table__.columns if c.name != "tag_id"]
+        table = table_of(model)
+        keys = [c.name for c in table.primary_key.columns]
+        others = [c for c in table.columns if c.name != "tag_id"]
         await session.execute(
             insert(model)
             .from_select(
                 ["tag_id", *(c.name for c in others)],
-                select(literal(target.id), *others).where(model.__table__.c.tag_id == source.id),
+                select(literal(target.id), *others).where(table.c.tag_id == source.id),
             )
             .on_conflict_do_nothing(index_elements=keys)
         )
@@ -304,4 +306,4 @@ async def unassign_tags(
             CatalogImageTag.tag_id.in_(list(tag_ids)),
         )
     )
-    return result.rowcount or 0
+    return affected_rows(result)

@@ -115,7 +115,7 @@ async def _known_paths(session: AsyncSession, folder: Path) -> set[str]:
             ),
         )
     )
-    return set(rows)
+    return {path for path in rows if path is not None}
 
 
 def new_files(

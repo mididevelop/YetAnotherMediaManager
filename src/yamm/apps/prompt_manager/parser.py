@@ -186,7 +186,7 @@ def _parse_legacy(data: dict[str, Any]) -> PromptData:
 
 def _parse_canonical(data: dict[str, Any]) -> PromptData:
     prompt: dict[str, Any] = data["prompt"]
-    gen = data.get("gen") if isinstance(data.get("gen"), dict) else {}
+    gen: dict[str, Any] = raw if isinstance(raw := data.get("gen"), dict) else {}
     meta = _meta(data)
     return PromptData(
         core=normalise(str(prompt.get("core") or "")),

@@ -43,7 +43,13 @@ from yamm.shared.catalog_profile import Feature, has_feature
 from yamm.shared.catalogs import add_catalog_argument, cli_database, read_catalog
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
-from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+from yamm.shared.database import (
+    DatabaseSettings,
+    affected_rows,
+    create_engine,
+    create_session_factory,
+    table_of,
+)
 from yamm.shared.db_maintenance import analyze_changed
 from yamm.shared.files import is_raw
 from yamm.shared.logging import configure_logging, get_logger
@@ -188,7 +194,7 @@ async def _fill_empty_fields(session: AsyncSession, images: list[DtImage]) -> in
     ]
     if not rows:
         return 0
-    table = CatalogImage.__table__
+    table = table_of(CatalogImage)
     types = {c: table.c[c].type for c in fields}
     changed = 0
     for start in range(0, len(rows), _CHUNK):
@@ -205,7 +211,7 @@ async def _fill_empty_fields(session: AsyncSession, images: list[DtImage]) -> in
             )
             .values({f: func.coalesce(table.c[f], data.c[f]) for f in fields})
         )
-        changed += result.rowcount or 0
+        changed += affected_rows(result)
     return changed
 
 
@@ -233,7 +239,7 @@ async def _import_images(
             .on_conflict_do_nothing(index_elements=[CatalogImage.darktable_id])
             .returning(CatalogImage.darktable_id, CatalogImage.id)
         )
-        new.update(dict(inserted.all()))
+        new.update((dt, image) for dt, image in inserted if dt is not None)
         progress.checked = min(start + _CHUNK, len(images))
         progress.imported = len(new)
     return new
@@ -293,7 +299,7 @@ async def _tag_ids(
             CatalogTag.darktable_id.in_([t.id for t in wanted if t.id is not None])
         )
     )
-    by_dt: dict[int, int] = dict(rows.all())
+    by_dt = {dt: tag_id for dt, tag_id in rows if dt is not None}
     rows = await session.execute(select(func.lower(CatalogTag.path), CatalogTag.id))
     by_path: dict[str, int] = dict(rows.all())
     created = 0
@@ -310,7 +316,7 @@ async def _tag_ids(
                 synonyms=list(tag.synonyms),
                 user_created=False,
             )
-            existing = await session.scalar(stmt.returning(CatalogTag.id))
+            existing = (await session.execute(stmt.returning(CatalogTag.id))).scalar_one()
             by_path[tag.path.casefold()] = existing
             created += 1
         if tag.id is not None:

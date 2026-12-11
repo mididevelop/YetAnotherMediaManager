@@ -29,6 +29,13 @@ repos:
         entry: uv run --frozen ruff format
         language: system
         types_or: [python, pyi]
+      # needs every extra installed (`uv sync --all-extras`): CI runs it in its own job
+      - id: basedpyright
+        name: basedpyright (types)
+        entry: uv run --frozen basedpyright
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
       - id: frontend-typecheck
         name: tsc (frontends)
         entry: npm run --silent typecheck

@@ -28,6 +28,7 @@ from sqlalchemy import (
     ColumnElement,
     DateTime,
     Integer,
+    SQLColumnExpression,
     column,
     delete,
     func,
@@ -50,6 +51,7 @@ from yamm.apps.prompt_manager.parser import (
 )
 from yamm.apps.prompt_manager.queries import UnlinkedPrompt
 from yamm.apps.thumbnail_viewer.models import TAKEN_PROMPT, TAKEN_REPLACEABLE, CatalogImage
+from yamm.shared.database import affected_rows, table_of
 from yamm.shared.export_sets import IMAGE_DIR, META_DIR, export_set, image_dirs, set_dirs
 from yamm.shared.files import is_media
 from yamm.shared.jobs import CancelToken
@@ -257,7 +259,7 @@ def _image_names(folder: Path) -> dict[str, str] | None:
     return names if readable else None
 
 
-def _in_tree(folder: ColumnElement[str], base: Path) -> ColumnElement[bool]:
+def _in_tree(folder: SQLColumnExpression[str], base: Path) -> ColumnElement[bool]:
     """``folder`` is ``base`` or one of its hidden sub-folders."""
     return or_(folder == str(base), folder.startswith(f"{base}/.", autoescape=True))
 
@@ -340,7 +342,7 @@ async def _date_from_prompts(session: AsyncSession, dates: dict[int, datetime]) 
     """
     if not dates:
         return 0
-    table = CatalogImage.__table__
+    table = table_of(CatalogImage)
     rows = [(i, d.astimezone().replace(tzinfo=None)) for i, d in dates.items()]
     changed = 0
     for start in range(0, len(rows), 5000):
@@ -359,7 +361,7 @@ async def _date_from_prompts(session: AsyncSession, dates: dict[int, datetime]) 
             )
             .values(taken_at=data.c.taken, taken_source=TAKEN_PROMPT)
         )
-        changed += result.rowcount or 0
+        changed += affected_rows(result)
     return changed
 
 

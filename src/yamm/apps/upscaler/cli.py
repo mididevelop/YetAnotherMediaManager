@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import sys
 from pathlib import Path
+from typing import Any
 
 from yamm.apps.upscaler.batch import (
     ItemStatus,
@@ -43,7 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _overrides(args: argparse.Namespace) -> dict[str, object]:
+def _overrides(args: argparse.Namespace) -> dict[str, Any]:
     pairs = (("model", args.model), ("scale", args.scale), ("output_format", args.format))
     return {name: value for name, value in pairs if value is not None}
 

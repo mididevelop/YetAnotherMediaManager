@@ -96,6 +96,7 @@ packages = ["src/yamm"]
 
 [dependency-groups]
 dev = [
+    "basedpyright>=1.40.2",
     "httpx2>=2.16.2",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
@@ -131,6 +132,15 @@ ignore = [
 
 [tool.ruff.lint.pydocstyle]
 convention = "pep257"
+
+[tool.basedpyright]
+# type checking of src/ (CI lint job and pre-commit); start at "basic", tighten later
+include = ["src"]
+exclude = ["**/frontend/**", "**/node_modules/**", "**/__pycache__/**"]
+pythonVersion = "3.14"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "basic"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

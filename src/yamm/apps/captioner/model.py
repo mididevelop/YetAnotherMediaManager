@@ -6,7 +6,7 @@ imported without the ``clip`` extra.
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from yamm.apps.captioner.settings import CaptionSettings
 
@@ -137,7 +137,8 @@ class VlmCaptioner:
         self._torch = torch
         directory = settings.model_dir
         self._processor = AutoProcessor.from_pretrained(settings.model, cache_dir=directory)
-        self._model = AutoModelForImageTextToText.from_pretrained(
+        # the auto class picks the model class at runtime; its stubs know no ``generate``
+        self._model: Any = AutoModelForImageTextToText.from_pretrained(
             settings.model, cache_dir=directory, dtype=getattr(torch, settings.dtype)
         ).eval()
 
@@ -165,7 +166,7 @@ class VlmCaptioner:
 
     def rewrite(self, instruction: str, text: str) -> str:
         """Answer ``instruction`` for ``text`` without an image (prompt conversion)."""
-        content = [{"type": "text", "text": f"{instruction}\n\n{text}"}]
+        content: list[dict[str, object]] = [{"type": "text", "text": f"{instruction}\n\n{text}"}]
         return self._generate(content, self._settings.rewrite_tokens)
 
     def ask(self, image: Image, question: str) -> str:

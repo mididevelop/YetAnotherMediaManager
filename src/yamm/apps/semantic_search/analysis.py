@@ -6,7 +6,7 @@ busy, one after the other is faster than both at once.
 """
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from itertools import batched
 from pathlib import Path
 
@@ -135,7 +135,7 @@ class SemanticSearch:
         jobs = self.jobs.list()
         return next((j for j in jobs if j.kind == CLIP_ANALYSIS and j.status in ACTIVE), None)
 
-    def resumers(self) -> Mapping[str, Resumer]:
+    def resumers(self) -> dict[str, Resumer]:
         """Rerun an interrupted analysis after a restart (stored embeddings are kept)."""
 
         def resume(job: Job) -> Work:

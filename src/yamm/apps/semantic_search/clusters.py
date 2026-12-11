@@ -12,7 +12,6 @@ bigger of both) takes it over. A topic's images can be given a tag
 
 import asyncio
 from collections import Counter
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -30,6 +29,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
 )
 from yamm.apps.thumbnail_viewer.tagging import ensure_tags
+from yamm.shared.database import affected_rows
 
 if TYPE_CHECKING:
     import numpy as np
@@ -289,7 +289,7 @@ async def rename_cluster(session: AsyncSession, cluster_id: int, name: str) -> C
     )
 
 
-async def list_clusters(session: AsyncSession) -> Sequence[Cluster]:
+async def list_clusters(session: AsyncSession) -> list[Cluster]:
     """Return the stored clusters, biggest first."""
     rows = await session.scalars(
         select(ImageCluster).order_by(ImageCluster.size.desc(), ImageCluster.id)
@@ -317,4 +317,4 @@ async def tag_cluster(session: AsyncSession, cluster_id: int, path: str) -> tupl
         )
         .on_conflict_do_nothing()
     )
-    return tag.path, result.rowcount or 0
+    return tag.path, affected_rows(result)

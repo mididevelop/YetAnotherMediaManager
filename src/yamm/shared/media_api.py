@@ -1,3 +1,6 @@
+# The router factory's dependency aliases (``Annotated[..., Depends(arg)]``) use its own
+# arguments, so they cannot be module-level type aliases; FastAPI resolves them at runtime.
+# pyright: reportInvalidTypeForm=false
 """Reusable FastAPI router for browsing media below configured roots.
 
 Endpoints (mounted under the app's ``/api`` prefix): ``/dirs`` (folder picker),

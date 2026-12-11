@@ -13,6 +13,11 @@ from PIL import Image
 
 if TYPE_CHECKING:
     import av
+    import av.container
+    import av.error
+    import av.stream
+    from av.audio.stream import AudioStream
+    from av.video.stream import VideoStream
 
 VIDEO_MISSING = "video dependencies missing, run: uv sync --extra video"
 
@@ -66,11 +71,11 @@ def probe(path: Path) -> VideoMeta:
     """Read size, duration and creation time of ``path`` (blocking)."""
     if not video_installed():
         raise VideoError(VIDEO_MISSING)
-    import av  # noqa: PLC0415 - optional extra
+    import av.error  # noqa: PLC0415 - optional extra
 
     try:
         with av.open(str(path)) as container:
-            stream = next((s for s in container.streams if s.type == "video"), None)
+            stream = _first_video(container)
             if stream is None:
                 raise VideoError(f"no video stream: {path.name}")
             seconds = container.duration / av.time_base if container.duration else None
@@ -94,11 +99,11 @@ def poster_frame(path: Path) -> Image.Image:
     """
     if not video_installed():
         raise VideoError(VIDEO_MISSING)
-    import av  # noqa: PLC0415 - optional extra
+    import av.error  # noqa: PLC0415 - optional extra
 
     try:
         with av.open(str(path)) as container:
-            stream = next((s for s in container.streams if s.type == "video"), None)
+            stream = _first_video(container)
             if stream is None:
                 raise VideoError(f"no video stream: {path.name}")
             target = 0.0
@@ -114,7 +119,8 @@ def poster_frame(path: Path) -> Image.Image:
                 except av.error.FFmpegError:
                     pass
         with av.open(str(path)) as container:
-            stream = next(s for s in container.streams if s.type == "video")
+            stream = _first_video(container)
+            assert stream is not None  # found by the first attempt
             if (poster := _decode_up_to(container, stream, target, seeked=False)) is not None:
                 return poster.to_image()
     except av.error.FFmpegError as exc:
@@ -124,7 +130,7 @@ def poster_frame(path: Path) -> Image.Image:
 
 def _decode_up_to(
     container: av.container.InputContainer,
-    stream: av.stream.Stream,
+    stream: VideoStream,
     target: float,
     *,
     seeked: bool,
@@ -135,10 +141,10 @@ def _decode_up_to(
     broken packet fails; from the start broken packets are skipped like a player does,
     the call fails only if not a single frame could be decoded.
     """
-    import av  # noqa: PLC0415 - optional extra
+    import av.error  # noqa: PLC0415 - optional extra
 
     poster = None
-    error: av.error.InvalidDataError | None = None
+    failure: av.error.InvalidDataError | None = None
     started = not seeked
     for packet in container.demux(stream):
         if not started:
@@ -146,18 +152,18 @@ def _decode_up_to(
                 continue
             started = True
         try:
-            frames = packet.decode()
+            frames = stream.decode(packet)
         except av.error.InvalidDataError as exc:
             if seeked:
                 raise
-            error = error or exc
+            failure = failure or exc
             continue
         for frame in frames:
             poster = frame
             if frame.time is None or frame.time >= target:
                 return poster
-    if poster is None and error is not None:
-        raise error
+    if poster is None and failure is not None:
+        raise failure
     return poster
 
 
@@ -182,11 +188,11 @@ def playback_plan(path: Path) -> PlaybackPlan:
     """Decide how ``path`` gets playable in a browser (blocking)."""
     if not video_installed():
         raise VideoError(VIDEO_MISSING)
-    import av  # noqa: PLC0415 - optional extra
+    import av.error  # noqa: PLC0415 - optional extra
 
     try:
         with av.open(str(path)) as container:
-            video = next((s for s in container.streams if s.type == "video"), None)
+            video = _first_video(container)
             if video is None:
                 raise VideoError(f"no video stream: {path.name}")
             return _plan_of(path, container, video)
@@ -195,11 +201,11 @@ def playback_plan(path: Path) -> PlaybackPlan:
 
 
 def _plan_of(
-    path: Path, container: av.container.InputContainer, video: av.stream.Stream
+    path: Path, container: av.container.InputContainer, video: VideoStream
 ) -> PlaybackPlan:
     """Decide from the open ``container`` and its ``video`` stream what a browser needs."""
     vcodec = video.codec_context.name
-    acodecs = {s.codec_context.name for s in container.streams if s.type == "audio"}
+    acodecs = {s.codec_context.name for s in container.streams.audio}
     # 10 bit or 4:4:4 H.264 is not played by browsers
     plain = video.codec_context.pix_fmt in {"yuv420p", "yuvj420p", None, ""}
     kind = _NATIVE_SUFFIXES.get(path.suffix.lower())
@@ -226,7 +232,7 @@ def convert_for_playback(
         raise ValueError("a native video needs no conversion")
     if not video_installed():
         raise VideoError(VIDEO_MISSING)
-    import av  # noqa: PLC0415 - optional extra
+    import av.error  # noqa: PLC0415 - optional extra
 
     def run(mode: PlaybackPlan) -> None:
         with av.open(str(source)) as src, av.open(str(target), "w", format="mp4") as out:
@@ -243,8 +249,12 @@ def convert_for_playback(
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc
 
 
-def _first(container: av.container.InputContainer, kind: str) -> av.stream.Stream | None:
-    return next((s for s in container.streams if s.type == kind), None)
+def _first_video(container: av.container.InputContainer) -> VideoStream | None:
+    return next(iter(container.streams.video), None)
+
+
+def _first_audio(container: av.container.InputContainer) -> AudioStream | None:
+    return next(iter(container.streams.audio), None)
 
 
 def _share(container: av.container.InputContainer, seconds: float | None) -> float:
@@ -258,9 +268,9 @@ def _remux(
     on_progress: ProgressFn,
     check: CheckFn,
 ) -> None:
-    video, audio = _first(src, "video"), _first(src, "audio")
+    video, audio = _first_video(src), _first_audio(src)
     assert video is not None
-    mapping = {video.index: out.add_stream_from_template(video)}
+    mapping: dict[int, av.stream.Stream] = {video.index: out.add_stream_from_template(video)}
     if audio is not None:
         mapping[audio.index] = out.add_stream_from_template(audio)
     # Matroska packets come without decode times until the demuxer knows the reorder depth:
@@ -314,7 +324,7 @@ def _transcode(
 ) -> None:
     import av  # noqa: PLC0415 - optional extra
 
-    video, audio = _first(src, "video"), _first(src, "audio")
+    video, audio = _first_video(src), _first_audio(src)
     assert video is not None
     rate = video.average_rate or Fraction(25)
     vout = out.add_stream("libx264", rate=rate)
@@ -332,14 +342,15 @@ def _transcode(
     last_pts = -1
     for packet in src.demux(*[s for s in (video, audio) if s is not None]):
         check()
-        for frame in packet.decode():
-            if packet.stream.type == "video":
+        if packet.stream.type == "video":
+            for frame in video.decode(packet):
                 last_pts = max(last_pts + 1, round(float(frame.time or 0) * float(rate)))
                 scaled = frame.reformat(width=vout.width, height=vout.height, format="yuv420p")
                 scaled.pts, scaled.time_base = last_pts, 1 / rate
                 out.mux(vout.encode(scaled))
                 on_progress(_share(src, frame.time))
-            elif resampler is not None and aout is not None:
+        elif audio is not None and resampler is not None and aout is not None:
+            for frame in audio.decode(packet):
                 frame.pts = None  # the resampler numbers the output itself
                 for resampled in resampler.resample(frame):
                     out.mux(aout.encode(resampled))

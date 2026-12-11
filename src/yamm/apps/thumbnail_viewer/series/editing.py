@@ -17,6 +17,7 @@ from yamm.apps.thumbnail_viewer.models import (
 )
 from yamm.apps.thumbnail_viewer.series.common import CHUNK, SeriesError, natural_key, when_text
 from yamm.apps.thumbnail_viewer.series.detection import Proposal
+from yamm.shared.database import affected_rows
 from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
@@ -342,7 +343,7 @@ async def expand_stacks(
             .order_by(CatalogImage.series_pos.asc().nulls_last(), CatalogImage.id)
         )
         for image_id, series_id in rows:
-            if image_id not in members[series_id]:
+            if series_id is not None and image_id not in members[series_id]:
                 members[series_id].append(image_id)
     if not in_place:
         found = {i for images in members.values() for i in images}
@@ -365,7 +366,7 @@ async def leave_series(session: AsyncSession, image_ids: Sequence[int]) -> int:
         .values(series_id=None, series_pos=None)
     )
     await prune_series(session)
-    return result.rowcount or 0
+    return affected_rows(result)
 
 
 async def dissolve_series(session: AsyncSession, series_id: int) -> int:
@@ -380,7 +381,7 @@ async def dissolve_series(session: AsyncSession, series_id: int) -> int:
     )
     await session.delete(series)
     await session.flush()
-    return result.rowcount or 0
+    return affected_rows(result)
 
 
 async def change_series(

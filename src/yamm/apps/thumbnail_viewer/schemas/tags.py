@@ -69,7 +69,7 @@ class MetadataPasteRequest(BaseModel):
     """Paste copied metadata onto images; omitted (``null``) parts are not pasted."""
 
     image_ids: list[int] = Field(min_length=1)
-    rating: int | None = Field(None, ge=0, le=5)
+    rating: int | None = Field(default=None, ge=0, le=5)
     rejected: bool | None = None
     color_labels: list[int] | None = None
     tags: list[str] | None = None

@@ -9,7 +9,7 @@ protection, and for files of the folder view, results go to ``<Upscaler> OutputD
 import asyncio
 from collections import Counter
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import FileResponse
@@ -331,7 +331,8 @@ async def start_upscale(
     """Queue images for upscaling; jobs run one after another, one image at a time."""
     settings = state.settings.upscaler
     inputs, beside = await _upscale_inputs(state, session, body)
-    overrides = {k: v for k, v in (("model", body.model), ("scale", body.scale)) if v is not None}
+    pairs = (("model", body.model), ("scale", body.scale))
+    overrides: dict[str, Any] = {k: v for k, v in pairs if v is not None}
     if body.model is not None:
         models = await asyncio.to_thread(settings.models)
         if models and body.model not in models:
