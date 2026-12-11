@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { undoApi } from "../api";
 import type { UndoEntry } from "../types";
-import { UNDONE_EVENT } from "../undo";
-import { describeUndo, undoEntry } from "../undoActions";
+import { describeUndo, UNDONE_EVENT } from "../undo";
+import { undoEntry } from "../undoActions";
 
 const ACTIONS: Record<string, string> = {
   edit: "Bearbeitet",

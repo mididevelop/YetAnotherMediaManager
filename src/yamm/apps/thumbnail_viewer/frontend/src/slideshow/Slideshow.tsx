@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Touc
 import { catalogApi, catalogDisplayUrl, catalogThumbnailUrl } from "../api";
 import { editForKey } from "../keys";
 import type { CatalogImage, ImageEdit } from "../types";
+import { slideshowCommand } from "./keys.ts";
 import type { Playlist } from "./playlist.ts";
 import { nextOverlay, type Overlay, type SlideshowSettings } from "./settings.ts";
 import { SlideshowBar } from "./SlideshowBar";
@@ -443,44 +444,42 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
     function onKey(event: KeyboardEvent) {
       event.stopPropagation();
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      switch (event.key) {
-        case " ":
+      const command = slideshowCommand(event);
+      switch (command) {
+        case "pause":
           togglePause();
           break;
-        case "ArrowRight":
+        case "next":
           next();
           break;
-        case "ArrowLeft":
+        case "previous":
           previous();
           break;
-        case "Home":
+        case "first":
           again();
           break;
-        case "End":
+        case "last":
           void go(() => (playlist.last(), true));
           break;
-        case "+":
+        case "longer":
           changeSeconds(1);
           break;
-        case "-":
+        case "shorter":
           changeSeconds(-1);
           break;
-        case "f":
-        case "F":
+        case "fullscreen":
           toggleFullscreen();
           break;
-        case "m":
-        case "M":
+        case "mixed":
           toggleMixed();
           break;
-        case "i":
-        case "I":
+        case "overlay":
           cycleOverlay();
           break;
-        case "Escape":
+        case "close":
           close();
           break;
-        default: {
+        case null: {
           // 0–5 stars, R reject, F1–F5 color labels
           const change = shownRef.current && editForKey(event, [shownRef.current]);
           if (!change) return;

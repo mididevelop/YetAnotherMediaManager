@@ -10,8 +10,8 @@ import { useRemovalActions } from "../hooks/useRemovalActions";
 import { useSeriesActions } from "../hooks/useSeriesActions";
 import { useStableActions } from "../hooks/useStableActions";
 import type { UndoResult } from "../types";
-import { UNDOABLE_EVENT, UNDONE_EVENT } from "../undo";
-import { describeUndo, undoGroup, undoLastOwn } from "../undoActions";
+import { describeUndo, UNDOABLE_EVENT, UNDONE_EVENT } from "../undo";
+import { undoGroup, undoLastOwn } from "../undoActions";
 import { wholeFolder } from "../filters";
 import { editForKey, isTyping } from "../keys";
 import type {

@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Frontend unit tests (`npm test`) for undo (keys of this window's actions, Strg+Z
+  passing over actions with nothing to take back, the notice text) and for the keys of
+  the grid and the slideshow. The grid's keys (`gridKeyAction` in `keys.ts`) and the
+  slideshow's (`slideshow/keys.ts`) are pure functions now; Strg+Z's search moved into
+  `undo.ts` (`undoNewestOwn`). No change for users.
+
 ## [0.75.0] – 2026-12-11
 
 Undo for changes to catalog images

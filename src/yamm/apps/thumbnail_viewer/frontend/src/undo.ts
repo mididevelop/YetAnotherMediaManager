@@ -7,6 +7,8 @@
  * one of this window only, not an action of another window.
  */
 
+import type { UndoResult } from "./types";
+
 /** Fired with the key (`detail`) when an undoable action of this window is done. */
 export const UNDOABLE_EVENT = "yamm:undoable";
 /** Fired with the result (`detail`, an `UndoResult`) when a change was taken back. */
@@ -49,4 +51,35 @@ export async function undoable<T>(run: (group: string) => Promise<T>): Promise<T
   const result = await run(group);
   announceUndoable(group);
   return result;
+}
+
+/** German summary of what taking a change back did. */
+export function describeUndo(result: UndoResult): string {
+  const what = result.action === "remove" ? "zurück in den Katalog geholt" : "zurückgesetzt";
+  const done = `Rückgängig: ${result.restored} Bild${result.restored === 1 ? "" : "er"} ${what}`;
+  if (!result.skipped) return `${done}.`;
+  const why = result.action === "remove" ? "inzwischen wieder im Katalog" : "inzwischen erneut geändert";
+  return `${done}, ${result.skipped} ${why} und übersprungen.`;
+}
+
+/**
+ * Take back the newest action of this window with `undo`; `null`: there is none left.
+ *
+ * Each key is forgotten once tried; actions `passOver` accepts the error of (nothing to
+ * take back) are passed over for the one before, any other error ends the search.
+ */
+export async function undoNewestOwn<T>(
+  undo: (group: string) => Promise<T>,
+  passOver: (error: unknown) => boolean,
+): Promise<T | null> {
+  for (let group = lastOwnUndo(); group; group = lastOwnUndo()) {
+    try {
+      return await undo(group);
+    } catch (error) {
+      if (!passOver(error)) throw error;
+    } finally {
+      forgetUndo(group); // taken back, or nothing left to take back
+    }
+  }
+  return null;
 }
