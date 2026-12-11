@@ -182,19 +182,29 @@ def describe(action: str, diff: Mapping[int, tuple[ImageState, ImageState]]) -> 
 
 
 async def _entry(session: AsyncSession, action: str, label: str, group: str | None) -> int:
-    """Return the entry of ``group`` (a later part of the same action) or a new one."""
+    """Return the entry of ``group`` (a later part of the same action) or a new one.
+
+    Plain statements, no ORM objects: nothing is left in the session for a later flush.
+    """
     if group:
-        entry = await session.scalar(
-            select(CatalogUndo).where(CatalogUndo.undo_group == group).with_for_update()
-        )
-        if entry is not None and entry.action == action and entry.undone_at is None:
-            return entry.id
-        if entry is not None:  # a key used for something else: keep the entries apart
+        found = (
+            await session.execute(
+                select(CatalogUndo.id, CatalogUndo.action, CatalogUndo.undone_at)
+                .where(CatalogUndo.undo_group == group)
+                .with_for_update()
+            )
+        ).first()
+        if found is not None and found.action == action and found.undone_at is None:
+            return found.id
+        if found is not None:  # a key used for something else: keep the entries apart
             group = None
-    entry = CatalogUndo(action=action, label=label, images=0, undo_group=group)
-    session.add(entry)
-    await session.flush()
-    return entry.id
+    return (
+        await session.execute(
+            insert(CatalogUndo)
+            .values(action=action, label=label, images=0, undo_group=group)
+            .returning(CatalogUndo.id)
+        )
+    ).scalar_one()
 
 
 async def _count(session: AsyncSession, undo_id: int) -> None:
@@ -302,7 +312,13 @@ async def undo(session: AsyncSession, undo_id: int) -> UndoResult:
     Raises :class:`UndoNotFoundError` for an unknown or expired entry and
     :class:`UndoError` for one taken back already.
     """
-    entry = await session.get(CatalogUndo, undo_id, with_for_update=True)
+    entry = (
+        await session.execute(
+            select(CatalogUndo.action, CatalogUndo.undone_at)
+            .where(CatalogUndo.id == undo_id)
+            .with_for_update()
+        )
+    ).first()
     if entry is None:
         raise UndoNotFoundError(f"no undo entry {undo_id} (expired?)")
     if entry.undone_at is not None:
@@ -311,8 +327,14 @@ async def undo(session: AsyncSession, undo_id: int) -> UndoResult:
         result = await _bring_back(session, undo_id)
     else:
         result = await _restore_changes(session, entry.action, undo_id)
-    entry.undone_at = datetime.now(UTC)
-    entry.result = {"restored": result.restored, "skipped": result.skipped}
+    await session.execute(
+        update(CatalogUndo)
+        .where(CatalogUndo.id == undo_id)
+        .values(
+            undone_at=datetime.now(UTC),
+            result={"restored": result.restored, "skipped": result.skipped},
+        )
+    )
     log.info(
         "undo %d (%s): %d restored, %d skipped",
         undo_id,
