@@ -390,8 +390,10 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
     links = []
     for meta in metas:
         if meta.sidecar and (tags := _valid_tags(meta.sidecar.tags)):
-            for tag in await ensure_tags(session, tags):
-                links.append({"image_id": ids[str(meta.path)], "tag_id": tag.id})
+            image_id = ids[str(meta.path)]
+            links.extend(
+                {"image_id": image_id, "tag_id": tag.id} for tag in await ensure_tags(session, tags)
+            )
     if links:
         await session.execute(
             insert(CatalogImageTag).on_conflict_do_nothing(),

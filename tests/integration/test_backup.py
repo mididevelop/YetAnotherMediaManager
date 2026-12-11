@@ -199,6 +199,8 @@ async def test_backup_api(tools: PgTools, test_database: DatabaseSettings, tmp_p
         missing = str(target / "neu" / "tiefer")
         dirs = (await client.get("/api/backup/dirs", params={"path": missing})).json()
         assert dirs["path"] == str(target)  # nearest existing parent
+        relative = await client.get("/api/backup/dirs", params={"path": "Sicherungen"})
+        assert relative.status_code == 422
         await app.state.yamm.jobs.wait_idle()
 
         # test restore of the backup: a job, noted in the list afterwards

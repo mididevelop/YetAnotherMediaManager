@@ -228,6 +228,9 @@ async def save_options(body: BackupOptionsIn, state: StateDep) -> BackupStateOut
 
 
 def _list_dirs(path: Path) -> BackupDirsOut:
+    path = path.expanduser()
+    if not path.is_absolute():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give an absolute folder")
     while not path.is_dir() and path != path.parent:
         path = path.parent  # a folder that does not exist yet: show its nearest parent
     try:
@@ -244,7 +247,5 @@ def _list_dirs(path: Path) -> BackupDirsOut:
 @router.get("/dirs")
 async def backup_dirs(state: StateDep, path: str | None = Query(None)) -> BackupDirsOut:
     """List the sub-folders of ``path`` (default: the backup folder) to choose a target."""
-    start = Path(path).expanduser() if path else state.settings.backup.options().directory
-    if not start.is_absolute():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give an absolute folder")
+    start = Path(path) if path else state.settings.backup.options().directory
     return await asyncio.to_thread(_list_dirs, start)

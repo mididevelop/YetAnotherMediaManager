@@ -132,11 +132,12 @@ class SplitProgress:
 
 def numbered_folders(parent: Path) -> list[tuple[int, str, Path]]:
     """Return ``(number, name, path)`` of the ``NN_name`` folders in ``parent``, by number."""
-    found = []
     with os.scandir(parent) as entries:
-        for entry in entries:
-            if entry.is_dir() and (match := NUMBERED.match(entry.name)):
-                found.append((int(match[1]), match[2], Path(entry.path)))
+        found = [
+            (int(match[1]), match[2], Path(entry.path))
+            for entry in entries
+            if entry.is_dir() and (match := NUMBERED.match(entry.name))
+        ]
     return sorted(found, key=lambda f: (f[0], f[2].name))
 
 

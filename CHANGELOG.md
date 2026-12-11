@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- ruff also checks the rule groups `ASYNC` (blocking calls in async functions) and `PERF`
+  (performance anti-patterns). Their findings are fixed: the backup folder chooser
+  expands `~` in its worker thread, `yamm-export --json FILE` writes the file off the event
+  loop, four loops became comprehensions or `extend`. `ASYNC109` (a `timeout` parameter)
+  stays off; tests may still touch files and poll jobs inline.
+
 ## [0.72.5] – 2026-12-11
 
 Thumbnails revalidated by ETag

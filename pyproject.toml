@@ -121,14 +121,20 @@ select = [
     "D",   # pydocstyle (PEP 257)
     "UP",  # pyupgrade (modern syntax)
     "B",   # bugbear
+    "ASYNC", # blocking calls in async functions
+    "PERF",  # performance anti-patterns
 ]
 ignore = [
     "D203", # conflicts with D211
     "D213", # conflicts with D212
+    # a `timeout` argument passed on to asyncio.timeout/wait_for, subprocesses or HTTP
+    # clients is part of these APIs; asyncio.timeout around the call would do the same
+    "ASYNC109",
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D"]
+# tests set up and check files inline; polling a job in a loop is fine there
+"tests/**" = ["D", "ASYNC110", "ASYNC240"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "pep257"

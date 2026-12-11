@@ -203,9 +203,11 @@ def propose_ai(images: Sequence[Candidate], options: DetectOptions) -> list[Prop
                 taken.update(i.id for i in run)
     rest = [i for i in dated if i.id not in taken and i.seed is not None]
     for group in _grouped(rest, lambda i: (i.folder, i.model, i.seed)).values():
-        for run in _runs(sorted(group, key=_ai_order), _ai_time, options.ai_gap):
-            if len(run) >= options.min_images:
-                proposals.append(_proposal(SERIES_AI_VARIATION, run))
+        proposals.extend(
+            _proposal(SERIES_AI_VARIATION, run)
+            for run in _runs(sorted(group, key=_ai_order), _ai_time, options.ai_gap)
+            if len(run) >= options.min_images
+        )
     return proposals
 
 

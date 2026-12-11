@@ -122,14 +122,14 @@ async def _protected(db: DatabaseSettings) -> bool:
 
 def _root_hints(moves: list[Move], roots: tuple[Path, ...]) -> list[str]:
     """Remind of ``<Media> Root`` and the mounts when a moved folder is or holds a root."""
-    hints = []
+    hints: list[str] = []
     for move in moves:
-        for root in roots:
-            if root == move.source or root.is_relative_to(move.source):
-                hints.append(
-                    f"note: media root {root} moved; update <Media> Root (and the mount in "
-                    "docker-compose.override.yml)"
-                )
+        hints.extend(
+            f"note: media root {root} moved; update <Media> Root (and the mount in "
+            "docker-compose.override.yml)"
+            for root in roots
+            if root == move.source or root.is_relative_to(move.source)
+        )
         if not any(move.target.is_relative_to(root) for root in roots):
             hints.append(f"note: {move.target} is outside every media root (Ordner tab)")
     return hints

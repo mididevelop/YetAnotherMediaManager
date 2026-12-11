@@ -248,9 +248,12 @@ def _darktable_parts(content: bytes) -> tuple[dict[str, str], list[str]]:
     attributes: dict[str, str] = {}
     elements: list[str] = []
     for node in root.iter():
-        for key, value in node.attrib.items():
-            if key.startswith(f"{{{DARKTABLE_NS}}}") and node.tag.endswith("Description"):
-                attributes[key] = value
+        if node.tag.endswith("Description"):
+            attributes.update(
+                (key, value)
+                for key, value in node.attrib.items()
+                if key.startswith(f"{{{DARKTABLE_NS}}}")
+            )
         if node.tag.startswith(f"{{{DARKTABLE_NS}}}") and node.tag not in MANAGED:
             elements.append(ET.canonicalize(ET.tostring(node), strip_text=True))
     return attributes, [e for e in elements if e]

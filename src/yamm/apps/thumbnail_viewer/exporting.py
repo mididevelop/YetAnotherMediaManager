@@ -252,7 +252,7 @@ async def _main(args: argparse.Namespace, database: DatabaseSettings) -> None:
             if args.json == "-":
                 sys.stdout.write(text + "\n")
             else:
-                Path(args.json).write_text(text + "\n", encoding="utf-8")
+                await asyncio.to_thread(Path(args.json).write_text, text + "\n", encoding="utf-8")
                 print(f"{document['count']} Bilder → {args.json}", file=sys.stderr)
         if args.xmp:
             p = await export_xmp(factory, f)

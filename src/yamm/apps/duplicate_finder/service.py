@@ -222,7 +222,7 @@ async def scan_and_index(
     """
     from yamm.apps.duplicate_finder.features import MODEL_NAME, to_vector
 
-    root = folder.absolute()
+    root = folder.absolute()  # noqa: ASYNC240 - only the working directory, no disk access
     encodings = await asyncio.to_thread(cnn.encode_images, image_dir=root, recursive=recursive)
     if not encodings:
         return 0, {}
