@@ -129,6 +129,7 @@ from yamm.apps.thumbnail_viewer.schemas.tags import (
     TagTransferIn,
     TagTransferOut,
 )
+from yamm.apps.thumbnail_viewer.schemas.undo import UndoEntryOut, UndoResultOut
 
 __all__ = [
     "AboutOut",
@@ -244,6 +245,8 @@ __all__ = [
     "UpscaleOptionsOut",
     "UpscaleOut",
     "UpscaleRequest",
+    "UndoEntryOut",
+    "UndoResultOut",
     "VariantGroupOut",
     "WatchFolderIn",
     "WatchFolderOut",

@@ -1,5 +1,6 @@
 import { request } from "@yamm/ui";
 import { effectiveFade, type ImageVideoSettings } from "./imagevideo/settings";
+import { undoable, withUndoGroup } from "./undo";
 import type {
   About,
   JobDetail,
@@ -15,6 +16,8 @@ import type {
   Filters,
   ImagePage,
   Tag,
+  UndoEntry,
+  UndoResult,
   TagPreview,
   TagTransferResult,
   MaintenanceJob,
@@ -178,8 +181,8 @@ const mergeImages = <T extends { images: Record<string, unknown>; tags: Tag[] }>
   images: { ...a.images, ...b.images },
 });
 
-function pasteChunk(imageIds: number[], copied: MetadataClipboard, options: PasteOptions) {
-  return request<PasteResult>("/api/catalog/images/paste", {
+function pasteChunk(imageIds: number[], copied: MetadataClipboard, options: PasteOptions, group: string) {
+  return request<PasteResult>(withUndoGroup("/api/catalog/images/paste", group), {
     method: "POST",
     body: JSON.stringify({
       image_ids: imageIds,
@@ -245,19 +248,22 @@ export const catalogApi = {
   cancelPlayback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback/cancel`, { method: "POST" }),
   job: (id: string) => request<CatalogJob>(`/api/catalog/jobs/${id}`),
   jobs: (kind: string) => request<CatalogJob[]>(`/api/catalog/jobs?kind=${encodeURIComponent(kind)}`),
+  /** Set rating, reject flag, labels or texts (undoable). */
   editImages: (imageIds: number[], edit: ImageEdit) =>
-    inChunks(
-      imageIds,
-      (chunk) =>
-        request<Record<string, ImageMeta>>("/api/catalog/images", {
-          method: "PATCH",
-          body: JSON.stringify({ image_ids: chunk, ...edit }),
-        }),
-      (a, b) => ({ ...a, ...b }),
+    undoable((group) =>
+      inChunks(
+        imageIds,
+        (chunk) =>
+          request<Record<string, ImageMeta>>(withUndoGroup("/api/catalog/images", group), {
+            method: "PATCH",
+            body: JSON.stringify({ image_ids: chunk, ...edit }),
+          }),
+        (a, b) => ({ ...a, ...b }),
+      ),
     ),
-  /** Paste the chosen parts of copied metadata onto images. */
+  /** Paste the chosen parts of copied metadata onto images (undoable). */
   paste: (imageIds: number[], copied: MetadataClipboard, options: PasteOptions) =>
-    inChunks(imageIds, (chunk) => pasteChunk(chunk, copied, options), mergeImages),
+    undoable((group) => inChunks(imageIds, (chunk) => pasteChunk(chunk, copied, options, group), mergeImages)),
   /** Remove images from the catalog; files stay. */
   /** What removing `folder` from the catalog would take (nothing changes). */
   removeFolderPreview: (folder: string) =>
@@ -265,21 +271,32 @@ export const catalogApi = {
       method: "POST",
       body: JSON.stringify({ folder }),
     }),
-  /** Remove every catalog image below `folder` and stop watching it; the files stay. */
+  /** Remove every catalog image below `folder` and stop watching it; the files stay (undoable). */
   removeFolder: (folder: string) =>
-    request<FolderRemoval>("/api/catalog/folder/remove", { method: "POST", body: JSON.stringify({ folder }) }),
-  removeImages: (imageIds: number[]) =>
-    inChunks(
-      imageIds,
-      (chunk) =>
-        request<{ removed: number }>("/api/catalog/images/remove", {
-          method: "POST",
-          body: JSON.stringify({ image_ids: chunk }),
-        }),
-      (a, b) => ({ removed: a.removed + b.removed }),
+    undoable((group) =>
+      request<FolderRemoval>(withUndoGroup("/api/catalog/folder/remove", group), {
+        method: "POST",
+        body: JSON.stringify({ folder }),
+      }),
     ),
-  /** Remove every image whose file is missing from the catalog; files are not touched. */
-  removeMissing: () => request<{ removed: number }>("/api/catalog/images/remove-missing", { method: "POST" }),
+  /** Remove images from the catalog; files stay (undoable). */
+  removeImages: (imageIds: number[]) =>
+    undoable((group) =>
+      inChunks(
+        imageIds,
+        (chunk) =>
+          request<{ removed: number }>(withUndoGroup("/api/catalog/images/remove", group), {
+            method: "POST",
+            body: JSON.stringify({ image_ids: chunk }),
+          }),
+        (a, b) => ({ removed: a.removed + b.removed }),
+      ),
+    ),
+  /** Remove every image whose file is missing from the catalog; files are not touched (undoable). */
+  removeMissing: () =>
+    undoable((group) =>
+      request<{ removed: number }>(withUndoGroup("/api/catalog/images/remove-missing", group), { method: "POST" }),
+    ),
   /** The files deleting these images would move (nothing changes). */
   deletePreview: (imageIds: number[], withOriginals = false) =>
     request<DeletePreview>("/api/catalog/images/delete/preview", {
@@ -338,16 +355,27 @@ export const catalogApi = {
     request<Tag[]>(`/api/catalog/tags/${id}/synonyms`, { method: "PUT", body: JSON.stringify({ synonyms }) }),
   mergeTag: (id: number, into: number) =>
     request<Tag[]>(`/api/catalog/tags/${id}/merge`, { method: "POST", body: JSON.stringify({ into }) }),
+  /** Add and/or remove tags on images (undoable). */
   tagging: (imageIds: number[], add: string[], remove: number[] = []) =>
-    inChunks(
-      imageIds,
-      (chunk) =>
-        request<TaggingResult>("/api/catalog/tagging", {
-          method: "POST",
-          body: JSON.stringify({ image_ids: chunk, add, remove }),
-        }),
-      mergeImages,
+    undoable((group) =>
+      inChunks(
+        imageIds,
+        (chunk) =>
+          request<TaggingResult>(withUndoGroup("/api/catalog/tagging", group), {
+            method: "POST",
+            body: JSON.stringify({ image_ids: chunk, add, remove }),
+          }),
+        mergeImages,
+      ),
     ),
+};
+
+/** The history of changes that can be taken back (`/api/catalog/undo`). */
+export const undoApi = {
+  history: (limit = 50) => request<UndoEntry[]>(`/api/catalog/undo?limit=${limit}`),
+  undo: (id: number) => request<UndoResult>(`/api/catalog/undo/${id}`, { method: "POST" }),
+  undoGroup: (group: string) =>
+    request<UndoResult>(`/api/catalog/undo/group/${encodeURIComponent(group)}`, { method: "POST" }),
 };
 
 export const seriesApi = {

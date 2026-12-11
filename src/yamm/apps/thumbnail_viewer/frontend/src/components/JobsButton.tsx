@@ -111,6 +111,7 @@ const LABELS: Record<string, string> = {
   tables: "Tabellen",
   waiting_embeddings: "Embeddings in der Frist",
   pruned_removed_files: "Einträge verschwundener Dateien vergessen",
+  pruned_undo: "abgelaufene Verlaufseinträge gelöscht",
   reindexed: "Index neu aufgebaut",
   size_before: "Bytes vorher",
   size_after: "Bytes nachher",

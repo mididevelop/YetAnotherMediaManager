@@ -51,6 +51,7 @@ from yamm.apps.thumbnail_viewer import (
     playback,
     series_api,
     status_api,
+    undo_api,
     upscale_api,
     watch_api,
 )
@@ -177,6 +178,7 @@ def create_app(
     app.include_router(catalogs_api.router)
     app.include_router(catalog_api.router)
     app.include_router(manage_api.router)
+    app.include_router(undo_api.router)
     app.include_router(series_api.router)
     app.include_router(backup_api.router)
     app.include_router(status_api.router)

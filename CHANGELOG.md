@@ -6,6 +6,22 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Undo for changes to catalog images (`specs/rueckgaengig.md`): edits (rating, reject,
+  color labels, text fields), tags, pasted metadata and removals from the catalog (images,
+  missing files, folders) are recorded per catalog (`catalog_undo`, migration
+  `b5d7f9a1c357`), also for a single image. The notice after an action offers
+  "↶ Rückgängig", Strg+Z takes back the newest action of this browser window, and
+  ⚙ → "↶ Verlauf …" lists the entries of all windows. Taking back restores a field or tag
+  only where it still has the value the action gave it, so later changes stay; a removed
+  image comes back with its id, tags, prompt link, variant group and SigLIP vector unless
+  its file is in the catalog again. Entries are kept 30 days, at most 200; the
+  maintenance and `yamm-db prune` drop expired ones. API: `GET /api/catalog/undo`,
+  `POST /api/catalog/undo/{id}`, `POST /api/catalog/undo/group/{key}`; the actions take
+  an optional `undo_group` query parameter that joins the parts of a large selection.
+- Editing several images through the selection bar shows a notice (with "↶ Rückgängig").
+
 ## [0.74.0] – 2026-12-11
 
 Python 3.15

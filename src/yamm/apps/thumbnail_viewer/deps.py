@@ -12,7 +12,7 @@ import dataclasses
 from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from yamm.apps.captioner.jobs import (
@@ -359,3 +359,6 @@ def offers_feature(feature: Feature) -> Callable[[AppState], bool]:
 # scope="function": commit before the response is sent, so a client reading right
 # after a change (e.g. a page reload) sees it
 SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
+#: the browser's key of an action that can be taken back: the requests of one action
+#: (a large selection goes in parts) share one entry (``undo.py``)
+UndoGroup = Annotated[str | None, Query(max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]

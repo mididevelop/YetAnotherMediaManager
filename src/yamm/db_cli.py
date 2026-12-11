@@ -64,8 +64,10 @@ from yamm.shared.db_maintenance import (
     maintain,
     prunable_embeddings,
     prunable_removed_files,
+    prunable_undo,
     prune_embeddings,
     prune_removed_files,
+    prune_undo,
     statistics_lost,
     vacuum_tables,
 )
@@ -241,20 +243,29 @@ async def run(
                     due, waiting = await prunable_embeddings(engine, after_days)
                     files = await prunable_removed_files(engine, after_days)
                     jobs = await _count_jobs(engine, before) if jobs_days > 0 else 0
+                    undo = await prunable_undo(engine)
                     print(
                         f"{database_of(db)}: would delete {due} embeddings of removed images"
                         f" ({waiting} within the grace period), forget {files} removed files"
-                        f" that are gone and delete {jobs} finished jobs"
+                        f" that are gone, delete {jobs} finished jobs and {undo} undo entries"
                     )
-                    return {"embeddings": due, "waiting": waiting, "files": files, "jobs": jobs}
+                    return {
+                        "embeddings": due,
+                        "waiting": waiting,
+                        "files": files,
+                        "jobs": jobs,
+                        "undo": undo,
+                    }
                 pruned = await prune_embeddings(engine, after_days)
                 files = await prune_removed_files(engine, after_days)
                 jobs = await _delete_jobs(engine, before) if jobs_days > 0 else 0
+                undo = await prune_undo(engine)
                 print(
                     f"{database_of(db)}: deleted {pruned} embeddings of removed images,"
-                    f" forgot {files} removed files that are gone and deleted {jobs} finished jobs"
+                    f" forgot {files} removed files that are gone, deleted {jobs} finished jobs"
+                    f" and {undo} undo entries"
                 )
-                return {"embeddings": pruned, "files": files, "jobs": jobs}
+                return {"embeddings": pruned, "files": files, "jobs": jobs, "undo": undo}
             case "reindex":
                 return await _reindex(engine, options, force=force, dry_run=dry_run)
             case "compact":
@@ -265,12 +276,14 @@ async def run(
                 print(
                     f"{database_of(db)}: {result.pruned_embeddings} embeddings pruned,"
                     f" {result.pruned_removed_files} removed files forgotten,"
+                    f" {result.pruned_undo} undo entries dropped,"
                     f" {result.tables} tables vacuumed{rebuilt}, {size(result.size_before)}"
                     f" → {size(result.size_after)} in {result.seconds:.0f} s"
                 )
                 return {
                     "embeddings": result.pruned_embeddings,
                     "files": result.pruned_removed_files,
+                    "undo": result.pruned_undo,
                     "tables": result.tables,
                     "reindexed": result.reindexed,
                 }

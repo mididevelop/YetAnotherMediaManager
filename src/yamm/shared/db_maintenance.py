@@ -50,7 +50,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
-from yamm.shared.database import DatabaseSettings, create_engine
+from yamm.shared.database import DatabaseSettings, affected_rows, create_engine
 from yamm.shared.logging import get_logger
 from yamm.shared.vector_indexes import (
     DEFAULT_REINDEX_THRESHOLD,
@@ -244,6 +244,8 @@ class MaintenanceResult:
     reindexed: list[str] = field(default_factory=list)
     #: entries of removed files that are gone for good, forgotten
     pruned_removed_files: int = 0
+    #: entries of the undo history older than :data:`UNDO_KEEP_DAYS`, dropped
+    pruned_undo: int = 0
 
 
 @dataclass(slots=True)
@@ -388,6 +390,25 @@ async def prune_removed_files(
     return len(gone)
 
 
+#: changes older than this many days can no longer be taken back (``catalog_undo``)
+UNDO_KEEP_DAYS = 30
+_EXPIRED_UNDO = "FROM catalog_undo WHERE created_at < now() - make_interval(days => :days)"
+_PRUNE_UNDO = text(f"DELETE {_EXPIRED_UNDO}")
+_COUNT_UNDO = text(f"SELECT count(*) {_EXPIRED_UNDO}")
+
+
+async def prunable_undo(engine: AsyncEngine, keep_days: int = UNDO_KEEP_DAYS) -> int:
+    """Count the undo history's entries older than ``keep_days``."""
+    async with engine.connect() as conn:
+        return (await conn.execute(_COUNT_UNDO, {"days": keep_days})).scalar_one()
+
+
+async def prune_undo(engine: AsyncEngine, keep_days: int = UNDO_KEEP_DAYS) -> int:
+    """Drop the undo history's entries older than ``keep_days``; return how many."""
+    async with engine.begin() as conn:
+        return affected_rows(await conn.execute(_PRUNE_UNDO, {"days": keep_days}))
+
+
 async def _vacuum(engine: AsyncEngine, table: str) -> None:
     # VACUUM cannot run inside a transaction
     async with engine.connect() as conn:
@@ -440,6 +461,7 @@ async def maintain(
     pruned = await prune_embeddings(engine, options.prune_after_days)
     _, waiting = await prunable_embeddings(engine, options.prune_after_days)
     forgotten = await prune_removed_files(engine, options.prune_after_days)
+    pruned_undo = await prune_undo(engine)
     tables = await vacuum_tables(engine, progress, check)
     reindexed: list[str] = []
     if options.reindex_threshold > 0:
@@ -463,6 +485,7 @@ async def maintain(
         waiting,
         reindexed,
         forgotten,
+        pruned_undo,
     )
     await record_maintenance(engine, result)
     log.info("%s maintained: %s", engine.url.database, result)

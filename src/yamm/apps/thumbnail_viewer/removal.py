@@ -42,6 +42,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogWatchFolder,
 )
 from yamm.apps.thumbnail_viewer.series import prune_series
+from yamm.apps.thumbnail_viewer.undo import record_removal
 from yamm.apps.upscaler.models import UpscaleResult
 from yamm.shared.export_sets import (
     IMAGE_DIR,
@@ -92,9 +93,21 @@ def _companions(images: Iterable[CatalogImage]) -> list[str]:
     return [i.companion_path for i in images if i.companion_path]
 
 
-async def _remove_where(session: AsyncSession, condition: ColumnElement[bool]) -> list[int]:
-    """Remove the images matching ``condition`` from the catalog; return their ids."""
+@dataclass(frozen=True, slots=True)
+class Removed:
+    """Images removed from the catalog and the entry that takes it back."""
+
+    image_ids: list[int]
+    #: ``None``: nothing was removed
+    undo_id: int | None
+
+
+async def _remove_where(
+    session: AsyncSession, condition: ColumnElement[bool], undo_group: str | None = None
+) -> Removed:
+    """Remove the images matching ``condition`` from the catalog (undoable, commits)."""
     images = list(await session.scalars(select(CatalogImage).where(condition)))
+    undo_id = await record_removal(session, [i.id for i in images], undo_group)
     await _remember(session, images, ACTION_REMOVE)
     if images:  # the folder watch must not bring them back
         await session.execute(
@@ -105,12 +118,14 @@ async def _remove_where(session: AsyncSession, condition: ColumnElement[bool]) -
     await prune_series(session)
     await session.commit()
     log.info("removed %d images from the catalog", len(images))
-    return [i.id for i in images]
+    return Removed([i.id for i in images], undo_id)
 
 
-async def remove_images(session: AsyncSession, image_ids: Sequence[int]) -> int:
-    """Remove the images from the catalog without touching files; return the row count."""
-    return len(await _remove_where(session, CatalogImage.id.in_(list(image_ids))))
+async def remove_images(
+    session: AsyncSession, image_ids: Sequence[int], undo_group: str | None = None
+) -> Removed:
+    """Remove the images from the catalog without touching files."""
+    return await _remove_where(session, CatalogImage.id.in_(list(image_ids)), undo_group)
 
 
 class FolderRemoveError(ValueError):
@@ -126,6 +141,8 @@ class FolderRemoval:
     image_ids: list[int]
     #: watched folders at or below the folder
     watches: int
+    #: the entry that takes the removal back (not the watched folders)
+    undo_id: int | None = None
 
 
 def catalog_folder(raw: str) -> str:
@@ -155,7 +172,9 @@ async def plan_folder_removal(session: AsyncSession, folder: str) -> FolderRemov
     return FolderRemoval(folder, list(ids), watches or 0)
 
 
-async def remove_folder(session: AsyncSession, folder: str) -> FolderRemoval:
+async def remove_folder(
+    session: AsyncSession, folder: str, undo_group: str | None = None
+) -> FolderRemoval:
     """Remove every catalog image below ``folder`` and stop watching it; files stay.
 
     The removed files are remembered, so a watched parent folder does not bring them
@@ -167,15 +186,16 @@ async def remove_folder(session: AsyncSession, folder: str) -> FolderRemoval:
         .where(_watched_below(folder))
         .execution_options(synchronize_session=False)
     )
-    ids = await _remove_where(session, in_folder(folder, True))  # commits
+    removed = await _remove_where(session, in_folder(folder, True), undo_group)  # commits
     count = watches.rowcount  # type: ignore[attr-defined]
+    ids = removed.image_ids
     log.info("removed folder %s from the catalog: %d images, %d watches", folder, len(ids), count)
-    return FolderRemoval(folder, ids, count)
+    return FolderRemoval(folder, ids, count, removed.undo_id)
 
 
-async def remove_missing(session: AsyncSession) -> list[int]:
-    """Remove every image whose file is missing from the catalog; return their ids."""
-    return await _remove_where(session, CatalogImage.missing.is_(True))
+async def remove_missing(session: AsyncSession, undo_group: str | None = None) -> Removed:
+    """Remove every image whose file is missing from the catalog."""
+    return await _remove_where(session, CatalogImage.missing.is_(True), undo_group)
 
 
 async def remove_variants(session: AsyncSession) -> int:
@@ -196,7 +216,7 @@ async def remove_variants(session: AsyncSession) -> int:
     for image_id, path in rows:
         ids_by_path[Path(path)].append(image_id)
     ids = [i for path in superseded(ids_by_path) for i in ids_by_path[path]]
-    return await remove_images(session, ids) if ids else 0
+    return len((await remove_images(session, ids)).image_ids) if ids else 0
 
 
 type _Listing = dict[str, Path]

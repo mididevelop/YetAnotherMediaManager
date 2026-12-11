@@ -1799,6 +1799,41 @@ def test_copy_and_paste_metadata(app: Page) -> None:
     expect(tile("beach2.png")).to_contain_text("Caribbean")
 
 
+def test_undo_paste_and_history(app: Page) -> None:
+    def tile(name: str) -> Locator:
+        return app.locator("main figure", has_text=name)
+
+    # beach1: 3 stars, tags Beach + Caribbean; city: 5 stars, tag City
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="Kopieren", exact=True).click()
+    app.get_by_role("button", name="Auswahl aufheben").click()
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    app.get_by_role("button", name="Einfügen ▾").click()
+    paste = app.get_by_role("dialog", name="Metadaten einfügen")
+    paste.get_by_role("button", name="Auf Auswahl einfügen (Strg+V)").click()
+    expect(tile("city.png").get_by_label("3 von 5 Sternen")).to_be_visible()
+
+    # the notice offers to take it back
+    app.get_by_role("status").get_by_role("button", name="↶ Rückgängig").click()
+    expect(app.get_by_role("status")).to_contain_text("Rückgängig: 1 Bild zurückgesetzt.")
+    expect(tile("city.png").get_by_label("5 von 5 Sternen")).to_be_visible()
+    expect(tile("city.png")).not_to_contain_text("Caribbean")
+
+    # Strg+Z: this window has nothing left to take back
+    app.keyboard.press("Escape")
+    app.keyboard.press("Control+z")
+    expect(app.get_by_role("status")).to_contain_text("Nichts mehr zurückzunehmen")
+
+    # the history lists the entry as taken back
+    _admin(app, "↶ Verlauf …")
+    history = app.get_by_role("dialog", name="Verlauf")
+    newest = history.get_by_role("list", name="Änderungen").get_by_role("listitem").first
+    expect(newest).to_contain_text("Eingefügt")
+    expect(newest).to_contain_text("zurückgenommen")
+    expect(newest.get_by_role("button", name="↶ Rückgängig")).to_have_count(0)
+
+
 def test_camera_data_and_descriptive_fields(app: Page) -> None:
     _more_filters(app)
     app.get_by_role("group", name="Aufnahme").get_by_role("button", name="📷 Aufnahme").click()

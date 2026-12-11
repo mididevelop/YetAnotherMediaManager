@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BackupButton } from "./BackupButton";
 import { MaintenanceButton } from "./MaintenanceButton";
 import { StatusButton } from "./StatusButton";
+import { UndoHistoryButton } from "./UndoHistoryButton";
 
 /** What a menu entry reports for the badge on the ⚙ button. */
 export type AdminStatus = "ok" | "stale" | "running" | "failed";
@@ -28,8 +29,8 @@ function worst(...states: AdminStatus[]): AdminStatus {
 }
 
 /**
- * ⚙ menu for catalog-wide jobs: database backup, the file check with thumbnails and the
- * status page, below entries of the current view (the catalog's export).
+ * ⚙ menu for catalog-wide jobs: database backup, the file check with thumbnails, the undo
+ * history and the status page, below entries of the current view (the catalog's export).
  * The entries stay mounted while the menu is closed, so their dialogs and polling go on;
  * a dot on the button shows a failed, running or overdue job.
  */
@@ -89,6 +90,7 @@ export function AdminMenu({ maintenanceKey, onMaintenanceChanged, view }: Props)
           onChanged={onMaintenanceChanged}
           onStatus={setCheck}
         />
+        <UndoHistoryButton onOpened={() => setOpen(false)} />
         <StatusButton onStatus={setHealth} onOpened={() => setOpen(false)} />
       </div>
     </div>

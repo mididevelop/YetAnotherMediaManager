@@ -14,6 +14,8 @@
 * ``catalog_collections`` saved filters ("collections" in Darktable), by name
 * ``catalog_series``     series of nearly equal images (burst shots, AI batches): the
   grid shows one stack per series with its cover; the duplicate scan compares covers only
+* ``catalog_undo``       changes to catalog images that can be taken back, with the
+  state of each image before and after in ``catalog_undo_items``
 
 Data comes from a one-time Darktable import (``darktable_id`` / ``source = 'darktable'``
 record the origin) and from YAMM itself (folder import, own tags: ``user_created`` /
@@ -317,3 +319,40 @@ class CatalogSeries(Base):
         ForeignKey("catalog_images.id", ondelete="SET NULL", use_alter=True)
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CatalogUndo(Base):
+    """A change to catalog images that can be taken back (:mod:`~.undo`)."""
+
+    __tablename__ = "catalog_undo"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    #: ``edit``, ``tagging``, ``paste`` or ``remove``
+    action: Mapped[str] = mapped_column(String(16))
+    #: key the browser gives an action: the requests of one action (a large selection is
+    #: sent in parts) share the entry, and the browser takes it back by this key
+    undo_group: Mapped[str | None] = mapped_column(String(64), unique=True)
+    label: Mapped[str] = mapped_column(Text)
+    images: Mapped[int] = mapped_column(Integer)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: what taking it back did: ``{"restored": n, "skipped": m}``
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+
+class CatalogUndoItem(Base):
+    """The state of one image before (and after) an undoable change.
+
+    No foreign key to ``catalog_images``: after a removal the image row is gone.
+    """
+
+    __tablename__ = "catalog_undo_items"
+
+    undo_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_undo.id", ondelete="CASCADE"), primary_key=True
+    )
+    image_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    before: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

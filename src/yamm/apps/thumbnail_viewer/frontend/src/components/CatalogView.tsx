@@ -9,6 +9,9 @@ import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
 import { useRemovalActions } from "../hooks/useRemovalActions";
 import { useSeriesActions } from "../hooks/useSeriesActions";
 import { useStableActions } from "../hooks/useStableActions";
+import type { UndoResult } from "../types";
+import { UNDOABLE_EVENT, UNDONE_EVENT } from "../undo";
+import { describeUndo, undoGroup, undoLastOwn } from "../undoActions";
 import { wholeFolder } from "../filters";
 import { editForKey, isTyping } from "../keys";
 import type {
@@ -52,6 +55,16 @@ const ImageVideoDialog = lazyNamed(() => import("./ImageVideoDialog"), "ImageVid
 const ConvertDialog = lazyNamed(() => import("./ConvertDialog"), "ConvertDialog");
 
 const PAGE_SIZE = 120;
+
+/** Short German text of an edit, for the notice after editing several images. */
+function describeEdit(change: ImageEdit): string {
+  const parts: string[] = [];
+  if (change.rating !== undefined) parts.push(change.rating ? `Bewertung ${"★".repeat(change.rating)}` : "Bewertung entfernt");
+  if (change.rejected !== undefined) parts.push(change.rejected ? "Abgelehnt" : "Ablehnung aufgehoben");
+  if (change.add_labels?.length || change.remove_labels?.length) parts.push("Farbmarken geändert");
+  if (parts.length === 0) parts.push("Metadaten geändert");
+  return parts.join(", ");
+}
 
 interface Props {
   filters: Filters;
@@ -121,7 +134,30 @@ export function CatalogView({
   // size of the selection made with "alle gefilterten" (export then uses the filter)
   const [filterSelection, setFilterSelection] = useState<number | null>(null);
   const { busy, error, setError, run } = useBusy();
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNoticeText] = useState<string | null>(null);
+  // the key of the undoable action the notice reports ("↶ Rückgängig" in the notice)
+  const [noticeUndo, setNoticeUndo] = useState<string | null>(null);
+  // an undoable action just finished; its notice follows right after
+  const pendingUndo = useRef<string | null>(null);
+  const setNotice = useCallback((text: string | null) => {
+    setNoticeText(text);
+    setNoticeUndo(text ? pendingUndo.current : null);
+    pendingUndo.current = null;
+  }, []);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function onUndoable(event: Event) {
+      pendingUndo.current = (event as CustomEvent<string>).detail;
+      clearTimeout(timer);
+      // an action without a notice must not lend its key to a later, unrelated one
+      timer = setTimeout(() => (pendingUndo.current = null), 3000);
+    }
+    window.addEventListener(UNDOABLE_EVENT, onUndoable);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(UNDOABLE_EVENT, onUndoable);
+    };
+  }, []);
   // outcome of the folder menu: kept across filter changes (a deleted folder leaves the filter)
   const [folderNote, setFolderNote] = useState<{ text: string; failed: boolean } | null>(null);
   const onFolderNote = useCallback((text: string, failed: boolean) => setFolderNote({ text, failed }), []);
@@ -289,6 +325,8 @@ export function CatalogView({
     return run(async () => {
       const changed = await catalogApi.editImages(ids, change);
       setImages((current) => current.map((img) => (changed[img.id] ? { ...img, ...changed[img.id] } : img)));
+      // several at once: say so, with "↶ Rückgängig" (one image: Strg+Z is enough)
+      if (ids.length > 1) setNotice(`${describeEdit(change)} – ${ids.length} Bilder.`);
     });
   }
 
@@ -482,6 +520,35 @@ export function CatalogView({
 
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
   const reload = () => void load(0);
+  // taken back (notice, Strg+Z or the history): show what happened, load anew
+  const onUndone = useRef<(result: UndoResult) => void>(() => {});
+  onUndone.current = (result) => {
+    setNotice(describeUndo(result));
+    reload();
+    onCatalogChanged();
+  };
+  useEffect(() => {
+    const listener = (event: Event) => onUndone.current((event as CustomEvent<UndoResult>).detail);
+    window.addEventListener(UNDONE_EVENT, listener);
+    return () => window.removeEventListener(UNDONE_EVENT, listener);
+  }, []);
+  // Strg+Z: the newest action of this window (not while typing)
+  const undoLast = useRef<() => void>(() => {});
+  undoLast.current = () =>
+    void run(async () => {
+      if (!(await undoLastOwn())) setNotice("Nichts mehr zurückzunehmen in diesem Fenster (⚙ → Verlauf zeigt alle).");
+    });
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      event.preventDefault();
+      undoLast.current();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const { restoreOriginals, removeSelected, deleteSelected, detachCompanions, joinPair } = useRemovalActions({
     images,
     selectedCount: selected.size,
@@ -655,6 +722,17 @@ export function CatalogView({
       {notice && (
         <p className="mb-3 flex items-center gap-3 rounded-lg border border-emerald-900 bg-emerald-950/40 px-4 py-2 text-sm text-emerald-200" role="status">
           {notice}
+          {noticeUndo && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(async () => void (await undoGroup(noticeUndo)))}
+              className="rounded-md border border-emerald-800 px-2 py-0.5 text-emerald-100 hover:bg-emerald-900/60 disabled:opacity-50"
+              title="Diese Aktion zurücknehmen (Strg+Z)"
+            >
+              ↶ Rückgängig
+            </button>
+          )}
           <button type="button" onClick={() => setNotice(null)} className="ml-auto text-emerald-400 hover:text-emerald-200" aria-label="Meldung schließen">
             ✕
           </button>

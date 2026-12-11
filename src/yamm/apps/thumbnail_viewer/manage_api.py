@@ -17,7 +17,13 @@ from fastapi.responses import Response
 
 from yamm.apps.prompt_manager.importer import PromptImportProgress, import_prompts
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableImportProgress, run_import
-from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep, require_feature
+from yamm.apps.thumbnail_viewer.deps import (
+    AppState,
+    SessionDep,
+    StateDep,
+    UndoGroup,
+    require_feature,
+)
 from yamm.apps.thumbnail_viewer.editing import ImageEdit, edit_images
 from yamm.apps.thumbnail_viewer.exporting import XmpExportProgress, export_json, export_xmp
 from yamm.apps.thumbnail_viewer.filters import to_filter
@@ -69,6 +75,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
 )
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
 from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
+from yamm.apps.thumbnail_viewer.undo import ACTION_EDIT, capture, record_changes
 from yamm.apps.thumbnail_viewer.upscaled import restore_originals
 from yamm.shared.catalog_profile import Feature, has_feature
 from yamm.shared.jobs import CancelToken, Job, Resumer, Work
@@ -412,8 +419,10 @@ async def maintenance_status(job_id: str, state: StateDep) -> MaintenanceJobOut:
 
 
 @router.patch("/images")
-async def edit(body: ImageEditRequest, session: SessionDep) -> dict[int, ImageMetaOut]:
-    """Set rating / reject flag / text fields and add or remove color labels."""
+async def edit(
+    body: ImageEditRequest, session: SessionDep, undo_group: UndoGroup = None
+) -> dict[int, ImageMetaOut]:
+    """Set rating / reject flag / text fields and add or remove color labels (undoable)."""
     edit_ = ImageEdit(
         rating=body.rating,
         rejected=body.rejected,
@@ -421,10 +430,13 @@ async def edit(body: ImageEditRequest, session: SessionDep) -> dict[int, ImageMe
         remove_labels=tuple(body.remove_labels),
         texts={f: v for f in TEXT_FIELDS if (v := getattr(body, f)) is not None},
     )
+    before = await capture(session, body.image_ids)
     try:
         changed = await edit_images(session, body.image_ids, edit_)
     except TaggingError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    after = await capture(session, list(changed))
+    await record_changes(session, ACTION_EDIT, before, after, undo_group)
     return {
         i: ImageMetaOut(
             rating=m.rating, rejected=m.rejected, color_labels=m.color_labels, **m.texts
@@ -434,22 +446,26 @@ async def edit(body: ImageEditRequest, session: SessionDep) -> dict[int, ImageMe
 
 
 @router.post("/images/remove")
-async def remove(body: ImageIdsRequest, state: StateDep, session: SessionDep) -> RemoveResultOut:
+async def remove(
+    body: ImageIdsRequest, state: StateDep, session: SessionDep, undo_group: UndoGroup = None
+) -> RemoveResultOut:
     """Remove images from the catalog; the files (and sidecars) stay where they are."""
-    removed = await remove_images(session, body.image_ids)
+    removed = await remove_images(session, body.image_ids, undo_group)
     await drop_thumbnails_of(state, body.image_ids)
-    return RemoveResultOut(removed=removed)
+    return RemoveResultOut(removed=len(removed.image_ids))
 
 
 @router.post("/images/remove-missing")
-async def remove_all_missing(state: StateDep, session: SessionDep) -> RemoveResultOut:
+async def remove_all_missing(
+    state: StateDep, session: SessionDep, undo_group: UndoGroup = None
+) -> RemoveResultOut:
     """Remove every image whose file is missing from the catalog (run the check first).
 
     Images in folders that cannot be reached count as missing too (see ``stats``).
     """
-    ids = await remove_missing(session)
-    await drop_thumbnails_of(state, ids)
-    return RemoveResultOut(removed=len(ids))
+    removed = await remove_missing(session, undo_group)
+    await drop_thumbnails_of(state, removed.image_ids)
+    return RemoveResultOut(removed=len(removed.image_ids))
 
 
 @router.post("/folder/remove/preview")
@@ -464,7 +480,7 @@ async def folder_remove_preview(body: FolderRemoveRequest, session: SessionDep) 
 
 @router.post("/folder/remove")
 async def folder_remove(
-    body: FolderRemoveRequest, state: StateDep, session: SessionDep
+    body: FolderRemoveRequest, state: StateDep, session: SessionDep, undo_group: UndoGroup = None
 ) -> FolderRemoveOut:
     """Remove every catalog image below the folder (sub-folders included); files stay.
 
@@ -472,7 +488,7 @@ async def folder_remove(
     not exist any more and works with file protection, since no file is touched.
     """
     try:
-        done = await remove_folder(session, body.folder)
+        done = await remove_folder(session, body.folder, undo_group)
     except FolderRemoveError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     await drop_thumbnails_of(state, done.image_ids)

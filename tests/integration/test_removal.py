@@ -308,7 +308,7 @@ async def test_removed_darktable_images_do_not_come_back(session: AsyncSession) 
     await load_catalog(session, data)
     removed = await session.scalar(select(CatalogImage.id).where(CatalogImage.darktable_id == 1))
     assert removed is not None
-    assert await remove_images(session, [removed]) == 1
+    assert (await remove_images(session, [removed])).image_ids == [removed]
     report = await import_darktable(session, DarktableData([image(1), image(2), image(3)], [], []))
     assert (report.images, report.existing_images, report.removed) == (1, 1, 1)
     ids = set(await session.scalars(select(CatalogImage.darktable_id)))

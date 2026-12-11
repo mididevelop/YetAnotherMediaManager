@@ -43,14 +43,15 @@ async def test_prune_counts_first_then_deletes_old_finished_jobs(
         counted = await db_cli.run(
             "prune", test_database, options=OPTIONS, jobs_days=30, dry_run=True
         )
-        assert counted == {"embeddings": 0, "waiting": 0, "files": 0, "jobs": 1}
+        assert counted == {"embeddings": 0, "waiting": 0, "files": 0, "jobs": 1, "undo": 0}
         assert "would delete 0 embeddings" in capsys.readouterr().out
         done = await db_cli.run("prune", test_database, options=OPTIONS, jobs_days=30)
-        assert done == {"embeddings": 0, "files": 0, "jobs": 1}
+        assert done == {"embeddings": 0, "files": 0, "jobs": 1, "undo": 0}
         assert await db_cli.run("prune", test_database, options=OPTIONS, jobs_days=0) == {
             "embeddings": 0,
             "files": 0,
             "jobs": 0,
+            "undo": 0,
         }
     finally:
         await _jobs(test_database)

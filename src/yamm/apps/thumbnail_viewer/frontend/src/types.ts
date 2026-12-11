@@ -1170,6 +1170,8 @@ export interface MaintenanceResult {
   reindexed?: string[];
   /** Entries of removed files that are gone for good, forgotten. */
   pruned_removed_files?: number;
+  /** Entries of the undo history past their 30 days, dropped. */
+  pruned_undo?: number;
 }
 
 export interface CatalogsState {
@@ -1347,4 +1349,27 @@ export interface Topics {
   clusters: Topic[];
   /** analysed images with a present file (what a rebuild clusters) */
   analysed: number;
+}
+
+/** A change to catalog images that can be (or was) taken back (`/api/catalog/undo`). */
+export interface UndoEntry {
+  id: number;
+  created_at: string;
+  /** `edit`, `tagging`, `paste` or `remove` */
+  action: string;
+  label: string;
+  images: number;
+  undone_at: string | null;
+  restored: number | null;
+  skipped: number | null;
+}
+
+/** What taking a change back did. */
+export interface UndoResult {
+  id: number;
+  action: string;
+  restored: number;
+  /** images left alone: changed again since (or their path is in the catalog again) */
+  skipped: number;
+  image_ids: number[];
 }

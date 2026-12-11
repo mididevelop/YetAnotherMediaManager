@@ -57,6 +57,7 @@ from yamm.apps.thumbnail_viewer.deps import (
     AppState,
     SessionDep,
     StateDep,
+    UndoGroup,
 )
 from yamm.apps.thumbnail_viewer.editing import MetadataPaste, paste_metadata
 from yamm.apps.thumbnail_viewer.filters import to_filter
@@ -112,6 +113,7 @@ from yamm.apps.thumbnail_viewer.tagging import (
     unassign_tags,
 )
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
+from yamm.apps.thumbnail_viewer.undo import ACTION_PASTE, ACTION_TAGGING, capture, record_changes
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
 from yamm.shared.cached_files import cached_file
 from yamm.shared.export_sets import variants_of
@@ -557,8 +559,11 @@ async def remove_tag(tag_id: int, session: SessionDep) -> list[TagOut]:
 
 
 @router.post("/tagging")
-async def tagging(body: TaggingRequest, session: SessionDep) -> TaggingResultOut:
-    """Add and/or remove tags on several images at once (YAMM assignments only)."""
+async def tagging(
+    body: TaggingRequest, session: SessionDep, undo_group: UndoGroup = None
+) -> TaggingResultOut:
+    """Add and/or remove tags on several images at once (YAMM assignments only; undoable)."""
+    before = await capture(session, body.image_ids)
     with _tagging_errors():
         if body.add:
             await assign_tags(session, body.image_ids, body.add)
@@ -566,6 +571,8 @@ async def tagging(body: TaggingRequest, session: SessionDep) -> TaggingResultOut
             await unassign_tags(session, body.image_ids, body.remove)
         if not body.add and not body.remove:
             raise TaggingError("nothing to add or remove")
+    after = await capture(session, body.image_ids)
+    await record_changes(session, ACTION_TAGGING, before, after, undo_group)
     current = await tags_of_images(session, body.image_ids)
     return TaggingResultOut(
         images={
@@ -578,11 +585,14 @@ async def tagging(body: TaggingRequest, session: SessionDep) -> TaggingResultOut
 
 
 @router.post("/images/paste")
-async def paste(body: MetadataPasteRequest, session: SessionDep) -> PasteResultOut:
-    """Paste copied rating, reject flag, color labels and/or tags onto images.
+async def paste(
+    body: MetadataPasteRequest, session: SessionDep, undo_group: UndoGroup = None
+) -> PasteResultOut:
+    """Paste copied rating, reject flag, color labels and/or tags onto images (undoable).
 
     Labels and tags are added, or with ``replace`` set to exactly the copied ones.
     """
+    before = await capture(session, body.image_ids)
     with _tagging_errors():
         meta = await paste_metadata(
             session,
@@ -596,6 +606,9 @@ async def paste(body: MetadataPasteRequest, session: SessionDep) -> PasteResultO
                 replace=body.replace,
             ),
         )
+    await record_changes(
+        session, ACTION_PASTE, before, await capture(session, list(meta)), undo_group
+    )
     current = await tags_of_images(session, list(meta))
     return PasteResultOut(
         images={
