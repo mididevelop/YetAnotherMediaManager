@@ -1,0 +1,126 @@
+/** Version, catalogs, files and folders, watched folders, backups, jobs and status. */
+
+import { request } from "@yamm/ui";
+import type {
+  About,
+  BackupDirs,
+  BackupOptions,
+  BackupState,
+  CatalogCreate,
+  CatalogJob,
+  CatalogsState,
+  CatalogUpdate,
+  FolderDeletePreview,
+  JobDetail,
+  JobsOverview,
+  MovePreview,
+  MoveTarget,
+  SplitPreview,
+  SplitRequest,
+  Status,
+  TagPreview,
+  TagTransferResult,
+  WatchState,
+} from "../types";
+
+/** The installed YAMM version (from the git tag, e.g. `0.2.0` or `0.2.1.dev3+g1a2b3c4`). */
+export const versionApi = {
+  get: () => request<{ version: string }>("/api/version"),
+  /** Versions of YAMM, Python, the database, the AI models and libraries ("Über YAMM"). */
+  about: () => request<About>("/api/about"),
+};
+
+export const watchApi = {
+  state: () => request<WatchState>("/api/catalog/watch"),
+  /** Watch `folder` and check it right away (imports it if it is not in the catalog). */
+  add: (folder: string, recursive: boolean) =>
+    request<WatchState>("/api/catalog/watch", { method: "POST", body: JSON.stringify({ folder, recursive }) }),
+  remove: (id: number) => request<WatchState>(`/api/catalog/watch/${id}`, { method: "DELETE" }),
+  check: () => request<WatchState>("/api/catalog/watch/check", { method: "POST" }),
+};
+
+/** File manager of the folder view: the catalog paths follow every change. */
+export const filesApi = {
+  createFolder: (parent: string, name: string) =>
+    request<{ path: string }>("/api/files/folder", { method: "POST", body: JSON.stringify({ parent, name }) }),
+  /** Where each source would go and what the catalog takes along (nothing changes). */
+  movePreview: (sources: string[], to: MoveTarget) =>
+    request<MovePreview>("/api/files/move/preview", { method: "POST", body: JSON.stringify({ sources, ...to }) }),
+  /** Move (or rename) in the background: a catalog job of kind `file-move`. */
+  move: (sources: string[], to: MoveTarget) =>
+    request<CatalogJob>("/api/files/move", { method: "POST", body: JSON.stringify({ sources, ...to }) }),
+  /** How splitting the numbered folders of `parent` would leave them (nothing changes). */
+  splitPreview: (body: SplitRequest) =>
+    request<SplitPreview>("/api/files/split/preview", { method: "POST", body: JSON.stringify(body) }),
+  /** Split in the background: a catalog job of kind `folder-split`. */
+  split: (body: SplitRequest) =>
+    request<CatalogJob>("/api/files/split", { method: "POST", body: JSON.stringify(body) }),
+  /** What deleting `folder` with everything in it would move into the trash (nothing changes). */
+  deleteFolderPreview: (folder: string) =>
+    request<FolderDeletePreview>("/api/files/delete-folder/preview", {
+      method: "POST",
+      body: JSON.stringify({ folder }),
+    }),
+  /** Delete `folder` with everything in it in the background: a catalog job of kind `folder-delete`. */
+  deleteFolder: (folder: string) =>
+    request<CatalogJob>("/api/files/delete-folder", { method: "POST", body: JSON.stringify({ folder }) }),
+  /** Convert the PSD files of these images into JPEG files: a catalog job of kind `psd-convert`. */
+  convert: (imageIds: number[], trash: boolean) =>
+    request<CatalogJob>("/api/files/convert", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, trash }),
+    }),
+};
+
+export const statusApi = {
+  get: () => request<Status>("/api/status"),
+};
+
+/** All background jobs of the catalog in one list (`/api/jobs`). */
+export const jobsApi = {
+  list: (finished = 20) => request<JobsOverview>(`/api/jobs?finished=${finished}`),
+  cancel: (id: string) => request<JobDetail>(`/api/jobs/${id}/cancel`, { method: "POST" }),
+  /** Takes a job out of the list and the database; an active one is stopped too. */
+  remove: (id: string) => request<void>(`/api/jobs/${id}`, { method: "DELETE" }),
+  /** Deletes all finished jobs. */
+  clear: () => request<{ removed: number }>("/api/jobs", { method: "DELETE" }),
+};
+
+export const backupApi = {
+  state: () => request<BackupState>("/api/backup"),
+  start: () => request<CatalogJob>("/api/backup", { method: "POST" }),
+  verify: (name: string) =>
+    request<CatalogJob>(`/api/backup/verify?name=${encodeURIComponent(name)}`, { method: "POST" }),
+  saveOptions: (options: BackupOptions) =>
+    request<BackupState>("/api/backup/options", { method: "PUT", body: JSON.stringify(options) }),
+  dirs: (path?: string) =>
+    request<BackupDirs>(`/api/backup/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+};
+
+const db = (database: string) => encodeURIComponent(database);
+
+export const catalogsApi = {
+  state: () => request<CatalogsState>("/api/catalogs"),
+  create: (body: CatalogCreate) =>
+    request<CatalogsState>("/api/catalogs", { method: "POST", body: JSON.stringify(body) }),
+  update: (database: string, body: CatalogUpdate) =>
+    request<CatalogsState>(`/api/catalogs/${db(database)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  remove: (database: string, backup = true) =>
+    request<CatalogsState>(`/api/catalogs/${db(database)}?backup=${backup}`, { method: "DELETE" }),
+  /** Number of prompts stored in a catalog (asked before its type hides them). */
+  prompts: (database: string) => request<{ prompts: number }>(`/api/catalogs/${db(database)}/prompts`),
+  switch: (database: string) =>
+    request<CatalogsState>("/api/catalogs/switch", { method: "POST", body: JSON.stringify({ database }) }),
+  tagPreview: (target: string, source: string) =>
+    request<TagPreview[]>(`/api/catalogs/${db(target)}/tags-from/${db(source)}`),
+  tagTransfer: (target: string, source: string, exclude: string[]) =>
+    request<TagTransferResult>(`/api/catalogs/${db(target)}/tags-from/${db(source)}`, {
+      method: "POST",
+      body: JSON.stringify({ exclude }),
+    }),
+};
+
+export const dbMaintenanceApi = {
+  /** Maintain the catalog in `database` now (prune, vacuum, analyse). */
+  start: (database: string) => request<CatalogJob>(`/api/maintenance/${db(database)}`, { method: "POST" }),
+};

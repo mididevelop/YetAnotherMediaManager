@@ -1,49 +1,47 @@
 import { Lightbox, type LightboxItem } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { catalogApi, duplicatesApi, gifJoinApi, seriesApi } from "../api";
+import { useFeature } from "../catalog";
 import { gridColumns } from "../grid";
 import { useBusy } from "../hooks/useBusy";
 import { useCaptioner } from "../hooks/useCaptioner";
+import { PAGE_SIZE, useCatalogPages } from "../hooks/useCatalogPages";
 import { useGridKeys } from "../hooks/useGridKeys";
 import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
 import { useRemovalActions } from "../hooks/useRemovalActions";
 import { useSeriesActions } from "../hooks/useSeriesActions";
 import { useStableActions } from "../hooks/useStableActions";
-import type { UndoResult } from "../types";
-import { describeUndo, UNDOABLE_EVENT, UNDONE_EVENT } from "../undo";
-import { undoGroup, undoLastOwn } from "../undoActions";
-import { wholeFolder } from "../filters";
+import { useUndoNotice } from "../hooks/useUndoNotice";
+import { useImageVideoAvailable } from "../imagevideo/useImageVideo";
 import { editForKey, isTyping } from "../keys";
+import { lazyNamed } from "../lazyNamed";
+import { joinablePair } from "../pairs";
+import { inGridOrder } from "../slideshow/playlist.ts";
+import { filterSource, useSlideshow } from "../slideshow/useSlideshow";
 import type {
   CaptionJob,
   CatalogImage,
   Filters,
   ImageEdit,
-  SemanticPage,
   MetadataClipboard,
-  SeriesInfo,
   Tag,
   TaggingResult,
   UpscaleJob,
   UpscaleOptions,
 } from "../types";
-import { catalogLightboxItem } from "./catalogLightbox";
-import { describeCopied } from "./CopyPasteControls";
-import { FolderActions } from "./FolderActions";
-import { ImageInfoPanel } from "./ImageInfoPanel";
-import { SelectionBar } from "./SelectionBar";
-import { LoadMore } from "./LoadMore";
-import { SimilarBanner } from "./SimilarBanner";
-import { ContentBanner } from "./ContentBanner";
-import { GridTile, type TileActions } from "./GridTile";
-import { SeriesBanner } from "./SeriesBanner";
 import { CaptionBanner } from "./CaptionBanner";
-import { lazyNamed } from "../lazyNamed";
-import { useFeature } from "../catalog";
-import { useImageVideoAvailable } from "../imagevideo/useImageVideo";
-import { joinablePair } from "../pairs";
-import { inGridOrder } from "../slideshow/playlist.ts";
-import { filterSource, useSlideshow } from "../slideshow/useSlideshow";
+import { catalogLightboxItem } from "./catalogLightbox";
+import { CatalogHeader } from "./catalogView/CatalogHeader";
+import { CatalogNotices } from "./catalogView/CatalogNotices";
+import { describeEdit } from "./catalogView/describeEdit";
+import { ContentBanner } from "./ContentBanner";
+import { describeCopied } from "./CopyPasteControls";
+import { GridTile, type TileActions } from "./GridTile";
+import { ImageInfoPanel } from "./ImageInfoPanel";
+import { LoadMore } from "./LoadMore";
+import { SelectionBar } from "./SelectionBar";
+import { SeriesBanner } from "./SeriesBanner";
+import { SimilarBanner } from "./SimilarBanner";
 
 // loaded on first use (keeps the main bundle small)
 const CompareView = lazyNamed(() => import("./CompareView"), "CompareView");
@@ -53,18 +51,6 @@ const CaptionDialog = lazyNamed(() => import("./CaptionDialog"), "CaptionDialog"
 const GifJoinDialog = lazyNamed(() => import("./GifJoinDialog"), "GifJoinDialog");
 const ImageVideoDialog = lazyNamed(() => import("./ImageVideoDialog"), "ImageVideoDialog");
 const ConvertDialog = lazyNamed(() => import("./ConvertDialog"), "ConvertDialog");
-
-const PAGE_SIZE = 120;
-
-/** Short German text of an edit, for the notice after editing several images. */
-function describeEdit(change: ImageEdit): string {
-  const parts: string[] = [];
-  if (change.rating !== undefined) parts.push(change.rating ? `Bewertung ${"★".repeat(change.rating)}` : "Bewertung entfernt");
-  if (change.rejected !== undefined) parts.push(change.rejected ? "Abgelehnt" : "Ablehnung aufgehoben");
-  if (change.add_labels?.length || change.remove_labels?.length) parts.push("Farbmarken geändert");
-  if (parts.length === 0) parts.push("Metadaten geändert");
-  return parts.join(", ");
-}
 
 interface Props {
   filters: Filters;
@@ -124,40 +110,21 @@ export function CatalogView({
   onFolderDeleted,
   onFolderRemoved,
 }: Props) {
-  const [images, setImages] = useState<CatalogImage[]>([]);
-  const [total, setTotal] = useState<number | null>(null);
-  // the shown folder without the filter: how many of its images the filter hides
-  const [folderAll, setFolderAll] = useState<{ filters: Filters; total: number } | null>(null);
-  const [loading, setLoading] = useState(false);
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // size of the selection made with "alle gefilterten" (export then uses the filter)
   const [filterSelection, setFilterSelection] = useState<number | null>(null);
   const { busy, error, setError, run } = useBusy();
-  const [notice, setNoticeText] = useState<string | null>(null);
-  // the key of the undoable action the notice reports ("↶ Rückgängig" in the notice)
-  const [noticeUndo, setNoticeUndo] = useState<string | null>(null);
-  // an undoable action just finished; its notice follows right after
-  const pendingUndo = useRef<string | null>(null);
-  const setNotice = useCallback((text: string | null) => {
-    setNoticeText(text);
-    setNoticeUndo(text ? pendingUndo.current : null);
-    pendingUndo.current = null;
-  }, []);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    function onUndoable(event: Event) {
-      pendingUndo.current = (event as CustomEvent<string>).detail;
-      clearTimeout(timer);
-      // an action without a notice must not lend its key to a later, unrelated one
-      timer = setTimeout(() => (pendingUndo.current = null), 3000);
-    }
-    window.addEventListener(UNDOABLE_EVENT, onUndoable);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener(UNDOABLE_EVENT, onUndoable);
-    };
-  }, []);
+  const { images, setImages, total, setTotal, folderAll, loading, similar, content, series, load, clear } =
+    useCatalogPages({ filters, setError });
+  // taken back (notice, Strg+Z or the history): load anew
+  const { notice, noticeUndo, setNotice, undoNotice } = useUndoNotice({
+    run,
+    onUndone: () => {
+      void load(0);
+      onCatalogChanged();
+    },
+  });
   // outcome of the folder menu: kept across filter changes (a deleted folder leaves the filter)
   const [folderNote, setFolderNote] = useState<{ text: string; failed: boolean } | null>(null);
   const onFolderNote = useCallback((text: string, failed: boolean) => setFolderNote({ text, failed }), []);
@@ -168,16 +135,9 @@ export function CatalogView({
   const [fieldIds, setFieldIds] = useState<number[] | null>(null);
   const gridRef = useRef<HTMLUListElement>(null);
   const { copied, copy, pasteOptions, changePasteOptions } = useMetadataClipboard();
-  // source of the similarity view; `indexed` false: no embedding stored yet
-  const [similar, setSimilar] = useState<{ source: CatalogImage; indexed: boolean } | null>(null);
-  // the search by content shown (`filters.content` or `filters.contentLike`)
-  const [content, setContent] = useState<SemanticPage | null>(null);
   // an analysis for the search by content finished: search again
   const [analysedKey, setAnalysedKey] = useState(0);
   const lastClicked = useRef<number | null>(null);
-  const requestId = useRef(0);
-  // the opened series (`filters.series`) with its size and cover
-  const [series, setSeries] = useState<SeriesInfo | null>(null);
   // actions on a stack (rating, tags, reject, remove, delete) reach all its images
   const [wholeStacks, setWholeStacks] = useState(true);
   // image being dragged to another place in the opened series
@@ -200,56 +160,9 @@ export function CatalogView({
   // tiles rated or rejected in the show get their new state once it ends
   const slideshow = useSlideshow();
 
-  async function load(offset: number) {
-    const id = ++requestId.current;
-    setLoading(true);
-    setError(null);
-    try {
-      if (filters.similarTo) {
-        const page = await catalogApi.similar(filters.similarTo.id, filters.maxDistance, filters);
-        if (id !== requestId.current) return;
-        setSimilar({ source: page.source, indexed: page.indexed });
-        setContent(null);
-        setTotal(page.images.length);
-        setImages(page.images);
-        return;
-      }
-      if (filters.content.trim() || filters.contentLike) {
-        const page = await catalogApi.semantic(filters, offset, PAGE_SIZE);
-        if (id !== requestId.current) return;
-        setSimilar(null);
-        setSeries(null);
-        setContent(page);
-        setTotal(page.total);
-        setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
-        return;
-      }
-      const all = offset === 0 ? wholeFolder(filters) : null;
-      const [page, opened, allPage] = await Promise.all([
-        catalogApi.images(filters, offset, PAGE_SIZE),
-        filters.series && offset === 0 ? seriesApi.get(filters.series.id).catch(() => null) : Promise.resolve(undefined),
-        // only the count matters; a failure just leaves the hint out
-        all ? catalogApi.images(all, 0, 1).catch(() => null) : Promise.resolve(null),
-      ]);
-      if (id !== requestId.current) return; // a newer filter state won the race
-      if (offset === 0) setFolderAll(all && allPage?.total != null ? { filters: all, total: allPage.total } : null);
-      if (opened !== undefined) setSeries(opened);
-      if (!filters.series) setSeries(null);
-      setSimilar(null);
-      setContent(null);
-      if (page.total !== null) setTotal(page.total);
-      setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
-    } catch (e) {
-      if (id === requestId.current) setError((e as Error).message);
-    } finally {
-      if (id === requestId.current) setLoading(false);
-    }
-  }
 
   useEffect(() => {
-    setImages([]);
-    setTotal(null);
-    setFolderAll(null);
+    clear();
     setLightbox(null);
     setSelected(new Set());
     setNotice(null);
@@ -520,35 +433,6 @@ export function CatalogView({
 
   const selectedImages = useMemo(() => images.filter((img) => selected.has(img.id)), [images, selected]);
   const reload = () => void load(0);
-  // taken back (notice, Strg+Z or the history): show what happened, load anew
-  const onUndone = useRef<(result: UndoResult) => void>(() => {});
-  onUndone.current = (result) => {
-    setNotice(describeUndo(result));
-    reload();
-    onCatalogChanged();
-  };
-  useEffect(() => {
-    const listener = (event: Event) => onUndone.current((event as CustomEvent<UndoResult>).detail);
-    window.addEventListener(UNDONE_EVENT, listener);
-    return () => window.removeEventListener(UNDONE_EVENT, listener);
-  }, []);
-  // Strg+Z: the newest action of this window (not while typing)
-  const undoLast = useRef<() => void>(() => {});
-  undoLast.current = () =>
-    void run(async () => {
-      if (!(await undoLastOwn())) setNotice("Nichts mehr zurückzunehmen in diesem Fenster (⚙ → Verlauf zeigt alle).");
-    });
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
-      event.preventDefault();
-      undoLast.current();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
   const { restoreOriginals, removeSelected, deleteSelected, detachCompanions, joinPair } = useRemovalActions({
     images,
     selectedCount: selected.size,
@@ -646,101 +530,31 @@ export function CatalogView({
 
   return (
     <>
-      <div className="mb-3 flex items-start gap-3">
-        <p className="min-w-0 text-sm text-neutral-400">
-          {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Bilder`}
-          {total !== null && images.length < total && ` · ${images.length} geladen`}
-          {total !== null && folderAll && folderAll.total > total && (
-            <span className="text-amber-300/90">
-              {" "}
-              · {(folderAll.total - total).toLocaleString("de-DE")} von {folderAll.total.toLocaleString("de-DE")} im Ordner
-              durch den Filter ausgeblendet{" "}
-              <button
-                type="button"
-                onClick={() => onShowFilters(folderAll.filters)}
-                className="text-sky-400 hover:text-sky-300"
-                title="Alle Bilder dieses Ordners zeigen: jede Bewertung, auch abgelehnte und fehlende; die übrigen Filter zurückgesetzt"
-              >
-                alle zeigen
-              </button>
-            </span>
-          )}
-          {images.length > 0 && selected.size === 0 && (
-            <span
-              className="hidden text-neutral-600 md:inline"
-              title={
-                "Pfeiltasten: Cursor (Shift: Auswahl erweitern) · Leertaste: auswählen · Strg+A: alle\n" +
-                "Enter: Vollbild · Esc: Auswahl aufheben · 0–5 / R / F1–F5: Auswahl oder Bild unter dem Cursor"
-              }
-            >
-              {" "}
-              · Strg/Shift+Klick oder ☐ wählt Bilder zum Taggen aus · ⌨ Tasten wie in Darktable
-            </span>
-          )}
-        </p>
-        <div className="ml-auto flex shrink-0 items-start gap-2">
-          <button
-            type="button"
-            disabled={!total || filters.rejectedOnly || slideshow.starting}
-            onClick={(e) => slideshowOfFilter(e.shiftKey)}
-            title={
-              filters.rejectedOnly
-                ? "Der Filter zeigt nur abgelehnte Bilder – die laufen nie in einer Diashow"
-                : "Diashow über alle Bilder des Filters (ohne abgelehnte), auch wenn Bilder ausgewählt sind · Shift+Klick: Einstellungen"
-            }
-            className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
-          >
-            ▶ Diashow
-          </button>
-          {filters.folder && !filters.series && (
-            <FolderActions
-              folder={filters.folder}
-              onSeriesMade={onSeriesMade}
-              onFolderDeleted={onFolderDeleted}
-              onFolderRemoved={onFolderRemoved}
-              onNote={onFolderNote}
-            />
-          )}
-        </div>
-      </div>
-      {folderNote && (
-        <p
-          className={`mb-3 flex items-center gap-3 rounded-lg border px-4 py-2 text-sm ${
-            folderNote.failed
-              ? "border-red-900 bg-red-950/60 text-red-200"
-              : "border-emerald-900 bg-emerald-950/40 text-emerald-200"
-          }`}
-          role="status"
-          aria-label="Ordner"
-        >
-          {folderNote.text}
-          <button type="button" onClick={() => setFolderNote(null)} className="ml-auto opacity-70 hover:opacity-100" aria-label="Meldung schließen">
-            ✕
-          </button>
-        </p>
-      )}
-      {notice && (
-        <p className="mb-3 flex items-center gap-3 rounded-lg border border-emerald-900 bg-emerald-950/40 px-4 py-2 text-sm text-emerald-200" role="status">
-          {notice}
-          {noticeUndo && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run(async () => void (await undoGroup(noticeUndo)))}
-              className="rounded-md border border-emerald-800 px-2 py-0.5 text-emerald-100 hover:bg-emerald-900/60 disabled:opacity-50"
-              title="Diese Aktion zurücknehmen (Strg+Z)"
-            >
-              ↶ Rückgängig
-            </button>
-          )}
-          <button type="button" onClick={() => setNotice(null)} className="ml-auto text-emerald-400 hover:text-emerald-200" aria-label="Meldung schließen">
-            ✕
-          </button>
-        </p>
-      )}
-      {error && (
-        <p className="mb-3 rounded-lg border border-red-900 bg-red-950/60 px-4 py-2 text-sm text-red-200">{error}</p>
-      )}
+      <CatalogHeader
+        total={total}
+        loaded={images.length}
+        folderAll={folderAll}
+        onShowFilters={onShowFilters}
+        hint={images.length > 0 && selected.size === 0}
+        rejectedOnly={filters.rejectedOnly}
+        slideshowStarting={slideshow.starting}
+        onSlideshow={(dialog) => slideshowOfFilter(dialog)}
+        folder={filters.folder && !filters.series ? filters.folder : null}
+        onSeriesMade={onSeriesMade}
+        onFolderDeleted={onFolderDeleted}
+        onFolderRemoved={onFolderRemoved}
+        onFolderNote={onFolderNote}
+      />
+      <CatalogNotices
+        folderNote={folderNote}
+        onCloseFolderNote={() => setFolderNote(null)}
+        notice={notice}
+        undoable={noticeUndo !== null}
+        busy={busy}
+        onUndo={undoNotice}
+        onCloseNotice={() => setNotice(null)}
+        error={error}
+      />
       {filters.series && series && (
         <SeriesBanner
           series={series}

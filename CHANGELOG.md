@@ -13,6 +13,18 @@ All notable changes to YAMM. The format follows
   the grid and the slideshow. The grid's keys (`gridKeyAction` in `keys.ts`) and the
   slideshow's (`slideshow/keys.ts`) are pure functions now; Strg+Z's search moved into
   `undo.ts` (`undoNewestOwn`). No change for users.
+- Frontend unit tests for the filter chips (`filterBar/chips.ts`), the notice after editing
+  several images (`catalogView/describeEdit.ts`) and the request bodies built from the
+  filter (`api/body.ts`).
+
+### Changed
+
+- The largest frontend files are split up, without a change for users: `types.ts` and
+  `api.ts` became the folders `types/` and `api/` (one file per area, `index.ts`
+  re-exports, imports stay `./types` and `./api`); `CatalogDialog`, `FilterBar` and
+  `CatalogView` keep their parts in `catalogDialog/`, `filterBar/` and `catalogView/`;
+  `CatalogView` loads its pages with `useCatalogPages` and shows its notice with undo and
+  Strg+Z through `useUndoNotice`.
 
 ## [0.75.0] – 2026-12-11
 

@@ -1,0 +1,71 @@
+/** Prompts and captions. */
+
+import { request } from "@yamm/ui";
+import type {
+  CaptionJob,
+  CaptionOptions,
+  CaptionStatus,
+  ConversionJob,
+  OrphanTrashResult,
+  PromptDetail,
+  PromptPage,
+  PromptQuery,
+  PromptStats,
+  PromptSuggestion,
+  PromptTarget,
+  UnlinkedPage,
+} from "../types";
+
+export const promptApi = {
+  list: (query: PromptQuery, offset: number, limit: number) => {
+    const params = new URLSearchParams({ order: query.order, offset: String(offset), limit: String(limit) });
+    if (query.q.trim()) params.set("q", query.q.trim());
+    if (query.favorites) params.set("favorites", "true");
+    if (query.linkedOnly) params.set("linked", "true");
+    return request<PromptPage>(`/api/prompts?${params}`);
+  },
+  get: (id: number) => request<PromptDetail>(`/api/prompts/${id}`),
+  stats: () => request<PromptStats>("/api/prompts/stats"),
+  unlinked: (offset: number, limit: number) =>
+    request<UnlinkedPage>(`/api/prompts/unlinked?offset=${offset}&limit=${limit}`),
+  /** Move the sidecars without any image into the trash (`dryRun`: only count them). */
+  trashOrphans: (ids: number[] | null, dryRun = false) =>
+    request<OrphanTrashResult>("/api/prompts/unlinked/trash", {
+      method: "POST",
+      body: JSON.stringify({ ids, dry_run: dryRun }),
+    }),
+  /** Converted prompts (SDXL, Midjourney, Flux) saved beside an image. */
+  suggestions: (imageId: number) =>
+    request<PromptSuggestion[]>(`/api/prompts/suggestions?image_id=${imageId}`),
+  discardSuggestion: (id: number) => request<void>(`/api/prompts/suggestions/${id}`, { method: "DELETE" }),
+  favorite: (hash: string, favorite: boolean) =>
+    request<{ effective_hash: string; favorite: boolean }>(`/api/prompts/favorites/${hash}`, {
+      method: favorite ? "PUT" : "DELETE",
+    }),
+};
+
+export const captionApi = {
+  status: () => request<CaptionStatus>("/api/captions/status"),
+  /** Write titles and/or descriptions of catalog images in the background. */
+  start: (imageIds: number[], options: CaptionOptions) =>
+    request<CaptionJob>("/api/captions/jobs", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, ...options }),
+    }),
+  /** Let the model choose tags from the catalog's tags; shown among the tag suggestions. */
+  proposeTags: (imageIds: number[], overwrite: boolean) =>
+    request<CaptionJob>("/api/captions/tags", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, overwrite }),
+    }),
+  /** Convert the prompt of an image for other generators; saved as proposals. */
+  convertPrompt: (imageId: number, targets: PromptTarget[]) =>
+    request<ConversionJob>("/api/captions/prompts", {
+      method: "POST",
+      body: JSON.stringify({ image_id: imageId, targets }),
+    }),
+  conversion: (id: string) => request<ConversionJob>(`/api/captions/prompts/${id}`),
+  jobs: () => request<CaptionJob[]>("/api/captions/jobs"),
+  job: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}`),
+  cancel: (id: string) => request<CaptionJob>(`/api/captions/jobs/${id}/cancel`, { method: "POST" }),
+};

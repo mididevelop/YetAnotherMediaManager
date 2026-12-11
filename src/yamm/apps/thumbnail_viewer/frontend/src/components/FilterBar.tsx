@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useFeature } from "../catalog";
 import {
   type Cameras,
   DEFAULT_FILTERS,
@@ -9,11 +10,24 @@ import {
   type RatingOp,
   type SortOrder,
 } from "../types";
-import { cameraName, describeShotRange, SHOT_SETTINGS, type ShotSetting } from "../camera";
 import { loadValue, save } from "../storage";
+import { moreChips } from "./filterBar/chips.ts";
+import {
+  EXTENSIONS,
+  MISSING,
+  ORDERS,
+  PRESENCE,
+  RATING_OPS,
+  REJECT_MODES,
+  rejectMode,
+  type RejectMode,
+  selectClass,
+  SUGGESTION_PRESENCE,
+} from "./filterBar/options.ts";
+import { SearchInput } from "./filterBar/SearchInput";
+import { ShotGroup } from "./filterBar/ShotGroup";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
-import { useFeature } from "../catalog";
 
 interface Props {
   filters: Filters;
@@ -31,301 +45,7 @@ interface Props {
   contentSearch?: boolean;
 }
 
-const ORDERS: { value: SortOrder; label: string }[] = [
-  { value: "taken_desc", label: "Neueste zuerst" },
-  { value: "taken", label: "Älteste zuerst" },
-  { value: "rating", label: "Beste Bewertung" },
-  { value: "name", label: "Ordner / Name" },
-];
-
-/** File name extensions offered by the extension filter: videos, PDF and PSD. */
-const EXTENSIONS = ["avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "pdf", "psd", "webm", "wmv"];
-
-const MISSING: { value: MissingMode; label: string }[] = [
-  { value: "hide", label: "fehlende ausblenden" },
-  { value: "show", label: "fehlende zeigen" },
-  { value: "only", label: "nur fehlende" },
-];
-
-const PRESENCE: { value: PromptPresence; label: string }[] = [
-  { value: "any", label: "mit & ohne Prompt" },
-  { value: "yes", label: "nur mit Prompt" },
-  { value: "no", label: "nur ohne Prompt" },
-];
-const SUGGESTION_PRESENCE: { value: PromptPresence; label: string }[] = [
-  { value: "any", label: "mit & ohne ⇄ Alternative" },
-  { value: "yes", label: "nur mit ⇄ alternativem Prompt" },
-  { value: "no", label: "nur ohne ⇄ alternativen Prompt" },
-];
-
-const SEARCH_DELAY_MS = 400;
-
-const RATING_OPS: { value: RatingOp; label: string; title: string }[] = [
-  { value: "ge", label: "ab", title: "mindestens so viele Sterne" },
-  { value: "eq", label: "genau", title: "genau so viele Sterne (0 = unbewertet)" },
-  { value: "le", label: "bis", title: "höchstens so viele Sterne" },
-];
-
-type RejectMode = "hide" | "show" | "only";
-
-const REJECT_MODES: { value: RejectMode; label: string }[] = [
-  { value: "hide", label: "abgelehnte ausblenden" },
-  { value: "show", label: "abgelehnte zeigen" },
-  { value: "only", label: "nur abgelehnte" },
-];
-
-const rejectMode = (f: Filters): RejectMode => (f.rejectedOnly ? "only" : f.rejected ? "show" : "hide");
-
-interface SearchProps {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  label: string;
-  title?: string;
-  className?: string;
-}
-
-/** Text filter that follows the input with a delay (every change reloads the images). */
-function SearchInput({ value, onChange, placeholder, label, title, className = "w-44" }: SearchProps) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  useEffect(() => {
-    if (text === value) return;
-    const timer = setTimeout(() => onChange(text), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [text, value, onChange]);
-  return (
-    <input
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      placeholder={placeholder}
-      aria-label={label}
-      title={title}
-      className={`${className} rounded-md border bg-neutral-950 px-2 py-1 text-xs outline-none focus:border-sky-500 ${text.trim() ? "border-sky-600" : "border-neutral-700"}`}
-    />
-  );
-}
-
 const MORE_KEY = "yamm.thumbnails.moreFilters";
-
-/** `YYYY-MM-DD` as a German date. */
-const germanDate = (value: string) => value.split("-").reverse().join(".");
-
-interface Chip {
-  key: string;
-  label: string;
-  title?: string;
-  clear: Partial<Filters>;
-}
-
-/** The filters behind "Filter ▾" that differ from the default, as removable chips. */
-function moreChips(filters: Filters): Chip[] {
-  const chips: Chip[] = [];
-  const reject = rejectMode(filters);
-  if (reject !== "hide") {
-    chips.push({
-      key: "rejected",
-      label: REJECT_MODES.find((m) => m.value === reject)!.label,
-      clear: { rejected: false, rejectedOnly: false },
-    });
-  }
-  if (filters.missing !== "hide") {
-    chips.push({
-      key: "missing",
-      label: MISSING.find((m) => m.value === filters.missing)!.label,
-      clear: { missing: "hide" },
-    });
-  }
-  if (filters.media !== "all") {
-    chips.push({
-      key: "media",
-      label: { image: "nur Bilder", video: "▶ nur Videos", pdf: "nur PDFs", raw: "nur RAW", convert: "Videos zum Umwandeln" }[filters.media],
-      clear: { media: "all" },
-    });
-  }
-  if (filters.extension) {
-    chips.push({ key: "extension", label: `.${filters.extension}`, clear: { extension: "" } });
-  }
-  if (filters.damaged) chips.push({ key: "damaged", label: "⚠ nur beschädigte", clear: { damaged: false } });
-  if (filters.takenFrom || filters.takenTo) {
-    const from = filters.takenFrom ? germanDate(filters.takenFrom) : "…";
-    const to = filters.takenTo ? germanDate(filters.takenTo) : "…";
-    chips.push({ key: "date", label: `📅 ${from} – ${to}`, clear: { takenFrom: "", takenTo: "" } });
-  }
-  if (filters.camera) chips.push({ key: "camera", label: `📷 ${filters.camera}`, clear: { camera: null } });
-  if (filters.lens) chips.push({ key: "lens", label: `◎ ${filters.lens}`, clear: { lens: null } });
-  for (const setting of SHOT_SETTINGS) {
-    const range = describeShotRange(setting, filters);
-    if (range) {
-      chips.push({ key: setting.key, label: `${setting.label} ${range}`, clear: { [setting.from]: null, [setting.to]: null } });
-    }
-  }
-  if (filters.prompt.trim()) {
-    chips.push({ key: "prompt", label: `Prompt enthält „${filters.prompt.trim()}“`, clear: { prompt: "" } });
-  }
-  if (filters.hasPrompt !== "any") {
-    chips.push({
-      key: "hasPrompt",
-      label: PRESENCE.find((m) => m.value === filters.hasPrompt)!.label,
-      clear: { hasPrompt: "any" },
-    });
-  }
-  if (filters.hasSuggestion !== "any") {
-    chips.push({
-      key: "hasSuggestion",
-      label: SUGGESTION_PRESENCE.find((m) => m.value === filters.hasSuggestion)!.label,
-      clear: { hasSuggestion: "any" },
-    });
-  }
-  return chips;
-}
-
-const selectClass = (changed: boolean, extra = "") =>
-  `rounded-md border bg-neutral-950 px-2 py-1 text-xs ${changed ? "border-sky-600" : "border-neutral-700"} ${extra}`;
-
-/** A bound of a shot range: typed freely, applied on Enter or when leaving the field. */
-function BoundInput({
-  value,
-  setting,
-  placeholder,
-  label,
-  onChange,
-}: {
-  value: number | null;
-  setting: ShotSetting;
-  placeholder: string;
-  label: string;
-  onChange: (value: number | null) => void;
-}) {
-  const shown = value === null ? "" : setting.key === "exposure" ? setting.format(value).replace(" s", "") : String(value);
-  const [text, setText] = useState(shown);
-  useEffect(() => setText(shown), [shown]);
-
-  function apply() {
-    const parsed = setting.parse(text);
-    if (!text.trim()) {
-      if (value !== null) onChange(null);
-    } else if (parsed === null) {
-      setText(shown); // not readable: keep the old bound
-    } else if (parsed !== value) {
-      onChange(parsed);
-    }
-  }
-
-  return (
-    <input
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={apply}
-      onKeyDown={(e) => e.key === "Enter" && apply()}
-      placeholder={placeholder}
-      aria-label={label}
-      inputMode={setting.key === "exposure" ? "text" : "decimal"}
-      className={`w-16 rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs ${value !== null ? "border-sky-600" : "border-neutral-700"}`}
-    />
-  );
-}
-
-const SHOT_KEY = "yamm.thumbnails.shotFilters";
-
-/**
- * The foldable group "Aufnahme": camera, lens and the shot ranges (focal length, f-number,
- * ISO, exposure). Hidden while the catalog knows none of them.
- */
-function ShotGroup({
-  filters,
-  cameras,
-  onChange,
-}: {
-  filters: Filters;
-  cameras: Cameras;
-  onChange: (patch: Partial<Filters>) => void;
-}) {
-  const [open, setOpen] = useState(() => loadValue(SHOT_KEY, false));
-  const settings = SHOT_SETTINGS.filter((s) => cameras.ranges?.[s.key] || filters[s.from] !== null || filters[s.to] !== null);
-  if (!cameras.cameras.length && !cameras.lenses.length && !settings.length) return null;
-  const set =
-    filters.camera !== null || filters.lens !== null || SHOT_SETTINGS.some((s) => filters[s.from] !== null || filters[s.to] !== null);
-
-  function toggle() {
-    setOpen(!open);
-    save(SHOT_KEY, !open);
-  }
-
-  return (
-    <div role="group" aria-label="Aufnahme" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5">
-      <button
-        type="button"
-        onClick={toggle}
-        aria-expanded={open}
-        className={`flex items-center gap-1 text-xs ${set ? "text-sky-200" : "text-neutral-400"} hover:text-neutral-200`}
-        title="Filter nach Kamera, Objektiv, Brennweite, Blende, ISO und Belichtungszeit"
-      >
-        <span aria-hidden="true" className="inline-block w-2.5 text-[0.6rem]">{open ? "▼" : "▶"}</span>
-        📷 Aufnahme
-      </button>
-      {open && (
-        <>
-          {cameras.cameras.length > 0 && (
-            <select
-              value={filters.camera ?? ""}
-              onChange={(e) => onChange({ camera: e.target.value || null })}
-              aria-label="Kamera"
-              className={selectClass(filters.camera !== null, "max-w-44")}
-            >
-              <option value="">alle Kameras</option>
-              {cameras.cameras.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {cameraName({ camera_maker: c.maker, camera_model: c.name })} ({c.images})
-                </option>
-              ))}
-            </select>
-          )}
-          {cameras.lenses.length > 0 && (
-            <select
-              value={filters.lens ?? ""}
-              onChange={(e) => onChange({ lens: e.target.value || null })}
-              aria-label="Objektiv"
-              className={selectClass(filters.lens !== null, "max-w-44")}
-            >
-              <option value="">alle Objektive</option>
-              {cameras.lenses.map((l) => (
-                <option key={l.name} value={l.name}>
-                  {l.name} ({l.images})
-                </option>
-              ))}
-            </select>
-          )}
-          {settings.map((setting) => {
-            const range = cameras.ranges?.[setting.key];
-            const hint = (v: number | undefined) =>
-              v === undefined ? "" : setting.key === "exposure" ? setting.format(v).replace(" s", "") : String(Number(v.toFixed(1)));
-            return (
-              <span key={setting.key} className="flex items-center gap-1 text-xs text-neutral-400" role="group" aria-label={setting.label}>
-                {setting.label}
-                <BoundInput
-                  value={filters[setting.from]}
-                  setting={setting}
-                  placeholder={hint(range?.min)}
-                  label={`${setting.label} von`}
-                  onChange={(value) => onChange({ [setting.from]: value })}
-                />
-                –
-                <BoundInput
-                  value={filters[setting.to]}
-                  setting={setting}
-                  placeholder={hint(range?.max)}
-                  label={`${setting.label} bis`}
-                  onChange={(value) => onChange({ [setting.to]: value })}
-                />
-              </span>
-            );
-          })}
-        </>
-      )}
-    </div>
-  );
-}
 
 const STACK_TITLE = "An: eine Serie (Serienbilder, KI-Batch) als Stapel mit ihrem Titelbild zeigen · Aus: alle Bilder einzeln";
 

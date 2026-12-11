@@ -1,0 +1,8 @@
+/** Calls of the server's API, by area. */
+
+export * from "./catalog.ts";
+export * from "./series.ts";
+export * from "./search.ts";
+export * from "./prompts.ts";
+export * from "./media.ts";
+export * from "./admin.ts";

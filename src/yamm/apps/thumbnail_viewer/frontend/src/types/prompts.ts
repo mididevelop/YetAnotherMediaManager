@@ -1,0 +1,159 @@
+/** Prompts, captions and converted prompts. */
+
+/** Whether and how the server writes titles and descriptions (captioner). */
+export interface CaptionStatus {
+  /** the model can run (the server has the clip extra) */
+  available: boolean;
+  /** the model's Hugging Face id */
+  model: string;
+  language: "de" | "en";
+}
+
+/** Generators a prompt can be converted for. */
+export type PromptTarget = "sdxl" | "midjourney" | "flux";
+
+/** A prompt converted for another generator, saved beside the image. */
+export interface PromptSuggestion {
+  id: number;
+  image_id: number;
+  target: PromptTarget;
+  text: string;
+  negative: string | null;
+  /** what the target cannot express and was dropped */
+  notes: string | null;
+  model: string | null;
+  created_at: string;
+}
+
+/** State of a prompt conversion job. */
+export interface ConversionJob {
+  id: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  error: string | null;
+  phase: "queued" | "loading" | "converting" | "done";
+  saved: PromptTarget[];
+  targets: PromptTarget[];
+}
+
+export type CaptionField = "title" | "description";
+
+export interface CaptionOptions {
+  fields: CaptionField[];
+  /** replace texts the images have already */
+  overwrite: boolean;
+  /** hand the linked prompt to the model as a hint */
+  use_prompt: boolean;
+}
+
+export interface CaptionJob {
+  id: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  params: { images?: number; fields?: CaptionField[]; overwrite?: boolean; use_prompt?: boolean };
+  progress: {
+    /** queued, loading (model), describing, done */
+    phase: string;
+    total: number;
+    processed: number;
+    written: number;
+    skipped: number;
+    failed: number;
+    eta_seconds: number | null;
+    last_image_id: number | null;
+    last_title: string | null;
+  } | null;
+  result: { images: number; written: number; skipped: number; failed: number } | null;
+  cancellable: boolean;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+}
+
+export interface PromptParams {
+  model: string | null;
+  sampler: string | null;
+  seed: number | null;
+  steps: number | null;
+  cfg_scale: number | null;
+  width: number | null;
+  height: number | null;
+  generated_at: string | null;
+}
+
+/** A prompt text with the numbers of its sidecars and images. */
+export interface PromptGroup extends PromptParams {
+  id: number;
+  effective_hash: string;
+  effective: string;
+  negative: string | null;
+  files: number;
+  images: number;
+  favorite: boolean;
+  sample_image_ids: number[];
+}
+
+export interface PromptPage {
+  total: number;
+  offset: number;
+  items: PromptGroup[];
+}
+
+export interface PromptDetail extends PromptParams {
+  id: number;
+  effective_hash: string;
+  effective: string;
+  core: string;
+  starter: string | null;
+  ending: string | null;
+  negative: string | null;
+  source_path: string;
+  format: string;
+  favorite: boolean;
+  files: number;
+  images: number;
+}
+
+export interface PromptStats {
+  files: number;
+  texts: number;
+  images: number;
+  /** sidecars no catalog image is linked to */
+  unlinked: number;
+}
+
+/** A sidecar without catalog image and why. */
+export interface UnlinkedPrompt {
+  id: number;
+  source_path: string;
+  key: string;
+  reason: "not_in_catalog" | "no_image" | "folder_missing";
+  /** the image file found next to it (`not_in_catalog`) */
+  image: string | null;
+}
+
+export interface UnlinkedPage {
+  total: number;
+  offset: number;
+  items: UnlinkedPrompt[];
+}
+
+/** Sidecars without image found (dry run) or moved into the trash. */
+export interface OrphanTrashResult {
+  orphans: number;
+  moved: number;
+  /** already gone from disk (their prompts were dropped) */
+  vanished: number;
+  failed: Record<string, string>;
+  /** unlinked prompts kept: image not in the catalog or folder not readable */
+  kept: number;
+  trash_dir: string;
+}
+
+export type PromptOrder = "newest" | "images";
+
+export interface PromptQuery {
+  q: string;
+  favorites: boolean;
+  linkedOnly: boolean;
+  order: PromptOrder;
+}
