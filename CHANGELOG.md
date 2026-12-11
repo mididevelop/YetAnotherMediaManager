@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.76.0] – 2026-12-11
+
+Frontend tests, smaller frontend files and a smaller image
+
 ### Added
 
 - Frontend unit tests (`npm test`) for undo (keys of this window's actions, Strg+Z
@@ -1684,7 +1688,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.75.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.76.0...HEAD
+[0.76.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.74.0...v0.75.0
 [0.74.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.73.0...v0.74.0
 [0.73.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.6...v0.73.0
