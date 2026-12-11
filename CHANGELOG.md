@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.74.0] – 2026-12-11
+
+Python 3.15
+
 ### Changed
 
 - YAMM runs on Python 3.15 (`.python-version`, `requires-python >= 3.15`, image
@@ -1635,7 +1639,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.73.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.74.0...HEAD
+[0.74.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.73.0...v0.74.0
 [0.73.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.6...v0.73.0
 [0.72.6]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.5...v0.72.6
 [0.72.5]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.72.4...v0.72.5
