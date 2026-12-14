@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.77.0] – 2026-12-14
+
+Slideshows as videos and slideshow settings per collection
+
 ### Added
 
 - Slideshows as videos (`specs/bildvideo.md` 8): the dialog "Video aus Bildern" has a
@@ -1709,7 +1713,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.76.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.77.0...HEAD
+[0.77.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.76.0...v0.77.0
 [0.76.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.74.0...v0.75.0
 [0.74.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.73.0...v0.74.0
