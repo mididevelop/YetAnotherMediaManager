@@ -1,11 +1,9 @@
 import { useMemo } from "react";
 import { seriesApi } from "../api";
 import { confirmDialog, promptDialog } from "../components/Dialogs";
-import { moveBlock, moveTarget } from "../series";
 import type { CatalogImage, Filters, SeriesInfo } from "../types";
 import type { Busy } from "./useBusy";
-
-type MoveWay = "first" | "left" | "right" | "last";
+import { useReorder } from "./useReorder";
 
 const dateTime = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "medium" });
 
@@ -167,32 +165,15 @@ export function useSeriesActions({
     );
   }
 
-  /** The images are loaded completely (their order can be changed here). */
-  const fullyLoaded = total !== null && images.length === total;
-
-  /** Move `ids` of the opened series before `beforeId` (`null`: to the end), keeping the selection. */
-  async function moveInSeries(ids: Set<number>, beforeId: number | null) {
-    if (!series) return;
-    await run(async () => {
-      await seriesApi.move(series.id, [...ids], beforeId);
-      if (images.length === total) {
-        setImages((current) => moveBlock(current, ids, beforeId));
-      } else {
-        reload();
-      }
-    });
-  }
-
-  /** Whether the selection can move `way` in the opened series. */
-  function canMove(way: MoveWay): boolean {
-    const before = moveTarget(images, selected, way);
-    return before !== undefined && !(way === "right" && before === null && !fullyLoaded);
-  }
-
-  function moveSelected(way: MoveWay) {
-    if (!canMove(way)) return;
-    void moveInSeries(selected, moveTarget(images, selected, way)!);
-  }
+  const { fullyLoaded, move: moveInSeries, canMove, moveSelected } = useReorder({
+    images,
+    total,
+    selected,
+    run,
+    setImages,
+    reload,
+    send: (ids, beforeId) => seriesApi.move(series!.id, ids, beforeId),
+  });
 
   return {
     joinPlan,

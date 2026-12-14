@@ -17,6 +17,7 @@ import { TileSizeSlider } from "./components/TileSizeSlider";
 import { UpscaleQueue } from "./components/UpscaleQueue";
 import { restore } from "./filters";
 import { useCatalogFilters } from "./hooks/useCatalogFilters";
+import { useCollections } from "./hooks/useCollections";
 import { useCatalogMeta, useTagActions } from "./hooks/useCatalogMeta";
 import { DEFAULT_SCOPE, useDuplicateScope } from "./hooks/useDuplicateScope";
 import { useCatalogs, useVersion } from "./hooks/useServerInfo";
@@ -84,6 +85,7 @@ export default function App() {
   const [backToTopics, setBackToTopics] = useState(false);
   const [detectOpen, setDetectOpen] = useState(false);
   const meta = useCatalogMeta(setError);
+  const collections = useCollections();
   // catalog images per folder: marks imported folders in the folder view
   const catalogFolders = useMemo(() => new Map(meta.folders.map((f) => [f.folder, f.images])), [meta.folders]);
   const { tags, stats } = meta;
@@ -133,7 +135,13 @@ export default function App() {
   }, [upscaleAvailable]);
 
   const onUpscaleItemsDone = useCallback(() => setUpscaleDoneKey((k) => k + 1), []);
-  const reloadMeta = meta.reload;
+  const { reload: reloadTagsAndFolders } = meta;
+  const { reload: reloadCollections } = collections;
+  // images came or left: counts of tags, folders and albums
+  const reloadMeta = useCallback(() => {
+    reloadTagsAndFolders();
+    reloadCollections();
+  }, [reloadTagsAndFolders, reloadCollections]);
 
   // an import adds images (and their prompts) and queues a check + thumbnail run
   const onImported = useCallback(() => {
@@ -271,6 +279,7 @@ export default function App() {
   // the "✕" of a filter chip: a series or topic entered from its overview leads back there
   function changeFilters(patch: Partial<Filters>) {
     if (patch.series === null && filters.series) closeSeries();
+    else if (patch.album === null && filters.album && Object.keys(patch).length === 1) catalog.closeAlbum();
     else if (patch.similarTo === null && filters.similarTo && Object.keys(patch).length === 1) catalog.closeSimilar();
     else if (patch.cluster === null && filters.cluster && backToTopics) {
       setBackToTopics(false);
@@ -278,6 +287,15 @@ export default function App() {
       changeMode("topics");
     } else updateFilters(patch);
   }
+
+  // another window or the sidebar renamed the opened album: the filter chip follows
+  const openAlbum = filters.album && collections.list?.find((c) => c.id === filters.album?.id);
+  const albumName = openAlbum?.name;
+  useEffect(() => {
+    if (filters.album && albumName && albumName !== filters.album.name) {
+      updateFilters({ album: { id: filters.album.id, name: albumName } });
+    }
+  }, [filters.album, albumName, updateFilters]);
 
   // leaving a series or topic by any other way forgets where it was entered from
   useEffect(() => {
@@ -348,6 +366,9 @@ export default function App() {
             filters={filters}
             recentFilters={catalog.recent}
             onApplyFilters={(saved) => updateFilters(restore(saved))}
+            collections={collections}
+            onOpenAlbum={catalog.openAlbum}
+            onCloseAlbum={catalog.closeAlbum}
             onFiltersChange={updateFilters}
           />
         ) : mode === "topics" ? null : (
@@ -511,6 +532,8 @@ export default function App() {
                   catalog.openSeries(series);
                 }}
                 onCloseSeries={closeSeries}
+                collections={collections}
+                onCloseAlbum={catalog.closeAlbum}
                 onShowFilters={updateFilters}
                 onSeriesMade={onImported}
                 onFolderDeleted={onFolderDeleted}

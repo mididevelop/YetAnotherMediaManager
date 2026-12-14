@@ -44,6 +44,10 @@ from yamm.apps.thumbnail_viewer.schemas.folders import (
     WatchStateOut,
 )
 from yamm.apps.thumbnail_viewer.schemas.images import (
+    AlbumAddOut,
+    AlbumImagesRequest,
+    AlbumMove,
+    AlbumSortRequest,
     CameraCountOut,
     CameraFields,
     CamerasOut,
@@ -132,6 +136,10 @@ from yamm.apps.thumbnail_viewer.schemas.tags import (
 from yamm.apps.thumbnail_viewer.schemas.undo import UndoEntryOut, UndoResultOut
 
 __all__ = [
+    "AlbumAddOut",
+    "AlbumImagesRequest",
+    "AlbumMove",
+    "AlbumSortRequest",
     "AboutOut",
     "DatabaseInfoOut",
     "LibraryOut",

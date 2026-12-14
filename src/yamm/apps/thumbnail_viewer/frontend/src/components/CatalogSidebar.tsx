@@ -1,4 +1,5 @@
 import { useWatch } from "../hooks/useWatch";
+import type { Collections } from "../hooks/useCollections";
 import type { CatalogFolder, CatalogJob, Filters, Tag } from "../types";
 import { CollectionsPanel } from "./CollectionsPanel";
 import { FolderTree } from "./FolderTree";
@@ -29,6 +30,9 @@ interface Props {
   filters: Filters;
   recentFilters: Partial<Filters>[];
   onApplyFilters: (filters: Partial<Filters>) => void;
+  collections: Collections;
+  onOpenAlbum: (album: { id: number; name: string }) => void;
+  onCloseAlbum: () => void;
   /** Change the tag combination (UND/ODER, sub-tags). */
   onFiltersChange: (patch: Partial<Filters>) => void;
 }
@@ -54,6 +58,9 @@ export function CatalogSidebar({
   filters,
   recentFilters,
   onApplyFilters,
+  collections,
+  onOpenAlbum,
+  onCloseAlbum,
   onFiltersChange,
 }: Props) {
   const watch = useWatch(onImported);
@@ -64,7 +71,14 @@ export function CatalogSidebar({
   const foldersSize = tagsFolded ? "min-h-0 flex-1" : "max-h-[30%] shrink-0";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <CollectionsPanel filters={filters} recent={recentFilters} onApply={onApplyFilters} />
+      <CollectionsPanel
+        filters={filters}
+        recent={recentFilters}
+        collections={collections}
+        onApply={onApplyFilters}
+        onOpenAlbum={onOpenAlbum}
+        onCloseAlbum={onCloseAlbum}
+      />
       <section
         className={`${foldersFolded ? "shrink-0" : foldersSize} overflow-y-auto border-b border-neutral-800 p-2`}
         aria-label="Katalog-Ordner"

@@ -13,6 +13,7 @@ import {
 import { loadValue, save } from "../storage";
 import { moreChips } from "./filterBar/chips.ts";
 import {
+  ALBUM_ORDER,
   EXTENSIONS,
   MISSING,
   ORDERS,
@@ -81,6 +82,7 @@ export function FilterBar({
     filters.similarTo !== null ||
     filters.series !== null ||
     filters.cluster !== null ||
+    filters.album !== null ||
     chips.length > 0;
 
   function toggleMore() {
@@ -99,6 +101,7 @@ export function FilterBar({
     filters.contentLike ||
     filters.series ||
     filters.cluster ||
+    filters.album ||
     (!more && chips.length > 0);
 
   return (
@@ -201,9 +204,15 @@ export function FilterBar({
           <button
             type="button"
             aria-pressed={filters.stackSeries}
-            disabled={filters.series !== null}
+            disabled={filters.series !== null || filters.album !== null}
             onClick={() => onChange({ stackSeries: !filters.stackSeries })}
-            title={filters.series ? "Eine Serie zeigt immer alle ihre Bilder" : stackTitle}
+            title={
+              filters.series
+                ? "Eine Serie zeigt immer alle ihre Bilder"
+                : filters.album
+                  ? "In einem Album steht jedes Bild für sich"
+                  : stackTitle
+            }
             className={`rounded-md border px-2 py-1 text-xs disabled:opacity-50 ${filters.stackSeries ? "border-neutral-700 text-neutral-200" : "border-sky-600 text-sky-100"} hover:bg-neutral-800`}
           >
             ▤ {filters.stackSeries ? "Serien gestapelt" : "Serien einzeln"}
@@ -218,7 +227,7 @@ export function FilterBar({
             className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs disabled:opacity-50"
             aria-label="Sortierung"
           >
-            {ORDERS.map((o) => (
+            {(filters.album ? [ALBUM_ORDER, ...ORDERS] : ORDERS).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
@@ -408,6 +417,16 @@ export function FilterBar({
               title="Nur die Bilder dieser Serie – Filter entfernen"
             >
               ▤ Serie: {filters.series.name} ✕
+            </button>
+          )}
+          {filters.album && (
+            <button
+              type="button"
+              onClick={() => onChange({ album: null })}
+              className="rounded-full bg-fuchsia-800/70 px-2 py-0.5 text-fuchsia-50 hover:bg-fuchsia-700"
+              title="Nur die Bilder dieses Albums – Filter entfernen"
+            >
+              ▦ Album: {filters.album.name} ✕
             </button>
           )}
           {filters.cluster && (

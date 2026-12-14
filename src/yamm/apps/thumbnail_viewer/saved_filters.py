@@ -1,8 +1,8 @@
-"""Saved filters ("collections"): store, rename and delete the UI's filter under a name.
+"""Collections: store, rename and delete the UI's filter under a name.
 
 The filter is kept as the UI sends it (JSON), so new filter fields need no migration; the
 same goes for the slideshow settings a collection may have (``specs/diashow.md`` 8).
-Names are unique regardless of case.
+Names are unique regardless of case, also between filters and albums (:mod:`~.albums`).
 """
 
 from collections.abc import Sequence
@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.thumbnail_viewer.models import CatalogCollection
+from yamm.apps.thumbnail_viewer.models import COLLECTION_FILTER, CatalogCollection
 
 MAX_NAME = 200
 
@@ -47,7 +47,8 @@ async def list_collections(session: AsyncSession) -> Sequence[CatalogCollection]
     return (await session.scalars(stmt)).all()
 
 
-async def _by_name(session: AsyncSession, name: str) -> CatalogCollection | None:
+async def collection_by_name(session: AsyncSession, name: str) -> CatalogCollection | None:
+    """Return the collection called ``name`` (regardless of case)."""
     return await session.scalar(
         select(CatalogCollection).where(func.lower(CatalogCollection.name) == name.lower())
     )
@@ -58,13 +59,13 @@ async def save_collection(
 ) -> tuple[CatalogCollection, bool]:
     """Store ``filter_`` as ``name``; return the collection and whether it is new.
 
-    An existing collection of that name is replaced only with ``overwrite``; it keeps its
-    slideshow settings.
+    An existing filter of that name is replaced only with ``overwrite``; it keeps its
+    slideshow settings. An album is never replaced.
     """
     name = clean_name(name)
-    existing = await _by_name(session, name)
+    existing = await collection_by_name(session, name)
     if existing is not None:
-        if not overwrite:
+        if not overwrite or existing.kind != COLLECTION_FILTER:
             raise CollectionExistsError(f"collection {existing.name!r} exists")
         existing.filter = filter_
         await session.commit()
@@ -94,11 +95,13 @@ async def update_collection(
         return None
     if name is not None:
         name = clean_name(name)
-        other = await _by_name(session, name)
+        other = await collection_by_name(session, name)
         if other is not None and other.id != collection.id:
             raise CollectionExistsError(f"collection {other.name!r} exists")
         collection.name = name
     if filter_ is not None:
+        if collection.kind != COLLECTION_FILTER:
+            raise CollectionError(f"album {collection.name!r} has no filter")
         collection.filter = filter_
     if not isinstance(slideshow, Unset):
         collection.slideshow = slideshow

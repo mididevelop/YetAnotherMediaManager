@@ -1,9 +1,9 @@
 """Catalog images: pages, filters, edits, collections, removal and deletion."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class UpscaleOut(BaseModel):
@@ -222,10 +222,13 @@ class ConvertRequest(BaseModel):
 
 
 class CollectionOut(BaseModel):
-    """A saved filter."""
+    """A saved filter or an album."""
 
     id: int
     name: str
+    kind: Literal["filter", "album"] = "filter"
+    #: number of images of an album (``None`` for a filter: it is not searched)
+    images: int | None = None
     filter: dict[str, Any]
     #: slideshow settings of its own; ``None``: the browser's settings apply
     slideshow: dict[str, Any] | None = None
@@ -233,11 +236,48 @@ class CollectionOut(BaseModel):
 
 
 class CollectionCreate(BaseModel):
-    """Save the UI filter under ``name`` (``overwrite`` replaces one with that name)."""
+    """Save the UI filter or an album of images under ``name``.
+
+    ``overwrite`` replaces a filter of that name, never an album.
+    """
 
     name: str
-    filter: dict[str, Any]
+    filter: dict[str, Any] | None = None
+    #: makes an album of these images, in this order (may be empty)
+    image_ids: list[int] | None = Field(default=None, max_length=10_000)
     overwrite: bool = False
+
+    @model_validator(mode="after")
+    def _one_kind(self) -> Self:
+        if (self.filter is None) == (self.image_ids is None):
+            raise ValueError("give either a filter or image_ids")
+        return self
+
+
+class AlbumImagesRequest(BaseModel):
+    """Images to put into an album or to take out of it."""
+
+    image_ids: list[int] = Field(min_length=1, max_length=10_000)
+
+
+class AlbumMove(AlbumImagesRequest):
+    """Images of an album to put before another one of it (``None``: to the end)."""
+
+    before_id: int | None = None
+
+
+class AlbumSortRequest(BaseModel):
+    """Write the order of an album anew."""
+
+    by: Literal["name", "taken", "reverse"]
+
+
+class AlbumAddOut(BaseModel):
+    """The album after adding images, with how many it had already."""
+
+    collection: CollectionOut
+    added: int
+    present: int
 
 
 class CollectionUpdate(BaseModel):
@@ -396,6 +436,8 @@ class FilterIn(BaseModel):
     stack: bool = False
     #: only the images of this series
     series_id: int | None = None
+    #: only the images of this album (a collection of kind ``album``)
+    collection_id: int | None = None
     #: only the images of this topic cluster
     cluster_id: int | None = None
 
@@ -405,7 +447,7 @@ class ImageSearchRequest(BaseModel):
 
     filter: FilterIn = Field(default_factory=FilterIn)
     #: a :class:`~yamm.apps.thumbnail_viewer.catalog.SortOrder` value
-    order: Literal["taken", "taken_desc", "rating", "name"] = "taken_desc"
+    order: Literal["taken", "taken_desc", "rating", "name", "album"] = "taken_desc"
     limit: int = Field(default=200, ge=1, le=500)
     offset: int = Field(default=0, ge=0)
     #: ``False`` leaves ``total`` out (the next pages)

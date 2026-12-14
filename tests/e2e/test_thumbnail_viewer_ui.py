@@ -48,6 +48,7 @@ TAGS = [DtTag(1, "Beach"), DtTag(2, "Caribbean"), DtTag(3, "Places|City")]
 CITY_CAMERA = CameraData("SONY", "ILCE-5000", "E 55-210mm", 0.004, 6.3, 100, 145.0)
 CATALOG_TABLES = (
     "catalog_collections",
+    "catalog_collection_images",
     "catalog_removed",
     "catalog_removed_files",
     "catalog_watch_folders",
@@ -2506,3 +2507,139 @@ def test_slideshow_follows_the_order_of_the_grid(app: Page) -> None:
     app.keyboard.press(" ")
     assert _shown_names(app, show, 3) == series
     app.keyboard.press("Escape")
+
+
+def _tiles(page: Page) -> Locator:
+    """Return the thumbnails of the grid in their order."""
+    return page.locator("main ul.grid figure img")
+
+
+def _expect_order(page: Page, *names: str) -> None:
+    expect(_tiles(page)).to_have_count(len(names))
+    for index, name in enumerate(names):
+        expect(_tiles(page).nth(index)).to_have_attribute("alt", name)
+
+
+def test_an_album_keeps_the_order_made_by_hand(app: Page, server: LiveServer) -> None:
+    panel = app.get_by_role("region", name="Sammlungen")
+    _expect_order(app, "city.png", "beach2.png", "beach1.png")  # newest first
+    for name in ("beach1.png", "city.png"):
+        app.get_by_role("checkbox", name=f"{name} auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="▦ Zu Album …").click()
+    dialog = app.get_by_role("dialog", name="Zu Album hinzufügen")
+    dialog.get_by_label("Name des neuen Albums").fill("Reise")
+    dialog.get_by_role("button", name="Anlegen").click()
+    expect(dialog).to_be_hidden()
+    expect(app.get_by_text("2 Bilder zum Album „Reise“ hinzugefügt.")).to_be_visible()
+
+    # more images go to the end, the ones it has stay where they are
+    for name in ("beach1.png", "beach2.png"):
+        app.get_by_role("checkbox", name=f"{name} auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="▦ Zu Album …").click()
+    dialog.get_by_role("list", name="Alben").get_by_role("button", name="Reise").click()
+    expect(
+        app.get_by_text("1 Bild zum Album „Reise“ hinzugefügt, 1 war schon drin.")
+    ).to_be_visible()
+
+    panel.get_by_role("button", name="Reise", exact=True).click()
+    expect(app.get_by_role("status", name="Album")).to_contain_text("3 Bilder im Album")
+    _expect_order(app, "city.png", "beach1.png", "beach2.png")
+    save = panel.get_by_role("button", name="+ Filter speichern")
+    expect(save).to_be_disabled()  # the filter saved would show the whole catalog
+
+    # drag the last image to the front, then move it on with the buttons
+    _tiles(app).nth(2).drag_to(_tiles(app).nth(0))
+    _expect_order(app, "beach2.png", "city.png", "beach1.png")
+    expect(app.get_by_label("beach2.png: Platz 1 im Album")).to_be_visible()
+    app.get_by_role("checkbox", name="beach2.png auswählen").click()
+    _more_actions(app)
+    order = app.get_by_role("group", name="Reihenfolge im Album")
+    order.get_by_role("button", name="→").click()
+    _expect_order(app, "city.png", "beach2.png", "beach1.png")
+    expect(order.get_by_role("button", name="→")).to_be_enabled()
+    order.get_by_role("button", name="⇤").click()
+    _expect_order(app, "beach2.png", "city.png", "beach1.png")
+
+    app.reload()  # kept in the database, the album stays open
+    _expect_order(app, "beach2.png", "city.png", "beach1.png")
+
+    # another order only shows it differently
+    app.get_by_label("Sortierung").select_option("name")
+    _expect_order(app, "beach1.png", "beach2.png", "city.png")
+    app.get_by_role("button", name="Reihenfolge des Albums zeigen").click()
+    _expect_order(app, "beach2.png", "city.png", "beach1.png")
+
+    # sorting the album writes its order
+    app.get_by_label("Album sortieren").select_option("reverse")
+    _expect_order(app, "beach1.png", "city.png", "beach2.png")
+    app.get_by_label("Album sortieren").select_option("name")
+    answer(app)
+    _expect_order(app, "beach1.png", "beach2.png", "city.png")
+
+    # out of the album, not out of the catalog
+    app.get_by_role("checkbox", name="beach2.png auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="Aus Album nehmen").click()
+    _expect_order(app, "beach1.png", "city.png")
+    expect(app.get_by_role("status", name="Album")).to_contain_text("2 Bilder im Album")
+
+    panel.get_by_role("button", name="Reise umbenennen").click()
+    answer(app, "Fahrt")
+    expect(app.get_by_role("button", name="▦ Album: Fahrt ✕")).to_be_visible()
+    panel.get_by_role("button", name="Fahrt löschen").click()
+    answer(app)
+    expect(app.get_by_role("status", name="Album")).to_have_count(0)
+    expect(panel.get_by_text("Noch keine")).to_be_visible()
+    app.get_by_label("Vergleich der Sterne").select_option("ge")
+    _expect_order(app, "city.png", "beach2.png", "beach1.png")
+
+
+def test_an_empty_album_and_the_way_back(app: Page) -> None:
+    panel = app.get_by_role("region", name="Sammlungen")
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    panel.get_by_role("button", name="+ Album").click()
+    answer(app, "Leer")
+    expect(app.get_by_text("Das Album ist noch leer.")).to_be_visible()
+    app.get_by_role("button", name="▦ Album: Leer ✕").click()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))  # the filter from before
+    expect(_tag_checkbox(app, "Beach")).to_be_checked()
+
+
+def test_an_album_plays_in_its_order(app: Page, server: LiveServer) -> None:
+    images = app.request.get(f"{server.url}/api/catalog/images?order=name").json()["images"]
+    ids = {image["filename"]: image["id"] for image in images}
+    names = ["beach2.png", "city.png", "beach1.png"]
+    album = app.request.post(
+        f"{server.url}/api/catalog/collections",
+        data={"name": "Reise", "image_ids": [ids[n] for n in names]},
+    ).json()
+    # the browser mixes its shows: an album keeps its order nevertheless
+    app.evaluate("localStorage.setItem('yamm.slideshow.yamm_e2e', '{\"shuffle\": true}')")
+    app.reload()
+    show = _slideshow(app)
+
+    def expect_the_order() -> None:
+        expect(show.get_by_label("Position")).to_have_text("1 / 3")
+        app.keyboard.press("Space")
+        for index, name in enumerate(names):
+            if index:
+                app.keyboard.press("ArrowRight")
+            expect(show.get_by_label("Position")).to_have_text(f"{index + 1} / 3")
+            expect(show.locator(f'img[src*="/images/{ids[name]}/"]').first).to_be_visible()
+        app.keyboard.press("Escape")
+        expect(show).to_be_hidden()
+
+    panel = app.get_by_role("region", name="Sammlungen")
+    panel.get_by_role("button", name="Reise als Diashow").click()
+    expect_the_order()
+    panel.get_by_role("button", name="Reise", exact=True).click()
+    expect(app.get_by_role("status", name="Album")).to_be_visible()
+    app.get_by_title(re.compile("^Diashow über alle Bilder des Filters")).click()
+    expect_the_order()
+    app.goto(f"{server.url}/#slideshow?collection={album['id']}")
+    expect_the_order()
+    stored = app.evaluate("localStorage.getItem('yamm.slideshow.yamm_e2e')")
+    assert '"shuffle": true' in stored or '"shuffle":true' in stored

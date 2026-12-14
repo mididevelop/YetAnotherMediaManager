@@ -8,6 +8,8 @@ export const ORDERS: { value: SortOrder; label: string }[] = [
   { value: "rating", label: "Beste Bewertung" },
   { value: "name", label: "Ordner / Name" },
 ];
+/** Offered first while an album is shown. */
+export const ALBUM_ORDER: { value: SortOrder; label: string } = { value: "album", label: "Reihenfolge des Albums" };
 
 /** File name extensions offered by the extension filter: videos, PDF and PSD. */
 export const EXTENSIONS = ["avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "pdf", "psd", "webm", "wmv"];

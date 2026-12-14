@@ -2,6 +2,7 @@
 
 import { request } from "@yamm/ui";
 import type {
+  AlbumSort,
   Cameras,
   CatalogFolder,
   CatalogImage,
@@ -258,6 +259,9 @@ export const maintenanceApi = {
   latest: () => request<MaintenanceJob | null>("/api/catalog/maintenance"),
 };
 
+const albumRequest = <T>(id: number, action: string, body: object) =>
+  request<T>(`/api/catalog/collections/${id}/${action}`, { method: "POST", body: JSON.stringify(body) });
+
 export const collectionsApi = {
   list: () => request<Collection[]>("/api/catalog/collections"),
   save: (name: string, filter: Partial<Filters>, overwrite = false) =>
@@ -268,6 +272,23 @@ export const collectionsApi = {
   update: (id: number, change: { name?: string; filter?: Partial<Filters>; slideshow?: object | null }) =>
     request<Collection>(`/api/catalog/collections/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
   remove: (id: number) => request<void>(`/api/catalog/collections/${id}`, { method: "DELETE" }),
+  /** Make an album of `imageIds` in this order (409: the name exists). */
+  createAlbum: (name: string, imageIds: number[]) =>
+    request<Collection>("/api/catalog/collections", {
+      method: "POST",
+      body: JSON.stringify({ name, image_ids: imageIds }),
+    }),
+  /** Append images to an album; those it has already keep their place. */
+  addImages: (id: number, imageIds: number[]) =>
+    albumRequest<{ collection: Collection; added: number; present: number }>(id, "images", { image_ids: imageIds }),
+  /** Take images out of an album; they stay in the catalog. */
+  takeImages: (id: number, imageIds: number[]) =>
+    albumRequest<Collection>(id, "images/remove", { image_ids: imageIds }),
+  /** Move images of an album before `beforeId` (`null`: to the end). */
+  moveImages: (id: number, imageIds: number[], beforeId: number | null) =>
+    albumRequest<Collection>(id, "move", { image_ids: imageIds, before_id: beforeId }),
+  /** Write the order of the whole album anew. */
+  sortAlbum: (id: number, by: AlbumSort) => albumRequest<Collection>(id, "sort", { by }),
 };
 
 export const MISSING_LIST_URL = "/api/catalog/missing.txt";

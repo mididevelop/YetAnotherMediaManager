@@ -104,13 +104,38 @@ export function loadSettings(catalog: string, storage: SettingsStorage | null = 
   }
 }
 
-/** The settings a show starts with: those of its collection, else the browser's for `catalog`. */
+/** The part of a collection that matters for the settings of its show. */
+export interface ShowCollection {
+  kind: "filter" | "album";
+  slideshow: unknown;
+}
+
+/**
+ * The settings a show starts with: those of its collection, else the browser's for `catalog`.
+ * An album without settings of its own plays in its order, also where the browser mixes.
+ */
 export function startSettings(
   catalog: string,
-  collection: { slideshow: unknown } | undefined,
+  collection: ShowCollection | undefined,
   storage: SettingsStorage | null = browserStorage(),
 ): SlideshowSettings {
-  return collection?.slideshow ? normalizeSettings(collection.slideshow) : loadSettings(catalog, storage);
+  if (collection?.slideshow) return normalizeSettings(collection.slideshow);
+  const settings = loadSettings(catalog, storage);
+  return collection?.kind === "album" ? { ...settings, shuffle: false } : settings;
+}
+
+/**
+ * Remember the `settings` of a show for `catalog`. Whether an album was mixed says nothing
+ * about other shows: the browser keeps its own choice.
+ */
+export function rememberSettings(
+  catalog: string,
+  settings: SlideshowSettings,
+  collection: ShowCollection | undefined,
+  storage: SettingsStorage | null = browserStorage(),
+): void {
+  const shuffle = collection?.kind === "album" ? loadSettings(catalog, storage).shuffle : settings.shuffle;
+  saveSettings(catalog, { ...settings, shuffle }, storage);
 }
 
 /** Remember `settings` for `catalog`; without storage they are just not remembered. */

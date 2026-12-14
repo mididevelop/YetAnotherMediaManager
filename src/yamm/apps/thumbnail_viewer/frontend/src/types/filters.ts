@@ -6,7 +6,8 @@ export type MissingMode = "hide" | "show" | "only";
 /** `convert`: videos a browser cannot play as they are (to be repacked or encoded). */
 export type MediaFilter = "all" | "image" | "video" | "pdf" | "raw" | "convert";
 
-export type SortOrder = "taken_desc" | "taken" | "rating" | "name";
+/** `album`: the order of the shown album (only with `Filters.album`). */
+export type SortOrder = "taken_desc" | "taken" | "rating" | "name" | "album";
 
 export type RatingOp = "ge" | "eq" | "le";
 
@@ -79,6 +80,8 @@ export interface Filters {
   series: { id: number; name: string } | null;
   /** Show the images of this topic (cluster of alike content) instead. */
   cluster: { id: number; name: string } | null;
+  /** Show the images of this album (`specs/alben.md`); the other filters narrow it. */
+  album: { id: number; name: string } | null;
 }
 
 export const DEFAULT_MAX_DISTANCE = 0.15;
@@ -136,4 +139,5 @@ export const DEFAULT_FILTERS: Filters = {
   stackSeries: true,
   series: null,
   cluster: null,
+  album: null,
 };

@@ -27,6 +27,7 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy import delete, exists, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from yamm.apps.prompt_manager.models import PromptImage
 from yamm.apps.thumbnail_viewer.models import (
@@ -35,6 +36,7 @@ from yamm.apps.thumbnail_viewer.models import (
     TAKEN_EXIF,
     TAKEN_FILE,
     TEXT_FIELDS,
+    CatalogCollectionImage,
     CatalogImage,
     CatalogImageTag,
     CatalogRemovedFile,
@@ -270,8 +272,9 @@ async def join_pair(session: AsyncSession, first_id: int, second_id: int) -> tup
 
     The RAW entry stays and gets the JPEG as companion (rules of the import: the RAW
     file's rating, labels and texts win, gaps are filled from the JPEG entry, tags are
-    joined). Series and prompt link move over if the RAW entry has none. The JPEG entry is
-    dropped without being remembered as removed. Returns (RAW id, dropped JPEG id).
+    joined). Series, prompt link and places in albums move over if the RAW entry has none.
+    The JPEG entry is dropped without being remembered as removed. Returns (RAW id,
+    dropped JPEG id).
     """
     if first_id == second_id:
         raise PairingError("Für ein Paar braucht es zwei verschiedene Einträge.")
@@ -300,6 +303,19 @@ async def join_pair(session: AsyncSession, first_id: int, second_id: int) -> tup
         await session.execute(
             update(PromptImage).where(PromptImage.image_id == jpeg.id).values(image_id=raw.id)
         )
+    in_album = aliased(CatalogCollectionImage)
+    await session.execute(  # its places in albums, unless the RAW entry has one there
+        update(CatalogCollectionImage)
+        .where(
+            CatalogCollectionImage.image_id == jpeg.id,
+            ~exists().where(
+                in_album.collection_id == CatalogCollectionImage.collection_id,
+                in_album.image_id == raw.id,
+            ),
+        )
+        .values(image_id=raw.id)
+        .execution_options(synchronize_session=False)
+    )
     tags = await session.execute(
         select(CatalogImageTag.tag_id, CatalogImageTag.source).where(
             CatalogImageTag.image_id == jpeg.id

@@ -35,7 +35,11 @@ interface Props {
   onOpenSeries?: () => void;
   /** Series are stacked: the image stands for its series (drawn as a stack). */
   stacked?: boolean;
-  /** Dragging starts on this tile (only while a series is open: change its order). */
+  /** The order of the grid can be changed by dragging (an opened series or album). */
+  sortable?: boolean;
+  /** Place of the image in the opened album (from 1). */
+  albumPlace?: number;
+  /** Dragging starts on this tile (only while `sortable`). */
   onDragStart?: () => void;
   /** Another image is dropped on this tile: it is put before it. */
   onDropOn?: () => void;
@@ -66,6 +70,8 @@ export function CatalogTile({
   onRate,
   onReject,
   seriesView = false,
+  sortable: canSort = false,
+  albumPlace,
   onOpenSeries,
   stacked = false,
   onDragStart,
@@ -76,7 +82,7 @@ export function CatalogTile({
   const series = image.series ?? null;
   const variants = image.variants ?? [];
   const stack = series !== null && !seriesView;
-  const sortable = seriesView && onDragStart !== undefined;
+  const sortable = canSort && onDragStart !== undefined;
   return (
     <figure
       onMouseEnter={onHover}
@@ -200,6 +206,15 @@ export function CatalogTile({
           >
             ▤ {series.size}
           </button>
+        )}
+        {albumPlace !== undefined && (
+          <span
+            className="rounded-md bg-fuchsia-800/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            title="Platz im Album"
+            aria-label={`${image.filename}: Platz ${albumPlace} im Album`}
+          >
+            {albumPlace}
+          </span>
         )}
         {seriesView && series && (
           <span

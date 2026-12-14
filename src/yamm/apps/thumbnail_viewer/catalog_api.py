@@ -224,6 +224,7 @@ def image_filter_query(
     stack: bool = False,
     series: int | None = None,
     cluster: int | None = None,
+    collection: int | None = None,
 ) -> ImageFilter:
     """Build the catalog filter from the query parameters (shared by the image lists)."""
     return ImageFilter(
@@ -265,10 +266,19 @@ def image_filter_query(
         stack_series=stack,
         series_id=series,
         cluster_id=cluster,
+        collection_id=collection,
     )
 
 
 FilterDep = Annotated[ImageFilter, Depends(image_filter_query)]
+
+
+def _check_order(image_filter: ImageFilter, order: SortOrder | None) -> None:
+    if order is SortOrder.ALBUM and image_filter.collection_id is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "order 'album' needs an album (collection)"
+        )
+
 
 #: most ids ``/images/ids`` returns (a selection of all filtered images)
 MAX_IDS = 100_000
@@ -309,6 +319,7 @@ async def _image_page(
     offset: int,
     count: bool,
 ) -> ImagePageOut:
+    _check_order(image_filter, order)
     result = await search_images(
         session, image_filter, order=order, limit=limit, offset=offset, with_total=count
     )
@@ -413,8 +424,8 @@ async def image_ids(
 ) -> ImageIdsOut:
     """Return the ids of *all* images matching the filter (e.g. to select them all).
 
-    With ``order`` in the order ``GET /images`` shows them (a series in series order),
-    else by id.
+    With ``order`` in the order ``GET /images`` shows them (a series in series order, an
+    album in its own with ``album``), else by id.
     """
     return await _image_ids(session, image_filter, order)
 
@@ -430,6 +441,7 @@ async def image_ids_by_body(
 async def _image_ids(
     session: AsyncSession, image_filter: ImageFilter, order: SortOrder | None
 ) -> ImageIdsOut:
+    _check_order(image_filter, order)
     ids = await matching_image_ids(session, image_filter, limit=MAX_IDS + 1, order=order)
     if len(ids) > MAX_IDS:
         raise HTTPException(

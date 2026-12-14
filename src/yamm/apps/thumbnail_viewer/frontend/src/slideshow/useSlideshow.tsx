@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { albumFilters } from "../albums.ts";
 import { catalogApi, collectionsApi } from "../api";
 import { ActiveCatalog } from "../catalog";
 import { restore } from "../filters";
@@ -18,7 +19,7 @@ import { lazyNamed } from "../lazyNamed";
 import { ANY_RATING, DEFAULT_FILTERS, type CatalogImage, type Collection, type Filters } from "../types";
 import { parseSlideshowHash, SLIDESHOW_HASH } from "./address.ts";
 import { Playlist } from "./playlist.ts";
-import { normalizeSettings, saveSettings, startSettings, type SlideshowSettings } from "./settings.ts";
+import { normalizeSettings, rememberSettings, startSettings, type SlideshowSettings } from "./settings.ts";
 import type { SlideshowEnd } from "./Slideshow";
 
 // loaded on first use (keeps the main bundle small)
@@ -34,7 +35,7 @@ export interface SlideshowSource {
   label: string;
   ids: () => Promise<number[]>;
   /** The collection the show runs over: its settings come before the browser's. */
-  collection?: Pick<Collection, "id" | "slideshow">;
+  collection?: Pick<Collection, "id" | "kind" | "slideshow">;
 }
 
 export interface StartOptions {
@@ -89,9 +90,11 @@ export function seriesSource(series: { id: number; name: string }): SlideshowSou
   return filterSource({ ...DEFAULT_FILTERS, ...ANY_RATING, missing: "show", series }, `Serie „${series.name}“`);
 }
 
-/** A show over a collection, with the settings kept with it. */
+/** A show over a collection, with the settings kept with it; an album plays in its order. */
 export function collectionSource(collection: Collection): SlideshowSource {
-  return { ...filterSource(restore(collection.filter), `Sammlung „${collection.name}“`), collection };
+  const album = collection.kind === "album";
+  const filters = album ? albumFilters(collection) : restore(collection.filter);
+  return { ...filterSource(filters, `${album ? "Album" : "Sammlung"} „${collection.name}“`), collection };
 }
 
 /** Whether a show plays `image`: never rejected images, PDFs or missing files (4.2). */
@@ -259,7 +262,9 @@ export function SlideshowProvider({ onEdited, onVideo, children }: ProviderProps
   const changeSettings = useCallback(
     (settings: SlideshowSettings) => {
       // changes during a show with settings of its collection are for this show only
-      if (catalog !== null && !show?.source.collection?.slideshow) saveSettings(catalog, settings);
+      if (catalog !== null && !show?.source.collection?.slideshow) {
+        rememberSettings(catalog, settings, show?.source.collection);
+      }
       setShow((current) => current && { ...current, settings });
     },
     [catalog, show?.source],
@@ -321,9 +326,9 @@ export function SlideshowProvider({ onEdited, onVideo, children }: ProviderProps
               setAsking(null);
               const { collection } = asking.source;
               if (own || collection?.slideshow) void saveWithCollection(asking, own ? settings : null);
-              if (!own && catalog !== null) saveSettings(catalog, settings);
+              if (!own && catalog !== null) rememberSettings(catalog, settings, collection);
               const source = collection
-                ? { ...asking.source, collection: { id: collection.id, slideshow: own ? { ...settings } : null } }
+                ? { ...asking.source, collection: { id: collection.id, kind: collection.kind, slideshow: own ? { ...settings } : null } }
                 : asking.source;
               void launch(source, asking.options, settings);
             }}

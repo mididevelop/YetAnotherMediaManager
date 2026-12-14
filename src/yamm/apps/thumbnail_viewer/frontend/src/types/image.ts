@@ -229,9 +229,17 @@ export interface DeleteResult {
 }
 
 /** A saved filter ("collection"). */
+/** How the order of a whole album can be written anew. */
+export type AlbumSort = "name" | "taken" | "reverse";
+
 export interface Collection {
   id: number;
   name: string;
+  /** a saved filter, or an album: a list of images in an order of its own */
+  kind: "filter" | "album";
+  /** number of images of an album (`null` for a filter) */
+  images: number | null;
+  /** the saved filter (an album does not use it) */
   filter: Partial<Filters>;
   /** slideshow settings of its own (`SlideshowSettings` as stored); `null`: the browser's */
   slideshow: Record<string, unknown> | null;

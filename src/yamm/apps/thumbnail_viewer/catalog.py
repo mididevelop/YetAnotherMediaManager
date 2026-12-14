@@ -39,6 +39,7 @@ from yamm.apps.thumbnail_viewer.models import (
     MEDIA_VIDEO,
     SOURCE_USER,
     TEXT_FIELDS,
+    CatalogCollectionImage,
     CatalogImage,
     CatalogImageTag,
     CatalogSeries,
@@ -66,6 +67,8 @@ class SortOrder(StrEnum):
     TAKEN_DESC = "taken_desc"
     RATING = "rating"
     NAME = "name"
+    #: the order of an album (only with :attr:`ImageFilter.collection_id`)
+    ALBUM = "album"
 
 
 class RatingOp(StrEnum):
@@ -149,6 +152,8 @@ class ImageFilter:
     stack_series: bool = False
     #: only the images of this series, in series order (no stacking)
     series_id: int | None = None
+    #: only the images of this album (no stacking)
+    collection_id: int | None = None
     #: only the images of this topic cluster (semantic search)
     cluster_id: int | None = None
 
@@ -332,6 +337,14 @@ def _apply_filters(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySele
         stmt = stmt.where(CatalogImage.path.in_(list(f.paths)))
     if f.series_id is not None:
         stmt = stmt.where(CatalogImage.series_id == f.series_id)
+    if f.collection_id is not None:
+        stmt = stmt.where(
+            CatalogImage.id.in_(
+                select(CatalogCollectionImage.image_id).where(
+                    CatalogCollectionImage.collection_id == f.collection_id
+                )
+            )
+        )
     if f.cluster_id is not None:
         stmt = stmt.where(
             CatalogImage.id.in_(
@@ -370,7 +383,7 @@ def _restrict(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySelect:
     scans every image instead of the few a tag selects.
     """
     stmt = _apply_filters(stmt, f, tag_ids)
-    if f.stack_series and f.series_id is None:
+    if f.stack_series and f.series_id is None and f.collection_id is None:
         covers = _series_covers(f, tag_ids).subquery("covers")
         stmt = stmt.outerjoin(covers, covers.c.id == CatalogImage.id).where(
             or_(CatalogImage.series_id.is_(None), covers.c.id.is_not(None))
@@ -417,7 +430,23 @@ _SERIES_ORDER: tuple[SQLColumnExpression[Any], ...] = (
 
 
 def _ordering(f: ImageFilter, order: SortOrder) -> tuple[SQLColumnExpression[Any], ...]:
-    """Return the order of the images shown for ``f`` (a series in series order, unless by name)."""
+    """Return the order of the images shown for ``f``.
+
+    A series is shown in series order unless by name; the order of an album needs an album
+    (raises :class:`ValueError` without).
+    """
+    if order is SortOrder.ALBUM:
+        if f.collection_id is None:
+            raise ValueError("order 'album' needs an album")
+        place = (
+            select(CatalogCollectionImage.pos)
+            .where(
+                CatalogCollectionImage.collection_id == f.collection_id,
+                CatalogCollectionImage.image_id == CatalogImage.id,
+            )
+            .scalar_subquery()
+        )
+        return (place.asc(), CatalogImage.id.asc())
     if f.series_id is not None and order is not SortOrder.NAME:
         return _SERIES_ORDER
     return _ORDER[order]

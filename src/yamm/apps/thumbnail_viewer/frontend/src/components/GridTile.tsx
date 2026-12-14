@@ -24,6 +24,8 @@ interface Props {
   current: boolean;
   seriesView: boolean;
   stacked: boolean;
+  sortable: boolean;
+  albumPlace?: number;
   actions: TileActions;
 }
 

@@ -10,6 +10,7 @@ import type {
   UpscaleOptions,
 } from "../types";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
+import type { MoveWay } from "../hooks/useReorder";
 import { CopyPasteControls } from "./CopyPasteControls";
 import { ExportMenu } from "./ExportMenu";
 import { MetaControls } from "./MetaControls";
@@ -62,8 +63,15 @@ interface Props {
   join?: { name: string; merged: number; onJoin: () => void };
   /** Split the opened series before the one selected image. */
   onSplit?: () => void;
-  /** Change the order of the opened series: whether the selection can move that way, and move it. */
-  order?: { can: (way: MoveWay) => boolean; onMove: (way: MoveWay) => void };
+  /**
+   * Change the order of the opened series or album: whether the selection can move that way, and
+   * move it (`blocked`: why not at all now).
+   */
+  order?: { of: "Serie" | "Album"; can: (way: MoveWay) => boolean; onMove: (way: MoveWay) => void; blocked?: string };
+  /** Put the selected images into an album (opens the choice). */
+  onAddToAlbum: () => void;
+  /** Take the selected images out of the opened album. */
+  onTakeFromAlbum?: () => void;
   /** Selected stacks stand for all their images (absent: no stack selected). */
   wholeStacks?: { on: boolean; images: number; onChange: (on: boolean) => void };
   /** Review tag suggestions for each selected image (absent: no search by content). */
@@ -82,17 +90,18 @@ interface Props {
   onUnmarkVariants?: () => void;
 }
 
-type MoveWay = "first" | "left" | "right" | "last";
-
 const MOVES: [MoveWay, string, string][] = [
-  ["first", "⇤", "An den Anfang der Serie"],
+  ["first", "⇤", "An den Anfang"],
   ["left", "←", "Eine Stelle nach vorn"],
   ["right", "→", "Eine Stelle nach hinten"],
-  ["last", "⇥", "Ans Ende der Serie"],
+  ["last", "⇥", "Ans Ende"],
 ];
 
 const SERIES_BUTTON =
   "rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50";
+
+const ALBUM_BUTTON =
+  "rounded-md border border-fuchsia-800 px-2.5 py-1 text-xs text-fuchsia-100 hover:bg-fuchsia-900/50 disabled:opacity-50";
 
 /** Bottom bar for the selected catalog images: reject, rating, labels, tags and the bulk actions. */
 export function SelectionBar({
@@ -130,6 +139,8 @@ export function SelectionBar({
   join,
   onSplit,
   order,
+  onAddToAlbum,
+  onTakeFromAlbum,
   wholeStacks,
   onSuggestTags,
   onDescribe,
@@ -294,6 +305,26 @@ export function SelectionBar({
           )}
           {!tooMany && <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />}
           <ExportMenu target={exportTarget} scope={`${ids.length} ausgewählte Bilder`} compact dropUp />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onAddToAlbum}
+            title="Die ausgewählten Bilder an ein Album anhängen oder ein neues daraus machen (feste Reihenfolge, z. B. für eine Diashow)"
+            className={ALBUM_BUTTON}
+          >
+            ▦ Zu Album …
+          </button>
+          {onTakeFromAlbum && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onTakeFromAlbum}
+              title="Nur aus diesem Album nehmen; die Bilder bleiben im Katalog"
+              className={ALBUM_BUTTON}
+            >
+              Aus Album nehmen
+            </button>
+          )}
           {ids.length > 1 && (
             <button
               type="button"
@@ -378,14 +409,14 @@ export function SelectionBar({
             </button>
           )}
           {order && (
-            <span className="flex gap-1" role="group" aria-label="Reihenfolge in der Serie">
+            <span className="flex gap-1" role="group" aria-label={order.of === "Serie" ? "Reihenfolge in der Serie" : "Reihenfolge im Album"}>
               {MOVES.map(([way, label, hint]) => (
                 <button
                   key={way}
                   type="button"
-                  disabled={busy || !order.can(way)}
+                  disabled={busy || order.blocked !== undefined || !order.can(way)}
                   onClick={() => order.onMove(way)}
-                  title={`${hint} (oder Bild auf ein anderes ziehen)`}
+                  title={order.blocked ?? `${hint} (oder Bild auf ein anderes ziehen)`}
                   className={SERIES_BUTTON}
                 >
                   {label}

@@ -57,6 +57,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         stack_series=f.stack,
         series_id=f.series_id,
         cluster_id=f.cluster_id,
+        collection_id=f.collection_id,
     )
 
 
@@ -157,8 +158,10 @@ def describe_filter(f: FilterIn) -> str:
         parts.append(f"Endung .{f.extension}")
     if f.cluster_id is not None:
         parts.append("ein Thema")
+    if f.collection_id is not None:
+        parts.append("ein Album")
     if f.series_id is not None:
         parts.append("eine Serie")
-    elif f.stack:
+    elif f.stack and f.collection_id is None:
         parts.append("Serien: nur ein Bild")
     return " · ".join(parts)

@@ -6,6 +6,23 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Albums (`specs/alben.md`): collections with an order made by hand. "▦ Zu Album …" in the
+  selection bar appends the selected images to an album or makes a new one; an opened album
+  is reordered by dragging or with buttons, or sorted as a whole. An image can be in several
+  albums; its files and metadata are not touched. Slideshow, video and the address
+  `#slideshow?collection=<id>` play an album in its order, never mixed unless asked for.
+  Taking back a removal from the catalog returns an image to its place. New table
+  `catalog_collection_images` and column `catalog_collections.kind` (migration).
+  API: `POST /api/catalog/collections` with `image_ids`, `…/{id}/images`,
+  `…/{id}/images/remove`, `…/{id}/move`, `…/{id}/sort`; the image lists take
+  `collection` (`collection_id` in a body) and the order `album`.
+
+### Changed
+
+- Reordering a series or album that is only partly loaded no longer jumps back to its start.
+
 ## [0.77.1] – 2026-12-14
 
 Faster catalog pages on slow drives

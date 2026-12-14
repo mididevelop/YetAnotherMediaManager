@@ -62,6 +62,7 @@ export function filterBody(filters: Filters) {
     stack: filters.stackSeries,
     series_id: filters.series?.id ?? null,
     cluster_id: filters.cluster?.id ?? null,
+    collection_id: filters.album?.id ?? null,
     ...dateRange(filters),
   };
 }

@@ -5,6 +5,7 @@ import {
   loadSettings,
   nextOverlay,
   normalizeSettings,
+  rememberSettings,
   saveSettings,
   settingsKey,
   startSettings,
@@ -80,8 +81,24 @@ test("the settings of a collection come before those of the browser", () => {
   const storage = memory();
   saveSettings("yamm", { ...DEFAULT_SETTINGS, seconds: 10, loop: false }, storage);
   assert.equal(startSettings("yamm", undefined, storage).seconds, 10);
-  assert.equal(startSettings("yamm", { slideshow: null }, storage).seconds, 10);
-  const own = startSettings("yamm", { slideshow: { seconds: 4, fit: "stretch" } }, storage);
+  assert.equal(startSettings("yamm", { kind: "filter", slideshow: null }, storage).seconds, 10);
+  const own = startSettings("yamm", { kind: "filter", slideshow: { seconds: 4, fit: "stretch" } }, storage);
   // never mixed with the browser's: what is missing or invalid gets the defaults
   assert.deepEqual(own, { ...DEFAULT_SETTINGS, seconds: 4 });
+});
+
+test("an album is not mixed unless its own settings say so", () => {
+  const storage = memory();
+  saveSettings("yamm", { ...DEFAULT_SETTINGS, seconds: 10, shuffle: true }, storage);
+  const start = startSettings("yamm", { kind: "album", slideshow: null }, storage);
+  assert.deepEqual([start.seconds, start.shuffle], [10, false]);
+  assert.equal(startSettings("yamm", { kind: "filter", slideshow: null }, storage).shuffle, true);
+  assert.equal(startSettings("yamm", { kind: "album", slideshow: { shuffle: true } }, storage).shuffle, true);
+
+  // what is changed during the show is remembered, but not that the album was not mixed
+  rememberSettings("yamm", { ...start, seconds: 20 }, { kind: "album", slideshow: null }, storage);
+  const after = loadSettings("yamm", storage);
+  assert.deepEqual([after.seconds, after.shuffle], [20, true]);
+  rememberSettings("yamm", { ...after, shuffle: false }, undefined, storage);
+  assert.equal(loadSettings("yamm", storage).shuffle, false);
 });

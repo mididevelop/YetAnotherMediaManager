@@ -6,8 +6,7 @@ another); :func:`resumers` tells the runner how to continue each kind after a re
 
 import asyncio
 import json
-from collections.abc import Generator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,7 +28,7 @@ from yamm.apps.thumbnail_viewer.exporting import XmpExportProgress, export_json,
 from yamm.apps.thumbnail_viewer.filters import to_filter
 from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, import_folder
 from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
-from yamm.apps.thumbnail_viewer.models import TEXT_FIELDS, CatalogCollection
+from yamm.apps.thumbnail_viewer.models import TEXT_FIELDS
 from yamm.apps.thumbnail_viewer.pairing import PairingError, detach_companions, join_pair
 from yamm.apps.thumbnail_viewer.removal import (
     FolderRemoveError,
@@ -40,19 +39,7 @@ from yamm.apps.thumbnail_viewer.removal import (
     remove_images,
     remove_missing,
 )
-from yamm.apps.thumbnail_viewer.saved_filters import (
-    CollectionError,
-    CollectionExistsError,
-    Unset,
-    delete_collection,
-    list_collections,
-    save_collection,
-    update_collection,
-)
 from yamm.apps.thumbnail_viewer.schemas import (
-    CollectionCreate,
-    CollectionOut,
-    CollectionUpdate,
     DeletePreviewOut,
     DeleteRequest,
     DeleteResultOut,
@@ -642,64 +629,3 @@ async def start_xmp_export(body: ExportRequest, state: StateDep) -> JobOut:
         cancel_token=token,
     )
     return job_out(job)
-
-
-# --- saved filters (collections) ----------------------------------------------------------
-
-
-def _collection_out(collection: CatalogCollection) -> CollectionOut:
-    return CollectionOut(
-        id=collection.id,
-        name=collection.name,
-        filter=collection.filter,
-        slideshow=collection.slideshow,
-        updated_at=collection.updated_at,
-    )
-
-
-@contextmanager
-def _collection_errors() -> Generator[None]:
-    try:
-        yield
-    except CollectionExistsError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-    except CollectionError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-
-
-@router.get("/collections")
-async def collections(session: SessionDep) -> list[CollectionOut]:
-    """Return the saved filters, ordered by name."""
-    return [_collection_out(c) for c in await list_collections(session)]
-
-
-@router.post("/collections", status_code=status.HTTP_201_CREATED)
-async def create_collection(body: CollectionCreate, session: SessionDep) -> CollectionOut:
-    """Save a filter under a name (409 if the name exists, unless ``overwrite``)."""
-    with _collection_errors():
-        collection, _ = await save_collection(
-            session, body.name, body.filter, overwrite=body.overwrite
-        )
-    return _collection_out(collection)
-
-
-@router.patch("/collections/{collection_id}")
-async def change_collection(
-    collection_id: int, body: CollectionUpdate, session: SessionDep
-) -> CollectionOut:
-    """Rename a saved filter, replace it and/or its slideshow settings."""
-    slideshow = body.slideshow if "slideshow" in body.model_fields_set else Unset.UNSET
-    with _collection_errors():
-        collection = await update_collection(
-            session, collection_id, name=body.name, filter_=body.filter, slideshow=slideshow
-        )
-    if collection is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown collection")
-    return _collection_out(collection)
-
-
-@router.delete("/collections/{collection_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def remove_collection(collection_id: int, session: SessionDep) -> None:
-    """Delete a saved filter."""
-    if not await delete_collection(session, collection_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown collection")

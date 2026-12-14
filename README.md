@@ -583,6 +583,17 @@ reject state, color labels, folder (optionally recursive) and date range.
   highlighted. "Zuletzt verwendet" lists the last
   eight filters that stayed unchanged for a moment (kept per browser). A similarity
   search or a duplicate group is never saved.
+  **Alben** (▦, `specs/alben.md`) stand among them: lists of images in an order made by
+  hand, e.g. for a slideshow. "+ Album" makes an empty one; "▦ Zu Album …" under "⋯ Mehr"
+  in the selection bar appends the selection to an album or makes a new one of it, in the
+  order of the grid (a stack with all its images). An image can be in any number of albums.
+  An opened album shows all its images, also rejected and missing ones; dragging tiles or
+  the buttons ⇤ ← → ⇥ change the order, "Sortieren …" writes it anew (folder/name, date,
+  reversed), "Aus Album nehmen" takes images out and leaves them in the catalog. Filters
+  narrow an album, another sort order only shows it differently. Moving, renaming and
+  upscaling keep an image's place; removed from the catalog it leaves its albums, and
+  "↶ Rückgängig" brings it back to its place. Changes to an album itself cannot be undone.
+  At most 10,000 images each.
 * **Ordner** – file system browsing below `<Media> Root` (tiles and full-size view) with
   a small file manager: "+ Neuer Ordner", "✎ Umbenennen" and "➜ Ordner verschieben …" for
   the folder shown, and "➜ Bilder verschieben …" for the images ticked (checkbox, Ctrl+click,
@@ -1282,7 +1293,7 @@ at them (also on a second screen or a TV's browser) and for sorting them out qui
   loaded hits). "▶ Diashow" under "⋯ Mehr" in the selection bar plays only the
   selection, in the order of the grid (a stack with all its images in series order,
   where the stack is). `S` in the lightbox plays the same images from the shown one on.
-  A ▶ next to a collection (on hover, in its saved sort order) and on every card of the
+  A ▶ next to a collection (on hover, in its saved sort order; an album in its own) and on every card of the
   "Serien" tab (in series order) plays that filter.
   **Shift+click** (or Shift+S) opens the settings first; a plain click uses the last ones.
 * **Address:** `…/#slideshow?collection=<id>` (optionally `&shuffle=1&seconds=8`) starts
@@ -1312,7 +1323,8 @@ at them (also on a second screen or a TV's browser) and for sorting them out qui
   speichern": the settings are then kept in the catalog (`catalog_collections.slideshow`)
   and come before the browser's, in every browser and for the address; unticking it
   brings the browser's back. What the keys change during such a show (display time,
-  mixing, overlay) is for that show only. The screen stays on while the show runs (Wake Lock, where the browser
+  mixing, overlay) is for that show only. An album without settings of its own is not
+  mixed, whatever the browser remembers. The screen stays on while the show runs (Wake Lock, where the browser
   offers it); a hidden tab pauses it.
 
 ### Similar images

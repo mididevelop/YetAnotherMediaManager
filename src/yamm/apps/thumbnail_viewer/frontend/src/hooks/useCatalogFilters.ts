@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { albumFilters, withValidOrder } from "../albums.ts";
 import { filterKey, isUnfiltered, savable } from "../filters";
 import { load, loadValue, save } from "../storage";
 import { ANY_RATING, DEFAULT_FILTERS, type CatalogImage, type DuplicateFile, type Filters } from "../types";
@@ -13,16 +14,18 @@ const RECENT_DELAY_MS = 1500;
  * into the catalog that replace the filter. `showCatalog` switches to the catalog view.
  */
 export function useCatalogFilters(showCatalog: () => void) {
-  const [filters, setFilters] = useState<Filters>(() => load(FILTERS_KEY, DEFAULT_FILTERS));
+  const [filters, setFilters] = useState<Filters>(() => withValidOrder(load(FILTERS_KEY, DEFAULT_FILTERS)));
   // the filter before a series was opened, restored by "Zurück"
   const seriesReturn = useRef<Filters | null>(null);
+  // the filter before an album was opened, restored by "Zurück"
+  const albumReturn = useRef<Filters | null>(null);
   // the filter before the similarity view was opened, restored when it is closed
   const similarReturn = useRef<Filters | null>(null);
   const [recent, setRecent] = useState<Partial<Filters>[]>(() => loadValue<Partial<Filters>[]>(RECENT_KEY, []));
 
   // remember a filter once it has stayed unchanged for a moment (not every keystroke)
   useEffect(() => {
-    if (isUnfiltered(filters) || filters.similarTo || filters.contentLike || filters.series || filters.cluster || filters.paths.length) return;
+    if (isUnfiltered(filters) || filters.similarTo || filters.contentLike || filters.series || filters.cluster || filters.album || filters.paths.length) return;
     const timer = setTimeout(() => {
       const entry = savable(filters);
       setRecent((current) => {
@@ -36,7 +39,7 @@ export function useCatalogFilters(showCatalog: () => void) {
 
   const update = useCallback((patch: Partial<Filters>) => {
     setFilters((current) => {
-      const next = { ...current, ...patch };
+      const next = withValidOrder({ ...current, ...patch });
       save(FILTERS_KEY, next);
       return next;
     });
@@ -73,6 +76,19 @@ export function useCatalogFilters(showCatalog: () => void) {
     if (!filters.series) seriesReturn.current = filters;
     update({ ...DEFAULT_FILTERS, ...ANY_RATING, order: filters.order, rejected: true, missing: "show", series });
     showCatalog();
+  }
+
+  /** Show an album in its order (rejected and missing images included); "Zurück" restores the filter. */
+  function openAlbum(album: { id: number; name: string }) {
+    if (!filters.album) albumReturn.current = filters;
+    update(albumFilters(album));
+    showCatalog();
+  }
+
+  function closeAlbum() {
+    const before = albumReturn.current;
+    albumReturn.current = null;
+    update(before ? { ...before, album: null } : { album: null });
   }
 
   /** Show all images of a topic (rejected and missing ones included). */
@@ -150,6 +166,8 @@ export function useCatalogFilters(showCatalog: () => void) {
     showFiles,
     openSeries,
     closeSeries,
+    openAlbum,
+    closeAlbum,
     openCluster,
     showSimilar,
     showSimilarFile,

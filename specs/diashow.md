@@ -1,7 +1,7 @@
 # Diashow
 
-Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 7 aus Abschnitt 11 sind umgesetzt; offen
-sind nur feste Reihenfolgen (Abschnitt 8, bei Bedarf). Wunsch: Katalogbilder als
+Stand 2026-12-05 (YAMM 0.63.0). Alle Schritte aus Abschnitt 11 sind umgesetzt; feste
+Reihenfolgen gibt es seit 2026-12-14 als Alben (`specs/alben.md`). Wunsch: Katalogbilder als
 Diashow zeigen, im Vollbild und mit automatischem Weiterblättern. Gedacht ist das zum
 Ansehen (auch auf einem zweiten Bildschirm oder einem Fernseher im Browser) und zum
 schnellen Aussortieren mit den bekannten Tasten für Sterne, Ablehnen und Farben.
@@ -221,8 +221,9 @@ nicht:
   Löschen; fehlt das Feld, bleibt es). Wie beim Filter speichert er das Objekt, wie es
   kommt; die Oberfläche prüft es beim Lesen (`normalizeSettings`). Ersetzt man den Filter
   einer Sammlung, bleiben ihre Einstellungen.
-- **Offen:** Feste Reihenfolgen (von Hand sortierte Shows) wären eine neue Art Sammlung mit
-  Id-Liste statt Filter. Das lohnt sich erst, wenn der Bedarf konkret wird.
+- **Feste Reihenfolgen** (von Hand sortierte Shows) sind Alben: eine zweite Art Sammlung mit
+  Bilderliste statt Filter (`specs/alben.md`). Ein Album ohne eigene Einstellungen läuft nie
+  gemischt.
 - Der Video-Export ist in `specs/bildvideo.md` beschrieben (Entscheidung 2026-12-07):
   kein eigenes Modul `apps/slideshow/`, sondern wie der GIF-Join ein Kern in
   `shared/image_video.py` und ein Router im `thumbnail_viewer`. Die
@@ -290,4 +291,4 @@ nicht:
    („Unreleased“), Notizbuch-Punkt zum Ausprobieren.
 7. ✓ Einstellungen je Sammlung (Abschnitt 8) und „🎞 Video…“ in der Bedienleiste
    (`specs/bildvideo.md` Abschnitt 8).
-8. Später und nur bei Bedarf: feste Reihenfolgen (Abschnitt 8).
+8. ✓ Feste Reihenfolgen als Alben (`specs/alben.md`).

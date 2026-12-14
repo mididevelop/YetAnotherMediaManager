@@ -3,9 +3,11 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Mouse
 import { catalogApi, duplicatesApi, gifJoinApi, seriesApi } from "../api";
 import { useFeature } from "../catalog";
 import { gridColumns } from "../grid";
+import { useAlbumActions } from "../hooks/useAlbumActions";
 import { useBusy } from "../hooks/useBusy";
 import { useCaptioner } from "../hooks/useCaptioner";
 import { PAGE_SIZE, useCatalogPages } from "../hooks/useCatalogPages";
+import type { Collections } from "../hooks/useCollections";
 import { useGridKeys } from "../hooks/useGridKeys";
 import { useMetadataClipboard } from "../hooks/useMetadataClipboard";
 import { useRemovalActions } from "../hooks/useRemovalActions";
@@ -17,7 +19,7 @@ import { editForKey, isTyping } from "../keys";
 import { lazyNamed } from "../lazyNamed";
 import { joinablePair } from "../pairs";
 import { inGridOrder } from "../slideshow/playlist.ts";
-import { filterSource, useSlideshow, type SlideshowSource } from "../slideshow/useSlideshow";
+import { collectionSource, filterSource, useSlideshow, type SlideshowSource } from "../slideshow/useSlideshow";
 import type {
   CaptionJob,
   CatalogImage,
@@ -29,6 +31,7 @@ import type {
   UpscaleJob,
   UpscaleOptions,
 } from "../types";
+import { AlbumBanner } from "./AlbumBanner";
 import { CaptionBanner } from "./CaptionBanner";
 import { catalogLightboxItem } from "./catalogLightbox";
 import { CatalogHeader } from "./catalogView/CatalogHeader";
@@ -44,6 +47,7 @@ import { SeriesBanner } from "./SeriesBanner";
 import { SimilarBanner } from "./SimilarBanner";
 
 // loaded on first use (keeps the main bundle small)
+const AlbumDialog = lazyNamed(() => import("./AlbumDialog"), "AlbumDialog");
 const CompareView = lazyNamed(() => import("./CompareView"), "CompareView");
 const MetadataDialog = lazyNamed(() => import("./MetadataDialog"), "MetadataDialog");
 const TagReviewDialog = lazyNamed(() => import("./TagReviewDialog"), "TagReviewDialog");
@@ -78,6 +82,10 @@ interface Props {
   onOpenSeries: (series: { id: number; name: string }) => void;
   /** Leave the opened series (back to the filter before). */
   onCloseSeries: () => void;
+  /** The saved filters and albums of the catalog. */
+  collections: Collections;
+  /** Leave the opened album (back to the filter before). */
+  onCloseAlbum: () => void;
   /** Show these filters instead (e.g. everything in the folder the filter hides images of). */
   onShowFilters: (filters: Filters) => void;
   /** Series were made of the filtered folder ("📁 Ordner" menu). */
@@ -105,6 +113,8 @@ export function CatalogView({
   onCatalogChanged,
   onOpenSeries,
   onCloseSeries,
+  collections,
+  onCloseAlbum,
   onShowFilters,
   onSeriesMade,
   onFolderDeleted,
@@ -142,6 +152,8 @@ export function CatalogView({
   const [wholeStacks, setWholeStacks] = useState(true);
   // image being dragged to another place in the opened series
   const dragged = useRef<number | null>(null);
+  // images (in this order) to put into an album
+  const [albumIds, setAlbumIds] = useState<number[] | null>(null);
   // images whose tag suggestions are reviewed one by one
   const [reviewIds, setReviewIds] = useState<number[] | null>(null);
   // the captioner, the images of its dialog and its latest run
@@ -169,6 +181,7 @@ export function CatalogView({
     setCursor(null);
     setCompareIds(null);
     setFieldIds(null);
+    setAlbumIds(null);
     void load(0);
     // `load` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -287,7 +300,7 @@ export function CatalogView({
 
   useGridKeys({
     // a show starting gets no keys of the grid meant for it (e.g. Space to pause)
-    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && reviewIds === null && captionIds === null && imageVideoIds === null && gifJoinIds === null,
+    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && albumIds === null && reviewIds === null && captionIds === null && imageVideoIds === null && gifJoinIds === null,
     images,
     grid: gridRef,
     cursor,
@@ -345,7 +358,7 @@ export function CatalogView({
   }
 
   /** Stacks are shown and "ganze Stapel" is on: a selected stack stands for all its images. */
-  const stackActive = wholeStacks && filters.stackSeries && !filters.similarTo && filters.series === null;
+  const stackActive = wholeStacks && filters.stackSeries && !filters.similarTo && filters.series === null && filters.album === null;
 
   /** The selection with all images of the series in it, where stacks stand for series. */
   async function wholeIds(ids: number[]): Promise<number[]> {
@@ -403,29 +416,32 @@ export function CatalogView({
 
   /** Every image of the filter (never the rejected ones), or the loaded ones of a ranking. */
   function showSource(): SlideshowSource {
-    return filters.similarTo || content
-      ? // the ranking exists only as the loaded pages
-        { label: "die geladenen Treffer", ids: async () => images.map((img) => img.id) }
-      : filterSource(filters);
+    if (filters.similarTo || content) {
+      // the ranking exists only as the loaded pages
+      return { label: "die geladenen Treffer", ids: async () => images.map((img) => img.id) };
+    }
+    // an album with its own settings, in the order and narrowed as shown
+    return album ? { ...collectionSource(album), ids: filterSource(filters).ids } : filterSource(filters);
   }
 
   /** A slideshow over the filter; `dialog`: settings first; `startId`: from this image on (lightbox). */
   function slideshowOfFilter(dialog: boolean, startId: number | null = null) {
-    slideshow.start(showSource(), { dialog, startId, onEdited: refreshEdited });
+    slideshow.start(showSource(), { dialog, startId, onEdited: refreshEdited, onCollectionChanged: collections.reload });
+  }
+
+  /** The selection in the order of the grid; a stack stands for its images in series order, where it is. */
+  async function selectionInOrder(): Promise<number[]> {
+    const ordered = inGridOrder(selected, images.map((img) => img.id));
+    return stackActive ? seriesApi.stacks(ordered, true) : ordered;
   }
 
   /** A slideshow over the selection (stacks with all their images) in the order of the grid. */
   function slideshowOfSelection(dialog: boolean) {
-    const grid = images.map((img) => img.id);
-    const ids = [...selected];
+    const count = selected.size;
     slideshow.start(
       {
-        label: ids.length === 1 ? "das ausgewählte Bild" : `die ${ids.length.toLocaleString("de-DE")} ausgewählten Bilder`,
-        // a selected stack plays all its images in series order, where the stack is
-        ids: async () => {
-          const ordered = inGridOrder(ids, grid);
-          return stackActive ? seriesApi.stacks(ordered, true) : ordered;
-        },
+        label: count === 1 ? "das ausgewählte Bild" : `die ${count.toLocaleString("de-DE")} ausgewählten Bilder`,
+        ids: selectionInOrder,
       },
       { dialog, onEdited: refreshEdited },
     );
@@ -462,6 +478,24 @@ export function CatalogView({
     onCloseSeries,
   });
   const { joinPlan, fullyLoaded, moveInSeries } = seriesActions;
+  const albumActions = useAlbumActions({
+    filters,
+    collections,
+    images,
+    total,
+    selected,
+    run,
+    setNotice,
+    setSelected,
+    setImages,
+    setTotal,
+    reload,
+  });
+  const { album } = albumActions;
+  // the grid shows the order of the album (a ranking by content or likeness does not)
+  const albumOrder = filters.album !== null && filters.order === "album" && !content && !similar;
+  // and no filter hides images of it: the tiles can tell their places
+  const albumPlaces = albumOrder && album !== undefined && album.images === total;
 
   const tagIds = useMemo(() => new Map(tags.map((t) => [t.path, t.id])), [tags]);
   const tileActions: TileActions = useStableActions({
@@ -482,9 +516,11 @@ export function CatalogView({
     dropOn: (image: CatalogImage) => {
       const id = dragged.current;
       dragged.current = null;
-      if (id === null || id === image.id || !series) return;
+      if (id === null || id === image.id) return;
       const moved = selected.has(id) ? new Set(selected) : new Set([id]);
-      if (!moved.has(image.id)) void moveInSeries(moved, image.id);
+      if (moved.has(image.id)) return;
+      if (series) void moveInSeries(moved, image.id);
+      else if (albumOrder) void albumActions.reorder.move(moved, image.id);
     },
   });
   const selectedIds = useMemo(() => [...selected], [selected]);
@@ -574,6 +610,25 @@ export function CatalogView({
           </button>
         </p>
       )}
+      {filters.album && (album || collections.list === null) && (
+        <AlbumBanner
+          name={album?.name ?? filters.album.name}
+          images={album?.images ?? null}
+          ordered={albumOrder}
+          busy={busy}
+          onBack={onCloseAlbum}
+          onSort={(by) => void albumActions.sort(by)}
+          onShowOrder={() => onShowFilters({ ...filters, order: "album", content: "", contentLike: null })}
+        />
+      )}
+      {filters.album && !album && collections.list !== null && (
+        <p className="mb-3 text-sm text-neutral-400">
+          Dieses Album gibt es nicht mehr.{" "}
+          <button type="button" onClick={onCloseAlbum} className="text-sky-400 hover:text-sky-300">
+            ← Zurück
+          </button>
+        </p>
+      )}
       {similar && (
         <SimilarBanner source={similar.source} indexed={similar.indexed} onScanDuplicates={onScanDuplicates} />
       )}
@@ -591,7 +646,11 @@ export function CatalogView({
       {content && <ContentBanner page={content} onAnalysed={() => setAnalysedKey((k) => k + 1)} />}
       {total === 0 && (!similar || similar.indexed) && (!content || (content.analysed > 0 && content.indexed)) && (
         <p className="py-16 text-center text-neutral-500">
-          {similar ? "Keine ähnlichen Bilder – Schwelle in der Filterleiste lockern." : "Keine Bilder für diese Filter."}
+          {similar
+            ? "Keine ähnlichen Bilder – Schwelle in der Filterleiste lockern."
+            : album?.images === 0
+              ? "Das Album ist noch leer."
+              : "Keine Bilder für diese Filter."}
         </p>
       )}
       <ul ref={gridRef} className="grid gap-3" style={{ gridTemplateColumns: gridColumns(tileSize) }}>
@@ -605,7 +664,9 @@ export function CatalogView({
               selected={selected.has(image.id)}
               current={cursor === i}
               seriesView={filters.series !== null}
-              stacked={filters.stackSeries && !filters.similarTo}
+              stacked={filters.stackSeries && !filters.similarTo && filters.album === null}
+              sortable={filters.series !== null || albumOrder}
+              albumPlace={albumPlaces ? i + 1 : undefined}
               actions={tileActions}
             />
           </li>
@@ -661,11 +722,20 @@ export function CatalogView({
           onSplit={filters.series && series ? () => void seriesActions.splitSeries() : undefined}
           order={
             filters.series && fullyLoaded
-              ? { can: seriesActions.canMove, onMove: seriesActions.moveSelected }
-              : undefined
+              ? { of: "Serie", can: seriesActions.canMove, onMove: seriesActions.moveSelected }
+              : album
+                ? {
+                    of: "Album",
+                    can: albumActions.reorder.canMove,
+                    onMove: albumActions.reorder.moveSelected,
+                    blocked: albumOrder ? undefined : "Nur in der Sortierung „Reihenfolge des Albums“",
+                  }
+                : undefined
           }
+          onAddToAlbum={() => void run(async () => setAlbumIds(await selectionInOrder()))}
+          onTakeFromAlbum={album ? () => void albumActions.takeOut() : undefined}
           wholeStacks={
-            filters.stackSeries && !filters.similarTo && filters.series === null && selectedImages.some((img) => img.series)
+            filters.stackSeries && !filters.similarTo && filters.series === null && filters.album === null && selectedImages.some((img) => img.series)
               ? {
                   on: wholeStacks,
                   images: selectedImages.reduce((sum, img) => sum + (img.series ? img.series.size - 1 : 0), selectedImages.length),
@@ -703,6 +773,15 @@ export function CatalogView({
             busy={busy}
             onSave={(change) => void editImages(fieldIds, change).then((ok) => ok && setFieldIds(null))}
             onClose={() => setFieldIds(null)}
+          />
+        )}
+        {albumIds !== null && (
+          <AlbumDialog
+            count={albumIds.length}
+            albums={(collections.list ?? []).filter((c) => c.kind === "album")}
+            onAdd={(target) => albumActions.addTo(target, albumIds)}
+            onCreate={(name) => albumActions.addToNew(name, albumIds)}
+            onClose={() => setAlbumIds(null)}
           />
         )}
         {reviewIds !== null && (

@@ -253,6 +253,8 @@ _SNAPSHOT = text(
     "           WHERE it.image_id = c.id),"
     "  'prompt', (SELECT p.prompt_id FROM prompt_images p WHERE p.image_id = c.id),"
     "  'variant', (SELECT v.group_id FROM catalog_variants v WHERE v.image_id = c.id),"
+    "  'albums', (SELECT coalesce(jsonb_agg(jsonb_build_array(m.collection_id, m.pos)),"
+    "            '[]'::jsonb) FROM catalog_collection_images m WHERE m.image_id = c.id),"
     "  'clip', (SELECT jsonb_build_object('embedding', e.embedding::text,"
     "           'model', e.model_name) FROM image_clip_embeddings e WHERE e.image_id = c.id))"
     " FROM catalog_images c WHERE c.id = ANY(:ids)"
@@ -465,6 +467,15 @@ _BRING_BACK_VARIANTS = text(
     " AND i.before->>'variant' IS NOT NULL"
     " ON CONFLICT DO NOTHING"
 ).bindparams(_IDS)
+# to the same place, unless the album was deleted (entries of older versions lack 'albums')
+_BRING_BACK_ALBUMS = text(
+    "INSERT INTO catalog_collection_images (collection_id, image_id, pos)"
+    " SELECT a.id, i.image_id, (e->>1)::int FROM catalog_undo_items i"
+    " CROSS JOIN LATERAL jsonb_array_elements(i.before->'albums') e"
+    " JOIN catalog_collections a ON a.id = (e->>0)::int"
+    " WHERE i.undo_id = :undo AND i.image_id = ANY(:ids)"
+    " ON CONFLICT DO NOTHING"
+).bindparams(_IDS)
 _BRING_BACK_CLIP = text(
     "INSERT INTO image_clip_embeddings (image_id, embedding, model_name)"
     " SELECT i.image_id, (i.before->'clip'->>'embedding')::halfvec,"
@@ -499,6 +510,7 @@ async def _bring_back(session: AsyncSession, undo_id: int) -> UndoResult:
             _BRING_BACK_TAGS,
             _BRING_BACK_PROMPTS,
             _BRING_BACK_VARIANTS,
+            _BRING_BACK_ALBUMS,
             _BRING_BACK_CLIP,
             *_FORGET_REMOVAL,
         ):
