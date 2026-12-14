@@ -19,13 +19,15 @@ export function useCatalogFilters(showCatalog: () => void) {
   const seriesReturn = useRef<Filters | null>(null);
   // the filter before an album was opened, restored by "Zurück"
   const albumReturn = useRef<Filters | null>(null);
+  // the filter before a variant group was opened, restored when it is closed
+  const variantReturn = useRef<Filters | null>(null);
   // the filter before the similarity view was opened, restored when it is closed
   const similarReturn = useRef<Filters | null>(null);
   const [recent, setRecent] = useState<Partial<Filters>[]>(() => loadValue<Partial<Filters>[]>(RECENT_KEY, []));
 
   // remember a filter once it has stayed unchanged for a moment (not every keystroke)
   useEffect(() => {
-    if (isUnfiltered(filters) || filters.similarTo || filters.contentLike || filters.series || filters.cluster || filters.album || filters.paths.length) return;
+    if (isUnfiltered(filters) || filters.similarTo || filters.contentLike || filters.series || filters.cluster || filters.album || filters.variantGroup || filters.paths.length) return;
     const timer = setTimeout(() => {
       const entry = savable(filters);
       setRecent((current) => {
@@ -95,6 +97,20 @@ export function useCatalogFilters(showCatalog: () => void) {
   function openCluster(cluster: { id: number; name: string }) {
     update({ ...DEFAULT_FILTERS, ...ANY_RATING, order: filters.order, rejected: true, missing: "show", stackSeries: false, cluster });
     showCatalog();
+  }
+
+  /** Show all images of a variant group (rejected and missing ones included). */
+  function openVariantGroup(variantGroup: { id: number; size: number }) {
+    if (!filters.variantGroup) variantReturn.current = filters;
+    update({ ...DEFAULT_FILTERS, ...ANY_RATING, order: filters.order, rejected: true, missing: "show", stackSeries: false, variantGroup });
+    showCatalog();
+  }
+
+  /** Leave the variant group: back to the filter it was opened from. */
+  function closeVariantGroup() {
+    const before = variantReturn.current;
+    variantReturn.current = null;
+    update(before ? { ...before, variantGroup: null } : { variantGroup: null });
   }
 
   function closeSeries() {
@@ -169,6 +185,8 @@ export function useCatalogFilters(showCatalog: () => void) {
     openAlbum,
     closeAlbum,
     openCluster,
+    openVariantGroup,
+    closeVariantGroup,
     showSimilar,
     showSimilarFile,
     closeSimilar,

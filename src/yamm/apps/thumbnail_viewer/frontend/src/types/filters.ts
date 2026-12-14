@@ -40,6 +40,8 @@ export interface Filters {
   missing: MissingMode;
   /** Only images whose file is truncated or unreadable. */
   damaged: boolean;
+  /** Only images of a variant group or below a variant folder. */
+  variants: boolean;
   /** Only images or only videos. */
   media: MediaFilter;
   /** Only files with this extension (`mkv`, without the dot); empty = all. */
@@ -80,6 +82,8 @@ export interface Filters {
   series: { id: number; name: string } | null;
   /** Show the images of this topic (cluster of alike content) instead. */
   cluster: { id: number; name: string } | null;
+  /** Show the images of this variant group instead. */
+  variantGroup: { id: number; size: number } | null;
   /** Show the images of this album (`specs/alben.md`); the other filters narrow it. */
   album: { id: number; name: string } | null;
 }
@@ -114,6 +118,7 @@ export const DEFAULT_FILTERS: Filters = {
   order: "taken_desc",
   missing: "hide",
   damaged: false,
+  variants: false,
   media: "all",
   extension: "",
   prompt: "",
@@ -139,5 +144,6 @@ export const DEFAULT_FILTERS: Filters = {
   stackSeries: true,
   series: null,
   cluster: null,
+  variantGroup: null,
   album: null,
 };

@@ -280,6 +280,7 @@ export default function App() {
   function changeFilters(patch: Partial<Filters>) {
     if (patch.series === null && filters.series) closeSeries();
     else if (patch.album === null && filters.album && Object.keys(patch).length === 1) catalog.closeAlbum();
+    else if (patch.variantGroup === null && filters.variantGroup && Object.keys(patch).length === 1) catalog.closeVariantGroup();
     else if (patch.similarTo === null && filters.similarTo && Object.keys(patch).length === 1) catalog.closeSimilar();
     else if (patch.cluster === null && filters.cluster && backToTopics) {
       setBackToTopics(false);
@@ -531,6 +532,7 @@ export default function App() {
                   setBackToSeries(false);
                   catalog.openSeries(series);
                 }}
+                onOpenVariants={catalog.openVariantGroup}
                 onCloseSeries={closeSeries}
                 collections={collections}
                 onCloseAlbum={catalog.closeAlbum}
@@ -556,7 +558,7 @@ export default function App() {
                 onChanged={onMaintenanceChanged}
               />
             ) : mode === "topics" ? (
-              <TopicsView onOpen={openTopicImages} onTagged={meta.reload} />
+              <TopicsView filters={filters} onOpen={openTopicImages} onTagged={meta.reload} />
             ) : mode === "prompts" ? null : (
               <FolderView
                 folder={folder}

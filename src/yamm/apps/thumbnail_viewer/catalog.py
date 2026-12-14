@@ -30,6 +30,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.duplicate_finder.models import CatalogVariant
 from yamm.apps.prompt_manager.models import Prompt, PromptImage, PromptSuggestion
 from yamm.apps.prompt_manager.queries import matches_text
 from yamm.apps.semantic_search.models import ImageClusterMember
@@ -46,6 +47,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
     CatalogTagClosure,
 )
+from yamm.shared.catalogs import CatalogInfo
 from yamm.shared.database import AnySelect, affected_rows
 from yamm.shared.files import RAW_SUFFIXES
 from yamm.shared.thumbnails import TRUNCATED_MESSAGE
@@ -132,6 +134,8 @@ class ImageFilter:
     missing: MissingMode = MissingMode.HIDE
     #: only images whose file is damaged (truncated or unreadable)
     damaged_only: bool = False
+    #: only variants: images of a variant group or below a variant folder of the catalog
+    variants_only: bool = False
     #: only images (``image``), videos (``video``), PDFs (``pdf``) or camera RAW files (``raw``)
     media_type: str | None = None
     #: file name extension without the dot (``mkv``), case-insensitive
@@ -154,6 +158,8 @@ class ImageFilter:
     series_id: int | None = None
     #: only the images of this album (no stacking)
     collection_id: int | None = None
+    #: only the images of this variant group
+    variant_group_id: int | None = None
     #: only the images of this topic cluster (semantic search)
     cluster_id: int | None = None
 
@@ -234,6 +240,23 @@ def in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
     )
 
 
+def _is_variant() -> ColumnElement[bool]:
+    """Images of a variant group or below one of the catalog's variant folders."""
+    dirs = select(func.unnest(CatalogInfo.variant_dirs).label("path")).subquery("variant_dirs")
+    in_variant_folder = (
+        select(dirs.c.path)
+        .where(
+            or_(
+                CatalogImage.folder == dirs.c.path,
+                func.starts_with(CatalogImage.folder, func.concat(dirs.c.path, "/")),
+            )
+        )
+        .correlate(CatalogImage)
+        .exists()
+    )
+    return or_(CatalogImage.id.in_(select(CatalogVariant.image_id)), in_variant_folder)
+
+
 def _tagged_with(ids: list[int], include_children: bool) -> AnySelect:
     """Select the ids of images carrying one of the tags ``ids`` (or a sub-tag of them)."""
     matched = (
@@ -275,6 +298,8 @@ def _apply_filters(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySele
         stmt = stmt.where(CatalogImage.missing.is_(True))
     if f.damaged_only:
         stmt = stmt.where(CatalogImage.file_damage.is_not(None))
+    if f.variants_only:
+        stmt = stmt.where(_is_variant())
     if f.media_type == MEDIA_RAW:
         stmt = stmt.where(CatalogImage.filename.regexp_match(_RAW_NAME, flags="i"))
     elif f.media_type == MEDIA_CONVERT:
@@ -343,6 +368,12 @@ def _apply_filters(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySele
                 select(CatalogCollectionImage.image_id).where(
                     CatalogCollectionImage.collection_id == f.collection_id
                 )
+            )
+        )
+    if f.variant_group_id is not None:
+        stmt = stmt.where(
+            CatalogImage.id.in_(
+                select(CatalogVariant.image_id).where(CatalogVariant.group_id == f.variant_group_id)
             )
         )
     if f.cluster_id is not None:

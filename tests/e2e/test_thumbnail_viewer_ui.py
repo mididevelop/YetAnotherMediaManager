@@ -2646,3 +2646,50 @@ def test_an_album_plays_in_its_order(app: Page, server: LiveServer) -> None:
     expect_the_order()
     stored = app.evaluate("localStorage.getItem('yamm.slideshow.yamm_e2e')")
     assert '"shuffle": true' in stored or '"shuffle":true' in stored
+
+
+def test_variants_have_a_filter_and_the_badge_opens_their_group(app: Page) -> None:
+    for name in ("beach1.png", "city.png"):
+        app.get_by_role("checkbox", name=f"{name} auswählen").click()
+    _more_actions(app)
+    app.get_by_role("button", name="≠ Varianten").click()
+    badge = app.get_by_role("button", name="city.png: Variante in einer Gruppe mit 2 Bildern")
+    expect(badge).to_be_visible()
+
+    _more_filters(app)
+    app.get_by_label("Varianten", exact=True).select_option("only")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    expect(app.get_by_role("img", name="beach2.png")).to_have_count(0)
+    app.get_by_label("Varianten", exact=True).select_option("all")
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+    # the badge shows its group whatever the filter; ✕ brings the filter back
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    app.get_by_role("button", name="beach1.png: Variante in einer Gruppe mit 2 Bildern").click()
+    expect(app.get_by_role("img", name="city.png")).to_be_visible()
+    expect(app.get_by_role("img", name="beach2.png")).to_have_count(0)
+    app.get_by_role("button", name=re.compile(r"^≠ Variantengruppe \d+ ✕$")).click()
+    expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
+    expect(app.get_by_role("img", name="city.png")).to_have_count(0)
+
+
+def test_topics_are_made_of_the_chosen_images(
+    app: Page, media_root: Path, e2e_database: DatabaseSettings
+) -> None:
+    run_async(_set_clip_embeddings(e2e_database, {media_root / rel: 0 for rel in FILES}))
+    app.reload()
+    _tag_checkbox(app, "Beach").check()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+
+    app.get_by_role("tab", name="Themen").click()
+    app.get_by_role("button", name="Themen berechnen").click()
+    summary = app.get_by_text("1 Themen mit 3 von 3 analysierten Bildern")
+    expect(summary).to_be_visible()
+
+    # the catalog filter has two images: too few, the topics stay
+    app.get_by_label("Grundlage").select_option("filter")
+    expect(app.get_by_text("Katalogfilter: Beach")).to_be_visible()
+    app.get_by_role("button", name="Neu berechnen").click()
+    expect(app.get_by_text("Zu wenige analysierte Bilder in dieser Auswahl")).to_be_visible()
+    expect(summary).to_be_visible()

@@ -33,6 +33,8 @@ interface Props {
   seriesView?: boolean;
   /** Open the series of this stack. */
   onOpenSeries?: () => void;
+  /** Show the variant group of this image. */
+  onOpenVariants?: () => void;
   /** Series are stacked: the image stands for its series (drawn as a stack). */
   stacked?: boolean;
   /** The order of the grid can be changed by dragging (an opened series or album). */
@@ -73,6 +75,7 @@ export function CatalogTile({
   sortable: canSort = false,
   albumPlace,
   onOpenSeries,
+  onOpenVariants,
   stacked = false,
   onDragStart,
   onDropOn,
@@ -235,13 +238,15 @@ export function CatalogTile({
           </span>
         )}
         {image.variant_group && (
-          <span
-            className="rounded-md bg-amber-700/90 px-1.5 py-0.5 text-xs font-medium text-white"
-            title={`Variantengruppe ${image.variant_group.id} mit ${image.variant_group.size} Bildern: der Duplikat-Scan meldet sie nicht untereinander (aufheben: auswählen, „≠ aufheben“)`}
+          <button
+            type="button"
+            onClick={onOpenVariants}
+            className="rounded-md bg-amber-700/90 px-1.5 py-0.5 text-xs font-medium text-white hover:bg-amber-600"
+            title={`Klick zeigt die Gruppe. Variantengruppe ${image.variant_group.id} mit ${image.variant_group.size} Bildern: der Duplikat-Scan meldet sie nicht untereinander (aufheben: auswählen, „≠ aufheben“)`}
             aria-label={`${image.filename}: Variante in einer Gruppe mit ${image.variant_group.size} Bildern`}
           >
             ≠ {image.variant_group.size}
-          </span>
+          </button>
         )}
         {image.prompt_targets.length > 0 && (
           <span

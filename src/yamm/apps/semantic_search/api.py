@@ -21,6 +21,7 @@ from yamm.apps.duplicate_finder.schemas import JobOut
 from yamm.apps.semantic_search.analysis import CLIP_ANALYSIS, CLIP_MISSING, SemanticSearch
 from yamm.apps.semantic_search.clusters import (
     Cluster,
+    TooFewImagesError,
     list_clusters,
     rebuild_clusters,
     rename_cluster,
@@ -53,6 +54,7 @@ from yamm.apps.semantic_search.tag_suggestions import (
     suggest_tags_per_image,
 )
 from yamm.apps.semantic_search.taste import MIN_EXAMPLES, taste_report
+from yamm.apps.thumbnail_viewer.filters import to_filter
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
 from yamm.shared.jobs import Job
 from yamm.shared.logging import get_logger
@@ -142,7 +144,9 @@ def create_router(
     async def rebuild(
         body: ClusterRequest, session: session_dep, search: search_dep
     ) -> ClustersOut:
-        """Cluster the analysed images again; replaces the topics found before.
+        """Cluster the analysed images (``filter``: which) again; replaces the topics before.
+
+        Too few images: 422, the stored topics stay.
 
         Takes seconds to a minute for a big catalog; one rebuild runs at a time (409).
         """
@@ -151,7 +155,11 @@ def create_router(
         if rebuilding.locked():
             raise HTTPException(status.HTTP_409_CONFLICT, "topics are being calculated")
         async with rebuilding:
-            found = await rebuild_clusters(session, search.settings.model, body.count)
+            scope = to_filter(body.filter) if body.filter else None
+            try:
+                found = await rebuild_clusters(session, search.settings.model, body.count, scope)
+            except TooFewImagesError as exc:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
             return await clusters_out(session, search, found)
 
     @router.patch("/clusters/{cluster_id}")

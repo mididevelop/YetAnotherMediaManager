@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from yamm.apps.thumbnail_viewer.schemas import FilterIn
+
 
 class SearchStatsOut(BaseModel):
     """How much of the catalog the search by content knows."""
@@ -138,6 +140,8 @@ class ClusterRequest(BaseModel):
 
     #: clusters to look for (``None``: about √(n/2) of the images, 4 to 60)
     count: int | None = Field(default=None, ge=2, le=200)
+    #: the images to group (``None``: all but rejected ones); missing files are left out
+    filter: FilterIn | None = None
 
 
 class ClusterTagRequest(BaseModel):

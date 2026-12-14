@@ -37,6 +37,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         taken_to=f.taken_to,
         missing=MissingMode(f.missing),
         damaged_only=f.damaged,
+        variants_only=f.variants,
         media_type=f.media,
         extension=f.extension,
         prompt_text=f.prompt,
@@ -58,6 +59,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         series_id=f.series_id,
         cluster_id=f.cluster_id,
         collection_id=f.collection_id,
+        variant_group_id=f.variant_group_id,
     )
 
 
@@ -145,6 +147,8 @@ def describe_filter(f: FilterIn) -> str:
         parts.append("nur fehlende")
     if f.damaged:
         parts.append("nur beschädigte")
+    if f.variants:
+        parts.append("nur Varianten")
     if f.media:
         parts.append(
             {
@@ -160,6 +164,8 @@ def describe_filter(f: FilterIn) -> str:
         parts.append("ein Thema")
     if f.collection_id is not None:
         parts.append("ein Album")
+    if f.variant_group_id is not None:
+        parts.append("eine Variantengruppe")
     if f.series_id is not None:
         parts.append("eine Serie")
     elif f.stack and f.collection_id is None:

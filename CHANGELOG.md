@@ -6,6 +6,22 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Filter "nur Varianten" under "Filter ▾": images of a variant group or a variant folder.
+  The badge "≠ n" of a tile now opens its group; the ✕ of the chip brings the filter back.
+  API: `variants` and `variant_group` (`variant_group_id` in a body) of the image lists.
+- Topics: "Grundlage" chooses the images that are grouped (all, only untagged ones, from a
+  number of stars on, the current catalog filter). API: `filter` of
+  `POST /api/search/clusters`.
+
+### Changed
+
+- Rejected images no longer take part in the topics, unless the catalog filter chosen as
+  the basis shows them.
+- Too few images for topics are refused and the old topics stay; a small number of images
+  is no longer split into more topics than it can fill.
+
 ## [0.79.0] – 2026-12-14
 
 Tags without images on the status page

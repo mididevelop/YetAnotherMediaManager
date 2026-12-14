@@ -42,6 +42,7 @@ export function filterBody(filters: Filters) {
     recursive: false,
     missing: filters.missing,
     damaged: filters.damaged,
+    variants: filters.variants,
     media: filters.media === "all" ? null : filters.media,
     extension: filters.extension || null,
     prompt: filters.prompt.trim() || null,
@@ -63,6 +64,7 @@ export function filterBody(filters: Filters) {
     series_id: filters.series?.id ?? null,
     cluster_id: filters.cluster?.id ?? null,
     collection_id: filters.album?.id ?? null,
+    variant_group_id: filters.variantGroup?.id ?? null,
     ...dateRange(filters),
   };
 }

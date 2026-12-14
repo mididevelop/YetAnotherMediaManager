@@ -3,7 +3,7 @@ import { COLOR_LABELS } from "./components/labels";
 import { ANY_RATING, DEFAULT_FILTERS, type Filters } from "./types";
 
 /** Filter fields that only make sense for the moment (not saved, not remembered). */
-type Transient = "paths" | "similarTo" | "contentLike" | "series" | "cluster" | "album";
+type Transient = "paths" | "similarTo" | "contentLike" | "series" | "cluster" | "album" | "variantGroup";
 
 export type SavedFilters = Omit<Filters, Transient>;
 
@@ -16,6 +16,7 @@ export function savable(filters: Filters): SavedFilters {
     series: _series,
     cluster: _cluster,
     album: _album,
+    variantGroup: _variantGroup,
     ...rest
   } = filters;
   // without its album the order of an album means nothing
@@ -24,7 +25,7 @@ export function savable(filters: Filters): SavedFilters {
 
 /** A stored filter applied on top of the defaults (older ones may lack newer fields). */
 export function restore(saved: Partial<Filters>): Filters {
-  return { ...DEFAULT_FILTERS, ...saved, paths: [], similarTo: null, contentLike: null, series: null, cluster: null, album: null };
+  return { ...DEFAULT_FILTERS, ...saved, paths: [], similarTo: null, contentLike: null, series: null, cluster: null, album: null, variantGroup: null };
 }
 
 /** Stable key of a filter: equal keys mean equal results. */
@@ -55,7 +56,7 @@ export function isUnfiltered(filters: Filters): boolean {
  * many images of the folder the filter hides.
  */
 export function wholeFolder(filters: Filters): Filters | null {
-  if (!filters.folder || filters.series || filters.cluster || filters.album || filters.similarTo || filters.paths.length) return null;
+  if (!filters.folder || filters.series || filters.cluster || filters.album || filters.variantGroup || filters.similarTo || filters.paths.length) return null;
   const all: Filters = {
     ...DEFAULT_FILTERS,
     ...ANY_RATING,
@@ -103,6 +104,7 @@ export function describe(filters: Partial<Filters>): string {
   else if (f.rejected) parts.push("inkl. abgelehnte");
   if (f.missing !== "hide") parts.push(f.missing === "only" ? "nur fehlende" : "inkl. fehlende");
   if (f.damaged) parts.push("nur beschädigte");
+  if (f.variants) parts.push("nur Varianten");
   if (f.media !== "all") parts.push({ image: "nur Bilder", video: "nur Videos", pdf: "nur PDFs", raw: "nur RAW", convert: "Videos zum Umwandeln" }[f.media]);
   if (f.extension) parts.push(`Endung .${f.extension}`);
   if (!f.stackSeries) parts.push("Serien einzeln");

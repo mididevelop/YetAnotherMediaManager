@@ -410,6 +410,8 @@ class FilterIn(BaseModel):
     missing: Literal["hide", "show", "only"] = "hide"
     #: only images whose file is truncated or unreadable
     damaged: bool = False
+    #: only images of a variant group or below a variant folder
+    variants: bool = False
     #: only images or only videos
     media: Literal["image", "video", "pdf", "raw", "convert"] | None = None
     #: only files with this extension (``mkv``, without the dot)
@@ -440,6 +442,8 @@ class FilterIn(BaseModel):
     collection_id: int | None = None
     #: only the images of this topic cluster
     cluster_id: int | None = None
+    #: only the images of this variant group
+    variant_group_id: int | None = None
 
 
 class ImageSearchRequest(BaseModel):

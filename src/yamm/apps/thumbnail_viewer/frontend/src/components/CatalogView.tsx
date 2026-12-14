@@ -80,6 +80,8 @@ interface Props {
   onCatalogChanged: () => void;
   /** Show all images of a series (from a stack, or again after renaming it). */
   onOpenSeries: (series: { id: number; name: string }) => void;
+  /** Show the images of a variant group (from the badge of a tile). */
+  onOpenVariants: (group: { id: number; size: number }) => void;
   /** Leave the opened series (back to the filter before). */
   onCloseSeries: () => void;
   /** The saved filters and albums of the catalog. */
@@ -112,6 +114,7 @@ export function CatalogView({
   onScanDuplicates,
   onCatalogChanged,
   onOpenSeries,
+  onOpenVariants,
   onCloseSeries,
   collections,
   onCloseAlbum,
@@ -533,6 +536,7 @@ export function CatalogView({
       if (tagId !== undefined) void tagging([image.id], [], [tagId]);
     },
     openSeries: (image: CatalogImage) => image.series && onOpenSeries({ id: image.series.id, name: image.series.name }),
+    openVariants: (image: CatalogImage) => image.variant_group && onOpenVariants(image.variant_group),
     dragStart: (image: CatalogImage) => {
       dragged.current = image.id;
     },

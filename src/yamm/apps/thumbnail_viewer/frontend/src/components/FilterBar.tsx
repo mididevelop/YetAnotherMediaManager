@@ -83,6 +83,7 @@ export function FilterBar({
     filters.series !== null ||
     filters.cluster !== null ||
     filters.album !== null ||
+    filters.variantGroup !== null ||
     chips.length > 0;
 
   function toggleMore() {
@@ -102,6 +103,7 @@ export function FilterBar({
     filters.series ||
     filters.cluster ||
     filters.album ||
+    filters.variantGroup ||
     (!more && chips.length > 0);
 
   return (
@@ -311,6 +313,17 @@ export function FilterBar({
             <option value="only">nur beschädigte</option>
           </select>
 
+          <select
+            value={filters.variants ? "only" : "all"}
+            onChange={(e) => onChange({ variants: e.target.value === "only" })}
+            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.variants ? "border-amber-600 text-amber-200" : "border-neutral-700"}`}
+            aria-label="Varianten"
+            title="Bilder einer Variantengruppe (≠) oder aus einem Varianten-Ordner: der Duplikat-Scan meldet sie nicht untereinander"
+          >
+            <option value="all">mit und ohne Varianten</option>
+            <option value="only">nur Varianten</option>
+          </select>
+
           <span className="flex items-center gap-1 text-xs text-neutral-400" role="group" aria-label="Datum">
             <input
               type="date"
@@ -437,6 +450,16 @@ export function FilterBar({
               title="Nur die Bilder dieses Themas – Filter entfernen"
             >
               ◍ Thema: {filters.cluster.name} ✕
+            </button>
+          )}
+          {filters.variantGroup && (
+            <button
+              type="button"
+              onClick={() => onChange({ variantGroup: null })}
+              className="rounded-full bg-amber-800/60 px-2 py-0.5 text-amber-50 hover:bg-amber-700"
+              title="Nur die Bilder dieser Variantengruppe – zurück zum Filter davor"
+            >
+              ≠ Variantengruppe {filters.variantGroup.id} ✕
             </button>
           )}
           {filters.paths.length > 0 && (

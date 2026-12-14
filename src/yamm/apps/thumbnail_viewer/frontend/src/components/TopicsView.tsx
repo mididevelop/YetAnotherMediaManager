@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { catalogThumbnailUrl, searchApi } from "../api";
-import type { Topic, Topics } from "../types";
+import { describe } from "../filters";
+import { TOPIC_BASES, topicFilter, usableAsBasis, type TopicBasis } from "../topics.ts";
+import type { Filters, Topic, Topics } from "../types";
 import { promptDialog } from "./Dialogs";
 
 interface Props {
+  /** The catalog filter (a possible basis of the topics). */
+  filters: Filters;
   /** Open the topic in the catalog. */
   onOpen: (topic: { id: number; name: string }) => void;
   /** Images got a tag (the tag tree changed). */
@@ -13,9 +17,10 @@ interface Props {
 const fmt = (n: number) => n.toLocaleString("de-DE");
 
 /** Overview of the topics: clusters of images with alike content, found from their vectors. */
-export function TopicsView({ onOpen, onTagged }: Props) {
+export function TopicsView({ filters, onOpen, onTagged }: Props) {
   const [topics, setTopics] = useState<Topics | null>(null);
   const [count, setCount] = useState("");
+  const [basis, setBasis] = useState<TopicBasis>("all");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -32,7 +37,7 @@ export function TopicsView({ onOpen, onTagged }: Props) {
     setBusy(true);
     setError(null);
     try {
-      setTopics(await searchApi.rebuildTopics(count.trim() ? Number(count) : null));
+      setTopics(await searchApi.rebuildTopics(count.trim() ? Number(count) : null, topicFilter(basis, filters)));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -80,6 +85,8 @@ export function TopicsView({ onOpen, onTagged }: Props) {
   }
 
   const items: Topic[] = topics?.clusters ?? [];
+  const grouped = items.reduce((sum, topic) => sum + topic.size, 0);
+  const filterUsable = usableAsBasis(filters);
   const built = items[0]?.created_at ? new Date(items[0].created_at).toLocaleString("de-DE") : null;
 
   return (
@@ -87,10 +94,30 @@ export function TopicsView({ onOpen, onTagged }: Props) {
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <h2 className="text-base font-semibold text-neutral-100">Themen</h2>
         <span className="text-neutral-400">
-          {topics ? `${fmt(items.length)} Themen aus ${fmt(topics.analysed)} analysierten Bildern` : "Lädt …"}
+          {topics ? `${fmt(items.length)} Themen mit ${fmt(grouped)} von ${fmt(topics.analysed)} analysierten Bildern` : "Lädt …"}
           {built && ` · berechnet am ${built}`}
         </span>
         <label className="ml-auto flex items-center gap-2 text-xs text-neutral-400">
+          Grundlage
+          <select
+            value={basis}
+            onChange={(e) => setBasis(e.target.value as TopicBasis)}
+            title={
+              basis === "filter"
+                ? `Nur die Bilder des Katalogfilters: ${describe(filters)}`
+                : "Aus welchen Bildern die Themen gebildet werden (abgelehnte bleiben draußen)"
+            }
+            className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-neutral-100"
+          >
+            {TOPIC_BASES.map((b) => (
+              <option key={b.value} value={b.value} disabled={b.value === "filter" && !filterUsable}>
+                {b.label}
+                {b.value === "filter" && !filterUsable && " (nicht bei Ähnlichkeitssuche)"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-xs text-neutral-400">
           Anzahl
           <input
             type="number"
@@ -104,7 +131,7 @@ export function TopicsView({ onOpen, onTagged }: Props) {
         </label>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || (basis === "filter" && !filterUsable)}
           onClick={() => void rebuild()}
           title="Die analysierten Bilder nach ihrem Inhalt gruppieren; ersetzt die bisherigen Themen"
           className="rounded-md border border-indigo-700 px-3 py-1.5 text-indigo-100 hover:bg-indigo-900/50 disabled:opacity-50"
@@ -112,6 +139,7 @@ export function TopicsView({ onOpen, onTagged }: Props) {
           {busy ? "Berechnet …" : items.length ? "Neu berechnen" : "Themen berechnen"}
         </button>
       </div>
+      {basis === "filter" && <p className="text-xs text-neutral-400">Katalogfilter: {describe(filters)}</p>}
       {notice && (
         <p className="rounded-lg border border-emerald-900 bg-emerald-950/60 px-4 py-2 text-sm text-emerald-200">{notice}</p>
       )}

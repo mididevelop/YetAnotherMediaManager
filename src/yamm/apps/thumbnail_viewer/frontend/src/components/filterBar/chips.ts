@@ -43,6 +43,7 @@ export function moreChips(filters: Filters): Chip[] {
     chips.push({ key: "extension", label: `.${filters.extension}`, clear: { extension: "" } });
   }
   if (filters.damaged) chips.push({ key: "damaged", label: "⚠ nur beschädigte", clear: { damaged: false } });
+  if (filters.variants) chips.push({ key: "variants", label: "≠ nur Varianten", clear: { variants: false } });
   if (filters.takenFrom || filters.takenTo) {
     const from = filters.takenFrom ? germanDate(filters.takenFrom) : "…";
     const to = filters.takenTo ? germanDate(filters.takenTo) : "…";

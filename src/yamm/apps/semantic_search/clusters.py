@@ -4,15 +4,17 @@ Spherical k-means (numpy) on the unit vectors groups the analysed images; cluste
 fewer than :data:`MIN_SIZE` images are dropped. A cluster is named after the tags most of
 its images share (``Thema N`` if there are none) and shown with the image nearest to its
 centre. Rebuilding replaces all clusters; nothing else is changed. New images join only
-the next rebuild. A name given by hand (:func:`rename_cluster`) survives a rebuild: the new
-cluster sharing at least :data:`KEEP_OVERLAP` of its images with the renamed one (of the
-bigger of both) takes it over. A topic's images can be given a tag
-(:func:`tag_cluster`), which keeps the grouping beyond the next rebuild.
+the next rebuild. A catalog filter can narrow the images that are grouped (only untagged
+ones, from a rating on); without one all but the rejected and missing images are.
+A name given by hand (:func:`rename_cluster`) survives a rebuild: the new cluster sharing at
+least :data:`KEEP_OVERLAP` of its images with the renamed one (of the bigger of both) takes
+it over. A topic's images can be given a tag (:func:`tag_cluster`), which keeps the grouping
+beyond the next rebuild.
 """
 
 import asyncio
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -22,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
 from yamm.apps.semantic_search.models import ImageClipEmbedding, ImageCluster, ImageClusterMember
+from yamm.apps.thumbnail_viewer.catalog import ImageFilter, image_id_query
 from yamm.apps.thumbnail_viewer.models import (
     SOURCE_USER,
     CatalogImage,
@@ -48,6 +51,10 @@ TAG_PARENT = "Thema"
 KEEP_OVERLAP = 0.5
 _ITERATIONS = 30
 _CHUNK = 4096
+
+
+class TooFewImagesError(ValueError):
+    """The images chosen are too few to find topics (the stored topics stay)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,25 +169,42 @@ async def _names(session: AsyncSession, members: dict[int, list[int]]) -> dict[i
 
 
 async def rebuild_clusters(
-    session: AsyncSession, model_name: str, count: int | None = None
+    session: AsyncSession,
+    model_name: str,
+    count: int | None = None,
+    scope: ImageFilter | None = None,
 ) -> list[Cluster]:
-    """Cluster the analysed images (present files only) and store the result.
+    """Cluster the analysed images and store the result.
 
-    ``count``: clusters to look for (``None``: see :func:`default_count`). Replaces the
-    clusters stored before; the caller commits.
+    ``count``: clusters to look for (``None``: see :func:`default_count`). ``scope``: the
+    images to group (default: all but rejected ones); missing files never take part and
+    series are not stacked. Replaces the clusters stored before; the caller commits. Raises
+    :class:`TooFewImagesError` (nothing is replaced) for fewer than :data:`MIN_SIZE` images.
     """
+    wanted_ids = await image_id_query(session, replace(scope or ImageFilter(), stack_series=False))
     rows = (
-        await session.execute(
-            select(CatalogImage.id, ImageClipEmbedding.embedding)
-            .join(ImageClipEmbedding, ImageClipEmbedding.image_id == CatalogImage.id)
-            .where(ImageClipEmbedding.model_name == model_name, CatalogImage.missing.is_(False))
-            .order_by(CatalogImage.id)
+        (
+            await session.execute(
+                select(CatalogImage.id, ImageClipEmbedding.embedding)
+                .join(ImageClipEmbedding, ImageClipEmbedding.image_id == CatalogImage.id)
+                .where(
+                    ImageClipEmbedding.model_name == model_name,
+                    CatalogImage.missing.is_(False),
+                    CatalogImage.id.in_(wanted_ids),
+                )
+                .order_by(CatalogImage.id)
+            )
+        ).all()
+        if wanted_ids is not None  # a tag of the filter is unknown: no image matches
+        else []
+    )
+    if len(rows) < MIN_SIZE:
+        raise TooFewImagesError(
+            f"Zu wenige analysierte Bilder in dieser Auswahl ({len(rows)},"
+            f" mindestens {MIN_SIZE}); die bisherigen Themen bleiben"
         )
-    ).all()
     kept_names = await _renamed_members(session)
     await session.execute(delete(ImageCluster))
-    if len(rows) < MIN_SIZE:
-        return []
     ids = [r[0] for r in rows]
 
     def work() -> Clustering:
@@ -188,7 +212,8 @@ async def rebuild_clusters(
 
         vectors = np.asarray([list(r[1]) for r in rows], dtype=np.float32)
         wanted = max(MIN_COUNT, min(MAX_COUNT, count or default_count(len(ids))))
-        return kmeans(vectors, wanted)
+        # more clusters than MIN_SIZE images each could fill would mostly be dropped
+        return kmeans(vectors, min(wanted, len(ids) // MIN_SIZE))
 
     found = await asyncio.to_thread(work)
     clusters = [

@@ -204,6 +204,7 @@ def image_filter_query(
     taken_to: datetime | None = None,
     missing: MissingMode = MissingMode.HIDE,
     damaged: bool = False,
+    variants: bool = False,
     media: Annotated[str | None, Query(pattern="^(image|video|pdf|raw|convert)$")] = None,
     extension: Annotated[str | None, Query(pattern="^[A-Za-z0-9]{1,8}$")] = None,
     prompt: str | None = None,
@@ -225,6 +226,7 @@ def image_filter_query(
     series: int | None = None,
     cluster: int | None = None,
     collection: int | None = None,
+    variant_group: int | None = None,
 ) -> ImageFilter:
     """Build the catalog filter from the query parameters (shared by the image lists)."""
     return ImageFilter(
@@ -246,6 +248,7 @@ def image_filter_query(
         taken_to=taken_to,
         missing=missing,
         damaged_only=damaged,
+        variants_only=variants,
         media_type=media,
         extension=extension,
         prompt_text=prompt,
@@ -267,6 +270,7 @@ def image_filter_query(
         series_id=series,
         cluster_id=cluster,
         collection_id=collection,
+        variant_group_id=variant_group,
     )
 
 

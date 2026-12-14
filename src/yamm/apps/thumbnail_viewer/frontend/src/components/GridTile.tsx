@@ -12,6 +12,7 @@ export interface TileActions {
   reject: (image: CatalogImage) => void;
   removeTag: (image: CatalogImage, path: string) => void;
   openSeries: (image: CatalogImage) => void;
+  openVariants: (image: CatalogImage) => void;
   dragStart: (image: CatalogImage) => void;
   dropOn: (image: CatalogImage) => void;
 }
@@ -46,6 +47,7 @@ export const GridTile = memo(function GridTile({ image, index, actions, ...props
       onReject={() => actions.reject(image)}
       onRemoveTag={(path) => actions.removeTag(image, path)}
       onOpenSeries={() => actions.openSeries(image)}
+      onOpenVariants={() => actions.openVariants(image)}
       onDragStart={() => actions.dragStart(image)}
       onDropOn={() => actions.dropOn(image)}
     />

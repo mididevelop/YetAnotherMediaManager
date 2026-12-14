@@ -5,12 +5,13 @@ Images 1-4 are red (channel 0), 5-7 blue (channel 2), image 8 is not analysed.
 """
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import FakeEncoder
 from yamm.apps.semantic_search.clusters import MIN_SIZE, default_count, keep_names, kmeans
 from yamm.apps.semantic_search.models import ImageCluster, ImageClusterMember
+from yamm.apps.thumbnail_viewer.models import CatalogImage
 
 from .test_tag_suggestions import client_for, ids
 
@@ -157,3 +158,35 @@ async def test_a_long_list_of_files_is_filtered_by_post(ids, client_for) -> None
         assert neither.status_code == 422
         bad = await client.post("/api/catalog/images", json={"order": "random"})
         assert bad.status_code == 422
+
+
+async def test_the_filter_decides_which_images_are_grouped(
+    session: AsyncSession, ids, client_for
+) -> None:
+    """Rejected images stay out, a filter narrows; too few images keep the old topics."""
+    url = "/api/search/clusters"
+
+    async def members() -> set[int]:
+        return set(await session.scalars(select(ImageClusterMember.image_id)))
+
+    async with client_for(lambda _: FakeEncoder()) as client:
+        await session.execute(
+            update(CatalogImage).where(CatalogImage.id == ids[1]).values(rejected=True)
+        )
+        await session.execute(
+            update(CatalogImage)
+            .where(CatalogImage.id.in_([ids[5], ids[6], ids[7]]))
+            .values(rating=4)
+        )
+        assert (await client.post(url, json={"count": 2})).status_code == 200
+        assert await members() == {ids[n] for n in (2, 3, 4, 5, 6, 7)}
+
+        rated = await client.post(url, json={"count": 2, "filter": {"min_rating": 3}})
+        assert rated.status_code == 200, rated.text
+        stored = await members()
+        assert stored == {ids[5], ids[6], ids[7]}  # one topic: two could not be filled
+
+        for too_narrow in ({"min_rating": 5}, {"tags": ["gibt|es nicht"]}, {"missing": "only"}):
+            refused = await client.post(url, json={"filter": too_narrow})
+            assert refused.status_code == 422 and "Zu wenige" in refused.json()["detail"]
+        assert await members() == stored

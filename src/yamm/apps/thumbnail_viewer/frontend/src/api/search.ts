@@ -5,6 +5,7 @@ import type {
   DuplicateJob,
   DuplicateScope,
   DuplicateStats,
+  Filters,
   ImageTagSuggestions,
   ScanMatch,
   SearchStats,
@@ -57,9 +58,9 @@ export const searchApi = {
   seriesOutliers: (seriesId: number) => request<SeriesOutliers>(`/api/search/series/${seriesId}/outliers`),
   /** The topics (clusters of images with alike content), biggest first. */
   topics: () => request<Topics>("/api/search/clusters"),
-  /** Cluster the analysed images again (`count`: topics to look for, default by size). */
-  rebuildTopics: (count: number | null) =>
-    request<Topics>("/api/search/clusters", { method: "POST", body: JSON.stringify({ count }) }),
+  /** Cluster the analysed images `filters` selects (`count`: topics to look for, default by size). */
+  rebuildTopics: (count: number | null, filters: Filters) =>
+    request<Topics>("/api/search/clusters", { method: "POST", body: JSON.stringify({ count, filter: filterBody(filters) }) }),
   /** Rename a topic (blank: named from the tags of its images again). */
   renameTopic: (id: number, name: string) =>
     request<Topic>(`/api/search/clusters/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),

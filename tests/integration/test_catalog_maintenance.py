@@ -372,6 +372,23 @@ async def test_duplicate_scan_leaves_out_variants(
         await app.state.yamm.duplicates.jobs.wait_idle()
 
 
+async def test_filter_for_variants(session: AsyncSession, pics: Path) -> None:
+    ids = {i.filename: i.id for i in await session.scalars(select(CatalogImage))}
+    only = ImageFilter(variants_only=True)
+    assert await _names(session, only) == []
+    group = await mark_variants(session, [ids["b1.jpg"], ids["c1.jpg"]])
+    assert await _names(session, only) == ["b1.jpg", "c1.jpg"]
+    assert await _names(session, ImageFilter(variant_group_id=group.group_id)) == [
+        "b1.jpg",
+        "c1.jpg",
+    ]
+    # a variant folder counts with everything below it, not its neighbour "sub2"
+    await _set_variant_dirs(session, [str(pics / "su"), str(pics / "sub")])
+    assert await _names(session, only) == ["a2.jpg", "b1.jpg", "c1.jpg"]
+    await _set_variant_dirs(session, [str(pics)])
+    assert "a1.jpg" in await _names(session, only)
+
+
 async def test_variant_groups_merge(session: AsyncSession, pics: Path) -> None:
     ids = {i.filename: i.id for i in (await search_images(session, ImageFilter())).images}
     first = await mark_variants(session, [ids["a1.jpg"], ids["a2.jpg"]])

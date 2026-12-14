@@ -1239,7 +1239,9 @@ them, each with its sub-folders while `recursive`).
   moves) or a **variant group** of single images ("≠ Keine Duplikate" on a result group,
   "≠ Markierte sind Varianten", or "≠ Varianten" / "≠ aufheben" in the catalog's
   selection bar; table `catalog_variants`, migration `variants`, run `yamm-initdb`). The
-  result names the pairs left out ("n Variantenpaare übergangen"). Comparing by name,
+  result names the pairs left out ("n Variantenpaare übergangen"). "nur Varianten" under
+  "Filter ▾" shows the images of both ways (`variants=true`); the badge "≠ n" of a tile
+  opens its group (`variant_group=<id>`), the ✕ of its chip brings the filter back. Comparing by name,
   "≈ Ähnliche" and the search by content are not affected. API: `POST
   /api/duplicates/variants` and `/variants/remove` with `image_ids`, `variant_dirs` in
   `PATCH /api/catalogs/{database}`.
@@ -1486,7 +1488,13 @@ its most typical image, a name from the tags at least 30 % of its images share (
 without) and its size; a click shows its images in the catalog (filter chip "◍ Thema",
 `GET /api/catalog/images?cluster=`). **Neu berechnen** replaces all topics (seconds to a
 minute for a big catalog; new images join only then, the date of the last run is shown).
-Nothing but the topics is changed. API: `GET`/`POST /api/search/clusters` (`count`).
+Nothing but the topics is changed. **Grundlage** chooses the images that are grouped: all,
+only untagged ones (to find topics worth a tag), those from a number of stars on, or the
+current catalog filter; rejected images take part only if the catalog filter shows them,
+missing files never. With fewer than 3 images the old topics stay. Tags and ratings do not
+influence the grouping itself: weighing in the tags was tried on the real catalogs and did
+not sort the untagged images any better. API: `GET`/`POST /api/search/clusters` (`count`,
+`filter`).
 
 ### Taste profile and series outliers
 
