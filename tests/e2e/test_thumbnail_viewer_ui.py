@@ -2754,6 +2754,16 @@ def test_names_of_folders_become_tags(app: Page, media_root: Path) -> None:
     row.get_by_role("checkbox").check()
     app.get_by_role("button", name="✓ Freigeben (1)").click()
     expect(app.get_by_role("status")).to_contain_text("2 Tags an 2 Bilder vergeben")
+    # an ignored name that is forgotten is proposed anew
+    other = table.get_by_role("row").filter(has=app.get_by_role("button", name="▸ b", exact=True))
+    other.get_by_role("checkbox").check()
+    app.get_by_role("button", name="Ignorieren (1)").click()
+    app.get_by_role("button", name="Ignoriert (1)").click()
+    other.get_by_role("checkbox").check()
+    app.get_by_role("button", name="Vergessen (1)").click()
+    expect(app.get_by_role("button", name="Ignoriert (0)")).to_be_visible()
+    app.get_by_role("button", name=re.compile("^Vorgeschlagen")).click()
+    expect(other).to_be_visible()
     app.get_by_role("button", name=re.compile("^Freigegeben")).click()
     # the name leads to its images; the tag says where it comes from
     table.get_by_role("button", name="artist › a").click()

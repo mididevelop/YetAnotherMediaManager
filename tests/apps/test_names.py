@@ -14,7 +14,7 @@ from yamm.apps.name_tagger.matching import (
     other_spellings,
     word_counts,
 )
-from yamm.apps.name_tagger.names import NamesError, check_rule
+from yamm.apps.name_tagger.names import NamesError, check_rule, series_rules
 
 RULES = [
     Rule("/m/artists", (NameKind.ARTIST,)),
@@ -54,6 +54,45 @@ def test_folders_name_artist_series_and_character(matcher: Matcher) -> None:
 def test_whole_words_only_and_other_spellings(matcher: Matcher) -> None:
     assert matcher.match("/m/x/ada rrosteksfm-12.png").named == {1}
     assert matcher.match("/m/x/rrostekky_borderlandsish.png").sure == set()
+
+
+def test_a_number_or_hash_glued_to_a_name_is_cut_off() -> None:
+    matcher = Matcher(
+        [
+            Name(1, NameKind.ARTIST, ("yagskie",), anywhere=True),
+            Name(2, NameKind.CHARACTER, ("rachel amber",), anywhere=True),
+            Name(3, NameKind.ARTIST, ("blood", "blood8407"), anywhere=True),
+            Name(4, NameKind.OTHER, ("2015",), anywhere=True),
+            Name(5, NameKind.OTHER, ("blood8407x",), anywhere=True),
+        ],
+        [],
+    )
+    glued = "/m/a/_vidz/harley_quinn_yagskie6f42387d982d7a5bcf7f9911ab9d1159.gif"
+    assert matcher.match(glued).named == {1}
+    assert matcher.match("/m/x/rachel_amber457408.png").named == {2}
+    assert matcher.match("/m/x/blood8407x.png").named == {5}  # a name itself
+    # neither other letters nor something glued to a number
+    assert not matcher.match("/m/x/yagskies yagskieface 2015pack 20151234.png").sure
+
+
+def test_ignored_names_do_not_make_others_unclear() -> None:
+    def named(**other: bool) -> frozenset[int]:
+        approved = Name(1, NameKind.CHARACTER, ("harley quinn",), anywhere=True, approved=True)
+        twin = Name(2, NameKind.SERIES, ("harley quinn",), **other)
+        return Matcher([approved, twin], []).match("/m/x/harley_quinn.gif").named
+
+    assert named(ignored=True) == named() == {1}
+    assert named(approved=True) == frozenset()
+
+
+def test_series_folders_are_recognised() -> None:
+    series = ["borderlands", "frozen", "last of us", "alien", "bioshock"]
+    folders = [f"/m/anime/{s[0]}/{s}/maya" for s in series]
+    folders += [f"/m/artists/aki/{s}" for s in series] + ["/m/new/frozen"]
+    expected = Rule("/m/anime", (None, NameKind.SERIES, NameKind.CHARACTER))
+    assert series_rules(folders, series, ["maya"], ["/m/artists"]) == [expected]
+    assert series_rules(folders, series, ["maya"], ["/m/artists", "/m/anime"]) == []
+    assert series_rules(folders, series[:4], ["maya"], ["/m/artists"]) == []
 
 
 def test_single_words_need_their_series(matcher: Matcher) -> None:

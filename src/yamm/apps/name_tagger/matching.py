@@ -2,7 +2,8 @@
 
 A path is read folder by folder plus the file name. Each part is cut into words at
 everything that is no letter or digit, so ``lara_croft``, ``Lara-Croft`` and
-``lara croft`` are the same. Only whole words count, and the longest name wins:
+``lara croft`` are the same. Only whole words count (a number or hash glued to the
+last one is cut off: ``quinn6f42387d…``), and the longest name wins:
 ``rachel amber`` is not also ``rachel``, whether or not ``rachel amber`` is approved.
 
 A name counts for an image when the image lies in the name's own folder, when the name
@@ -52,6 +53,10 @@ GENERIC = frozenset(
 _WORDS = re.compile(r"[^\W_]+")
 _AKA = re.compile(r"\s+(?:aka|a\.k\.a\.)\s+", re.IGNORECASE)
 _LONG_NUMBER = re.compile(r"\d{3}")
+#: what may be glued to the last word of a name: a number or a hash (``quinn6f42387d…``)
+_GLUED = re.compile(r"\d+|(?=.*\d)[0-9a-f]{8,}")
+#: letters a word needs before something glued to it is cut off
+_MIN_GLUED_TO = 3
 
 
 @lru_cache(maxsize=100_000)
@@ -83,6 +88,15 @@ class Name:
     words: tuple[str, ...]
     series_id: int | None = None
     anywhere: bool = False
+    approved: bool = False
+    ignored: bool = False
+
+    def rivals(self, other: Name) -> bool:
+        """Return whether ``other``, written the same, makes it unclear which one is meant.
+
+        An ignored name never does, a proposed one not to an approved one.
+        """
+        return other is not self and not other.ignored and (other.approved or not self.approved)
 
     @property
     def keys(self) -> frozenset[Key]:
@@ -134,15 +148,26 @@ class Matcher:
         self._longest: dict[str, int] = {}
         for key in self._by_key:
             self._longest[key[0]] = max(self._longest.get(key[0], 0), len(key))
+        self._words = {word for key in self._by_key for word in key}
         self._folders: dict[str, frozenset[Key]] = {}
 
     def place(self, kind: NameKind, series_id: int | None, key: Key) -> int | None:
         """Return the name a folder of ``kind`` (below that series) stands for."""
         return self._by_place.get((kind, series_id, key))
 
+    def _unglued(self, word: str) -> str:
+        """Return the word of a name that ``word`` is with a number or hash behind it."""
+        if word in self._words or not any(c.isdigit() for c in word):
+            return word
+        for end in range(len(word) - 1, _MIN_GLUED_TO - 1, -1):
+            head = word[:end]
+            if head in self._words and not head.isdigit() and _GLUED.fullmatch(word, end):
+                return head
+        return word
+
     def _keys(self, text: str) -> frozenset[Key]:
         """Return the names in ``text``: from left to right, the longest one each time."""
-        words = key_of(text)
+        words = tuple(map(self._unglued, key_of(text)))
         found = set()
         at = 0
         while at < len(words):
@@ -197,7 +222,7 @@ class Matcher:
                     continue
                 with_series = name.series_id is not None and name.series_id in around
                 # the same word for two names: only its series tells which one is meant
-                alone = name.anywhere and len(candidates) == 1
+                alone = name.anywhere and not any(map(name.rivals, candidates))
                 (named if with_series or alone else unsure).add(name.id)
         return Match(frozenset(own), frozenset(named), frozenset(unsure - named))
 
@@ -302,19 +327,21 @@ def other_spellings(kind: NameKind, label: str, words: Mapping[str, int]) -> lis
     return [f for f in forms if words.get(f)]
 
 
+def bare_key(text: str) -> Key:
+    """Return the words of ``text`` without a leading "the"."""
+    key = key_of(text)
+    return key[1:] if len(key) > 1 and key[0] == "the" else key
+
+
 def closest_tag(label: str, tags: Mapping[str, str]) -> tuple[str, bool] | None:
     """Return the tag of ``tags`` (name → path) meant by ``label`` and whether it is a guess.
 
     Names that only differ in their separators or a leading "the" are the same one.
     """
-
-    def bare(key: Key) -> Key:
-        return key[1:] if len(key) > 1 and key[0] == "the" else key
-
-    wanted = bare(key_of(label))
+    wanted = bare_key(label)
     best: tuple[float, str] | None = None
     for name, path in tags.items():
-        key = bare(key_of(name))
+        key = bare_key(name)
         if key == wanted:
             return path, False
         score = SequenceMatcher(None, " ".join(key), " ".join(wanted)).ratio()

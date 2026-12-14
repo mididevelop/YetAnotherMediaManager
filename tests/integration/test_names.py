@@ -201,6 +201,33 @@ async def test_a_series_gives_way_to_its_character(factory) -> None:
         assert await session.scalar(noted) == 2  # three, and borderlands_2 maya
 
 
+async def test_forgotten_names_are_proposed_again_if_still_found(factory) -> None:
+    await lib.refresh(factory)
+    async with factory() as session:
+        found = await names(session)
+        await lib.approve(session, [found["artist:rrostek"].id])
+        ignored = [found[k].id for k in ("series:borderlands", "artist:ganseki", "other:car")]
+        await lib.set_aside(session, ignored, lib.IGNORED)
+        await lib.add(session, NameKind.OTHER, "set title", None, lib.IGNORED)
+        await session.commit()
+    async with factory() as session:
+        found = await names(session)
+        gone = [found[k].id for k in ("artist:rrostek", "artist:ganseki", "other:set title")]
+        # an approved name stays, and so does the series of a name that stays
+        assert await lib.forget(session, [*gone, found["series:borderlands"].id]) == 2
+        await session.commit()
+        left = await names(session)
+        assert left["artist:rrostek"].state == lib.APPROVED
+        assert left["series:borderlands"].state == lib.PROPOSED
+        assert left["other:car"].state == lib.IGNORED
+        assert not {"artist:ganseki", "other:set title"} & set(left)
+    await lib.refresh(factory)
+    async with factory() as session:
+        found = await names(session)
+        assert found["artist:ganseki"].state == lib.PROPOSED
+        assert "other:set title" not in found
+
+
 async def test_changing_a_name(factory) -> None:
     await approve_all(factory)
     async with factory() as session:
@@ -346,6 +373,8 @@ async def test_the_api(factory) -> None:
         assert (await client.patch("/api/names/99999", json={})).status_code == 404
         reset = await client.post("/api/names/reset", json={"ids": [found["rrostek"]["id"]]})
         assert reset.json() == {"removed": 0}  # taken back by the change, not given anew yet
+        forgotten = await client.post("/api/names/forget", json={"ids": [found["car"]["id"]]})
+        assert forgotten.json() == {"forgotten": 1}
 
 
 async def test_only_types_with_names(factory) -> None:

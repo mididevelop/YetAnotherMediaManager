@@ -73,7 +73,7 @@ class NamesOut(BaseModel):
     """The rules and the names of the catalog."""
 
     rules: list[RuleOut]
-    #: rules for folders that look like one folder per artist (only without rules)
+    #: rules for folders that look like artists or series and have no rule yet
     suggested_rules: list[RuleOut]
     names: list[NameOut]
 
@@ -132,6 +132,12 @@ class StateOut(BaseModel):
     removed: int
 
 
+class ForgetOut(BaseModel):
+    """How many names were dropped."""
+
+    forgotten: int
+
+
 @contextmanager
 def _errors() -> Generator[None]:
     try:
@@ -147,7 +153,7 @@ async def _out(session: AsyncSession) -> NamesOut:
     tags = await lib.tag_paths(session)
     existing = {path.casefold() for path in tags.values()}
     rules = await lib.load_rules(session)
-    suggested = [] if rules else await lib.suggested_rules(session)
+    suggested = await lib.suggested_rules(session)
     folders = (
         list(
             await session.scalars(
@@ -243,6 +249,13 @@ async def reset_names(body: IdsIn, session: SessionDep) -> StateOut:
     """Propose names again; what they gave is taken back."""
     with _errors():
         return StateOut(removed=await lib.set_aside(session, body.ids, lib.PROPOSED))
+
+
+@router.post("/forget")
+async def forget_names(body: IdsIn, session: SessionDep) -> ForgetOut:
+    """Drop proposed and ignored names; the next scan proposes those it still finds."""
+    with _errors():
+        return ForgetOut(forgotten=await lib.forget(session, body.ids))
 
 
 @router.patch("/{name_id}")

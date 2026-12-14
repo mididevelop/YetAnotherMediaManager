@@ -17,6 +17,8 @@ export const namesApi = {
   approve: (ids: number[]) => request<CatalogNames>("/api/names/approve", post({ ids })),
   ignore: (ids: number[]) => request<{ removed: number }>("/api/names/ignore", post({ ids })),
   reset: (ids: number[]) => request<{ removed: number }>("/api/names/reset", post({ ids })),
+  /** Drop proposed and ignored names; the next search proposes those it still finds. */
+  forget: (ids: number[]) => request<{ forgotten: number }>("/api/names/forget", post({ ids })),
   change: (id: number, patch: NamePatch) =>
     request<CatalogNames>(`/api/names/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   merge: (id: number, into: number) => request<CatalogNames>(`/api/names/${id}/merge`, post({ into })),

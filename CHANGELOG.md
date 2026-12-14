@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Names: rules for folders that hold series (`…/anime/A-E/<series>/<character>`) are
+  suggested, recognised by the series among the tags, also when there are other rules.
+- Names: "Vergessen" drops proposed and ignored names, e.g. after a wrong folder rule; the
+  next search proposes what it still finds (`POST /api/names/forget`).
+
+### Fixed
+
+- Names with a number or hash glued to them (`harley_quinn_yagskie6f42387d….gif`,
+  `rachel_amber457408.png`) are recognised.
+- An ignored name no longer keeps an approved one written the same from counting.
+
 ## [0.82.0] – 2026-12-14
 
 Tags from file and folder names

@@ -28,6 +28,7 @@ from yamm.apps.name_tagger.matching import (
     Name,
     NameKind,
     Rule,
+    bare_key,
     closest_tag,
     counts_anywhere,
     discover,
@@ -65,6 +66,9 @@ CHUNK = 5000
 MAX_LEVELS = 6
 #: folder names (any case) that usually hold one folder per artist
 ARTIST_FOLDERS = frozenset({"artist", "artists"})
+#: folders called like a series that make a level one of series, and their share of it
+MIN_SERIES_FOLDERS = 5
+MIN_SERIES_SHARE = 0.1
 #: top-level tags that are no series, other or artist name themselves
 _OWN_ROOTS = frozenset({ARTIST_ROOT, TAG_PARENT.casefold(), "darktable"})
 
@@ -148,8 +152,61 @@ async def set_rules(session: AsyncSession, rules: Sequence[Rule]) -> None:
 
 
 async def suggested_rules(session: AsyncSession) -> list[Rule]:
-    """Return a rule for every outermost folder called ``artists`` of the catalog."""
-    folders = await session.scalars(select(CatalogImage.folder).distinct())
+    """Return rules for folders that look like it and have none yet.
+
+    These are the outermost folders called ``artists`` and folders with a level on which
+    many folders are called like a series among the tags, outside of those with a rule.
+    """
+    known = await load_rules(session)
+    folders = list(await session.scalars(select(CatalogImage.folder).distinct()))
+    tags = (await tag_paths(session)).values()
+    series = {p.split("|")[0] for p in tags if "|" in p} - {ARTIST_ROOT, TAG_PARENT}
+    characters = {p.split("|")[1] for p in tags if "|" in p and p.split("|")[0] in series}
+    dirs = {r.dir for r in known}
+    artists = [r for r in _artist_rules(folders) if r.dir not in dirs]
+    taken = [r.dir for r in (*known, *artists)]
+    return [*artists, *series_rules(folders, series, characters, taken)]
+
+
+def series_rules(
+    folders: Iterable[str],
+    series: Iterable[str],
+    characters: Iterable[str],
+    taken: Iterable[str] = (),
+) -> list[Rule]:
+    """Return rules for the outermost folders with a level of series folders.
+
+    Folders in or above those ``taken`` by another rule are left out. A level counts when
+    at least :data:`MIN_SERIES_FOLDERS` different folders on it, and
+    :data:`MIN_SERIES_SHARE` of them, are called like one of the ``series``.
+    """
+    taken = tuple(taken)
+    above = {d[:at] for d in taken for at, char in enumerate(d) if char == "/"}
+    series_keys = {bare_key(s) for s in series}
+    character_keys = {bare_key(c) for c in characters}
+    levels: dict[tuple[str, int], set[Key]] = defaultdict(set)
+    for folder in folders:
+        if f"{folder}/".startswith(tuple(f"{d}/" for d in taken)):
+            continue
+        parts = folder.split("/")
+        for root in range(2, len(parts)):
+            for depth in range(min(MAX_LEVELS, len(parts) - root)):
+                levels["/".join(parts[:root]), depth].add(bare_key(parts[root + depth]))
+    rules: dict[str, Rule] = {}
+    for (root, depth), keys in sorted(levels.items()):
+        if root in above:
+            continue
+        hits = len(keys & series_keys)
+        if hits < MIN_SERIES_FOLDERS or hits < MIN_SERIES_SHARE * len(keys):
+            continue
+        if any(root == r or root.startswith(f"{r}/") for r in rules):
+            continue
+        below = (NameKind.CHARACTER,) if levels[root, depth + 1] & character_keys else ()
+        rules[root] = Rule(root, (*(None,) * depth, NameKind.SERIES, *below))
+    return list(rules.values())
+
+
+def _artist_rules(folders: Iterable[str]) -> list[Rule]:
     roots = set()
     for folder in folders:
         parts = folder.split("/")
@@ -178,7 +235,13 @@ def path_of(name: CatalogName, names: Mapping[int, CatalogName], tags: Mapping[i
 
 def _name(row: CatalogName) -> Name:
     return Name(
-        row.id, NameKind(row.kind), (row.label, *row.spellings), row.series_id, row.anywhere
+        row.id,
+        NameKind(row.kind),
+        (row.label, *row.spellings),
+        row.series_id,
+        row.anywhere,
+        approved=row.state == APPROVED,
+        ignored=row.state == IGNORED,
     )
 
 
@@ -605,6 +668,35 @@ async def set_aside(session: AsyncSession, ids: Iterable[int], state: str) -> in
         name.state = state
     await session.flush()
     return removed
+
+
+async def forget(session: AsyncSession, ids: Iterable[int]) -> int:
+    """Drop proposed and ignored names; the next run proposes those it still finds.
+
+    For names left over from a rule that was changed. Approved names stay, and a series
+    whose characters stay is only proposed again. Returns the number of names dropped.
+    """
+    await lock_names(session)
+    rows = [n for n in await _get(session, ids) if n.state != APPROVED]
+    needed = set(
+        await session.scalars(
+            select(CatalogName.series_id).where(
+                CatalogName.id.not_in([n.id for n in rows]), CatalogName.series_id.is_not(None)
+            )
+        )
+    )
+    dropped = [n.id for n in rows if n.id not in needed]
+    for name in rows:
+        if name.id in needed:
+            name.state = PROPOSED
+    await session.flush()
+    await session.execute(
+        delete(CatalogName)
+        .where(CatalogName.id.in_(dropped))
+        .execution_options(synchronize_session=False)
+    )
+    session.expire_all()
+    return len(dropped)
 
 
 @dataclass(frozen=True, slots=True)

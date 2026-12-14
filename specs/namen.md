@@ -25,8 +25,10 @@ antwortet mit 403 und ein Import vergibt keine Tags aus Namen. Schon vergebene b
 Eine Regel nennt einen Ordner und je Ebene darunter, wonach die Ordner benannt sind: Artist,
 Serie, Person oder nichts. Beispiele: `/mnt/d/media/artists` → Artist;
 `/mnt/d/media/serien` → nichts, Serie, Person. Eine Person braucht eine Serie darüber. Gibt es
-keine Regel, schlägt YAMM jeden obersten Ordner namens `artists` (oder `artist`) vor. Wird ein Ordner
-verschoben oder gelöscht, folgt die Regel.
+für einen Ordner keine Regel, schlägt YAMM sie vor: jeden obersten Ordner namens `artists` (oder
+`artist`) und Ordner mit einer Ebene, auf der mindestens fünf Ordner (und 10 %) wie eine Serie
+aus den Tags heißen. In und über Ordnern mit eigener Regel wird nichts vorgeschlagen. Wird ein
+Ordner verschoben oder gelöscht, folgt die Regel.
 
 ## 4. Namen (`catalog_names`)
 
@@ -51,12 +53,14 @@ Artist-Tag auf.
 ## 5. Wann ein Name zählt (`name_tagger/matching.py`)
 
 Pfad und Dateiname werden an allem getrennt, was kein Buchstabe und keine Ziffer ist. Es zählen
-nur ganze Wörter. **Der längste Name gewinnt**, auch ein noch nicht freigegebener oder
+nur ganze Wörter; hängt an einem Namen eine Zahl oder ein Hashwert (`yagskie6f42387d…`,
+`rachel_amber457408`), wird sie abgetrennt. **Der längste Name gewinnt**, auch ein noch nicht freigegebener oder
 ignorierter: „autodesk maya“ zu ignorieren hält „maya“ daraus fern. Ein Name zählt
 
 1. im eigenen Ordner (nach den Regeln) immer,
 2. als Person, wenn ihre Serie im Pfad vorkommt,
-3. sonst nur mit „überall zählen“ und wenn kein zweiter Name genauso heißt.
+3. sonst nur mit „überall zählen“ und wenn kein zweiter Name genauso heißt (ein ignorierter
+   stört nicht, ein nur vorgeschlagener keinen freigegebenen).
 
 Alles andere ist „unsicher“ und wird nur gezählt. „Überall zählen“ ist anfangs aus bei
 Personen mit nur einem Wort und bei einzelnen Wörtern bis fünf Zeichen.
@@ -73,6 +77,9 @@ Personen mit nur einem Wort und bei einzelnen Wörtern bis fünf Zeichen.
   YAMM deshalb nicht wieder, auch nicht nach Zurücknehmen und erneutem Freigeben.
 - „Zurücknehmen“ und „Ignorieren“ entfernen die Tags der Quelle `name`; von Hand vergebene
   bleiben. Die Tags selbst bleiben bestehen.
+- „Vergessen“ nimmt vorgeschlagene und ignorierte Namen aus der Liste, z. B. nach einer falschen
+  Ordnerregel. Was Regeln und Tags noch ergeben, schlägt der nächste Lauf wieder vor; eine Serie,
+  deren Personen bleiben, wird nur wieder vorgeschlagen.
 - Der Verlauf (Strg+Z) kennt diese Vergaben nicht, dafür gibt es „Zurücknehmen“. Einen von
   Hand entfernten Tag holt er wie sonst zurück.
 - Umbenennen oder Zusammenführen eines Tags nimmt den Namen mit; wird der Tag gelöscht, ist
@@ -81,12 +88,12 @@ Personen mit nur einem Wort und bei einzelnen Wörtern bis fünf Zeichen.
 ## 7. Oberfläche und API
 
 Tab „Namen“: Ordnerregeln, Liste nach Zustand mit Filtern, „Eindeutige auswählen“, Freigeben,
-Ignorieren, Zurücknehmen. **Zu prüfen** sind ähnliche Tags, aufgehende Tags, „Sonstiges“ und
+Ignorieren, Zurücknehmen, Vergessen. **Zu prüfen** sind ähnliche Tags, aufgehende Tags, „Sonstiges“ und
 Serien aus einem Wort, die auch außerhalb ihres Ordners zählen („control“). Ein Klick auf den
 Namen zeigt Beispielbilder (unsichere zuerst) und das Bearbeiten mit „zusammenlegen …“.
 
 `GET /api/names`, `PUT /rules`, `POST /scan`, `POST /` (von Hand), `POST /approve`, `/ignore`,
-`/reset` (`ids`), `PATCH /{id}`, `POST /{id}/merge`, `GET /{id}/examples`. Bilder nennen Tags
+`/reset`, `/forget` (`ids`), `PATCH /{id}`, `POST /{id}/merge`, `GET /{id}/examples`. Bilder nennen Tags
 nur aus Namen in `name_tags`.
 
 ## 8. Nicht Teil davon

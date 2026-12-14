@@ -60,7 +60,7 @@ export function NamesView({ onTagged, onShowTag }: Props) {
   }
 
   /** Run a change, then count and tag anew in the background. */
-  async function run(work: () => Promise<CatalogNames | { removed: number }>) {
+  async function run(work: () => Promise<CatalogNames | { removed: number } | { forgotten: number }>) {
     setBusy(true);
     setError(null);
     try {
@@ -272,6 +272,17 @@ export function NamesView({ onTagged, onShowTag }: Props) {
                 className={`${button} border-neutral-700 text-neutral-200 hover:bg-neutral-800`}
               >
                 Ignorieren ({fmt(chosen.length)})
+              </button>
+            )}
+            {query.state !== "approved" && (
+              <button
+                type="button"
+                disabled={busy || chosen.length === 0}
+                onClick={() => void run(() => namesApi.forget(chosen.map((n) => n.id)))}
+                title="Aus der Liste nehmen, z. B. nach einer falschen Ordnerregel. Was die Regeln und Tags noch ergeben, wird neu vorgeschlagen."
+                className={`${button} border-neutral-700 text-neutral-200 hover:bg-neutral-800`}
+              >
+                Vergessen ({fmt(chosen.length)})
               </button>
             )}
           </div>

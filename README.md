@@ -1519,7 +1519,8 @@ artists, series and characters in paths into tags. You approve names, not images
 
 1. **Ordnerregeln** say what the folders below a folder are named after, level by level:
    `…/artists` → artist; `…/anime` → nothing, series, character for
-   `…/anime/A-E/borderlands/maya`. A folder called `artists` is entered already.
+   `…/anime/A-E/borderlands/maya`. Folders called `artists` and folders
+   of series known from the tags are suggested.
 2. **Namen suchen** lists the names of these folders and of the existing tags, with the tag
    each one gives (`artist|<name>`, `<series>`, `<series>|<character>`; existing tags are
    recognised, similar ones marked), how many images it matches, how many of them outside its
@@ -1528,15 +1529,17 @@ artists, series and characters in paths into tags. You approve names, not images
    worth a look first (a click on a name shows examples and lets you change kind, spellings,
    series and tag, or merge two names).
 
-Only whole words count, whatever separates them, and the longest name wins (`rachel amber` is
+Only whole words count, whatever separates them (a number or hash glued to a name is cut off:
+`yagskie6f42387d…`), and the longest name wins (`rachel amber` is
 not `rachel`). A single word that is a character counts only next to its series; "überall
 zählen" changes that per name. An ignored name keeps shorter ones away: ignoring "autodesk
 maya" stops "maya" there. New images get the tags of the approved names after their import,
 new names wait in the list. Tags given this way say so in their tooltip; one removed by hand
 does not come back, and **Zurücknehmen** removes all a name gave while those given by hand
-stay. Strg+Z does not cover them. Run `yamm-initdb` after the update (the container does it at
-its start). API: `/api/names` (`/rules`, `/scan`, `/approve`, `/ignore`, `/reset`, `/{id}`,
-`/{id}/merge`, `/{id}/examples`).
+stay. **Vergessen** drops proposed and ignored names, e.g. after a wrong folder rule; the next
+search proposes what it still finds. Strg+Z does not cover them. Run `yamm-initdb` after the update (the container does it at
+its start). API: `/api/names` (`/rules`, `/scan`, `/approve`, `/ignore`, `/reset`, `/forget`,
+`/{id}`, `/{id}/merge`, `/{id}/examples`).
 
 ### Taste profile and series outliers
 

@@ -10,6 +10,9 @@ const LEVELS: { value: NameLevel; label: string }[] = [
 /** Folder levels that can be set here. */
 const DEPTH = 4;
 
+const describeLevels = (levels: NameLevel[]) =>
+  levels.map((level) => LEVELS.find((l) => l.value === level)?.label).join(", ");
+
 const field = "rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-neutral-100";
 
 /** Which folders are named after artists, series and characters, level by level. */
@@ -50,8 +53,21 @@ export function NameRules({
         oder nur sortieren (misc, videos, Nummern), werden übergangen.
       </p>
       {rules.length === 0 && suggested.length > 0 && (
-        <p className="text-xs text-sky-300">Ordner für Artists gefunden und unten eingetragen.</p>
+        <p className="text-xs text-sky-300">Passende Ordner gefunden und unten eingetragen.</p>
       )}
+      {suggested
+        .filter((s) => !draft.some((rule) => rule.dir.trim() === s.dir))
+        .map((s) => (
+          <button
+            key={s.dir}
+            type="button"
+            onClick={() => setDraft([...draft.filter((rule) => rule.dir.trim()), s])}
+            title={s.examples.join("\n")}
+            className="self-start rounded-md border border-sky-800 px-3 py-1 text-left text-xs text-sky-200 hover:bg-sky-900/40"
+          >
+            + Vorschlag: <code>{s.dir}</code> ({describeLevels(s.levels)})
+          </button>
+        ))}
       {draft.map((rule, index) => (
         <div key={index} className="flex flex-col gap-1.5 border-b border-neutral-800 pb-3">
           <div className="flex flex-wrap items-center gap-2">
