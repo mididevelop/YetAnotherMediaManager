@@ -8,10 +8,12 @@ import {
   frameRate,
   halfSeconds,
   holdFrames,
+  likeShow,
   loadSettings,
   normalizeSettings,
   saveSettings,
   settingsKey,
+  SLIDESHOW_DEFAULTS,
   type SettingsStorage,
 } from "./settings.ts";
 
@@ -62,7 +64,7 @@ test("invalid values are clamped or replaced", () => {
 });
 
 test("frames are counted as the server orders them", () => {
-  const fps = { pace: "fps", secondsPerImage: 2, fps: 4, transition: "fade", fadeSeconds: 0.6 } as const;
+  const fps = { mode: "sequence", pace: "fps", secondsPerImage: 2, fps: 4, transition: "fade", fadeSeconds: 0.6 } as const;
   assert.equal(frameCount(0, { ...fps, repeat: 3, pingpong: true }), 0);
   assert.equal(frameCount(4, { ...fps, repeat: 1, pingpong: false }), 4);
   assert.equal(frameCount(3, { ...fps, repeat: 2, pingpong: false }), 6);
@@ -73,16 +75,16 @@ test("frames are counted as the server orders them", () => {
 });
 
 test("seconds per image hold every image at 2 fps", () => {
-  const seconds = { pace: "seconds", secondsPerImage: 1.5, fps: 30, transition: "cut", fadeSeconds: 0.6 } as const;
+  const seconds = { mode: "sequence", pace: "seconds", secondsPerImage: 1.5, fps: 30, transition: "cut", fadeSeconds: 0.6 } as const;
   assert.equal(frameRate(seconds), 2);
   assert.equal(holdFrames(seconds), 3);
   assert.equal(frameCount(3, { ...seconds, repeat: 2, pingpong: false }), 18);
-  assert.equal(frameRate({ pace: "fps", fps: 30, transition: "fade" }), 30);
+  assert.equal(frameRate({ mode: "sequence", pace: "fps", fps: 30, transition: "fade" }), 30);
   assert.equal(holdFrames({ ...seconds, pace: "fps" }), 1);
 });
 
 test("cross-fading images run at 30 fps, the fade fits into half an image", () => {
-  const fading = { pace: "seconds", secondsPerImage: 2, fps: 4, transition: "fade", fadeSeconds: 0.6 } as const;
+  const fading = { mode: "sequence", pace: "seconds", secondsPerImage: 2, fps: 4, transition: "fade", fadeSeconds: 0.6 } as const;
   assert.equal(frameRate(fading), 30);
   assert.equal(holdFrames(fading), 60);
   assert.equal(frameCount(3, { ...fading, repeat: 1, pingpong: false }), 180); // fades overlap
@@ -107,10 +109,10 @@ test("fades are kept in tenths of a second, flowing order is remembered", () => 
 test("the pace defaults to 4 frames per second, seconds per image are kept in half seconds", () => {
   assert.equal(DEFAULT_SETTINGS.fps, 4);
   assert.equal(DEFAULT_SETTINGS.pace, "fps");
-  assert.equal(normalizeSettings({ pace: "seconds", secondsPerImage: 2.3 }).secondsPerImage, 2.5);
+  assert.equal(normalizeSettings({ mode: "sequence", pace: "seconds", secondsPerImage: 2.3 }).secondsPerImage, 2.5);
   assert.equal(normalizeSettings({ secondsPerImage: 0.1 }).secondsPerImage, 0.5);
   assert.equal(normalizeSettings({ secondsPerImage: 90 }).secondsPerImage, 60);
-  assert.equal(normalizeSettings({ pace: "minutes" }).pace, "fps");
+  assert.equal(normalizeSettings({ mode: "sequence", pace: "minutes" }).pace, "fps");
   assert.equal(halfSeconds("3", 2), 2);
 });
 
@@ -118,4 +120,36 @@ test("lengths read naturally", () => {
   assert.equal(formatLength(0.5), "0,5 s");
   assert.equal(formatLength(12.4), "12 s");
   assert.equal(formatLength(65), "1:05 min");
+});
+
+test("sequences and slideshows keep their own settings", () => {
+  const storage = memory();
+  assert.equal(settingsKey("yamm"), "yamm.imagevideo.yamm"); // as before slideshows came
+  saveSettings("yamm", { ...SLIDESHOW_DEFAULTS, secondsPerImage: 9, fit: "blur" }, storage);
+  const show = loadSettings("yamm", storage, "slideshow");
+  assert.deepEqual([show.mode, show.secondsPerImage, show.fit], ["slideshow", 9, "blur"]);
+  assert.deepEqual(loadSettings("yamm", storage), DEFAULT_SETTINGS);
+  assert.deepEqual(loadSettings("other", storage, "slideshow"), SLIDESHOW_DEFAULTS);
+});
+
+test("a slideshow has whole seconds, 25 or 30 fps and runs once", () => {
+  const s = normalizeSettings({ pace: "fps", fps: 24, secondsPerImage: 0.5, repeat: 4, pingpong: true }, "slideshow");
+  assert.deepEqual([s.pace, s.fps, s.secondsPerImage, s.repeat, s.pingpong], ["seconds", 30, 1, 1, false]);
+  assert.equal(normalizeSettings({ fps: 25 }, "slideshow").fps, 25);
+  assert.equal(normalizeSettings({ fit: "cover" }).fit, "contain"); // a sequence always shows the whole image
+  assert.equal(frameRate({ ...s, fps: 25, transition: "cut" }), 25);
+  assert.equal(frameCount(3, { ...s, fps: 25, secondsPerImage: 2, transition: "cut" }), 150);
+});
+
+test("a video takes the look of the show", () => {
+  const look = { seconds: 8, transition: "cut", fadeSeconds: 0.4, fit: "cover" } as const;
+  const last = { ...SLIDESHOW_DEFAULTS, size: "2160", order: "name", reverse: true, fit: "blur" } as const;
+  const video = likeShow(last, look);
+  assert.deepEqual(
+    [video.mode, video.secondsPerImage, video.transition, video.fit, video.size, video.order, video.reverse],
+    ["slideshow", 8, "cut", "cover", "2160", "grid", false],
+  );
+  assert.equal(likeShow(last, { ...look, fit: "contain" }).fit, "blur"); // the whole image, too
+  assert.equal(likeShow({ ...last, fit: "cover" }, { ...look, fit: "contain" }).fit, "contain");
+  assert.equal(likeShow(last, { ...look, seconds: 2.5 }).secondsPerImage, 3);
 });

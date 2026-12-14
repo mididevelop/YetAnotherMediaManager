@@ -1,7 +1,7 @@
 /**
  * Settings of the slideshow (`specs/diashow.md` 5): a convenience per device and catalog,
- * kept in the browser's `localStorage`, never in the database. Missing or failing storage
- * means the defaults.
+ * kept in the browser's `localStorage`. Missing or failing storage means the defaults. A
+ * collection may have settings of its own in the database (8); they come first.
  */
 import { MAX_SECONDS, MIN_SECONDS, type VideoMode } from "./timing.ts";
 
@@ -102,6 +102,15 @@ export function loadSettings(catalog: string, storage: SettingsStorage | null = 
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
+}
+
+/** The settings a show starts with: those of its collection, else the browser's for `catalog`. */
+export function startSettings(
+  catalog: string,
+  collection: { slideshow: unknown } | undefined,
+  storage: SettingsStorage | null = browserStorage(),
+): SlideshowSettings {
+  return collection?.slideshow ? normalizeSettings(collection.slideshow) : loadSettings(catalog, storage);
 }
 
 /** Remember `settings` for `catalog`; without storage they are just not remembered. */

@@ -24,6 +24,8 @@ import {
 export interface SlideshowEnd {
   error?: string;
   edited: number[];
+  /** The show shall become a video: its images in the order played. */
+  video?: number[];
 }
 
 interface Props {
@@ -32,6 +34,8 @@ interface Props {
   settings: SlideshowSettings;
   /** The show changed a setting (display time, mixing, overlay): remember it. */
   onSettings: (settings: SlideshowSettings) => void;
+  /** Offer to make a video of the show. */
+  canVideo: boolean;
   onClose: (end: SlideshowEnd) => void;
 }
 
@@ -89,7 +93,7 @@ function useRestartableTimer(): [(ms: number, action: () => void) => void, () =>
  * switch full screen; the rating keys rate the shown image, a rejected one leaves the show.
  * The screen stays on while the show runs.
  */
-export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
+export function Slideshow({ playlist, settings, onSettings, canVideo, onClose }: Props) {
   const [shown, setShown] = useState<CatalogImage | null>(null);
   // the image fading out under the shown one
   const [behind, setBehind] = useState<CatalogImage | null>(null);
@@ -128,6 +132,11 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
   const [barTimer, stopBarTimer] = useRestartableTimer();
 
   const close = useCallback((error?: string) => onCloseRef.current({ error, edited: [...edited.current] }), []);
+
+  const makeVideo = useCallback(
+    () => onCloseRef.current({ edited: [...edited.current], video: [...playlist.ids] }),
+    [playlist],
+  );
 
   const say = useCallback((text: string) => setFlash(text), []);
   useEffect(() => {
@@ -591,6 +600,7 @@ export function Slideshow({ playlist, settings, onSettings, onClose }: Props) {
         onSeconds={changeSeconds}
         onMix={toggleMixed}
         onFullscreen={toggleFullscreen}
+        onVideo={canVideo ? makeVideo : undefined}
         onClose={() => close()}
         onHover={(over) => {
           overBar.current = over;

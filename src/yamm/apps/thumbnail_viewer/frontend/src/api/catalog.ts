@@ -265,7 +265,7 @@ export const collectionsApi = {
       method: "POST",
       body: JSON.stringify({ name, filter, overwrite }),
     }),
-  update: (id: number, change: { name?: string; filter?: Partial<Filters> }) =>
+  update: (id: number, change: { name?: string; filter?: Partial<Filters>; slideshow?: object | null }) =>
     request<Collection>(`/api/catalog/collections/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
   remove: (id: number) => request<void>(`/api/catalog/collections/${id}`, { method: "DELETE" }),
 };

@@ -1,9 +1,9 @@
 # Video aus Bildern
 
-Stand 2026-12-07 (YAMM 0.68.0). Schritte 1 bis 6 aus Abschnitt 11 sind umgesetzt; offen ist nur Abschnitt 8 (bei Bedarf). Wunsch: aus einzelnen
+Stand 2026-12-07 (YAMM 0.68.0). Alle Schritte aus Abschnitt 11 sind umgesetzt. Wunsch: aus einzelnen
 Katalogbildern ein Video erstellen. Den Anfang macht die **Bildfolge**: Jedes Bild ist ein
 Frame, etwa die nummerierten Einzelbilder einer generierten Animation oder ein Zeitraffer.
-Eine Diashow als Video (Sekunden pro Bild, Überblenden) folgt später (Abschnitt 8).
+Die Diashow als Video (Bildschirmformat, Einpassen) kam danach dazu (Abschnitt 8).
 
 ## 1. Ausgangslage
 
@@ -218,8 +218,8 @@ Eingabe (`ImageVideoIn`, Pydantic, Grenzen im Modell):
 }
 ```
 
-`mode` ist schon jetzt Teil der Eingabe, damit die Diashow (Abschnitt 8) ohne neuen
-Endpunkt dazukommen kann. Bis dahin ist nur `sequence` erlaubt.
+`mode` ist `sequence` oder `slideshow` (Abschnitt 8), dazu gehört `fit`
+(`contain | cover | blur`).
 
 Die Ausgabe (`ImageVideoJobOut`) hat die Felder `id`, `status`, `progress`, `error`,
 `image_id` und `filename`, wie `GifMergeJobOut`.
@@ -278,18 +278,33 @@ Dateien sind.
 - Frames aus der Ordneransicht (Dateien außerhalb des Katalogs). Wie bei Bearbeiten und
   Diashow gilt die Funktion nur für Katalogbilder.
 
-## 8. Später: Diashow als Video
+## 8. Diashow als Video (umgesetzt 2026-12-14)
 
-Wenn die Bildfolge sich bewährt hat, kommt `mode: "slideshow"` dazu, mit demselben
-Endpunkt, Dialog und Job:
+`mode: "slideshow"` nutzt denselben Endpunkt, Dialog und Job:
 
-- Anzeigedauer 1–60 s pro Bild, Bildrate 25 oder 30.
-- ~~Übergang Schnitt oder Überblenden (0,2–2 s), Überblenden über `Image.blend` aus vorigem
-  und nächstem Bild. Im Speicher liegen dann zwei Bilder.~~ Erledigt (Entscheidung 5).
-- Einpassen: ganzes Bild (Schwarz), bildfüllend beschnitten oder ganzes Bild auf
-  unscharfem Hintergrund aus demselben Bild.
-- Start auch aus der Diashow-Bedienleiste mit den Einstellungen der laufenden Show
-  vorbelegt, sowie aus Sammlungen und über den ganzen Filter.
+- **Takt:** 1–60 ganze Sekunden pro Bild (`seconds_per_image`, Pflicht), Bildrate `fps` 30
+  (Standard) oder 25, auch beim Schnitt. Ganze Sekunden, weil eine halbe bei 25 fps keine
+  ganze Zahl Frames ist.
+- **Übergang:** Schnitt oder Überblenden (0,2–2 s), wie bei Sekunden pro Bild in der
+  Bildfolge (Entscheidung 5).
+- **Größe:** 720p, 1080p (Standard im Dialog) und 2160p sind ein 16:9-Bildschirm
+  (`screen_size`). Sonst gäbe ein Hochformat als erstes Bild der ganzen Show sein Format.
+  „wie das erste Bild“ bleibt wählbar.
+- **Einpassen** (`fit`): `contain` (ganzes Bild auf Schwarz), `cover` (bildfüllend,
+  mittig beschnitten) oder `blur` (ganzes Bild auf einer unscharfen, abgedunkelten Kopie
+  seiner selbst; die Unschärfe wird bei 320 Pixeln Breite gerechnet).
+- **Keine Wiederholung** und kein Ping-Pong im Dialog.
+- **Start:** „🎞 Video…“ in der Bedienleiste der Diashow beendet die Show und öffnet den
+  Dialog mit ihren Bildern in der gespielten Reihenfolge (auch gemischt) und ihren
+  Einstellungen (`likeShow`). Das 🎞 einer Sammlung nimmt deren eigene
+  Show-Einstellungen, wenn sie welche hat (`specs/diashow.md` 8), in der Reihenfolge der
+  Sammlung. Das 🎞 neben „▶ Diashow“ nimmt den ganzen Filter. Im Dialog aus Auswahl und
+  Serie schaltet „Art“ zwischen Bildfolge und Diashow um.
+- **Einstellungen** je Art getrennt: `yamm.imagevideo.slideshow.<katalog>`, damit die
+  Bildfolge weiter nach Dateiname und mit 4 fps beginnt.
+- Den Dialog der drei Starts zeigt der `SlideshowProvider`. Solange er offen ist, ist die
+  Lightbox dahinter ausgeblendet (sie nähme ihm sonst Esc weg) und kommt danach zurück.
+- **Laufzeit** (12-Megapixel-JPEGs, 1080p, 30 fps, gemessen): 60 s Video in 12–17 s.
 
 ## 9. Entscheidungen (2026-12-07)
 
@@ -373,4 +388,4 @@ Endpunkt, Dialog und Job:
 5. ✓ Von Hand sortieren (bis 200 Bilder) im Dialog, mit ▲▼ und Ziehen. Dabei auch die
    Rastertasten während des GIF-Join-Dialogs abgeschaltet (Esc schloss ihn sonst nicht).
 6. ✓ Dokumentation: README (Abschnitt „Video aus Bildern“), CHANGELOG („Unreleased“).
-7. Später: Diashow als Video (Abschnitt 8).
+7. ✓ Diashow als Video (Abschnitt 8).

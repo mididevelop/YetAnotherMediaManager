@@ -1,11 +1,12 @@
 """Videos from catalog images (``/api/image-video``, ``specs/bildvideo.md``).
 
 ``POST /preview`` tells what a selection gives (images, frames, length, skipped images);
-``POST /`` writes the video as a job on the queue "Bildvideos". Every image becomes one
-frame (image sequence). The result is a new catalog video next to the first image
-(``<name>_video.mp4``; below the upscaler's output folder when the catalog protects its
-files), with the tags, rating, colour labels and texts of the first image if wished. The
-images stay as they are.
+``POST /`` writes the video as a job on the queue "Bildvideos". An image sequence shows
+every image for one frame (or held for some seconds); a slideshow shows every image for
+whole seconds at 25 or 30 fps, in a fixed size on a 16:9 screen. The result is a new
+catalog video next to the first image (``<name>_video.mp4``; below the upscaler's output
+folder when the catalog protects its files), with the tags, rating, colour labels and
+texts of the first image if wished. The images stay as they are.
 """
 
 import asyncio
@@ -48,6 +49,8 @@ from yamm.shared.image_video import (
     MAX_SECONDS_PER_IMAGE,
     MIN_FADE_SECONDS,
     MIN_FPS,
+    SLIDESHOW_FPS,
+    FitMode,
     Loader,
     SequenceResult,
     SequenceSpec,
@@ -58,6 +61,7 @@ from yamm.shared.image_video import (
     frame_order,
     hold_frames,
     load_image,
+    screen_size,
     video_size,
 )
 from yamm.shared.jobs import CancelToken, Job, JobStatus
@@ -81,9 +85,10 @@ _NATURAL_NAME = collate(CatalogImage.filename, "yamm_natural")
 
 
 class VideoMode(StrEnum):
-    """What a video shows: every image as one frame (a slideshow follows later)."""
+    """What a video shows."""
 
-    SEQUENCE = "sequence"
+    SEQUENCE = "sequence"  # every image as one frame (or held for ``seconds_per_image``)
+    SLIDESHOW = "slideshow"  # every image for whole seconds, at 25 or 30 fps
 
 
 class FrameOrder(StrEnum):
@@ -108,9 +113,11 @@ class ImageVideoIn(BaseModel):
 
     image_ids: list[int] = Field(min_length=1, max_length=MAX_IMAGES)
     mode: VideoMode = VideoMode.SEQUENCE
+    #: a slideshow runs at 25 or 30 (its default) frames per second
     fps: int = Field(default=4, ge=MIN_FPS, le=MAX_FPS)
-    #: instead of ``fps``: how long every image stands, in half seconds (images are held
-    #: for several equal frames at :data:`HOLD_FPS`)
+    #: how long every image stands. A sequence takes it instead of ``fps``, in half seconds
+    #: (images are held for several equal frames at :data:`HOLD_FPS`); a slideshow needs it,
+    #: in whole seconds
     seconds_per_image: Annotated[
         float | None, Field(ge=1 / HOLD_FPS, le=MAX_SECONDS_PER_IMAGE, multiple_of=0.5)
     ] = None
@@ -118,7 +125,11 @@ class ImageVideoIn(BaseModel):
     pingpong: bool = False
     order: FrameOrder = FrameOrder.NAME
     reverse: bool = False
+    #: a fixed size is the short edge: of the first image's shape in a sequence, of a 16:9
+    #: screen in a slideshow
     size: VideoSize = VideoSize.FIRST
+    #: how images of another shape than the video go into its frame
+    fit: FitMode = FitMode.CONTAIN
     #: name of the new file without extension; empty: ``<first>_video``
     name: Annotated[str | None, Field(pattern=r"^[^/\\\x00]{1,200}$")] = None
     #: give the video the fields and tags of the first image
@@ -127,6 +138,18 @@ class ImageVideoIn(BaseModel):
     transition: Transition = Transition.CUT
     #: length of a cross-fade in seconds, at most half the time of an image
     fade_seconds: float = Field(default=0.6, ge=MIN_FADE_SECONDS, le=MAX_FADE_SECONDS)
+
+    @model_validator(mode="after")
+    def _slideshow_rate(self) -> Self:
+        """Give a slideshow its frame rate and refuse one without whole seconds per image."""
+        if self.mode is VideoMode.SLIDESHOW:
+            if "fps" not in self.model_fields_set:
+                self.fps = FADE_FPS
+            if self.fps not in SLIDESHOW_FPS:
+                raise ValueError("Eine Diashow läuft mit 25 oder 30 Bildern pro Sekunde")
+            if self.seconds_per_image is None or self.seconds_per_image % 1:
+                raise ValueError("Eine Diashow braucht ganze Sekunden pro Bild")
+        return self
 
     @model_validator(mode="after")
     def _fade_fits(self) -> Self:
@@ -143,7 +166,7 @@ class ImageVideoIn(BaseModel):
     @property
     def rate(self) -> int:
         """Return the frame rate of the video."""
-        if self.seconds_per_image is None:
+        if self.seconds_per_image is None or self.mode is VideoMode.SLIDESHOW:
             return self.fps
         return FADE_FPS if self.transition is Transition.FADE else HOLD_FPS
 
@@ -404,7 +427,7 @@ def _encode(
     progress: ImageVideoProgress,
     token: CancelToken,
 ) -> SequenceResult:
-    """Find the video size from the first readable image and encode (blocking)."""
+    """Find the video size (from the first readable image) and encode (blocking)."""
     load = _loader(state, sources)
     first = None
     for source in sources:
@@ -416,12 +439,12 @@ def _encode(
             continue
     if first is None:
         raise VideoError("Keines der Bilder lässt sich lesen")
+    if body.mode is VideoMode.SLIDESHOW and body.size is not VideoSize.FIRST:
+        size = screen_size(body.size)
+    else:
+        size = video_size(first.size, body.size)
     spec = SequenceSpec(
-        [sources[i].path for i in order],
-        body.rate,
-        video_size(first.size, body.size),
-        load,
-        fade=body.fade,
+        [sources[i].path for i in order], body.rate, size, load, fade=body.fade, fit=body.fit
     )
 
     def advance(done: int, name: str) -> None:
@@ -486,7 +509,7 @@ def _find(state: AppState, job_id: str) -> Job:
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def start(body: ImageVideoIn, state: StateDep, session: SessionDep) -> ImageVideoJobOut:
-    """Make a video of the chosen images, one frame each (background job)."""
+    """Make a video of the chosen images (background job)."""
     if not video_installed():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, VIDEO_MISSING)
     sources, _skipped, _unordered = await _sources(

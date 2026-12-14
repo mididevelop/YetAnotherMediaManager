@@ -6,7 +6,10 @@ interface Props {
   /** What the show runs over ("alle Bilder des Filters", "Sammlung „Strände“", …). */
   source: string;
   settings: SlideshowSettings;
-  onStart: (settings: SlideshowSettings) => void;
+  /** The show runs over a collection: offer to keep the settings with it (`true`: it has some). */
+  ownSettings?: boolean;
+  /** `own`: keep the settings with the collection instead of this browser. */
+  onStart: (settings: SlideshowSettings, own: boolean) => void;
   onClose: () => void;
 }
 
@@ -35,10 +38,12 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
 
 /**
  * The settings of a slideshow before it starts (Shift+click or Shift+S, `specs/diashow.md`
- * 4.1 and 5). They are remembered for the next show of this catalog in this browser.
+ * 4.1 and 5). They are remembered for the next show of this catalog in this browser, or
+ * with the collection the show runs over (8).
  */
-export function SlideshowDialog({ source, settings, onStart, onClose }: Props) {
+export function SlideshowDialog({ source, settings, ownSettings, onStart, onClose }: Props) {
   const [s, setS] = useState(settings);
+  const [own, setOwn] = useState(ownSettings ?? false);
   // checked when the show starts: a number field may be half typed meanwhile
   const change = (patch: Partial<SlideshowSettings>) => setS((current) => ({ ...current, ...patch }));
 
@@ -64,7 +69,7 @@ export function SlideshowDialog({ source, settings, onStart, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          onStart(normalizeSettings(s));
+          onStart(normalizeSettings(s), own);
         }}
         className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
       >
@@ -159,6 +164,14 @@ export function SlideshowDialog({ source, settings, onStart, onClose }: Props) {
           <Check label="Videos stumm" checked={s.muted} onChange={(muted) => change({ muted })} />
           <Check label="Vollbild beim Start" checked={s.fullscreen} onChange={(fullscreen) => change({ fullscreen })} />
         </div>
+        {ownSettings !== undefined && (
+          <div
+            className="border-t border-neutral-800 pt-3"
+            title="Die Einstellungen gelten dann in jedem Browser, wenn diese Sammlung als Diashow läuft. Ohne Haken gelten die Einstellungen dieses Browsers."
+          >
+            <Check label="Einstellungen bei dieser Sammlung speichern" checked={own} onChange={setOwn} />
+          </div>
+        )}
         <div className="flex items-center gap-2 pt-2">
           <button
             type="button"

@@ -50,7 +50,6 @@ function imageVideoBody(request_: ImageVideoRequest): string {
   const fade = effectiveFade(request_);
   return JSON.stringify({
     image_ids: imageIds,
-    mode: "sequence",
     ...settings,
     seconds_per_image: pace === "seconds" ? secondsPerImage : null,
     transition: fade === null ? "cut" : "fade",
@@ -59,7 +58,7 @@ function imageVideoBody(request_: ImageVideoRequest): string {
   });
 }
 
-/** Videos from catalog images, one frame each (`specs/bildvideo.md`). */
+/** Videos from catalog images: image sequences and slideshows (`specs/bildvideo.md`). */
 export const imageVideoApi = {
   /** Whether videos can be made (the server has the `video` extra). */
   status: () => request<{ available: boolean }>("/api/image-video"),

@@ -12,16 +12,19 @@ import {
 import { catalogApi, collectionsApi } from "../api";
 import { ActiveCatalog } from "../catalog";
 import { restore } from "../filters";
+import { likeShow, loadSettings as loadVideoSettings, type ImageVideoSettings } from "../imagevideo/settings";
+import { useImageVideoAvailable } from "../imagevideo/useImageVideo";
 import { lazyNamed } from "../lazyNamed";
-import { ANY_RATING, DEFAULT_FILTERS, type CatalogImage, type Filters } from "../types";
+import { ANY_RATING, DEFAULT_FILTERS, type CatalogImage, type Collection, type Filters } from "../types";
 import { parseSlideshowHash, SLIDESHOW_HASH } from "./address.ts";
 import { Playlist } from "./playlist.ts";
-import { loadSettings, saveSettings, type SlideshowSettings } from "./settings.ts";
+import { normalizeSettings, saveSettings, startSettings, type SlideshowSettings } from "./settings.ts";
 import type { SlideshowEnd } from "./Slideshow";
 
 // loaded on first use (keeps the main bundle small)
 const Slideshow = lazyNamed(() => import("./Slideshow"), "Slideshow");
 const SlideshowDialog = lazyNamed(() => import("./SlideshowDialog"), "SlideshowDialog");
+const ImageVideoDialog = lazyNamed(() => import("../components/ImageVideoDialog"), "ImageVideoDialog");
 
 /** Message when nothing is left to show. */
 export const NO_IMAGES = "Keine Bilder für die Diashow";
@@ -30,6 +33,8 @@ export const NO_IMAGES = "Keine Bilder für die Diashow";
 export interface SlideshowSource {
   label: string;
   ids: () => Promise<number[]>;
+  /** The collection the show runs over: its settings come before the browser's. */
+  collection?: Pick<Collection, "id" | "slideshow">;
 }
 
 export interface StartOptions {
@@ -41,19 +46,33 @@ export interface StartOptions {
   override?: Partial<SlideshowSettings>;
   /** The images the show rated, rejected or labelled (default: the provider's `onEdited`). */
   onEdited?: (ids: number[]) => void;
-  /** The show ended or could not start. */
+  /** The show ended (with the video made of it) or could not start. */
   onEnd?: () => void;
+  /** The settings kept with the collection of the source changed. */
+  onCollectionChanged?: () => void;
 }
 
 interface SlideshowControl {
-  /** A show is running. */
+  /** A show is running, or the dialog for a video of one is open. */
   active: boolean;
+  /** The dialog for a video of a show is open (a lightbox behind it must not take its keys). */
+  filming: boolean;
   /** A show is fetching its first images. */
   starting: boolean;
+  /** A show can be started: the catalog is known and none is starting (else buttons are disabled). */
+  ready: boolean;
   start: (source: SlideshowSource, options?: StartOptions) => void;
+  /** Make a video of the show `source` would be (absent: the server cannot). */
+  makeVideo?: (source: SlideshowSource) => void;
 }
 
-const SlideshowContext = createContext<SlideshowControl>({ active: false, starting: false, start: () => undefined });
+const SlideshowContext = createContext<SlideshowControl>({
+  active: false,
+  filming: false,
+  starting: false,
+  ready: false,
+  start: () => undefined,
+});
 
 /** Start slideshows (from the catalog view, the lightbox, collections, series). */
 export function useSlideshow(): SlideshowControl {
@@ -70,6 +89,11 @@ export function seriesSource(series: { id: number; name: string }): SlideshowSou
   return filterSource({ ...DEFAULT_FILTERS, ...ANY_RATING, missing: "show", series }, `Serie „${series.name}“`);
 }
 
+/** A show over a collection, with the settings kept with it. */
+export function collectionSource(collection: Collection): SlideshowSource {
+  return { ...filterSource(restore(collection.filter), `Sammlung „${collection.name}“`), collection };
+}
+
 /** Whether a show plays `image`: never rejected images, PDFs or missing files (4.2). */
 function playable(image: CatalogImage, settings: SlideshowSettings): boolean {
   if (image.rejected || image.missing || image.media_type === "pdf") return false;
@@ -79,7 +103,16 @@ function playable(image: CatalogImage, settings: SlideshowSettings): boolean {
 interface Show {
   playlist: Playlist<CatalogImage>;
   settings: SlideshowSettings;
+  source: SlideshowSource;
   options: StartOptions;
+}
+
+/** A video being made of a show: its images and the settings the dialog starts with. */
+interface Filming {
+  ids: number[];
+  label: string;
+  preset: ImageVideoSettings;
+  onEnd?: () => void;
 }
 
 interface Asking {
@@ -91,6 +124,8 @@ interface Asking {
 interface ProviderProps {
   /** Images changed by a show that names no `onEdited` of its own. */
   onEdited: (ids: number[]) => void;
+  /** A video of a show was made and is in the catalog. */
+  onVideo: () => void;
   children: ReactNode;
 }
 
@@ -104,11 +139,14 @@ function clearHash() {
 /**
  * Hosts the slideshow of the page (`specs/diashow.md` 4.1): starts it from anywhere below,
  * with the start dialog on request, and from the address `#slideshow?collection=<id>`.
+ * A show, a filter or a collection can also become a video (`specs/bildvideo.md` 8).
  */
-export function SlideshowProvider({ onEdited, children }: ProviderProps) {
+export function SlideshowProvider({ onEdited, onVideo, children }: ProviderProps) {
   const catalog = useContext(ActiveCatalog)?.database ?? null;
   const [show, setShow] = useState<Show | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [filming, setFilming] = useState<Filming | null>(null);
+  const canVideo = useImageVideoAvailable();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const onEditedRef = useRef(onEdited);
@@ -138,7 +176,7 @@ export function SlideshowProvider({ onEdited, children }: ProviderProps) {
         options.onEnd?.();
         return;
       }
-      setShow({ playlist, settings, options });
+      setShow({ playlist, settings, source, options });
     } catch (e) {
       setError(`Diashow: ${(e as Error).message}`);
       options.onEnd?.();
@@ -150,11 +188,36 @@ export function SlideshowProvider({ onEdited, children }: ProviderProps) {
   const start = useCallback(
     (source: SlideshowSource, options: StartOptions = {}) => {
       if (catalog === null) return; // still loading
-      const settings = { ...loadSettings(catalog), ...options.override };
+      const settings = { ...startSettings(catalog, source.collection), ...options.override };
       if (options.dialog) setAsking({ source, options, settings });
       else void launch(source, options, settings);
     },
     [catalog, launch],
+  );
+
+  const makeVideo = useCallback(
+    async (source: SlideshowSource) => {
+      if (catalog === null) return;
+      setStarting(true);
+      setError(null);
+      try {
+        const ids = await source.ids();
+        if (!ids.length) {
+          setError(NO_IMAGES);
+          return;
+        }
+        // like the show of the collection, else like the last slideshow video
+        const last = loadVideoSettings(catalog, undefined, "slideshow");
+        const own = source.collection?.slideshow;
+        const preset = own ? likeShow(last, normalizeSettings(own)) : { ...last, order: "grid" as const, reverse: false };
+        setFilming({ ids, label: source.label, preset });
+      } catch (e) {
+        setError(`Video: ${(e as Error).message}`);
+      } finally {
+        setStarting(false);
+      }
+    },
+    [catalog],
   );
 
   // the address starts a show of a collection
@@ -181,7 +244,7 @@ export function SlideshowProvider({ onEdited, children }: ProviderProps) {
           const override: Partial<SlideshowSettings> = {};
           if (address.shuffle !== undefined) override.shuffle = address.shuffle;
           if (address.seconds !== undefined) override.seconds = address.seconds;
-          start(filterSource(restore(collection.filter), `Sammlung „${collection.name}“`), { override, onEnd: done });
+          start(collectionSource(collection), { override, onEnd: done });
         })
         .catch((e: Error) => {
           setError(`Diashow: ${e.message}`);
@@ -195,24 +258,52 @@ export function SlideshowProvider({ onEdited, children }: ProviderProps) {
 
   const changeSettings = useCallback(
     (settings: SlideshowSettings) => {
-      if (catalog !== null) saveSettings(catalog, settings);
+      // changes during a show with settings of its collection are for this show only
+      if (catalog !== null && !show?.source.collection?.slideshow) saveSettings(catalog, settings);
       setShow((current) => current && { ...current, settings });
     },
-    [catalog],
+    [catalog, show?.source],
   );
 
+  /** Keep the settings with the collection (`null`: those of the browser apply again). */
+  const saveWithCollection = useCallback(async (asked: Asking, slideshow: SlideshowSettings | null) => {
+    const { collection } = asked.source;
+    if (!collection) return;
+    try {
+      await collectionsApi.update(collection.id, { slideshow });
+      asked.options.onCollectionChanged?.();
+    } catch (e) {
+      setError(`Einstellungen nicht bei der Sammlung gespeichert: ${(e as Error).message}`);
+    }
+  }, []);
+
   const close = useCallback(
-    ({ error: failure, edited }: SlideshowEnd) => {
+    ({ error: failure, edited, video }: SlideshowEnd) => {
       const options = show?.options ?? {};
       setShow(null);
       if (failure) setError(failure);
       if (edited.length) (options.onEdited ?? onEditedRef.current)(edited);
-      options.onEnd?.();
+      if (video && show && catalog !== null) {
+        const preset = likeShow(loadVideoSettings(catalog, undefined, "slideshow"), show.settings);
+        setFilming({ ids: video, label: show.source.label, preset, onEnd: options.onEnd });
+      } else options.onEnd?.();
     },
-    [show],
+    [show, catalog],
   );
 
-  const control = useMemo(() => ({ active: show !== null, starting, start }), [show, starting, start]);
+  const dialogOpen = filming !== null;
+  const active = show !== null || dialogOpen;
+  const control = useMemo(
+    () => ({
+      active,
+      filming: dialogOpen,
+      starting,
+      ready: catalog !== null && !starting,
+      start,
+      makeVideo: canVideo ? (source: SlideshowSource) => void makeVideo(source) : undefined,
+    }),
+    [active, dialogOpen, starting, catalog, start, canVideo, makeVideo],
+  );
   return (
     <SlideshowContext.Provider value={control}>
       {children}
@@ -221,18 +312,44 @@ export function SlideshowProvider({ onEdited, children }: ProviderProps) {
           <SlideshowDialog
             source={asking.source.label}
             settings={asking.settings}
+            ownSettings={asking.source.collection && asking.source.collection.slideshow !== null}
             onClose={() => {
               setAsking(null);
               asking.options.onEnd?.();
             }}
-            onStart={(settings) => {
+            onStart={(settings, own) => {
               setAsking(null);
-              if (catalog !== null) saveSettings(catalog, settings);
-              void launch(asking.source, asking.options, settings);
+              const { collection } = asking.source;
+              if (own || collection?.slideshow) void saveWithCollection(asking, own ? settings : null);
+              if (!own && catalog !== null) saveSettings(catalog, settings);
+              const source = collection
+                ? { ...asking.source, collection: { id: collection.id, slideshow: own ? { ...settings } : null } }
+                : asking.source;
+              void launch(source, asking.options, settings);
             }}
           />
         )}
-        {show && <Slideshow playlist={show.playlist} settings={show.settings} onSettings={changeSettings} onClose={close} />}
+        {show && (
+          <Slideshow
+            playlist={show.playlist}
+            settings={show.settings}
+            onSettings={changeSettings}
+            canVideo={canVideo}
+            onClose={close}
+          />
+        )}
+        {filming && (
+          <ImageVideoDialog
+            ids={filming.ids}
+            scope={`der Diashow: ${filming.label}`}
+            preset={filming.preset}
+            onClose={(job) => {
+              setFilming(null);
+              filming.onEnd?.();
+              if (job) onVideo();
+            }}
+          />
+        )}
       </Suspense>
       {error && (
         <p

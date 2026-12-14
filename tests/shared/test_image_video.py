@@ -10,6 +10,7 @@ from PIL import Image
 from yamm.shared.image_video import (
     FADE_FPS,
     MAX_LONG_EDGE,
+    FitMode,
     SequenceSpec,
     VideoSize,
     ease,
@@ -21,6 +22,7 @@ from yamm.shared.image_video import (
     hold_frames,
     load_image,
     part_path,
+    screen_size,
     video_size,
 )
 from yamm.shared.video import PlaybackPlan, playback_plan, probe, video_installed
@@ -331,3 +333,58 @@ def test_fading_videos_have_no_b_frames(tmp_path: Path) -> None:
     with av.open(str(tmp_path / "fade.mp4")) as video:
         types = {f.pict_type for f in video.decode(video.streams.video[0])}
     assert types and av.video.frame.PictureType.B not in types
+
+
+@pytest.mark.parametrize(
+    ("seconds", "fps", "frames"), [(1.5, 25, 37), (1.25, 30, 37), (0.5, 25, 12)]
+)
+def test_a_fade_of_half_an_odd_time_is_rounded_into_it(
+    seconds: float, fps: int, frames: int
+) -> None:
+    hold = round(2 * seconds * fps)
+    assert fade_frames(seconds, hold, fps) == frames <= hold / 2
+
+
+# -- slideshow: screen size and fitting ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("choice", "size"),
+    [(VideoSize.HD, (1280, 720)), (VideoSize.FULL_HD, (1920, 1080)), (VideoSize.UHD, (3840, 2160))],
+)
+def test_screen_sizes_are_16_9(choice: VideoSize, size: tuple[int, int]) -> None:
+    assert screen_size(choice) == size
+
+
+def test_the_first_image_has_no_screen_size() -> None:
+    with pytest.raises(ValueError):
+        screen_size(VideoSize.FIRST)
+
+
+def _striped() -> Image.Image:
+    """A portrait image: red above, green in the middle, blue below (a third each)."""
+    image = Image.new("RGB", (60, 120), GREEN)
+    image.paste(RED, (0, 0, 60, 40))
+    image.paste(BLUE, (0, 80, 60, 120))
+    return image
+
+
+def test_cover_fills_the_frame_and_cuts_both_sides() -> None:
+    frame = fit(_striped(), (160, 80), FitMode.COVER)
+    assert frame.size == (160, 80)
+    corners = [frame.getpixel(p) for p in ((0, 0), (159, 0), (0, 79), (159, 79))]
+    assert all(_close(c, GREEN) for c in corners)  # only the middle is left
+
+
+def test_blur_shows_the_whole_image_on_a_darker_copy() -> None:
+    frame = fit(_striped(), (160, 80), FitMode.BLUR)
+    assert frame.size == (160, 80)
+    assert _close(frame.getpixel((80, 5)), RED) and _close(frame.getpixel((80, 75)), BLUE)
+    for x in (2, 157):  # left and right of the image: neither black nor as bright as it
+        assert 60 < frame.getpixel((x, 40))[1] < 200
+
+
+@pytest.mark.parametrize("mode", list(FitMode))
+def test_an_image_of_the_same_shape_fills_the_frame(mode: FitMode) -> None:
+    frame = fit(Image.new("RGB", (32, 18), RED), (160, 90), mode)
+    assert frame.size == (160, 90) and frame.getpixel((0, 0)) == RED

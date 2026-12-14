@@ -291,6 +291,8 @@ class CatalogCollection(Base):
     name: Mapped[str] = mapped_column(String(200), unique=True)
     #: the UI's filter object (tags, rating, labels, folder, dates, prompt, order, …)
     filter: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    #: the UI's slideshow settings of this collection (none: those of the browser)
+    slideshow: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

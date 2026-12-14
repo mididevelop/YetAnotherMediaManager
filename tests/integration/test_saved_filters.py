@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer import api as tv_api
@@ -69,3 +69,32 @@ async def test_save_list_overwrite_rename_delete(client: httpx2.AsyncClient) -> 
     assert (await client.delete(f"{url}/{beach['id']}")).status_code == 404
     assert (await client.patch(f"{url}/{beach['id']}", json={"name": "x"})).status_code == 404
     assert [c["name"] for c in (await client.get(url)).json()] == ["alle"]
+
+
+async def test_a_collection_keeps_its_own_slideshow_settings(client: httpx2.AsyncClient) -> None:
+    url = "/api/catalog/collections"
+    beach = (await client.post(url, json={"name": "Strand", "filter": BEACH})).json()
+    assert beach["slideshow"] is None
+    show = {"seconds": 10, "shuffle": True}
+    saved = await client.patch(f"{url}/{beach['id']}", json={"slideshow": show})
+    assert (saved.json()["slideshow"], saved.json()["filter"]) == (show, BEACH)
+
+    # renaming and replacing the filter leave them alone
+    await client.patch(f"{url}/{beach['id']}", json={"name": "Meer"})
+    await client.post(url, json={"name": "Meer", "filter": {}, "overwrite": True})
+    (listed,) = (await client.get(url)).json()
+    assert (listed["name"], listed["filter"], listed["slideshow"]) == ("Meer", {}, show)
+
+    removed = await client.patch(f"{url}/{beach['id']}", json={"slideshow": None})
+    assert (removed.json()["slideshow"], removed.json()["name"]) == (None, "Meer")
+
+
+async def test_removed_slideshow_settings_are_sql_null(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    url = "/api/catalog/collections"
+    beach = (await client.post(url, json={"name": "Strand", "filter": BEACH})).json()
+    await client.patch(f"{url}/{beach['id']}", json={"slideshow": {"seconds": 4}})
+    await client.patch(f"{url}/{beach['id']}", json={"slideshow": None})
+    empty = select(CatalogCollection.id).where(CatalogCollection.slideshow.is_(None))
+    assert (await session.scalars(empty)).all() == [beach["id"]]

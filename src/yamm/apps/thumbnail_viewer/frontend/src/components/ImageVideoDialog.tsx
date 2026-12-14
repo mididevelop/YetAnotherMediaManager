@@ -14,10 +14,13 @@ import {
   effectiveFade,
   MAX_FADE_SECONDS,
   MIN_FADE_SECONDS,
+  SLIDESHOW_FPS,
+  type FitMode,
   type FrameOrder,
   type ImageVideoSettings,
   type Transition,
   type Pace,
+  type VideoMode,
   type VideoSize,
 } from "../imagevideo/settings";
 import { MAX_MANUAL, moveItem } from "../imagevideo/order";
@@ -29,18 +32,22 @@ interface Props {
   ids: number[];
   /** what the images are, for the heading ("12 ausgewählte Bilder", "Serie „Lauf“") */
   scope: string;
+  /** start as this slideshow (from a show, a filter or a collection); else as an image sequence */
+  preset?: ImageVideoSettings;
   /** The dialog closed; `job` is the finished video, if one was made. */
   onClose: (job: ImageVideoJob | null) => void;
 }
 
 const POLL_MS = 700;
 const PREVIEW_DELAY_MS = 250;
+/** most images of one video (the server's `MAX_IMAGES`) */
+const MAX_IMAGES = 10_000;
 const ACTIVE = new Set(["queued", "running"]);
 
 const ORDER_LABELS: Record<FrameOrder, string> = {
   name: "Dateiname (frame_2 vor frame_10)",
   flow: "fließend (ähnliche Bilder nacheinander)",
-  grid: "wie im Raster",
+  grid: "wie im Raster oder in der Diashow",
   date: "Aufnahmedatum",
 };
 const SIZE_LABELS: Record<VideoSize, string> = {
@@ -48,6 +55,19 @@ const SIZE_LABELS: Record<VideoSize, string> = {
   "720": "720p",
   "1080": "1080p",
   "2160": "2160p (4K)",
+};
+
+/** A slideshow of a fixed size has the shape of a screen. */
+const SCREEN_LABELS: Record<VideoSize, string> = {
+  first: "wie das erste Bild",
+  "720": "720p (1280 × 720)",
+  "1080": "1080p (1920 × 1080)",
+  "2160": "2160p (4K, 3840 × 2160)",
+};
+const FIT_LABELS: Record<FitMode, string> = {
+  contain: "ganzes Bild auf Schwarz",
+  blur: "ganzes Bild auf unscharfem Hintergrund",
+  cover: "bildfüllend (Überstehendes abgeschnitten)",
 };
 
 /** The images a video leaves out, in words ("2 abgelehnte, 1 Video"); empty if none. */
@@ -71,13 +91,14 @@ const fieldClass =
   "rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 outline-none focus:border-sky-500 disabled:opacity-50";
 
 /**
- * "Video aus Bildern" (`specs/bildvideo.md`): every image becomes one frame of an MP4 that
- * lands in the catalog next to the first image. The images stay as they are.
+ * "Video aus Bildern" (`specs/bildvideo.md`): an MP4 that lands in the catalog next to the
+ * first image, as an image sequence (every image one frame) or as a slideshow. The images
+ * stay as they are.
  */
-export function ImageVideoDialog({ ids, scope, onClose }: Props) {
+export function ImageVideoDialog({ ids, scope, preset, onClose }: Props) {
   const catalog = useContext(ActiveCatalog)?.database ?? null;
   const protectedFiles = useProtectedFiles();
-  const [settings, setSettings] = useState<ImageVideoSettings>(() => loadSettings(catalog ?? ""));
+  const [settings, setSettings] = useState<ImageVideoSettings>(() => preset ?? loadSettings(catalog ?? ""));
   const [name, setName] = useState("");
   const [preview, setPreview] = useState<ImageVideoPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +118,11 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
     if (job) return;
     let current = true;
     setError(null);
+    if (ids.length > MAX_IMAGES) {
+      setPreview(null);
+      setError(`${ids.length.toLocaleString("de-DE")} Bilder sind zu viele für ein Video (höchstens ${MAX_IMAGES.toLocaleString("de-DE")}).`);
+      return;
+    }
     const timer = setTimeout(() => {
       imageVideoApi
         .preview(request())
@@ -135,6 +161,11 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
 
   function change(patch: Partial<ImageVideoSettings>) {
     setSettings((current) => ({ ...current, ...patch }));
+  }
+
+  /** Switch between image sequence and slideshow: each has its own last settings. */
+  function changeMode(mode: VideoMode) {
+    setSettings(mode === preset?.mode ? preset : loadSettings(catalog ?? "", undefined, mode));
   }
 
   /** What the server gets: the chosen ids, or the hand-sorted ones in their order. */
@@ -196,10 +227,12 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
   const fade = effectiveFade(settings);
   const close = () => onClose(finished ? job : null);
   const locked = job !== null;
+  const slideshow = settings.mode === "slideshow";
+  const sizeLabels = slideshow ? SCREEN_LABELS : SIZE_LABELS;
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 text-neutral-100"
       onClick={() => !running && close()}
       role="dialog"
       aria-modal="true"
@@ -211,8 +244,10 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
       >
         <h2 className="text-base font-semibold">Video aus {scope}</h2>
         <p className="text-neutral-400">
-          Jedes Bild wird ein Frame, etwa für die Einzelbilder einer Animation oder einen Zeitraffer. Es entsteht eine
-          MP4 {protectedFiles ? "im Ausgabeordner (Dateischutz)" : "neben dem ersten Bild"}; die Bilder bleiben unverändert.
+          {slideshow
+            ? "Jedes Bild steht für einige Sekunden, wie in der Diashow; Videos und PDFs fallen heraus."
+            : "Jedes Bild wird ein Frame, etwa für die Einzelbilder einer Animation oder einen Zeitraffer."}{" "}
+          Es entsteht eine MP4 {protectedFiles ? "im Ausgabeordner (Dateischutz)" : "neben dem ersten Bild"}; die Bilder bleiben unverändert.
         </p>
 
         <div className="flex items-start gap-3 rounded-md border border-neutral-800 bg-neutral-950 p-2">
@@ -252,8 +287,21 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
         </div>
 
         <fieldset disabled={locked} className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
+          <label htmlFor="iv-mode" className="text-neutral-300">
+            Art
+          </label>
+          <select
+            id="iv-mode"
+            value={settings.mode}
+            onChange={(e) => changeMode(e.target.value as VideoMode)}
+            className={`${fieldClass} justify-self-start`}
+          >
+            <option value="sequence">Bildfolge (jedes Bild ein Frame)</option>
+            <option value="slideshow">Diashow (Sekunden pro Bild, Bildschirmformat)</option>
+          </select>
+
           <label htmlFor="iv-pace" className="text-neutral-300">
-            Tempo
+            {slideshow ? "Anzeigedauer" : "Tempo"}
           </label>
           <span className="flex items-center gap-2">
             {settings.pace === "fps" ? (
@@ -274,29 +322,49 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
               <input
                 id="iv-pace"
                 type="number"
-                min={MIN_SECONDS_PER_IMAGE}
+                min={slideshow ? 1 : MIN_SECONDS_PER_IMAGE}
                 max={MAX_SECONDS_PER_IMAGE}
-                step={0.5}
+                step={slideshow ? 1 : 0.5}
                 value={settings.secondsPerImage}
                 aria-label="Sekunden pro Bild"
                 onChange={(e) => {
                   const seconds = Number(e.target.value);
-                  if (seconds >= MIN_SECONDS_PER_IMAGE && seconds <= MAX_SECONDS_PER_IMAGE && Number.isInteger(seconds * 2))
+                  const steps = slideshow ? seconds : seconds * 2;
+                  if (seconds >= MIN_SECONDS_PER_IMAGE && seconds <= MAX_SECONDS_PER_IMAGE && Number.isInteger(steps))
                     change({ secondsPerImage: seconds });
                 }}
                 className={`${fieldClass} w-20`}
               />
             )}
-            <select
-              value={settings.pace}
-              onChange={(e) => change({ pace: e.target.value as Pace })}
-              aria-label="Einheit des Tempos"
-              title="Bilder pro Sekunde für die Einzelbilder einer Animation, Sekunden pro Bild für Fotos"
-              className={fieldClass}
-            >
-              <option value="fps">Bilder pro Sekunde ({MIN_FPS}–{MAX_FPS})</option>
-              <option value="seconds">Sekunden pro Bild (0,5–{MAX_SECONDS_PER_IMAGE})</option>
-            </select>
+            {slideshow ? (
+              <>
+                <span className="text-xs text-neutral-500">Sekunden pro Bild (1–{MAX_SECONDS_PER_IMAGE}), Bildrate</span>
+                <select
+                  value={settings.fps}
+                  onChange={(e) => change({ fps: Number(e.target.value) })}
+                  aria-label="Bildrate"
+                  title="30 für Computer und Handy; 25 für Fernseher und Abspieler, die mit 50 Hz laufen"
+                  className={fieldClass}
+                >
+                  {SLIDESHOW_FPS.map((fps) => (
+                    <option key={fps} value={fps}>
+                      {fps} fps
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : (
+              <select
+                value={settings.pace}
+                onChange={(e) => change({ pace: e.target.value as Pace })}
+                aria-label="Einheit des Tempos"
+                title="Bilder pro Sekunde für die Einzelbilder einer Animation, Sekunden pro Bild für Fotos"
+                className={fieldClass}
+              >
+                <option value="fps">Bilder pro Sekunde ({MIN_FPS}–{MAX_FPS})</option>
+                <option value="seconds">Sekunden pro Bild (0,5–{MAX_SECONDS_PER_IMAGE})</option>
+              </select>
+            )}
           </span>
 
           {settings.pace === "seconds" && (
@@ -338,27 +406,31 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
             </>
           )}
 
-          <label htmlFor="iv-repeat" className="text-neutral-300">
-            Wiederholen
-          </label>
-          <span className="flex items-center gap-3">
-            <select
-              id="iv-repeat"
-              value={settings.repeat}
-              onChange={(e) => change({ repeat: Number(e.target.value) })}
-              className={fieldClass}
-            >
-              {Array.from({ length: MAX_REPEAT }, (_, i) => i + 1).map((n) => (
-                <option key={n} value={n}>
-                  {n}×
-                </option>
-              ))}
-            </select>
-            <label className="flex items-center gap-1.5" title="Vorwärts und zurück, ohne die Endbilder doppelt zu zeigen">
-              <input type="checkbox" checked={settings.pingpong} onChange={(e) => change({ pingpong: e.target.checked })} />
-              Ping-Pong
-            </label>
-          </span>
+          {!slideshow && (
+            <>
+              <label htmlFor="iv-repeat" className="text-neutral-300">
+                Wiederholen
+              </label>
+              <span className="flex items-center gap-3">
+                <select
+                  id="iv-repeat"
+                  value={settings.repeat}
+                  onChange={(e) => change({ repeat: Number(e.target.value) })}
+                  className={fieldClass}
+                >
+                  {Array.from({ length: MAX_REPEAT }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n}×
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1.5" title="Vorwärts und zurück, ohne die Endbilder doppelt zu zeigen">
+                  <input type="checkbox" checked={settings.pingpong} onChange={(e) => change({ pingpong: e.target.checked })} />
+                  Ping-Pong
+                </label>
+              </span>
+            </>
+          )}
 
           <label htmlFor="iv-order" className="text-neutral-300">
             Reihenfolge
@@ -445,12 +517,32 @@ export function ImageVideoDialog({ ids, scope, onClose }: Props) {
             onChange={(e) => change({ size: e.target.value as VideoSize })}
             className={`${fieldClass} justify-self-start`}
           >
-            {(Object.keys(SIZE_LABELS) as VideoSize[]).map((size) => (
+            {(Object.keys(sizeLabels) as VideoSize[]).map((size) => (
               <option key={size} value={size}>
-                {SIZE_LABELS[size]}
+                {sizeLabels[size]}
               </option>
             ))}
           </select>
+
+          {slideshow && (
+            <>
+              <label htmlFor="iv-fit" className="text-neutral-300">
+                Einpassen
+              </label>
+              <select
+                id="iv-fit"
+                value={settings.fit}
+                onChange={(e) => change({ fit: e.target.value as FitMode })}
+                className={`${fieldClass} justify-self-start`}
+              >
+                {(Object.keys(FIT_LABELS) as FitMode[]).map((fit) => (
+                  <option key={fit} value={fit}>
+                    {FIT_LABELS[fit]}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
 
           <label htmlFor="iv-name" className="text-neutral-300">
             Dateiname

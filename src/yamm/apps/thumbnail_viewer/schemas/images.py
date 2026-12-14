@@ -227,6 +227,8 @@ class CollectionOut(BaseModel):
     id: int
     name: str
     filter: dict[str, Any]
+    #: slideshow settings of its own; ``None``: the browser's settings apply
+    slideshow: dict[str, Any] | None = None
     updated_at: datetime
 
 
@@ -239,10 +241,14 @@ class CollectionCreate(BaseModel):
 
 
 class CollectionUpdate(BaseModel):
-    """Rename a collection and/or replace its filter."""
+    """Rename a collection, replace its filter and/or its slideshow settings.
+
+    Only the fields sent change; ``slideshow: null`` removes the collection's settings.
+    """
 
     name: str | None = None
     filter: dict[str, Any] | None = None
+    slideshow: dict[str, Any] | None = None
 
 
 class ImageIdsOut(BaseModel):

@@ -13,10 +13,12 @@ interface Props {
   hint: boolean;
   /** the filter shows only rejected images (never in a slideshow) */
   rejectedOnly: boolean;
-  /** a slideshow is being started */
-  slideshowStarting: boolean;
+  /** a slideshow can be started (the catalog is known, none is starting) */
+  slideshowReady: boolean;
   /** start a slideshow of the filter (`dialog`: settings first) */
   onSlideshow: (dialog: boolean) => void;
+  /** make a video of that slideshow (absent: no `video` extra) */
+  onVideo?: () => void;
   /** the filtered folder, for its "📁 Ordner" menu (`null`: none) */
   folder: string | null;
   onSeriesMade: () => void;
@@ -33,8 +35,9 @@ export function CatalogHeader({
   onShowFilters,
   hint,
   rejectedOnly,
-  slideshowStarting,
+  slideshowReady,
   onSlideshow,
+  onVideo,
   folder,
   onSeriesMade,
   onFolderDeleted,
@@ -77,7 +80,7 @@ export function CatalogHeader({
       <div className="ml-auto flex shrink-0 items-start gap-2">
         <button
           type="button"
-          disabled={!total || rejectedOnly || slideshowStarting}
+          disabled={!total || rejectedOnly || !slideshowReady}
           onClick={(e) => onSlideshow(e.shiftKey)}
           title={
             rejectedOnly
@@ -88,6 +91,18 @@ export function CatalogHeader({
         >
           ▶ Diashow
         </button>
+        {onVideo && (
+          <button
+            type="button"
+            disabled={!total || rejectedOnly || !slideshowReady}
+            onClick={onVideo}
+            aria-label="Video aus allen Bildern des Filters"
+            title="Diashow als Video (MP4) aus allen Bildern des Filters (ohne abgelehnte, höchstens 10.000)"
+            className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+          >
+            🎞
+          </button>
+        )}
         {folder && (
           <FolderActions
             folder={folder}

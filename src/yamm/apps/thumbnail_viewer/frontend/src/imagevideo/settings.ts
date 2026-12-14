@@ -1,9 +1,13 @@
 /**
  * Settings of "Video aus Bildern" (`specs/bildvideo.md` 5): the last values of the dialog,
- * kept per catalog in the browser's `localStorage`. Missing or failing storage means the
+ * kept per catalog and mode in the browser's `localStorage`. Missing or failing storage means the
  * defaults. The name is never kept: it belongs to one video.
  */
 
+/** Every image as one frame (or held a while), or each for whole seconds on a 16:9 screen. */
+export type VideoMode = "sequence" | "slideshow";
+/** How images of another shape go into the frame: whole on black, filling, whole on a blur. */
+export type FitMode = "contain" | "cover" | "blur";
 export type FrameOrder = "grid" | "name" | "date" | "flow";
 /** How one image goes over into the next (with seconds per image only). */
 export type Transition = "cut" | "fade";
@@ -12,11 +16,12 @@ export type VideoSize = "first" | "720" | "1080" | "2160";
 export type Pace = "fps" | "seconds";
 
 export interface ImageVideoSettings {
+  mode: VideoMode;
   /** Which of `fps` and `secondsPerImage` sets the pace. */
   pace: Pace;
-  /** Frames per second (1–60). */
+  /** Frames per second (1–60; a slideshow 25 or 30). */
   fps: number;
-  /** How long every image stands (0.5–60 s in half seconds). */
+  /** How long every image stands (0.5–60 s in half seconds; a slideshow 1–60 whole ones). */
   secondsPerImage: number;
   /** How often the sequence runs (1–20). */
   repeat: number;
@@ -25,6 +30,7 @@ export interface ImageVideoSettings {
   order: FrameOrder;
   reverse: boolean;
   size: VideoSize;
+  fit: FitMode;
   /** The video takes the fields and tags of the first image. */
   inherit: boolean;
   /** Cut or cross-fade between images (only with seconds per image). */
@@ -45,7 +51,11 @@ export const HOLD_FPS = 2;
 export const MIN_SECONDS_PER_IMAGE = 1 / HOLD_FPS;
 export const MAX_SECONDS_PER_IMAGE = 60;
 
+/** Frame rates of a slideshow (the server's `SLIDESHOW_FPS`). */
+export const SLIDESHOW_FPS: readonly number[] = [30, 25];
+
 export const DEFAULT_SETTINGS: Readonly<ImageVideoSettings> = {
+  mode: "sequence",
   pace: "fps",
   fps: 4,
   secondsPerImage: 2,
@@ -56,15 +66,29 @@ export const DEFAULT_SETTINGS: Readonly<ImageVideoSettings> = {
   order: "name",
   reverse: false,
   size: "first",
+  fit: "contain",
   inherit: true,
+};
+
+/** A slideshow starts out like the one in the browser, in the order the images came. */
+export const SLIDESHOW_DEFAULTS: Readonly<ImageVideoSettings> = {
+  ...DEFAULT_SETTINGS,
+  mode: "slideshow",
+  pace: "seconds",
+  fps: 30,
+  secondsPerImage: 6,
+  order: "grid",
+  size: "1080",
 };
 
 export const ORDERS: readonly FrameOrder[] = ["name", "flow", "grid", "date"];
 export const SIZES: readonly VideoSize[] = ["first", "720", "1080", "2160"];
 
-/** The `localStorage` key of the settings for `catalog` (its database name). */
-export function settingsKey(catalog: string): string {
-  return `yamm.imagevideo.${catalog}`;
+export const FITS: readonly FitMode[] = ["contain", "cover", "blur"];
+
+/** The `localStorage` key of the settings of a mode for `catalog` (its database name). */
+export function settingsKey(catalog: string, mode: VideoMode = "sequence"): string {
+  return mode === "sequence" ? `yamm.imagevideo.${catalog}` : `yamm.imagevideo.${mode}.${catalog}`;
 }
 
 /** The part of `Storage` the settings use (a fake in tests). */
@@ -96,19 +120,24 @@ function flag(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
-/** Settings from stored JSON of any age or shape: unknown or invalid values fall back to the defaults. */
-export function normalizeSettings(raw: unknown): ImageVideoSettings {
+/** Settings from stored JSON of any age or shape: unknown or invalid values fall back to the mode's defaults. */
+export function normalizeSettings(raw: unknown, mode: VideoMode = "sequence"): ImageVideoSettings {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const d = DEFAULT_SETTINGS;
+  const show = mode === "slideshow";
+  const d = show ? SLIDESHOW_DEFAULTS : DEFAULT_SETTINGS;
+  const seconds = halfSeconds(r.secondsPerImage, d.secondsPerImage);
   return {
-    pace: oneOf(r.pace, ["fps", "seconds"], d.pace),
-    fps: whole(r.fps, MIN_FPS, MAX_FPS, d.fps),
-    secondsPerImage: halfSeconds(r.secondsPerImage, d.secondsPerImage),
-    repeat: whole(r.repeat, 1, MAX_REPEAT, d.repeat),
-    pingpong: flag(r.pingpong, d.pingpong),
+    mode,
+    pace: show ? "seconds" : oneOf(r.pace, ["fps", "seconds"], d.pace),
+    fps: show ? (SLIDESHOW_FPS.includes(r.fps as number) ? (r.fps as number) : d.fps) : whole(r.fps, MIN_FPS, MAX_FPS, d.fps),
+    secondsPerImage: show ? Math.max(1, Math.round(seconds)) : seconds,
+    // a slideshow runs once, forwards
+    repeat: show ? 1 : whole(r.repeat, 1, MAX_REPEAT, d.repeat),
+    pingpong: show ? false : flag(r.pingpong, d.pingpong),
     order: oneOf(r.order, ORDERS, d.order),
     reverse: flag(r.reverse, d.reverse),
     size: oneOf(r.size, SIZES, d.size),
+    fit: show ? oneOf(r.fit, FITS, d.fit) : d.fit,
     inherit: flag(r.inherit, d.inherit),
     transition: oneOf(r.transition, ["cut", "fade"], d.transition),
     fadeSeconds:
@@ -118,32 +147,63 @@ export function normalizeSettings(raw: unknown): ImageVideoSettings {
   };
 }
 
-/** The settings stored for `catalog`, or the defaults. */
-export function loadSettings(catalog: string, storage: SettingsStorage | null = browserStorage()): ImageVideoSettings {
+/** The settings of `mode` stored for `catalog`, or the defaults. */
+export function loadSettings(
+  catalog: string,
+  storage: SettingsStorage | null = browserStorage(),
+  mode: VideoMode = "sequence",
+): ImageVideoSettings {
   try {
-    const raw = storage?.getItem(settingsKey(catalog));
-    return normalizeSettings(raw ? JSON.parse(raw) : null);
+    const raw = storage?.getItem(settingsKey(catalog, mode));
+    return normalizeSettings(raw ? JSON.parse(raw) : null, mode);
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return normalizeSettings(null, mode);
   }
 }
 
-/** Remember `settings` for `catalog`; without storage they are just not remembered. */
+/** What a show in the browser and its video have in common (`SlideshowSettings`). */
+export interface ShowLook {
+  seconds: number;
+  transition: Transition;
+  fadeSeconds: number;
+  fit: "contain" | "cover";
+}
+
+/**
+ * The settings of a video that looks like the show `look`, the rest from `settings` (the
+ * last slideshow video). A blurred background stays: it shows the whole image, too.
+ */
+export function likeShow(settings: ImageVideoSettings, look: ShowLook): ImageVideoSettings {
+  return normalizeSettings(
+    {
+      ...settings,
+      secondsPerImage: look.seconds,
+      transition: look.transition,
+      fadeSeconds: look.fadeSeconds,
+      fit: look.fit === "contain" && settings.fit === "blur" ? "blur" : look.fit,
+      order: "grid",
+      reverse: false,
+    },
+    "slideshow",
+  );
+}
+
+/** Remember `settings` for `catalog` and their mode; without storage they are just not remembered. */
 export function saveSettings(
   catalog: string,
   settings: ImageVideoSettings,
   storage: SettingsStorage | null = browserStorage(),
 ): void {
   try {
-    storage?.setItem(settingsKey(catalog), JSON.stringify(normalizeSettings(settings)));
+    storage?.setItem(settingsKey(catalog, settings.mode), JSON.stringify(normalizeSettings(settings, settings.mode)));
   } catch {
     // storage full or disabled
   }
 }
 
 /** The frame rate of the video. */
-export function frameRate(settings: Pick<ImageVideoSettings, "pace" | "fps" | "transition">): number {
-  if (settings.pace !== "seconds") return settings.fps;
+export function frameRate(settings: Pick<ImageVideoSettings, "mode" | "pace" | "fps" | "transition">): number {
+  if (settings.mode === "slideshow" || settings.pace !== "seconds") return settings.fps;
   return settings.transition === "fade" ? FADE_FPS : HOLD_FPS;
 }
 
@@ -163,10 +223,10 @@ export function effectiveFade(
 
 /** How many equal frames every image gets (more than one only with seconds per image). */
 export function holdFrames(
-  settings: Pick<ImageVideoSettings, "pace" | "secondsPerImage" | "fps" | "transition" | "fadeSeconds">,
+  settings: Pick<ImageVideoSettings, "mode" | "pace" | "secondsPerImage" | "fps" | "transition" | "fadeSeconds">,
 ): number {
   if (settings.pace !== "seconds") return 1;
-  const rate = effectiveFade(settings) === null ? HOLD_FPS : FADE_FPS;
+  const rate = settings.mode === "slideshow" ? settings.fps : effectiveFade(settings) === null ? HOLD_FPS : FADE_FPS;
   return Math.round(settings.secondsPerImage * rate);
 }
 
@@ -175,7 +235,7 @@ export function frameCount(
   images: number,
   settings: Pick<
     ImageVideoSettings,
-    "repeat" | "pingpong" | "pace" | "secondsPerImage" | "fps" | "transition" | "fadeSeconds"
+    "mode" | "repeat" | "pingpong" | "pace" | "secondsPerImage" | "fps" | "transition" | "fadeSeconds"
   >,
 ): number {
   if (images < 1) return 0;

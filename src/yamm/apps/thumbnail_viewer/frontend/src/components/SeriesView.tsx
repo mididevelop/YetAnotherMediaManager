@@ -238,7 +238,7 @@ export function SeriesView({ query, reloadKey, onTotal, onIssues, onOpen, onChan
               />
               <button
                 type="button"
-                disabled={slideshow.starting}
+                disabled={!slideshow.ready}
                 onClick={(e) => slideshow.start(seriesSource(series), { dialog: e.shiftKey })}
                 aria-label={`„${series.name}“ als Diashow`}
                 title="Als Diashow zeigen · Shift+Klick: Einstellungen"
@@ -252,7 +252,7 @@ export function SeriesView({ query, reloadKey, onTotal, onIssues, onOpen, onChan
                   disabled={busy}
                   onClick={() => void openVideo(series)}
                   aria-label={`Video aus „${series.name}“`}
-                  title="Aus den Bildern der Serie ein Video machen, jedes Bild ein Frame"
+                  title="Aus den Bildern der Serie ein Video machen: jedes Bild ein Frame oder eine Diashow"
                   className="absolute top-2 right-10 rounded-md bg-black/60 px-2 py-0.5 text-xs text-white/90 hover:bg-black/80"
                 >
                   🎞

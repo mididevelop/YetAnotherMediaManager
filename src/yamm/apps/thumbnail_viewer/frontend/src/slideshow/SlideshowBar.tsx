@@ -13,6 +13,8 @@ interface Props {
   onSeconds: (direction: 1 | -1) => void;
   onMix: () => void;
   onFullscreen: () => void;
+  /** End the show and make a video of it (absent: not offered). */
+  onVideo?: () => void;
   onClose: () => void;
   /** The mouse is over the bar: it stays. */
   onHover: (over: boolean) => void;
@@ -83,6 +85,16 @@ export function SlideshowBar(props: Props) {
       >
         ⛶ Vollbild
       </button>
+      {props.onVideo && (
+        <button
+          type="button"
+          onClick={props.onVideo}
+          className={BUTTON}
+          title="Diashow beenden und als Video (MP4) speichern: diese Bilder in dieser Reihenfolge, mit diesen Einstellungen"
+        >
+          🎞 Video…
+        </button>
+      )}
       <button type="button" onClick={props.onClose} className={BUTTON} title="Diashow beenden (Esc)" aria-label="Diashow beenden">
         ✕
       </button>

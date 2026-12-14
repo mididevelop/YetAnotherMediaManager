@@ -1,10 +1,12 @@
 """Saved filters ("collections"): store, rename and delete the UI's filter under a name.
 
-The filter is kept as the UI sends it (JSON), so new filter fields need no migration.
+The filter is kept as the UI sends it (JSON), so new filter fields need no migration; the
+same goes for the slideshow settings a collection may have (``specs/diashow.md`` 8).
 Names are unique regardless of case.
 """
 
 from collections.abc import Sequence
+from enum import Enum
 from typing import Any
 
 from sqlalchemy import func, select
@@ -13,6 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.thumbnail_viewer.models import CatalogCollection
 
 MAX_NAME = 200
+
+
+class Unset(Enum):
+    """Marks an argument that was not given (``None`` is a value of its own)."""
+
+    UNSET = "unset"
 
 
 class CollectionError(ValueError):
@@ -50,7 +58,8 @@ async def save_collection(
 ) -> tuple[CatalogCollection, bool]:
     """Store ``filter_`` as ``name``; return the collection and whether it is new.
 
-    An existing collection of that name is replaced only with ``overwrite``.
+    An existing collection of that name is replaced only with ``overwrite``; it keeps its
+    slideshow settings.
     """
     name = clean_name(name)
     existing = await _by_name(session, name)
@@ -74,8 +83,12 @@ async def update_collection(
     *,
     name: str | None = None,
     filter_: dict[str, Any] | None = None,
+    slideshow: dict[str, Any] | None | Unset = Unset.UNSET,
 ) -> CatalogCollection | None:
-    """Rename a collection and/or replace its filter; ``None`` if it does not exist."""
+    """Rename a collection, replace its filter and/or its slideshow settings.
+
+    ``slideshow=None`` removes the settings. Returns ``None`` if it does not exist.
+    """
     collection = await session.get(CatalogCollection, collection_id)
     if collection is None:
         return None
@@ -87,6 +100,8 @@ async def update_collection(
         collection.name = name
     if filter_ is not None:
         collection.filter = filter_
+    if not isinstance(slideshow, Unset):
+        collection.slideshow = slideshow
     await session.commit()
     await session.refresh(collection)
     return collection

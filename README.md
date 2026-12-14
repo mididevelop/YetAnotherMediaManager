@@ -1051,13 +1051,22 @@ so a seam can be judged by eye.
 
 ### Videos from images (`specs/bildvideo.md`)
 
-Catalog images become an MP4 in which **every image is one frame**: the single images of
-an animation, a time lapse. Needs the `video` extra (PyAV); without it the buttons are
+Catalog images become an MP4, in one of two kinds ("Art"): an **image sequence**
+("Bildfolge"), in which every image is one frame (the single images of an animation, a
+time lapse), or a **slideshow** ("Diashow"), in which every image stands for seconds. Needs the `video` extra (PyAV); without it the buttons are
 missing and `GET /api/image-video` says `{"available": false}`.
 
 * Start with "⋯ Mehr" → "🎞 Video erstellen…" in the selection bar (stacks count as all
   their images, up to 10 000 images) or with the 🎞 on a series card in the "Serien" tab
-  (all images of the series, in series order).
+  (all images of the series, in series order). Both start as an image sequence.
+* **Slideshow:** starts with "🎞 Video…" in the controls of a running show (its images in
+  the order played, also mixed, with its display time, transition and fitting), with the 🎞
+  of a collection (on hover; like its show if it keeps settings of its own) or with the 🎞
+  next to "▶ Diashow" (the whole filter, up to 10 000 images). Every image stands for 1–60
+  whole seconds at 30 fps, or 25 for TVs and players running at 50 Hz. The sizes 720p,
+  1080p (default) and 2160p are 16:9 screens whatever the first image is. Images of another
+  shape are fitted whole on black, whole on a blurred, darkened copy of themselves, or
+  filling the frame (the overhang cut off). Videos, PDFs and rejected images are left out.
 * The dialog shows what comes out ("3 Bilder → 12 Frames · 3 s"), the images left out
   (rejected images, videos, PDFs, missing files, images removed meanwhile) and the first
   image, so a wrong order shows before anything is written. Settings: the pace as frames
@@ -1069,7 +1078,8 @@ missing and `GET /api/image-video` says `{"available": false}`.
   reversed), size (like the first image, or a short edge of 720, 1080 or 2160 px; the long
   edge is at most 3840 px), file name, and whether the video takes the rating, colour
   labels, texts and tags of the first image (default on). The browser remembers the
-  settings per catalog (`localStorage`, `yamm.imagevideo.<catalog>`).
+  settings per catalog and kind (`localStorage`, `yamm.imagevideo.<catalog>` and
+  `yamm.imagevideo.slideshow.<catalog>`).
 * **Transition** (with seconds per image only): cross-fade ("Überblenden", the default,
   0.2–2 s, default 0.6 s, at most half the time of an image; the dialog says when it is
   shortened) or cut ("Schnitt"). A fade takes its frames from the end of the image's time,
@@ -1090,7 +1100,7 @@ missing and `GET /api/image-video` says `{"available": false}`.
 * The dialog follows the job; "Im Hintergrund" closes it and the job goes on (queue
   "Bildvideos" in the job overview), "Abbrechen" stops it. Once done, "▶ Ansehen" plays
   the video in a lightbox.
-* Images of another shape are fitted whole on black; smaller ones are scaled up to the
+* In a sequence, images of another shape are fitted whole on black; smaller ones are scaled up to the
   video's size. PSD, TIFF and RAW images are read through their display copy, a RAW+JPEG
   pair through its JPEG; the EXIF orientation is applied, transparency becomes black, an
   animated GIF gives its first frame. An image that cannot be read repeats the frame
@@ -1298,7 +1308,11 @@ at them (also on a second screen or a TV's browser) and for sorting them out qui
   in the system means cut), whole image or filling the screen, order, endless, overlay,
   videos, muted, full screen at the start. They are kept per catalog in the browser
   (`localStorage` key `yamm.slideshow.<database>`), not in the database, so a TV and a
-  desk may differ. The screen stays on while the show runs (Wake Lock, where the browser
+  desk may differ. A show over a **collection** offers "Einstellungen bei dieser Sammlung
+  speichern": the settings are then kept in the catalog (`catalog_collections.slideshow`)
+  and come before the browser's, in every browser and for the address; unticking it
+  brings the browser's back. What the keys change during such a show (display time,
+  mixing, overlay) is for that show only. The screen stays on while the show runs (Wake Lock, where the browser
   offers it); a hidden tab pauses it.
 
 ### Similar images

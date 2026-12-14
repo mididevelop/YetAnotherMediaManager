@@ -2247,6 +2247,157 @@ def test_slideshow_of_a_collection_a_series_and_the_address(app: Page, server: L
     expect(show).to_be_hidden()
 
 
+def _save_collection(page: Page, tag: str, name: str) -> Locator:
+    """Save the images of ``tag`` as a collection; return the collections panel."""
+    panel = page.get_by_role("region", name="Sammlungen")
+    _tag_checkbox(page, tag).check()
+    expect(_count(page)).to_have_text(re.compile(r"^2 Bilder"))
+    panel.get_by_role("button", name="+ Filter speichern").click()
+    answer(page, name)
+    _tag_checkbox(page, tag).uncheck()
+    expect(_count(page)).to_have_text(re.compile(r"^3 Bilder"))
+    return panel
+
+
+def _shown_seconds(page: Page) -> Locator:
+    """Show the controls of the running show and return its display time."""
+    expect(_slideshow(page).get_by_role("img")).to_be_visible()
+    page.mouse.move(300, 300)
+    page.mouse.move(320, 320)
+    return _slideshow(page).get_by_role("toolbar").get_by_label("Anzeigedauer")
+
+
+def test_a_collection_keeps_its_own_slideshow_settings(app: Page, server: LiveServer) -> None:
+    panel = _save_collection(app, "Beach", "Strände")
+    play = panel.get_by_role("button", name="Strände als Diashow")
+    dialog = app.get_by_role("dialog", name="Diashow starten")
+    keep = dialog.get_by_label("Einstellungen bei dieser Sammlung speichern")
+    show = _slideshow(app)
+
+    def stored() -> dict | None:
+        (collection,) = app.request.get(f"{server.url}/api/catalog/collections").json()
+        return collection["slideshow"]
+
+    # the filter's show offers no such thing
+    app.get_by_title(re.compile("^Diashow über alle Bilder des Filters")).click(modifiers=["Shift"])
+    expect(dialog).to_be_visible()
+    expect(keep).to_have_count(0)
+    dialog.get_by_role("button", name="Abbrechen").click()
+
+    play.click(modifiers=["Shift"])
+    expect(keep).not_to_be_checked()
+    dialog.get_by_label("Anzeigedauer").select_option("30")
+    keep.check()
+    dialog.get_by_role("button", name="▶ Starten").click()
+    expect(show).to_be_visible()
+    expect(_shown_seconds(app)).to_have_text("30 s")
+    app.keyboard.press("+")  # for this show only
+    expect(_shown_seconds(app)).to_have_text("60 s")
+    app.keyboard.press("Escape")
+    settings = stored()
+    assert settings is not None and settings["seconds"] == 30
+    assert app.evaluate("localStorage.getItem('yamm.slideshow.yamm_e2e')") is None
+
+    # in a browser without any settings, too; other shows keep the browser's
+    app.reload()
+    play.click()
+    expect(_shown_seconds(app)).to_have_text("30 s")
+    app.keyboard.press("Escape")
+    _start_filter_slideshow(app)
+    expect(_shown_seconds(app)).to_have_text("6 s")
+    app.keyboard.press("Escape")
+
+    # unticked: the browser's settings apply again
+    play.click(modifiers=["Shift"])
+    expect(keep).to_be_checked()
+    expect(dialog.get_by_label("Anzeigedauer")).to_have_value("30")
+    keep.uncheck()
+    dialog.get_by_label("Anzeigedauer").select_option("8")
+    dialog.get_by_role("button", name="▶ Starten").click()
+    expect(_shown_seconds(app)).to_have_text("8 s")
+    app.keyboard.press("Escape")
+    assert stored() is None
+
+
+def test_a_running_slideshow_becomes_a_video(app: Page, media_root: Path) -> None:
+    show_settings = {"seconds": 2, "transition": "cut", "fit": "cover", "fullscreen": False}
+    app.evaluate(
+        "s => localStorage.setItem('yamm.slideshow.yamm_e2e', JSON.stringify(s))", show_settings
+    )
+    videos: list[Path] = []
+    try:
+        app.get_by_role("img", name="beach1.png").click()
+        lightbox = app.get_by_role("dialog").filter(has_text="S Diashow")
+        expect(lightbox).to_be_visible()
+        app.keyboard.press("s")
+        show = _slideshow(app)
+        expect(show.get_by_label("Position")).to_have_text(re.compile(r"^\d / 3$"))
+        app.mouse.move(300, 300)
+        app.mouse.move(320, 320)
+        show.get_by_role("button", name="🎞 Video…").click()
+        expect(show).to_have_count(0)
+
+        # the dialog starts like the show, on a 16:9 screen
+        dialog = app.get_by_role("dialog", name="Video aus Bildern")
+        expect(dialog.get_by_role("heading")).to_contain_text("Video aus der Diashow")
+        expect(dialog.get_by_label("Art")).to_have_value("slideshow")
+        expect(dialog.get_by_label("Sekunden pro Bild")).to_have_value("2")
+        expect(dialog.get_by_label("Übergang")).to_have_value("cut")
+        expect(dialog.get_by_label("Einpassen")).to_have_value("cover")
+        expect(dialog.get_by_label("Größe")).to_have_value("1080")
+        expect(dialog.get_by_label("Wiederholen")).to_have_count(0)
+        result = dialog.get_by_label("Ergebnis")
+        expect(result).to_have_text("3 Bilder → 180 Frames · 6 s")
+        dialog.get_by_label("Bildrate").select_option("25")
+        dialog.get_by_label("Sekunden pro Bild").fill("1")
+        dialog.get_by_label("Größe").select_option("720")
+        dialog.get_by_label("Einpassen").select_option("blur")
+        dialog.get_by_label("Dateiname").fill("show")
+        expect(result).to_have_text("3 Bilder → 75 Frames · 3 s")
+        dialog.get_by_role("button", name="Video erstellen").click()
+        expect(dialog).to_contain_text("Fertig: show.mp4", timeout=30_000)
+        videos = list(media_root.rglob("show.mp4"))
+        assert len(videos) == 1
+        dialog.get_by_role("button", name="Schließen").click()
+        expect(lightbox).to_be_visible()  # back where the show started
+        app.keyboard.press("Escape")
+        expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
+
+        # an image sequence keeps its own settings
+        app.get_by_role("checkbox", name="beach1.png auswählen").click()
+        _more_actions(app)
+        app.get_by_role("button", name="🎞 Video erstellen…").click()
+        expect(dialog.get_by_label("Art")).to_have_value("sequence")
+        expect(dialog.get_by_label("Bilder pro Sekunde")).to_have_value("4")
+        dialog.get_by_label("Art").select_option("slideshow")
+        expect(dialog.get_by_label("Größe")).to_have_value("720")  # as last time
+        expect(dialog.get_by_label("Einpassen")).to_have_value("blur")
+    finally:
+        for video in videos:
+            video.unlink(missing_ok=True)
+
+
+def test_the_filter_and_a_collection_offer_a_slideshow_video(app: Page, server: LiveServer) -> None:
+    panel = _save_collection(app, "Beach", "Strände")
+    dialog = app.get_by_role("dialog", name="Video aus Bildern")
+    app.get_by_role("button", name="Video aus allen Bildern des Filters").click()
+    expect(dialog.get_by_label("Ergebnis")).to_have_text("3 Bilder → 540 Frames · 18 s")
+    app.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+
+    # a collection with settings of its own: the video looks like its show
+    (collection,) = app.request.get(f"{server.url}/api/catalog/collections").json()
+    app.request.patch(
+        f"{server.url}/api/catalog/collections/{collection['id']}",
+        data={"slideshow": {"seconds": 10, "fit": "cover"}},
+    )
+    app.reload()
+    panel.get_by_role("button", name="Video aus „Strände“").click()
+    expect(dialog.get_by_role("heading")).to_contain_text("Sammlung „Strände“")
+    expect(dialog.get_by_label("Ergebnis")).to_have_text("2 Bilder → 600 Frames · 20 s")
+    expect(dialog.get_by_label("Einpassen")).to_have_value("cover")
+
+
 def test_slideshow_plays_videos_and_skips_unplayable_ones(app: Page, media_root: Path) -> None:
     clips = media_root / "clips"
     clips.mkdir(exist_ok=True)

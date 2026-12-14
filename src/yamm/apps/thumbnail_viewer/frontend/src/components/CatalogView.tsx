@@ -17,7 +17,7 @@ import { editForKey, isTyping } from "../keys";
 import { lazyNamed } from "../lazyNamed";
 import { joinablePair } from "../pairs";
 import { inGridOrder } from "../slideshow/playlist.ts";
-import { filterSource, useSlideshow } from "../slideshow/useSlideshow";
+import { filterSource, useSlideshow, type SlideshowSource } from "../slideshow/useSlideshow";
 import type {
   CaptionJob,
   CatalogImage,
@@ -245,7 +245,7 @@ export function CatalogView({
 
   // darktable-like keys in the lightbox: 0-5 stars, R reject, F1-F5 color labels
   useEffect(() => {
-    if (lightbox === null) return;
+    if (lightbox === null || slideshow.filming) return;
     const image = images[lightbox];
     if (!image) return;
     function onKey(event: KeyboardEvent) {
@@ -401,17 +401,17 @@ export function CatalogView({
   // tiles rated or rejected in the show get their new state once it ends
   const refreshEdited = (ids: number[]) => refreshImages(ids);
 
-  /**
-   * A slideshow over every image of the filter (never the rejected ones), or the loaded
-   * ones of a ranking; `dialog`: settings first; `startId`: from this image on (lightbox).
-   */
+  /** Every image of the filter (never the rejected ones), or the loaded ones of a ranking. */
+  function showSource(): SlideshowSource {
+    return filters.similarTo || content
+      ? // the ranking exists only as the loaded pages
+        { label: "die geladenen Treffer", ids: async () => images.map((img) => img.id) }
+      : filterSource(filters);
+  }
+
+  /** A slideshow over the filter; `dialog`: settings first; `startId`: from this image on (lightbox). */
   function slideshowOfFilter(dialog: boolean, startId: number | null = null) {
-    const source =
-      filters.similarTo || content
-        ? // the ranking exists only as the loaded pages
-          { label: "die geladenen Treffer", ids: async () => images.map((img) => img.id) }
-        : filterSource(filters);
-    slideshow.start(source, { dialog, startId, onEdited: refreshEdited });
+    slideshow.start(showSource(), { dialog, startId, onEdited: refreshEdited });
   }
 
   /** A slideshow over the selection (stacks with all their images) in the order of the grid. */
@@ -537,8 +537,9 @@ export function CatalogView({
         onShowFilters={onShowFilters}
         hint={images.length > 0 && selected.size === 0}
         rejectedOnly={filters.rejectedOnly}
-        slideshowStarting={slideshow.starting}
+        slideshowReady={slideshow.ready}
         onSlideshow={(dialog) => slideshowOfFilter(dialog)}
+        onVideo={slideshow.makeVideo && (() => slideshow.makeVideo?.(showSource()))}
         folder={filters.folder && !filters.series ? filters.folder : null}
         onSeriesMade={onSeriesMade}
         onFolderDeleted={onFolderDeleted}
@@ -759,7 +760,7 @@ export function CatalogView({
           />
         )}
       </Suspense>
-      {lightbox !== null && (
+      {lightbox !== null && !slideshow.filming && (
         <Lightbox items={items} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />
       )}
     </>

@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_SETTINGS, loadSettings, nextOverlay, normalizeSettings, saveSettings, settingsKey, type SettingsStorage } from "./settings.ts";
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  nextOverlay,
+  normalizeSettings,
+  saveSettings,
+  settingsKey,
+  startSettings,
+  type SettingsStorage,
+} from "./settings.ts";
 
 function memory(): SettingsStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -65,4 +74,14 @@ test("the key I walks through the overlays", () => {
   assert.equal(nextOverlay("off"), "short");
   assert.equal(nextOverlay("short"), "full");
   assert.equal(nextOverlay("full"), "off");
+});
+
+test("the settings of a collection come before those of the browser", () => {
+  const storage = memory();
+  saveSettings("yamm", { ...DEFAULT_SETTINGS, seconds: 10, loop: false }, storage);
+  assert.equal(startSettings("yamm", undefined, storage).seconds, 10);
+  assert.equal(startSettings("yamm", { slideshow: null }, storage).seconds, 10);
+  const own = startSettings("yamm", { slideshow: { seconds: 4, fit: "stretch" } }, storage);
+  // never mixed with the browser's: what is missing or invalid gets the defaults
+  assert.deepEqual(own, { ...DEFAULT_SETTINGS, seconds: 4 });
 });

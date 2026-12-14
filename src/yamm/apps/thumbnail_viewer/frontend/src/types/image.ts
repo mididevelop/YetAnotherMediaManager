@@ -233,6 +233,8 @@ export interface Collection {
   id: number;
   name: string;
   filter: Partial<Filters>;
+  /** slideshow settings of its own (`SlideshowSettings` as stored); `null`: the browser's */
+  slideshow: Record<string, unknown> | null;
   updated_at: string;
 }
 

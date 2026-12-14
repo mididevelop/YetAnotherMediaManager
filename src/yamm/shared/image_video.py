@@ -1,7 +1,8 @@
-"""Videos from images: an image sequence as a browser-playable MP4 (``specs/bildvideo.md``).
+"""Videos from images as browser-playable MP4 files (``specs/bildvideo.md``).
 
-Every image becomes one frame (H.264, ``yuv420p``, no sound). The frames are encoded one
-after the other, so a sequence of thousands of images needs no more memory than one image.
+An image sequence shows every image for one frame, a slideshow holds it for seconds
+(H.264, ``yuv420p``, no sound). The frames are encoded one after the other, so a sequence
+of thousands of images needs no more memory than one or two images.
 PyAV comes with the optional extra ``video``; the pure helpers work without it.
 """
 
@@ -13,7 +14,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Final
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from yamm.shared.video import CRF, PRESET, VIDEO_MISSING, VideoError, video_installed
 
@@ -31,6 +32,10 @@ HOLD_FPS: Final = 2
 #: two refreshes of a 60 Hz screen (24 fps alternates two and three, a fade judders), and
 #: every half second is a whole number of frames
 FADE_FPS: Final = 30
+#: frame rates of a slideshow (:data:`FADE_FPS`, or 25 for TVs and players running at 50 Hz)
+SLIDESHOW_FPS: Final = (25, 30)
+#: a slideshow of a fixed size has the shape of a screen, whatever its first image is
+SCREEN_ASPECT: Final = Fraction(16, 9)
 #: longest time one image may stand, in seconds
 MAX_SECONDS_PER_IMAGE: Final = 60
 #: shortest and longest cross-fade, in seconds
@@ -42,6 +47,12 @@ MAX_HOLD: Final = MAX_SECONDS_PER_IMAGE * FADE_FPS
 MAX_FLOW_IMAGES: Final = 3000
 #: time the improvement of an order by similarity may take, in seconds
 FLOW_SECONDS: Final = 3.0
+
+#: width the blurred background is computed at (blurring the full size would take seconds)
+_BLUR_WIDTH: Final = 320
+#: radius of the blur at that width and how bright the background stays
+_BLUR_RADIUS: Final = 10
+_BLUR_BRIGHTNESS: Final = 0.55
 
 type Loader = Callable[[Path], Image.Image]
 #: frames written so far and the name of the image of the last one
@@ -58,6 +69,14 @@ class VideoSize(StrEnum):
     UHD = "2160"
 
 
+class FitMode(StrEnum):
+    """How an image of another shape goes into the video's frame."""
+
+    CONTAIN = "contain"  # the whole image on black
+    COVER = "cover"  # filling the frame, the overhang cut off on both sides
+    BLUR = "blur"  # the whole image on a blurred, darkened copy of itself
+
+
 @dataclass(frozen=True, slots=True)
 class SequenceSpec:
     """What :func:`encode_sequence` writes."""
@@ -71,6 +90,7 @@ class SequenceSpec:
     loader: Loader = field(default_factory=lambda: load_image)
     #: frames at the end of every image that cross-fade into the next one (0: cuts)
     fade: int = 0
+    fit: FitMode = FitMode.CONTAIN
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,10 +146,10 @@ def fade_frames(fade_seconds: float, hold: int, fps: int = FADE_FPS) -> int:
     """
     if not MIN_FADE_SECONDS <= fade_seconds <= MAX_FADE_SECONDS:
         raise ValueError(f"a fade takes {MIN_FADE_SECONDS}..{MAX_FADE_SECONDS} s")
-    frames = max(1, round(fade_seconds * fps))
-    if frames > hold // 2:
+    if fade_seconds * fps > hold / 2 + 1e-6:
         raise ValueError("a fade takes at most half the time of an image")
-    return frames
+    # half of an odd number of frames: rounding must not go beyond the half
+    return max(1, min(round(fade_seconds * fps), hold // 2))
 
 
 def flow_order(vectors: Sequence[Sequence[float]], *, budget: float = FLOW_SECONDS) -> list[int]:
@@ -177,7 +197,7 @@ def flow_order(vectors: Sequence[Sequence[float]], *, budget: float = FLOW_SECON
     return [int(i) for i in path]
 
 
-def _even(value: float) -> int:
+def _even(value: float | Fraction) -> int:
     return max(2, int(value) // 2 * 2)
 
 
@@ -193,6 +213,14 @@ def video_size(first: tuple[int, int], choice: VideoSize = VideoSize.FIRST) -> t
     scale = 1.0 if choice is VideoSize.FIRST else int(choice) / min(width, height)
     scale = min(scale, MAX_LONG_EDGE / max(width, height))
     return _even(width * scale), _even(height * scale)
+
+
+def screen_size(choice: VideoSize) -> tuple[int, int]:
+    """Return the size of a 16:9 video whose short edge is the fixed ``choice``."""
+    if choice is VideoSize.FIRST:
+        raise ValueError("a screen size needs a fixed short edge")
+    height = int(choice)
+    return _even(height * SCREEN_ASPECT), _even(height)
 
 
 def prepare(image: Image.Image) -> Image.Image:
@@ -212,12 +240,30 @@ def load_image(path: Path) -> Image.Image:
         return prepare(image)
 
 
-def fit(image: Image.Image, size: tuple[int, int]) -> Image.Image:
-    """Return ``image`` scaled to fit ``size`` as a whole, centred on black."""
+def _blurred(image: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """Return ``image`` filling ``size``, blurred and darkened (a background)."""
+    width = min(_BLUR_WIDTH, size[0])
+    small = ImageOps.fit(
+        image, (width, max(1, round(width * size[1] / size[0]))), Image.Resampling.BILINEAR
+    )
+    small = small.filter(ImageFilter.GaussianBlur(_BLUR_RADIUS))
+    return (
+        ImageEnhance.Brightness(small)
+        .enhance(_BLUR_BRIGHTNESS)
+        .resize(size, Image.Resampling.BICUBIC)
+    )
+
+
+def fit(image: Image.Image, size: tuple[int, int], mode: FitMode = FitMode.CONTAIN) -> Image.Image:
+    """Return ``image`` as a frame of ``size``: whole on black, filling or whole on a blur."""
     if image.size == size:
         return image
+    if mode is FitMode.COVER:
+        return ImageOps.fit(image, size, Image.Resampling.LANCZOS)
     scaled = ImageOps.contain(image, size, Image.Resampling.LANCZOS)
-    canvas = Image.new("RGB", size)
+    if scaled.size == size:
+        return scaled
+    canvas = _blurred(image, size) if mode is FitMode.BLUR else Image.new("RGB", size)
     canvas.paste(scaled, ((size[0] - scaled.width) // 2, (size[1] - scaled.height) // 2))
     return canvas
 
@@ -267,7 +313,7 @@ def encode_sequence(
 
     def load(path: Path, before: Image.Image) -> Image.Image:
         try:
-            return fit(spec.loader(path), spec.size)
+            return fit(spec.loader(path), spec.size, spec.fit)
         except OSError, ValueError, Image.DecompressionBombError:
             if path.name not in unreadable:
                 unreadable.append(path.name)

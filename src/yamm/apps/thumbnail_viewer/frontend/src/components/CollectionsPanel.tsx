@@ -1,8 +1,8 @@
 import { HttpError } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { collectionsApi } from "../api";
-import { describe, filterKey, isUnfiltered, restore, savable } from "../filters";
-import { filterSource, useSlideshow } from "../slideshow/useSlideshow";
+import { describe, filterKey, isUnfiltered, savable } from "../filters";
+import { collectionSource, useSlideshow } from "../slideshow/useSlideshow";
 import type { Collection, Filters } from "../types";
 import { confirmDialog, promptDialog } from "./Dialogs";
 import { FoldHeading, useFolded } from "./Fold";
@@ -114,16 +114,28 @@ export function CollectionsPanel({ filters, recent, onApply }: Props) {
             <span className="flex shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
               <button
                 type="button"
-                disabled={slideshow.starting}
+                disabled={!slideshow.ready}
                 onClick={(e) =>
-                  slideshow.start(filterSource(restore(c.filter), `Sammlung „${c.name}“`), { dialog: e.shiftKey })
+                  slideshow.start(collectionSource(c), { dialog: e.shiftKey, onCollectionChanged: reload })
                 }
                 className="px-1 text-xs text-neutral-500 hover:text-sky-300"
                 aria-label={`${c.name} als Diashow`}
-                title={`„${c.name}“ als Diashow zeigen · Shift+Klick: Einstellungen · Adresse: #slideshow?collection=${c.id}`}
+                title={`„${c.name}“ als Diashow zeigen${c.slideshow ? " (mit eigenen Einstellungen)" : ""} · Shift+Klick: Einstellungen · Adresse: #slideshow?collection=${c.id}`}
               >
                 ▶
               </button>
+              {slideshow.makeVideo && (
+                <button
+                  type="button"
+                  disabled={!slideshow.ready}
+                  onClick={() => slideshow.makeVideo?.(collectionSource(c))}
+                  className="px-1 text-xs text-neutral-500 hover:text-sky-300"
+                  aria-label={`Video aus „${c.name}“`}
+                  title={`Aus „${c.name}“ eine Diashow als Video (MP4) machen`}
+                >
+                  🎞
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void rename(c)}

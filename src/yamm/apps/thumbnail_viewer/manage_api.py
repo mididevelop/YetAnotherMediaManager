@@ -43,6 +43,7 @@ from yamm.apps.thumbnail_viewer.removal import (
 from yamm.apps.thumbnail_viewer.saved_filters import (
     CollectionError,
     CollectionExistsError,
+    Unset,
     delete_collection,
     list_collections,
     save_collection,
@@ -651,6 +652,7 @@ def _collection_out(collection: CatalogCollection) -> CollectionOut:
         id=collection.id,
         name=collection.name,
         filter=collection.filter,
+        slideshow=collection.slideshow,
         updated_at=collection.updated_at,
     )
 
@@ -685,10 +687,11 @@ async def create_collection(body: CollectionCreate, session: SessionDep) -> Coll
 async def change_collection(
     collection_id: int, body: CollectionUpdate, session: SessionDep
 ) -> CollectionOut:
-    """Rename a saved filter and/or replace it."""
+    """Rename a saved filter, replace it and/or its slideshow settings."""
+    slideshow = body.slideshow if "slideshow" in body.model_fields_set else Unset.UNSET
     with _collection_errors():
         collection = await update_collection(
-            session, collection_id, name=body.name, filter_=body.filter
+            session, collection_id, name=body.name, filter_=body.filter, slideshow=slideshow
         )
     if collection is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown collection")

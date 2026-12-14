@@ -6,6 +6,26 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Slideshows as videos (`specs/bildvideo.md` 8): the dialog "Video aus Bildern" has a
+  second kind "Diashow" next to the image sequence. Every image stands for 1–60 s at 30
+  or 25 fps, cut or cross-fading, in a fixed size on a 16:9 screen (1080p by default) and
+  fitted whole on black, whole on a blurred background or filling the frame. It starts
+  from the controls of a running show ("🎞 Video…", with the show's images, order and
+  settings), from a collection (🎞) and from the whole filter (🎞 next to "▶ Diashow").
+- A collection can keep slideshow settings of its own (`specs/diashow.md` 8): tick
+  "Einstellungen bei dieser Sammlung speichern" in the start dialog (Shift+click on its
+  ▶). They apply in every browser, also for the address `#slideshow?collection=<id>`,
+  before the browser's settings. New column `catalog_collections.slideshow` (migration).
+
+### Fixed
+
+- A cross-fade of exactly half an image's time with an odd number of frames (e.g. 1.25 s
+  of 2.5 s) failed with a server error instead of being rounded into the half.
+- A click on ▶ of a slideshow right after the page loaded did nothing while the catalog was
+  still being fetched; the buttons are disabled until then.
+
 ## [0.76.0] – 2026-12-11
 
 Frontend tests, smaller frontend files and a smaller image
@@ -33,7 +53,8 @@ Frontend tests, smaller frontend files and a smaller image
   compressed. The build leaves out what a CPU server never runs: torch's C++ test programs
   and test data, its headers, protoc, the test suites of numpy, scipy and the other
   scientific packages, and the symbol tables of torch's libraries (C++ backtraces lose
-  function names). Duplicate and content vectors are unchanged (checked bit for bit).
+  function names). Duplicate and content vectors are unchanged (the sums for a
+  test image agree to four decimals).
 
 ## [0.75.0] – 2026-12-11
 

@@ -1,7 +1,7 @@
 # Diashow
 
-Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 6 aus Abschnitt 11 sind umgesetzt; offen
-ist nur Abschnitt 8 (bei Bedarf). Wunsch: Katalogbilder als
+Stand 2026-12-05 (YAMM 0.63.0). Schritte 1 bis 7 aus Abschnitt 11 sind umgesetzt; offen
+sind nur feste Reihenfolgen (Abschnitt 8, bei Bedarf). Wunsch: Katalogbilder als
 Diashow zeigen, im Vollbild und mit automatischem Weiterblättern. Gedacht ist das zum
 Ansehen (auch auf einem zweiten Bildschirm oder einem Fernseher im Browser) und zum
 schnellen Aussortieren mit den bekannten Tasten für Sterne, Ablehnen und Farben.
@@ -203,19 +203,30 @@ wie überall nur in die Datenbank.
 - **Fernsteuerung** einer laufenden Show von einem anderen Gerät aus.
 - Änderungen an der Lightbox.
 
-## 8. Später: gespeicherte Diashows
+## 8. Gespeicherte Diashows (umgesetzt 2026-12-14)
 
-Wenn sich die Show im Alltag bewährt, kann eine Sammlung eigene Show-Einstellungen
-bekommen. Eine eigene Tabelle braucht es dafür nicht:
+Eine Sammlung kann eigene Show-Einstellungen haben. Eine eigene Tabelle braucht es dafür
+nicht:
 
 - `catalog_collections.slideshow jsonb NULL` (Migration) speichert die Einstellungen aus
-  Abschnitt 5. Startet die Show über eine Sammlung, gelten sie vor denen des Browsers.
-- Feste Reihenfolgen (von Hand sortierte Shows) wären eine neue Art Sammlung mit
+  Abschnitt 5. Startet die Show über eine Sammlung (▶ oder Adresse), gelten sie vor denen
+  des Browsers; gemischt wird nicht, fehlende Werte bekommen den Standard. Werte der
+  Adresse gelten weiter vor beiden.
+- Der Start-Dialog bietet bei Sammlungen „Einstellungen bei dieser Sammlung speichern“ an.
+  Mit Haken bleiben die Einstellungen des Browsers unberührt. Wird der Haken entfernt,
+  löscht das die der Sammlung, und die Werte des Dialogs gehen in den Browser.
+- Was die Tasten während so einer Show ändern (Zeit, Mischen, Einblendung), gilt nur für
+  diese Show: ein Fernseher soll die Sammlung nicht für alle umstellen.
+- Server: `PATCH /api/catalog/collections/{id}` mit `slideshow` (Objekt oder `null` zum
+  Löschen; fehlt das Feld, bleibt es). Wie beim Filter speichert er das Objekt, wie es
+  kommt; die Oberfläche prüft es beim Lesen (`normalizeSettings`). Ersetzt man den Filter
+  einer Sammlung, bleiben ihre Einstellungen.
+- **Offen:** Feste Reihenfolgen (von Hand sortierte Shows) wären eine neue Art Sammlung mit
   Id-Liste statt Filter. Das lohnt sich erst, wenn der Bedarf konkret wird.
 - Der Video-Export ist in `specs/bildvideo.md` beschrieben (Entscheidung 2026-12-07):
   kein eigenes Modul `apps/slideshow/`, sondern wie der GIF-Join ein Kern in
-  `shared/image_video.py` und ein Router im `thumbnail_viewer`. Zuerst kommt die
-  Bildfolge, die Diashow als Video folgt dort in Abschnitt 8.
+  `shared/image_video.py` und ein Router im `thumbnail_viewer`. Die
+  Diashow als Video steht dort in Abschnitt 8.
 
 ## 9. Entscheidungen (2026-12-04)
 
@@ -277,4 +288,6 @@ bekommen. Eine eigene Tabelle braucht es dafür nicht:
    Video), beginnt es von vorn.
 6. ✓ Dokumentation: README (Abschnitt „Slideshow“, `npm test` unter „Tests“), CHANGELOG
    („Unreleased“), Notizbuch-Punkt zum Ausprobieren.
-7. Später und nur bei Bedarf: Abschnitt 8.
+7. ✓ Einstellungen je Sammlung (Abschnitt 8) und „🎞 Video…“ in der Bedienleiste
+   (`specs/bildvideo.md` Abschnitt 8).
+8. Später und nur bei Bedarf: feste Reihenfolgen (Abschnitt 8).

@@ -72,7 +72,7 @@ interface Props {
   onDescribe?: () => void;
   /** Join the selected GIF snippets into one GIF. */
   onJoinGifs?: () => void;
-  /** Make a video of the selected images, one frame each (absent: no `video` extra). */
+  /** Make a video of the selected images (absent: no `video` extra). */
   onImageVideo?: () => void;
   /** Convert the selected PSD images into JPEG files. */
   onConvertPsd: () => void;
@@ -285,7 +285,7 @@ export function SelectionBar({
               title={
                 ids.length > 10_000
                   ? "Höchstens 10.000 Bilder in einem Video"
-                  : "Aus den ausgewählten Bildern ein Video machen, jedes Bild ein Frame (z. B. Einzelbilder einer Animation)"
+                  : "Aus den ausgewählten Bildern ein Video machen: jedes Bild ein Frame (z. B. Einzelbilder einer Animation) oder eine Diashow"
               }
               className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
             >

@@ -410,3 +410,56 @@ async def test_a_fade_needs_seconds_per_image_and_room(client: httpx2.AsyncClien
     ):
         response = await client.post("/api/image-video/preview", json={"image_ids": ids, **body})
         assert response.status_code == 422, body
+
+
+SHOW = {"mode": "slideshow", "seconds_per_image": 1, "order": "grid"}
+
+
+async def test_a_slideshow_is_a_16_9_video_at_30_fps(client: httpx2.AsyncClient) -> None:
+    images = await _frames(client)
+    ids = [images[f"frame_{n}.png"]["id"] for n in (10, 1)]
+    body = {**SHOW, "size": "720", "transition": "fade", "fade_seconds": 0.2}
+    preview = await client.post("/api/image-video/preview", json={"image_ids": ids, **body})
+    assert (preview.json()["frames"], preview.json()["seconds"]) == (60, 2.0)
+    job = await _video(client, ids, **body)
+    assert job["status"] == "done", job["error"]
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    video = probe(folder / "frame_10_video.mp4")
+    assert (video.width, video.height) == (1280, 720)  # not the 4:3 of the first image
+    assert video.duration == pytest.approx(2.0, abs=0.1)
+
+
+async def test_a_slideshow_holds_cut_images_at_the_chosen_rate(client: httpx2.AsyncClient) -> None:
+    images = await _frames(client)
+    ids = [images[f"frame_{n}.png"]["id"] for n in (1, 2)]
+    job = await _video(client, ids, **SHOW, fps=25)  # the size of the first image
+    assert job["status"] == "done", job["error"]
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    assert _colours(folder / "frame_1_video.mp4") == [RED] * 25 + [GREEN] * 25
+
+
+@pytest.mark.parametrize("seconds", [1, 3, 5])
+async def test_a_fade_of_half_an_image_fits_at_25_fps(
+    client: httpx2.AsyncClient, seconds: int
+) -> None:
+    images = await _frames(client)
+    fade = {"transition": "fade", "fade_seconds": min(2.0, seconds / 2), "fps": 25}
+    body = {"image_ids": [images["frame_1.png"]["id"]], **SHOW, "seconds_per_image": seconds}
+    job = await client.post("/api/image-video", json=body | fade)
+    assert job.status_code == 202, job.text
+    await client.state.imagevideo_jobs.wait_idle()  # type: ignore[attr-defined]
+
+
+async def test_unsuitable_slideshows_are_refused(client: httpx2.AsyncClient) -> None:
+    images = await _frames(client)
+    ids = [i["id"] for i in images.values()]
+    for bad in (
+        {"seconds_per_image": None},
+        {"seconds_per_image": 1.5},
+        {"fps": 24},
+        {"fit": "stretch"},
+    ):
+        response = await client.post(
+            "/api/image-video/preview", json={"image_ids": ids, **SHOW, **bad}
+        )
+        assert response.status_code == 422, bad
