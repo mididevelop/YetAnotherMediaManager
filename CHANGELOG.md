@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.83.0] – 2026-12-14
+
+Names with glued hashes, suggested series rules
+
 ### Added
 
 - Names: rules for folders that hold series (`…/anime/A-E/<series>/<character>`) are
@@ -1824,7 +1828,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.82.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.83.0...HEAD
+[0.83.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.79.0...v0.80.0
