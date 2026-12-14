@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.79.0] – 2026-12-14
+
+Tags without images on the status page
+
 ### Added
 
 - The status page (new line "Tags") and `yamm-catalog-audit` name the tags that no image
@@ -1760,7 +1764,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.78.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.79.0...HEAD
+[0.79.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.78.0...v0.79.0
 [0.78.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.77.1...v0.78.0
 [0.77.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.77.0...v0.77.1
 [0.77.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.76.0...v0.77.0
