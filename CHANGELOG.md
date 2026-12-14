@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.77.1] – 2026-12-14
+
+Faster catalog pages on slow drives
+
 ### Changed
 
 - The pages of the catalog view load faster when the images lie on a slow drive (a Windows
@@ -1719,7 +1723,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.77.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.77.1...HEAD
+[0.77.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.77.0...v0.77.1
 [0.77.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.76.0...v0.77.0
 [0.76.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.74.0...v0.75.0
