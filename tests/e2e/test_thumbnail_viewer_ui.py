@@ -2361,6 +2361,9 @@ def test_a_running_slideshow_becomes_a_video(app: Page, media_root: Path) -> Non
         assert len(videos) == 1
         dialog.get_by_role("button", name="Schließen").click()
         expect(lightbox).to_be_visible()  # back where the show started
+        app.wait_for_timeout(500)  # and it stays: the grid reloads once the lightbox is closed
+        expect(lightbox).to_be_visible()
+        expect(lightbox.get_by_role("img", name="beach1.png").first).to_be_visible()
         app.keyboard.press("Escape")
         expect(_count(app)).to_have_text(re.compile(r"^4 Bilder"))
 

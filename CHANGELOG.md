@@ -23,6 +23,12 @@ All notable changes to YAMM. The format follows
 
 - Reordering a series or album that is only partly loaded no longer jumps back to its start.
 
+### Fixed
+
+- After making a video of a slideshow started in the lightbox, the lightbox came back only
+  for a moment. It stays open now; changed data (also after an import) reloads the grid
+  once the lightbox is closed.
+
 ## [0.77.1] – 2026-12-14
 
 Faster catalog pages on slow drives

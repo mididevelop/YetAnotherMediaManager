@@ -172,8 +172,16 @@ export function CatalogView({
   // tiles rated or rejected in the show get their new state once it ends
   const slideshow = useSlideshow();
 
+  // what the grid was loaded for, and whether changed data waits for the lightbox to close
+  const loadedFor = useRef<{ filters: Filters; analysedKey: number } | null>(null);
+  const reloadDue = useRef(false);
+  const lightboxOpen = useRef(false);
+  lightboxOpen.current = lightbox !== null;
 
-  useEffect(() => {
+  /** Load the first page anew and forget everything that belonged to the old images. */
+  function loadAnew() {
+    loadedFor.current = { filters, analysedKey };
+    reloadDue.current = false;
     clear();
     setLightbox(null);
     setSelected(new Set());
@@ -183,9 +191,24 @@ export function CatalogView({
     setFieldIds(null);
     setAlbumIds(null);
     void load(0);
-    // `load` reads the current filters; re-run whenever they (or the data) change.
+  }
+
+  useEffect(() => {
+    const before = loadedFor.current;
+    // only the data changed (a video was made, an import ended): do not take away the open image
+    if (lightboxOpen.current && before?.filters === filters && before.analysedKey === analysedKey) {
+      reloadDue.current = true;
+      return;
+    }
+    loadAnew();
+    // `loadAnew` reads the current filters; re-run whenever they (or the data) change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, reloadKey, analysedKey]);
+
+  useEffect(() => {
+    if (lightbox === null && reloadDue.current) loadAnew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lightbox]);
 
   useEffect(() => {
     gifJoinApi
