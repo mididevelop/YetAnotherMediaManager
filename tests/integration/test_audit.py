@@ -13,13 +13,17 @@ from yamm.apps.thumbnail_viewer.audit import (
     format_report,
     scan_folder,
 )
+from yamm.apps.thumbnail_viewer.catalog import unused_tags
 from yamm.apps.thumbnail_viewer.models import (
     SERIES_CAMERA,
     CatalogImage,
+    CatalogImageTag,
     CatalogRemovedFile,
     CatalogSeries,
     CatalogTag,
 )
+from yamm.apps.thumbnail_viewer.status_api import Level, tags_check
+from yamm.apps.thumbnail_viewer.tagging import ensure_tags
 
 
 def _image(folder: Path, name: str, **fields: object) -> CatalogImage:
@@ -102,3 +106,24 @@ async def test_a_consistent_catalog_is_clean(session: AsyncSession, tmp_path: Pa
     await file_findings(session, report)
     assert report.clean and report.images == 1
     assert "Keine Auffälligkeiten" in format_report(report)
+
+
+async def test_unused_tags_are_only_a_hint(session: AsyncSession, tmp_path: Path) -> None:
+    image = _image(tmp_path, "a.jpg")
+    session.add(image)
+    used, _, _ = await ensure_tags(session, ["Ort|Strand", "Ort|Wald", "Leer|Kind"])
+    await session.flush()
+    session.add(CatalogImageTag(image_id=image.id, tag_id=used.id, source="user"))
+    await session.flush()
+
+    # "Ort" has no image of its own, but its sub-tag has one
+    assert await unused_tags(session) == ["Leer", "Leer|Kind", "Ort|Wald"]
+    report = AuditReport()
+    await database_findings(session, report)
+    assert report.findings["unused_tag"].samples == ["Leer", "Leer|Kind", "Ort|Wald"]
+    assert report.clean
+    text = format_report(report)
+    assert "Keine Auffälligkeiten" in text and "3 × Hinweis: Tags ohne Bilder" in text
+    check = await tags_check(session)
+    assert check.level is Level.OK
+    assert check.detail == "5 Tags, 3 ohne Bilder: Leer, Leer|Kind, Ort|Wald"

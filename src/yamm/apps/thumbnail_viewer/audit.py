@@ -17,6 +17,7 @@ nothing is changed, moved or deleted.
   filters would not find their images)
 * ``unpaired`` (a hint, not an error): a RAW file and the JPEG of the same name lie in one
   folder but are two catalog entries (joined in the UI: "zu Paar verbinden")
+* ``unused_tag`` (a hint): tags that no image has, neither directly nor by a sub-tag
 
 The JPEG of a RAW+JPEG pair belongs to its entry. RAW files count as media in catalogs
 whose type has ``raw`` (with the ``raw`` extra), as for the import.
@@ -39,6 +40,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import func, make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from yamm.apps.thumbnail_viewer.catalog import unused_tags
 from yamm.apps.thumbnail_viewer.models import (
     CatalogImage,
     CatalogRemoved,
@@ -72,8 +74,9 @@ DUPLICATE_PATH = "duplicate_path"
 SERIES = "series"
 TAG_CLOSURE = "tag_closure"
 UNPAIRED = "unpaired"
+UNUSED_TAG = "unused_tag"
 #: kinds that only point at something (the audit stays clean)
-HINTS = frozenset({UNPAIRED})
+HINTS = frozenset({UNPAIRED, UNUSED_TAG})
 
 #: what each kind means, in the order of the report
 DESCRIPTIONS = {
@@ -86,6 +89,7 @@ DESCRIPTIONS = {
     SERIES: "Serien mit weniger als zwei Bildern oder fremdem Titelbild",
     TAG_CLOSURE: "Tags ohne Eintrag in der Hierarchie",
     UNPAIRED: "Hinweis: RAW-Datei und JPEG gleichen Namens als zwei Einträge",
+    UNUSED_TAG: "Hinweis: Tags ohne Bilder",
 }
 
 
@@ -225,6 +229,9 @@ async def database_findings(session: AsyncSession, report: AuditReport) -> None:
     for (path,) in await session.execute(select(CatalogTag.path).where(~own_entry)):
         report.finding(TAG_CLOSURE).add(path)
 
+    for path in await unused_tags(session):
+        report.finding(UNUSED_TAG).add(path)
+
 
 async def file_findings(session: AsyncSession, report: AuditReport, *, raw: bool = False) -> None:
     """Find the differences between the catalog and its folders (reads the file system).
@@ -304,7 +311,7 @@ def format_report(report: AuditReport, limit: int = SAMPLES) -> str:
         f"{report.images} Bilder in {report.folders} Ordnern geprüft in {report.seconds} s",
     ]
     if report.clean:
-        return "\n".join([*lines, "Keine Auffälligkeiten."])
+        lines.append("Keine Auffälligkeiten.")  # hints may still follow
     for kind, text in DESCRIPTIONS.items():
         if not (found := report.findings.get(kind)) or not found.count:
             continue

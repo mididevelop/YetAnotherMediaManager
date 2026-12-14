@@ -4,9 +4,10 @@
 "is everything that YAMM depends on in order?": the database, the newest backup, the
 catalog's last database maintenance, the upscale agent, the job queues, the watched
 folders, the free space of the cache, trash and backup folders, the catalog files the
-last check found missing or damaged, and the size of the catalogs and of this catalog's
-tables (as ``yamm-db status`` shows them). Each check returns a level (``ok``, ``warn``,
-``error`` or ``off`` for something not configured); the overall level is the worst one.
+last check found missing or damaged, the tags without images (only a hint), and the size of
+the catalogs and of this catalog's tables (as ``yamm-db status`` shows them). Each check
+returns a level (``ok``, ``warn``, ``error`` or ``off`` for something not configured); the
+overall level is the worst one.
 """
 
 import asyncio
@@ -24,11 +25,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm import __version__
 from yamm.apps.thumbnail_viewer import backup_api, maintenance_api
+from yamm.apps.thumbnail_viewer.catalog import unused_tags
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
 from yamm.apps.thumbnail_viewer.models import (
     DAMAGE_TRUNCATED,
     DAMAGE_UNREADABLE,
     CatalogImage,
+    CatalogTag,
     CatalogWatchFolder,
 )
 from yamm.apps.thumbnail_viewer.schemas import (
@@ -65,6 +68,8 @@ LOW_FRACTION = 0.05
 FAILED_WITHIN = timedelta(hours=24)
 #: a database answer slower than this is a warning (seconds)
 SLOW_DATABASE = 1.0
+#: names of unused tags shown on the status page (``yamm-catalog-audit`` lists more)
+UNUSED_TAGS_SHOWN = 10
 
 
 class Level(StrEnum):
@@ -304,6 +309,20 @@ async def files_check(session: AsyncSession) -> Check:
     return Check("files", label, Level.OK, detail)
 
 
+async def tags_check(session: AsyncSession) -> Check:
+    """Count the tags and name those without images (a hint, never a warning)."""
+    label = "Tags"
+    total = await session.scalar(select(func.count(CatalogTag.id))) or 0
+    unused = await unused_tags(session)
+    detail = f"{total} Tags"
+    if unused:
+        names = ", ".join(unused[:UNUSED_TAGS_SHOWN])
+        if (more := len(unused) - UNUSED_TAGS_SHOWN) > 0:
+            names += f" und {more} weitere"
+        detail += f", {len(unused)} ohne Bilder: {names}"
+    return Check("tags", label, Level.OK, detail)
+
+
 @dataclass(frozen=True, slots=True)
 class CatalogSize:
     """Size of one catalog's database."""
@@ -411,6 +430,7 @@ async def collect(state: AppState, session: AsyncSession) -> tuple[list[Check], 
         jobs_check(jobs, now),
         watch_check(await list_watch_folders(session), settings.watch_minutes),
         await files_check(session),
+        await tags_check(session),
         disk_check("disk_cache", "Platz: Vorschaubilder", settings.cache_dir),
         disk_check("disk_trash", "Platz: Papierkorb", settings.trash_dir),
         disk_check("disk_backup", "Platz: Sicherungen", options.directory),

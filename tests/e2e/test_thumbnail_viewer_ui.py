@@ -1880,7 +1880,7 @@ def test_status_dialog_lists_the_checks(app: Page) -> None:
     app.get_by_role("menuitem", name=re.compile("^🩺 Status")).click()
     dialog = app.get_by_role("dialog", name="Status")
     rows = dialog.get_by_role("listitem")
-    expect(rows).to_have_count(12)  # with "RAW-Dateien" (mixed catalog)
+    expect(rows).to_have_count(13)  # with "RAW-Dateien" (mixed catalog)
     database = rows.filter(has_text="Datenbank").first
     expect(database).to_have_attribute("data-level", "ok")
     size = rows.filter(has_text="Datenbank-Größe")

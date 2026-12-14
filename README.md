@@ -864,7 +864,10 @@ reads and reports (exit status 1 when it found something):
 * upscaled images whose original file is gone (restoring is impossible);
 * several catalog rows for one file (other than Darktable versions);
 * series with fewer than two images or with a cover from outside, tags without their
-  entry in the hierarchy index.
+  entry in the hierarchy index;
+* as hints (they do not change the exit status): a RAW file and the JPEG of the same name
+  as two entries, and tags that no image has, neither directly nor by a sub-tag. Nothing is
+  deleted; a tag is removed or merged in the tag list of the sidebar.
 
 Only the folders that hold catalog images are scanned, not recursively.
 
@@ -1516,6 +1519,7 @@ probe of the container) lists what YAMM depends on, each with a level (ok, hint,
 * background jobs (running now, failed within 24 h),
 * watched folders whose last check failed,
 * catalog files missing or damaged according to the last file check,
+* the number of tags and the names of those without images (never a warning),
 * free space of the thumbnail cache, the trash and the backup folder (a hint below 5 GB or
   5 %, an error below 1 GB).
 

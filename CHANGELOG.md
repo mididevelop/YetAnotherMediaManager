@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The status page (new line "Tags") and `yamm-catalog-audit` name the tags that no image
+  has, neither directly nor by a sub-tag. Only a hint: nothing is deleted.
+
+### Fixed
+
+- `yamm-catalog-audit` no longer hides its hints (RAW and JPEG as two entries) when it
+  found nothing else.
+
 ## [0.78.0] – 2026-12-14
 
 Albums: collections with an order made by hand

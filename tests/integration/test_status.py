@@ -38,6 +38,7 @@ async def test_status_lists_all_checks(test_database: DatabaseSettings, tmp_path
             "jobs",
             "watch",
             "files",
+            "tags",
             "disk_cache",
             "disk_trash",
             "disk_backup",

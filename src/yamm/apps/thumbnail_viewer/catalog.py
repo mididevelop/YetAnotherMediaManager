@@ -610,6 +610,21 @@ async def tags_of_images(session: AsyncSession, image_ids: Sequence[int]) -> dic
     return dict(result)
 
 
+async def unused_tags(session: AsyncSession) -> list[str]:
+    """Return the paths of the tags that no image has, neither directly nor by a sub-tag."""
+    direct = select(CatalogImageTag.tag_id).where(CatalogImageTag.tag_id == CatalogTag.id).exists()
+    below = (
+        select(CatalogImageTag.tag_id)
+        .join(CatalogTagClosure, CatalogTagClosure.descendant_id == CatalogImageTag.tag_id)
+        .where(CatalogTagClosure.ancestor_id == CatalogTag.id)
+        .exists()
+    )
+    paths = await session.scalars(
+        select(CatalogTag.path).where(~direct, ~below).order_by(CatalogTag.path)
+    )
+    return list(paths)
+
+
 async def tag_tree(session: AsyncSession) -> list[TagNode]:
     """Return all tags ordered by path with direct and hierarchical image counts."""
     direct = (
