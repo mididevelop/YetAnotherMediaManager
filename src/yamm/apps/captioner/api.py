@@ -3,16 +3,18 @@
 # pyright: reportInvalidTypeForm=false
 """Router of the image captioner (``/api/captions``), hosted by the thumbnail viewer."""
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.captioner.jobs import (
     CAPTIONS,
     CAPTIONS_MISSING,
     PROMPT_CONVERSIONS,
     TAG_PROPOSALS,
+    TOPIC_NAMES,
     ImageCaptioner,
 )
 from yamm.apps.captioner.schemas import (
@@ -24,9 +26,11 @@ from yamm.apps.captioner.schemas import (
     ConversionJobOut,
     ConversionRequest,
     TagProposalRequest,
+    TopicNamesRequest,
 )
 from yamm.apps.captioner.service import CaptionOptions
 from yamm.apps.prompt_manager.convert import Target
+from yamm.apps.semantic_search.clusters import unnamed_clusters
 from yamm.shared.jobs import Job
 
 
@@ -75,6 +79,7 @@ def _always() -> bool:
 
 def create_router(
     get_captioner: Callable[..., ImageCaptioner],
+    get_session: Callable[..., AsyncIterator[AsyncSession]],
     prompts_offered: Callable[..., bool] = _always,
 ) -> APIRouter:
     """Build the ``/api/captions`` router on the host app's dependencies.
@@ -84,12 +89,13 @@ def create_router(
     """
     router = APIRouter(prefix="/api/captions", tags=["captions"])
     captioner_dep = Annotated[ImageCaptioner, Depends(get_captioner)]
+    session_dep = Annotated[AsyncSession, Depends(get_session, scope="function")]
     prompts_dep = Annotated[bool, Depends(prompts_offered)]
 
     def captioning(captioner: ImageCaptioner, job_id: str) -> Job:
-        """Return a captioning or tag proposal job or raise 404."""
+        """Return a job over images or topics or raise 404."""
         job = captioner.jobs.get(job_id)
-        if job is None or job.kind not in (CAPTIONS, TAG_PROPOSALS):
+        if job is None or job.kind not in (CAPTIONS, TAG_PROPOSALS, TOPIC_NAMES):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
         return job
 
@@ -120,6 +126,23 @@ def create_router(
         if not captioner.available:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
         return job_out(captioner.submit_tag_proposals(body.image_ids, body.overwrite))
+
+    @router.post("/topics", status_code=status.HTTP_202_ACCEPTED)
+    async def name_topics(
+        body: TopicNamesRequest, captioner: captioner_dep, session: session_dep
+    ) -> CaptionJobOut:
+        """Let the model suggest names for topics; a topic is named only by a click."""
+        if not captioner.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
+        wanted = body.cluster_ids or await unnamed_clusters(session)
+        if not wanted:
+            raise HTTPException(status.HTTP_409_CONFLICT, "every topic has a name or suggestions")
+        return job_out(captioner.submit_topic_names(wanted))
+
+    @router.get("/topics")
+    async def list_topic_jobs(captioner: captioner_dep) -> list[CaptionJobOut]:
+        """Return the jobs suggesting topic names, newest first."""
+        return [job_out(j) for j in captioner.jobs.list() if j.kind == TOPIC_NAMES]
 
     @router.post("/prompts", status_code=status.HTTP_202_ACCEPTED)
     async def convert_prompt(

@@ -68,6 +68,8 @@ class Cluster:
     created_at: datetime
     #: the name was given by hand
     renamed: bool = False
+    #: names proposed by the image model, best first
+    suggestions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,7 +295,7 @@ async def rename_cluster(session: AsyncSession, cluster_id: int, name: str) -> C
         return None
     name = " ".join(name.split())
     if name:
-        cluster.name, cluster.renamed = name, True
+        cluster.name, cluster.renamed, cluster.suggestions = name, True, []
     else:
         members = await session.scalars(
             select(ImageClusterMember.image_id).where(ImageClusterMember.cluster_id == cluster_id)
@@ -304,14 +306,59 @@ async def rename_cluster(session: AsyncSession, cluster_id: int, name: str) -> C
             tags = f"Thema {order.index(cluster_id) + 1}"
         cluster.name, cluster.renamed = tags, False
     await session.flush()
+    return _cluster(cluster)
+
+
+def _cluster(row: ImageCluster) -> Cluster:
     return Cluster(
-        cluster.id,
-        cluster.name,
-        cluster.size,
-        cluster.cover_id,
-        cluster.created_at,
-        cluster.renamed,
+        row.id,
+        row.name,
+        row.size,
+        row.cover_id,
+        row.created_at,
+        row.renamed,
+        tuple(row.suggestions),
     )
+
+
+async def unnamed_clusters(session: AsyncSession) -> list[int]:
+    """Return the ids of the topics called ``Thema N`` without suggested names, biggest first."""
+    ids = await session.scalars(
+        select(ImageCluster.id)
+        .where(
+            ImageCluster.renamed.is_(False),
+            ImageCluster.name.regexp_match(r"^Thema \d+$"),
+            func.cardinality(ImageCluster.suggestions) == 0,
+        )
+        .order_by(ImageCluster.size.desc(), ImageCluster.id)
+    )
+    return list(ids)
+
+
+async def adopt_suggestions(session: AsyncSession) -> int:
+    """Name every topic with suggestions after the best one, as if by hand; return how many.
+
+    The caller commits.
+    """
+    rows = list(
+        await session.scalars(
+            select(ImageCluster).where(func.cardinality(ImageCluster.suggestions) > 0)
+        )
+    )
+    for row in rows:
+        row.name, row.renamed, row.suggestions = row.suggestions[0], True, []
+    await session.flush()
+    return len(rows)
+
+
+async def drop_suggestions(session: AsyncSession, cluster_id: int) -> bool:
+    """Discard the suggested names of a topic; ``False``: unknown topic. The caller commits."""
+    cluster = await session.get(ImageCluster, cluster_id)
+    if cluster is None:
+        return False
+    cluster.suggestions = []
+    await session.flush()
+    return True
 
 
 async def list_clusters(session: AsyncSession) -> list[Cluster]:
@@ -319,7 +366,7 @@ async def list_clusters(session: AsyncSession) -> list[Cluster]:
     rows = await session.scalars(
         select(ImageCluster).order_by(ImageCluster.size.desc(), ImageCluster.id)
     )
-    return [Cluster(c.id, c.name, c.size, c.cover_id, c.created_at, c.renamed) for c in rows]
+    return [_cluster(c) for c in rows]
 
 
 async def tag_cluster(session: AsyncSession, cluster_id: int, path: str) -> tuple[str, int] | None:

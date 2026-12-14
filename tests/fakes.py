@@ -70,7 +70,7 @@ class FakeEncoder:
         return vectors
 
     def encode_text(self, text: str) -> list[float]:
-        return self._vec(self.COLOURS.index(text) if text in self.COLOURS else 3)
+        return self._vec(self.COLOURS.index(text.lower()) if text.lower() in self.COLOURS else 3)
 
     def encode_texts(self, texts: Sequence[str]) -> list[list[float]]:
         self.texts_encoded += len(texts)
@@ -92,6 +92,8 @@ class FakeCaptioner:
     def __init__(self, settings: object = None) -> None:
         #: prompt hints handed over, one per described image
         self.hints: list[str | None] = []
+        #: sizes of the sheets shown when asked for topic names
+        self.sheets: list[tuple[int, int]] = []
 
     def describe(self, image: Image, hint: str | None = None) -> Caption:
         from yamm.apps.captioner.model import Caption
@@ -106,7 +108,15 @@ class FakeCaptioner:
         return text.upper()
 
     def ask(self, image: Image, question: str) -> str:
-        """Choose the tag named like the dominant colour from the offered list, if any."""
+        """Choose the tag named like the dominant colour from the offered list, if any.
+
+        Asked for titles (topic names) it names all colours, whatever is shown.
+        """
+        if "Tags:" not in question:
+            self.sheets.append(image.size)
+            return (
+                "1. Green\n2. „Blue“\n- red\nEin ganzer Satz, der viel zu lang für einen Titel ist."
+            )
         pixel = image.resize((1, 1)).getpixel((0, 0))
         colour = self.COLOURS[max(range(3), key=lambda c: pixel[c])]
         offered = [t.strip() for t in question.rsplit("Tags:", 1)[-1].split(";")]

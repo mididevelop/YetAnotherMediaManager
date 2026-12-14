@@ -36,6 +36,7 @@ const KINDS: Record<string, string> = {
   clip_analysis: "Analyse für die Inhaltssuche",
   captions: "Beschreiben (KI)",
   tag_proposals: "Tag-Vorschläge (KI)",
+  topic_names: "Themennamen (KI)",
   prompt_conversions: "Prompt umwandeln (KI)",
 };
 
@@ -71,6 +72,7 @@ const LABELS: Record<string, string> = {
   prompts: "Prompts",
   images: "Bilder",
   tags: "Tags",
+  topics: "Themen",
   written: "geschrieben",
   skipped: "übersprungen",
   skipped_missing: "fehlend übersprungen",

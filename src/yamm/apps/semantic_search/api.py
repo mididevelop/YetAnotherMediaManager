@@ -22,6 +22,8 @@ from yamm.apps.semantic_search.analysis import CLIP_ANALYSIS, CLIP_MISSING, Sema
 from yamm.apps.semantic_search.clusters import (
     Cluster,
     TooFewImagesError,
+    adopt_suggestions,
+    drop_suggestions,
     list_clusters,
     rebuild_clusters,
     rename_cluster,
@@ -123,6 +125,7 @@ def create_router(
             cover_id=c.cover_id,
             created_at=c.created_at,
             renamed=c.renamed,
+            suggestions=list(c.suggestions),
         )
 
     async def clusters_out(
@@ -161,6 +164,20 @@ def create_router(
             except TooFewImagesError as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
             return await clusters_out(session, search, found)
+
+    @router.post("/clusters/adopt-suggestions")
+    async def adopt(session: session_dep, search: search_dep) -> ClustersOut:
+        """Name every topic with suggested names after its best one."""
+        if rebuilding.locked():
+            raise HTTPException(status.HTTP_409_CONFLICT, "topics are being calculated")
+        await adopt_suggestions(session)
+        return await clusters_out(session, search, await list_clusters(session))
+
+    @router.delete("/clusters/{cluster_id}/suggestions", status_code=status.HTTP_204_NO_CONTENT)
+    async def discard(cluster_id: int, session: session_dep) -> None:
+        """Discard the suggested names of a topic."""
+        if not await drop_suggestions(session, cluster_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no such topic")
 
     @router.patch("/clusters/{cluster_id}")
     async def rename(

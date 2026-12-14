@@ -1496,6 +1496,21 @@ influence the grouping itself: weighing in the tags was tried on the real catalo
 not sort the untagged images any better. API: `GET`/`POST /api/search/clusters` (`count`,
 `filter`).
 
+**✨ Namen vorschlagen** finds names for the topics that are only numbered (`Thema N`). The
+image model of the captions (`clip` extra) sees six typical images of a topic side by side
+and names up to four short titles in the language of `<Captions> Language`; SigLIP puts the
+one first that sets the topic apart from the others. The titles are **suggestions** below
+the card: a click takes one over, "✓ Alle Vorschläge übernehmen" the best one of every
+topic, ✕ discards them. A name taken over counts as given by hand, so a rebuild keeps it for
+the topic with mostly the same images; a rebuild drops suggestions not taken over. The job
+runs on the queue of the image model (about 50 s per topic on a laptop CPU), can be
+cancelled and continues with the topics still without suggestions when started again. A 2B
+model is wrong now and then: look before taking all over. Run `yamm-initdb` after the
+update (`image_clusters.suggestions`; the container does it at its start). API: `POST
+/api/captions/topics` (`cluster_ids`, default: all without a name), `GET
+/api/captions/topics`, `POST /api/search/clusters/adopt-suggestions`, `DELETE
+/api/search/clusters/{id}/suggestions`.
+
 ### Taste profile and series outliers
 
 Both work on the SigLIP vectors (analysed images, `clip` extra) and change nothing.

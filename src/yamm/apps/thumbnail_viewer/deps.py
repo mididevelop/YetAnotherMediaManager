@@ -113,6 +113,7 @@ class CatalogContext:
             JobRunner(store=store, after_job=self._analyze_changes),
             captions or CaptionSettings(),
             captioner_factory,
+            self.search.encode_texts,
         )
         self.lock = InstanceLock(self.engine)
         #: name, colour and file protection (read when the context opens)

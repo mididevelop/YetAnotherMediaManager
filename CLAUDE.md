@@ -60,6 +60,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
 7. `captioner`:
    - A small vision-language model (default Qwen3-VL 2B via `transformers`, CPU, `clip` extra) writes titles and descriptions of catalog images into their fields, optionally with the linked prompt as a hint; background job on its own queue, hosted by the `thumbnail_viewer` (`/api/captions`, `<Captions>`).
    - The same model proposes tags for images from the catalog's most used tags (`tag_proposals`, shown among the tag suggestions, never applied by itself; `captioner/tagging.py`).
+   - The same model suggests names for topics from a sheet of typical images, ranked by SigLIP (`image_clusters.suggestions`, taken over by a click; `captioner/topics.py`).
    - The same model converts an image's prompt for SDXL, Midjourney or Flux (`prompt_manager/convert.py`: mechanical parts in code, wording by the model); results are stored as proposals beside the image (`prompt_suggestions`), never in the sidecar.
 
 ### 3. CODING CONVENTIONS & GUIDELINES

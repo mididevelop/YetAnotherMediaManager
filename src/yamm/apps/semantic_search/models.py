@@ -3,7 +3,18 @@
 from datetime import datetime
 
 from pgvector.sqlalchemy import HALFVEC
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, false, func
+from sqlalchemy import (
+    ARRAY,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    false,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yamm.shared.database import Base
@@ -47,6 +58,8 @@ class ImageCluster(Base):
     name: Mapped[str] = mapped_column(String(200))
     #: the name was given by hand (a rebuild hands it on, see ``clusters``)
     renamed: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    #: names the image model proposed (best first); gone once the topic is named by hand
+    suggestions: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
     size: Mapped[int] = mapped_column(Integer)
     #: the image nearest to the centre of the cluster
     cover_id: Mapped[int | None] = mapped_column(

@@ -25,6 +25,7 @@ from yamm.apps.captioner.service import (
 )
 from yamm.apps.captioner.settings import CaptionSettings
 from yamm.apps.captioner.tagging import TagProposalOptions, propose_tags
+from yamm.apps.captioner.topics import TextsEncoder, suggest_topic_names
 from yamm.apps.prompt_manager.convert import Target
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, Resumer, Work
 
@@ -32,6 +33,8 @@ from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, Resumer, Work
 CAPTIONS = "captions"
 #: job kind of proposing tags for catalog images
 TAG_PROPOSALS = "tag_proposals"
+#: job kind of suggesting names for the topics of the semantic search
+TOPIC_NAMES = "topic_names"
 #: job kind of converting the prompt of one image for other generators
 PROMPT_CONVERSIONS = "prompt_conversions"
 CAPTIONS_MISSING = "captioner dependencies missing, run: uv sync --extra clip"
@@ -55,12 +58,17 @@ class ImageCaptioner:
         jobs: JobRunner,
         settings: CaptionSettings,
         factory: CaptionerFactory = default_captioner_factory,
+        encode_texts: TextsEncoder | None = None,
     ) -> None:
-        """Keep the collaborators (no I/O happens here)."""
+        """Keep the collaborators (no I/O happens here).
+
+        ``encode_texts``: the encoder of the search by content, ranks suggested topic names.
+        """
         self.session_factory = session_factory
         self.jobs = jobs
         self.settings = settings
         self._factory = factory
+        self._encode_texts = encode_texts
 
     @property
     def available(self) -> bool:
@@ -98,6 +106,40 @@ class ImageCaptioner:
             progress=progress,
             cancel_token=token,
         )
+
+    def submit_topic_names(self, cluster_ids: Sequence[int]) -> Job:
+        """Queue suggesting names for the topics ``cluster_ids`` (order kept)."""
+        progress = CaptionProgress(image_ids=list(dict.fromkeys(cluster_ids)))
+        token = CancelToken()
+        return self.jobs.submit(
+            TOPIC_NAMES,
+            {"topics": progress.total},
+            self._topic_work(progress, token),
+            progress=progress,
+            cancel_token=token,
+        )
+
+    def _topic_work(self, progress: CaptionProgress, token: CancelToken) -> Work:
+        async def run() -> CaptionResult:
+            if self._encode_texts is None:
+                raise RuntimeError("the search by content is not set up")
+            loaded: list[Captioner] = []
+
+            async def load() -> Captioner:
+                if not loaded:
+                    loaded.append(await asyncio.to_thread(self._factory, self.settings))
+                return loaded[0]
+
+            return await suggest_topic_names(
+                self.session_factory,
+                load,
+                self._encode_texts,
+                self.settings.language,
+                progress,
+                token,
+            )
+
+        return run
 
     def submit_conversion(self, image_id: int, targets: Sequence[Target]) -> Job:
         """Queue converting the prompt of ``image_id`` for ``targets`` (order kept)."""

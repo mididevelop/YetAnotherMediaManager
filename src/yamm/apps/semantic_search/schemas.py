@@ -125,6 +125,8 @@ class ClusterOut(BaseModel):
     created_at: datetime
     #: the name was given by hand (a rebuild keeps it for the topic with mostly its images)
     renamed: bool
+    #: names proposed by the image model, best first
+    suggestions: list[str] = []
 
 
 class ClustersOut(BaseModel):

@@ -16,7 +16,8 @@ const POLL_MS = 2000;
 const fmt = (n: number) => n.toLocaleString("de-DE");
 export const captionActive = (job: CaptionJob | null) => job?.status === "queued" || job?.status === "running";
 
-function remaining(seconds: number): string {
+/** "noch ca. 12 min" */
+export function remaining(seconds: number): string {
   if (seconds < 60) return "noch unter 1 min";
   const minutes = Math.round(seconds / 60);
   return minutes < 60 ? `noch ca. ${minutes} min` : `noch ca. ${Math.floor(minutes / 60)} h ${minutes % 60} min`;

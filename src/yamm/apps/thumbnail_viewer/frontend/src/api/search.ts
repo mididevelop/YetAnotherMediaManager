@@ -64,6 +64,10 @@ export const searchApi = {
   /** Rename a topic (blank: named from the tags of its images again). */
   renameTopic: (id: number, name: string) =>
     request<Topic>(`/api/search/clusters/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  /** Name every topic with suggested names after its best one. */
+  adoptTopicNames: () => request<Topics>("/api/search/clusters/adopt-suggestions", { method: "POST" }),
+  /** Discard the suggested names of a topic. */
+  discardTopicNames: (id: number) => request<void>(`/api/search/clusters/${id}/suggestions`, { method: "DELETE" }),
   /** Give all images of a topic a tag (created if needed). */
   tagTopic: (id: number, path: string) =>
     request<{ path: string; added: number }>(`/api/search/clusters/${id}/tag`, {

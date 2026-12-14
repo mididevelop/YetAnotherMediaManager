@@ -2693,3 +2693,38 @@ def test_topics_are_made_of_the_chosen_images(
     app.get_by_role("button", name="Neu berechnen").click()
     expect(app.get_by_text("Zu wenige analysierte Bilder in dieser Auswahl")).to_be_visible()
     expect(summary).to_be_visible()
+
+
+async def _untag_all(db: DatabaseSettings) -> None:
+    """Take all tags off the images, so topics are only numbered."""
+    engine = create_engine(db)
+    try:
+        async with create_session_factory(engine)() as session, session.begin():
+            await session.execute(text("DELETE FROM catalog_image_tags"))
+    finally:
+        await engine.dispose()
+
+
+def test_names_are_suggested_for_topics(
+    app: Page, media_root: Path, e2e_database: DatabaseSettings
+) -> None:
+    run_async(_set_clip_embeddings(e2e_database, {media_root / rel: 2 for rel in FILES}))
+    run_async(_untag_all(e2e_database))
+    app.reload()
+    app.get_by_role("tab", name="Themen").click()
+    app.get_by_role("button", name="Themen berechnen").click()
+    topics = app.locator("main ul > li")
+    expect(topics).to_have_count(1)
+    expect(topics.first).to_contain_text("Thema 1")
+
+    app.get_by_role("button", name="✨ Namen vorschlagen (1)").click()
+    best = topics.first.get_by_role("button", name="Thema 1 „Blue“ nennen")
+    expect(best).to_be_visible()  # the title that fits the images; not applied yet
+    expect(app.get_by_role("status")).to_contain_text("fertig: 1 Themen mit Vorschlägen")
+    expect(app.get_by_role("button", name=re.compile("Namen vorschlagen"))).to_have_count(0)
+    topics.first.get_by_role("button", name="2 weitere").click()
+    topics.first.get_by_role("button", name="Thema 1 „Green“ nennen").click()
+    expect(topics.first.locator("strong")).to_have_text("Green")
+    expect(best).to_have_count(0)
+    app.reload()
+    expect(topics.first.locator("strong")).to_have_text("Green")

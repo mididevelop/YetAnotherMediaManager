@@ -48,7 +48,7 @@ export interface CaptionOptions {
 export interface CaptionJob {
   id: string;
   status: "queued" | "running" | "done" | "failed" | "cancelled";
-  params: { images?: number; fields?: CaptionField[]; overwrite?: boolean; use_prompt?: boolean };
+  params: { images?: number; topics?: number; fields?: CaptionField[]; overwrite?: boolean; use_prompt?: boolean };
   progress: {
     /** queued, loading (model), describing, done */
     phase: string;

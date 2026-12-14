@@ -194,6 +194,8 @@ export interface Topic {
   created_at: string;
   /** the name was given by hand (a rebuild keeps it for the topic with mostly its images) */
   renamed: boolean;
+  /** names the image model proposed, best first */
+  suggestions: string[];
 }
 
 export interface Topics {

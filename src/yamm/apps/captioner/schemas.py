@@ -40,6 +40,13 @@ class TagProposalRequest(BaseModel):
     overwrite: bool = True
 
 
+class TopicNamesRequest(BaseModel):
+    """Topics to suggest names for."""
+
+    #: ``None``: all topics called "Thema N" that have no suggestions yet
+    cluster_ids: list[int] | None = Field(default=None, min_length=1, max_length=200)
+
+
 class CaptionProgressOut(BaseModel):
     """Live state of a run."""
 

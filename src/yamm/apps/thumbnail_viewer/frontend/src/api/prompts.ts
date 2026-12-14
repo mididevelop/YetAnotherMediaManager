@@ -58,6 +58,10 @@ export const captionApi = {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds, overwrite }),
     }),
+  /** Let the model suggest names for topics (`null`: all "Thema N" without suggestions). */
+  nameTopics: (ids: number[] | null) =>
+    request<CaptionJob>("/api/captions/topics", { method: "POST", body: JSON.stringify({ cluster_ids: ids }) }),
+  topicJobs: () => request<CaptionJob[]>("/api/captions/topics"),
   /** Convert the prompt of an image for other generators; saved as proposals. */
   convertPrompt: (imageId: number, targets: PromptTarget[]) =>
     request<ConversionJob>("/api/captions/prompts", {

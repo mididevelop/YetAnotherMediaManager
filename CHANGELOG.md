@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Topics: "✨ Namen vorschlagen" lets the image model suggest names for numbered topics
+  (`Thema N`) from typical images; SigLIP puts the title first that sets the topic apart.
+  Names are taken over by a click, one by one or all at once. Runs in the background.
+  New column `image_clusters.suggestions` (migration). API: `POST /api/captions/topics`,
+  `POST /api/search/clusters/adopt-suggestions`,
+  `DELETE /api/search/clusters/{id}/suggestions`.
+
 ## [0.80.0] – 2026-12-14
 
 Filter for variants, topics from chosen images

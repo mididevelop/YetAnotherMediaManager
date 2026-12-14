@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { catalogThumbnailUrl, searchApi } from "../api";
 import { describe } from "../filters";
-import { TOPIC_BASES, topicFilter, usableAsBasis, type TopicBasis } from "../topics.ts";
+import { useTopicNames } from "../hooks/useTopicNames";
+import { needsName, TOPIC_BASES, topicFilter, usableAsBasis, type TopicBasis } from "../topics.ts";
 import type { Filters, Topic, Topics } from "../types";
 import { promptDialog } from "./Dialogs";
+import { TopicNamesBanner, TopicSuggestions } from "./TopicNames";
 
 interface Props {
   /** The catalog filter (a possible basis of the topics). */
@@ -32,6 +34,7 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
       .catch((e: Error) => setError(e.message));
   }, []);
   useEffect(load, [load]);
+  const naming = useTopicNames(load, setError);
 
   async function rebuild() {
     setBusy(true);
@@ -42,6 +45,41 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Put a changed topic into the list. */
+  function replace(changed: Topic) {
+    setTopics((current) =>
+      current && { ...current, clusters: current.clusters.map((t) => (t.id === changed.id ? changed : t)) },
+    );
+  }
+
+  async function adopt(topic: Topic, name: string) {
+    setError(null);
+    try {
+      replace(await searchApi.renameTopic(topic.id, name));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function discard(topic: Topic) {
+    setError(null);
+    try {
+      await searchApi.discardTopicNames(topic.id);
+      replace({ ...topic, suggestions: [] });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function adoptAll() {
+    setError(null);
+    try {
+      setTopics(await searchApi.adoptTopicNames());
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
 
@@ -58,10 +96,7 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
     }
     setError(null);
     try {
-      const renamed = await searchApi.renameTopic(topic.id, name);
-      setTopics((current) =>
-        current && { ...current, clusters: current.clusters.map((t) => (t.id === renamed.id ? renamed : t)) },
-      );
+      replace(await searchApi.renameTopic(topic.id, name));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -86,6 +121,8 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
 
   const items: Topic[] = topics?.clusters ?? [];
   const grouped = items.reduce((sum, topic) => sum + topic.size, 0);
+  const unnamed = items.filter(needsName).length;
+  const suggested = items.filter((t) => t.suggestions.length > 0).length;
   const filterUsable = usableAsBasis(filters);
   const built = items[0]?.created_at ? new Date(items[0].created_at).toLocaleString("de-DE") : null;
 
@@ -131,14 +168,47 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
         </label>
         <button
           type="button"
-          disabled={busy || (basis === "filter" && !filterUsable)}
+          disabled={busy || naming.active || (basis === "filter" && !filterUsable)}
           onClick={() => void rebuild()}
-          title="Die analysierten Bilder nach ihrem Inhalt gruppieren; ersetzt die bisherigen Themen"
+          title={
+            naming.active
+              ? "Gerade werden Namen vorgeschlagen; eine Neuberechnung würde die Themen ersetzen"
+              : "Die analysierten Bilder nach ihrem Inhalt gruppieren; ersetzt die bisherigen Themen"
+          }
           className="rounded-md border border-indigo-700 px-3 py-1.5 text-indigo-100 hover:bg-indigo-900/50 disabled:opacity-50"
         >
           {busy ? "Berechnet …" : items.length ? "Neu berechnen" : "Themen berechnen"}
         </button>
       </div>
+      {((naming.available && unnamed > 0 && !naming.active) || suggested > 0) && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          {naming.available && unnamed > 0 && !naming.active && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => naming.start(null)}
+              title="Das Bildmodell sieht typische Bilder jedes Themas ohne Namen und schlägt Titel vor (im Hintergrund, etwa eine Minute je Thema). Übernommen wird nur, was du anklickst."
+              className="rounded-md border border-violet-700 px-3 py-1.5 text-violet-100 hover:bg-violet-900/50 disabled:opacity-50"
+            >
+              ✨ Namen vorschlagen ({fmt(unnamed)})
+            </button>
+          )}
+          {suggested > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void adoptAll()}
+              title="Jedem Thema mit Vorschlägen den ersten als Namen geben"
+              className="rounded-md border border-emerald-700 px-3 py-1.5 text-emerald-100 hover:bg-emerald-900/50 disabled:opacity-50"
+            >
+              ✓ Alle Vorschläge übernehmen ({fmt(suggested)})
+            </button>
+          )}
+        </div>
+      )}
+      {naming.job && (
+        <TopicNamesBanner job={naming.job} onCancel={() => naming.job && naming.cancel(naming.job.id)} onDismiss={naming.dismiss} />
+      )}
       {basis === "filter" && <p className="text-xs text-neutral-400">Katalogfilter: {describe(filters)}</p>}
       {notice && (
         <p className="rounded-lg border border-emerald-900 bg-emerald-950/60 px-4 py-2 text-sm text-emerald-200">{notice}</p>
@@ -189,6 +259,12 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
             >
               🏷
             </button>
+            <TopicSuggestions
+              topic={topic}
+              disabled={busy}
+              onAdopt={(name) => void adopt(topic, name)}
+              onDiscard={() => void discard(topic)}
+            />
             {topic.renamed && (
               <button
                 type="button"

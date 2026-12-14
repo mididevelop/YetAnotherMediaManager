@@ -1,6 +1,6 @@
-/** Which images the topics are made of ("Grundlage"), free of React and the DOM. */
+/** Which images the topics are made of ("Grundlage") and which need a name, free of React and the DOM. */
 
-import { ANY_RATING, DEFAULT_FILTERS, type Filters } from "./types/index.ts";
+import { ANY_RATING, DEFAULT_FILTERS, type Filters, type Topic } from "./types/index.ts";
 
 /** All images, only untagged ones, those from a rating on, or the filter of the catalog. */
 export type TopicBasis = "all" | "untagged" | `rated:${1 | 2 | 3 | 4 | 5}` | "filter";
@@ -27,4 +27,9 @@ export function topicFilter(basis: TopicBasis, filters: Filters): Filters {
   const all: Filters = { ...DEFAULT_FILTERS, ...ANY_RATING, stackSeries: false };
   if (basis === "untagged") return { ...all, untagged: true };
   return basis === "all" ? all : { ...all, minRating: Number(basis.slice("rated:".length)) };
+}
+
+/** Whether a topic is only numbered and has no suggested names yet. */
+export function needsName(topic: Topic): boolean {
+  return !topic.renamed && !topic.suggestions.length && /^Thema \d+$/.test(topic.name);
 }
