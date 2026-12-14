@@ -38,6 +38,7 @@ from yamm.apps.thumbnail_viewer.models import (
     DAMAGE_TRUNCATED,
     DAMAGE_UNREADABLE,
     MEDIA_VIDEO,
+    SOURCE_NAME,
     SOURCE_USER,
     TEXT_FIELDS,
     CatalogCollectionImage,
@@ -181,10 +182,14 @@ class TagNode:
 
 @dataclass(frozen=True, slots=True)
 class ImageTags:
-    """Tags of one image; ``user`` lists those assigned in YAMM (removable)."""
+    """Tags of one image; ``user`` lists those assigned in YAMM.
+
+    ``names`` lists those of them only a name in the path gave (``specs/namen.md``).
+    """
 
     all: list[str] = field(default_factory=list)
     user: list[str] = field(default_factory=list)
+    names: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -625,19 +630,22 @@ async def tags_of_images(session: AsyncSession, image_ids: Sequence[int]) -> dic
     """Return the directly assigned tag paths of each image, marking YAMM assignments."""
     if not image_ids:
         return {}
+    sources = func.array_agg(CatalogImageTag.source)
     rows = await session.execute(
-        select(CatalogImageTag.image_id, CatalogTag.path, CatalogImageTag.source)
+        select(CatalogImageTag.image_id, CatalogTag.path, sources)
         .join(CatalogTag, CatalogTag.id == CatalogImageTag.tag_id)
         .where(CatalogImageTag.image_id.in_(image_ids))
+        .group_by(CatalogImageTag.image_id, CatalogTag.path)
         .order_by(CatalogTag.path)
     )
     result: dict[int, ImageTags] = defaultdict(ImageTags)
-    for image_id, path, source in rows:
+    for image_id, path, given_by in rows:
         tags = result[image_id]
-        if path not in tags.all:
-            tags.all.append(path)
-        if source == SOURCE_USER:
+        tags.all.append(path)
+        if SOURCE_USER in given_by or SOURCE_NAME in given_by:
             tags.user.append(path)
+        if set(given_by) == {SOURCE_NAME}:
+            tags.names.append(path)
     return dict(result)
 
 

@@ -62,6 +62,8 @@ CAMERA_FIELDS = (
 
 SOURCE_DARKTABLE = "darktable"
 SOURCE_USER = "user"
+#: given by a name in the path (``specs/namen.md``)
+SOURCE_NAME = "name"
 
 #: where ``taken_at`` comes from, best first: a better source replaces a worse one only
 TAKEN_EXIF = "exif"
@@ -231,7 +233,7 @@ class CatalogImageTag(Base):
     __table_args__ = (
         Index("ix_catalog_image_tags_tag_image", "tag_id", "image_id"),
         CheckConstraint(
-            f"source IN ('{SOURCE_DARKTABLE}', '{SOURCE_USER}')",
+            f"source IN ('{SOURCE_DARKTABLE}', '{SOURCE_USER}', '{SOURCE_NAME}')",
             name="ck_catalog_image_tags_source",
         ),
     )

@@ -14,12 +14,13 @@ and proposals over and keeps its name as a synonym of the remaining tag.
 import re
 from collections.abc import Sequence
 
-from sqlalchemy import delete, func, literal, select
+from sqlalchemy import delete, func, literal, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.captioner.models import TagProposal
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
+from yamm.apps.name_tagger.models import CatalogName, CatalogNameTag
 from yamm.apps.thumbnail_viewer.hierarchy import rebuild_hierarchy
 from yamm.apps.thumbnail_viewer.models import (
     SOURCE_USER,
@@ -223,7 +224,7 @@ async def _merge(session: AsyncSession, source: CatalogTag, target: CatalogTag) 
             node.depth = node.path.count("|")
         kid.parent_id = target.id  # deleting ``source`` would cascade to it otherwise
     await session.flush()
-    for model in (CatalogImageTag, TagProposal):
+    for model in (CatalogImageTag, TagProposal, CatalogNameTag):
         table = table_of(model)
         keys = [c.name for c in table.primary_key.columns]
         others = [c for c in table.columns if c.name != "tag_id"]
@@ -236,6 +237,9 @@ async def _merge(session: AsyncSession, source: CatalogTag, target: CatalogTag) 
             .on_conflict_do_nothing(index_elements=keys)
         )
     target.synonyms = _merge_words(target.name, target.synonyms, [source.name], source.synonyms)
+    await session.execute(
+        update(CatalogName).where(CatalogName.tag_id == source.id).values(tag_id=target.id)
+    )
     darktable_id = source.darktable_id
     await session.execute(delete(CatalogTag).where(CatalogTag.id == source.id))
     if target.darktable_id is None and darktable_id is not None:

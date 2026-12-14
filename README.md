@@ -13,6 +13,7 @@ src/yamm/
     ├── thumbnail_viewer/   # FastAPI + React catalog (hosts prompts and duplicates)
     ├── upscaler/           # Upscayl / Vulkan CLI wrapper (subprocess, no PyTorch)
     ├── duplicate_finder/   # imagededup CNN features in pgvector (router, no own app)
+    ├── name_tagger/        # artists, series and characters in paths become tags (no own app)
     ├── semantic_search/    # SigLIP 2 vectors: search by content, tag suggestions (router)
     └── captioner/          # titles and descriptions by a vision-language model (router)
 setup/                      # neutral config templates (linux, windows-wsl) for yamm-setup
@@ -1510,6 +1511,32 @@ update (`image_clusters.suggestions`; the container does it at its start). API: 
 /api/captions/topics` (`cluster_ids`, default: all without a name), `GET
 /api/captions/topics`, `POST /api/search/clusters/adopt-suggestions`, `DELETE
 /api/search/clusters/{id}/suggestions`.
+
+### Tags from file and folder names (`specs/namen.md`)
+
+The **Namen** tab (module `name_tagger`, catalog types "Digital Art" and "Gemischt") turns
+artists, series and characters in paths into tags. You approve names, not images:
+
+1. **Ordnerregeln** say what the folders below a folder are named after, level by level:
+   `…/artists` → artist; `…/anime` → nothing, series, character for
+   `…/anime/A-E/borderlands/maya`. A folder called `artists` is entered already.
+2. **Namen suchen** lists the names of these folders and of the existing tags, with the tag
+   each one gives (`artist|<name>`, `<series>`, `<series>|<character>`; existing tags are
+   recognised, similar ones marked), how many images it matches, how many of them outside its
+   own folder, and how often it occurs without counting.
+3. **Eindeutige auswählen** and **Freigeben** give the tags to all images; the marked ones are
+   worth a look first (a click on a name shows examples and lets you change kind, spellings,
+   series and tag, or merge two names).
+
+Only whole words count, whatever separates them, and the longest name wins (`rachel amber` is
+not `rachel`). A single word that is a character counts only next to its series; "überall
+zählen" changes that per name. An ignored name keeps shorter ones away: ignoring "autodesk
+maya" stops "maya" there. New images get the tags of the approved names after their import,
+new names wait in the list. Tags given this way say so in their tooltip; one removed by hand
+does not come back, and **Zurücknehmen** removes all a name gave while those given by hand
+stay. Strg+Z does not cover them. Run `yamm-initdb` after the update (the container does it at
+its start). API: `/api/names` (`/rules`, `/scan`, `/approve`, `/ignore`, `/reset`, `/{id}`,
+`/{id}/merge`, `/{id}/examples`).
 
 ### Taste profile and series outliers
 

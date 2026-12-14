@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 
+from yamm.apps.name_tagger.names import NamesProgress, any_names, refresh
 from yamm.apps.prompt_manager.importer import PromptImportProgress, import_prompts
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableImportProgress, run_import
 from yamm.apps.thumbnail_viewer.deps import (
@@ -66,7 +67,7 @@ from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
 from yamm.apps.thumbnail_viewer.undo import ACTION_EDIT, capture, record_changes
 from yamm.apps.thumbnail_viewer.upscaled import restore_originals
 from yamm.shared.catalog_profile import Feature, has_feature
-from yamm.shared.jobs import CancelToken, Job, Resumer, Work
+from yamm.shared.jobs import CancelToken, Job, JobStatus, Resumer, Work
 from yamm.shared.media import file_info
 from yamm.shared.media_api import allowed_path
 
@@ -75,6 +76,7 @@ router = APIRouter(prefix="/api/catalog", tags=["catalog management"])
 DARKTABLE_IMPORT = "darktable-import"
 FOLDER_IMPORT = "folder-import"
 MAINTENANCE = "maintenance"
+NAMES = "names"
 PROMPT_IMPORT = "prompt-import"
 XMP_EXPORT = "xmp-export"
 
@@ -154,6 +156,11 @@ def _maintenance_work(
             cancel=cancel,
         )
         queue_analysis(state)
+        if has_feature(state.catalog, Feature.NAME_TAGS):
+            async with state.session_factory() as session:
+                in_use = await any_names(session)
+            if in_use:
+                queue_names(state)
         return done
 
     return work
@@ -172,6 +179,24 @@ def queue_analysis(state: AppState) -> list[Job]:
     if state.settings.search.auto_analyse and state.search.available:
         jobs.append(state.search.submit_analysis())
     return jobs
+
+
+def _names_work(state: AppState, progress: NamesProgress, cancel: CancelToken) -> Work:
+    return lambda: refresh(state.session_factory, progress, cancel)
+
+
+def queue_names(state: AppState) -> Job:
+    """Queue looking for names in all paths and giving their tags (reusing a queued run).
+
+    A run that has started already may have missed the latest change: it is not reused.
+    """
+    for job in state.jobs.list():
+        if job.kind == NAMES and job.status is JobStatus.QUEUED:
+            return job
+    progress, token = NamesProgress(), CancelToken()
+    return state.jobs.submit(
+        NAMES, {}, _names_work(state, progress, token), progress=progress, cancel_token=token
+    )
 
 
 def _darktable_work(state: AppState, progress: DarktableImportProgress) -> Work:
@@ -307,7 +332,12 @@ def resumers(state: AppState) -> dict[str, Resumer]:
         job.progress = PromptImportProgress()
         return _prompt_work(state, job.params, job.progress, token(job))
 
+    def names(job: Job) -> Work:
+        job.progress = NamesProgress()
+        return _names_work(state, job.progress, token(job))
+
     return {
+        NAMES: names,
         DARKTABLE_IMPORT: darktable,
         "darktable-sync": lambda job: None,
         MAINTENANCE: maintenance,

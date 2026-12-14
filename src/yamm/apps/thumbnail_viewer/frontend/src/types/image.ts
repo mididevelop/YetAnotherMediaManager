@@ -69,6 +69,8 @@ export interface CatalogImage extends TextFields, CameraFields {
   tags: string[];
   /** Subset of `tags` assigned in YAMM (the others came from the Darktable import). */
   user_tags: string[];
+  /** those of them only a name in the path gave */
+  name_tags: string[];
   /** Upscaled versions (newest first) whose files still exist. */
   upscales: Upscale[];
   /** Set while the image shows its upscaled file (`path`) instead of the original. */
@@ -132,7 +134,7 @@ export interface Tag {
 }
 
 export interface TaggingResult {
-  images: Record<string, { tags: string[]; user_tags: string[] }>;
+  images: Record<string, { tags: string[]; user_tags: string[]; name_tags: string[] }>;
   tags: Tag[];
 }
 
@@ -280,7 +282,7 @@ export const DEFAULT_PASTE: PasteOptions = {
 export interface PasteResult {
   images: Record<
     string,
-    TextFields & { rating: number; rejected: boolean; color_labels: number[]; tags: string[]; user_tags: string[] }
+    TextFields & { rating: number; rejected: boolean; color_labels: number[]; tags: string[]; user_tags: string[]; name_tags: string[] }
   >;
   tags: Tag[];
 }

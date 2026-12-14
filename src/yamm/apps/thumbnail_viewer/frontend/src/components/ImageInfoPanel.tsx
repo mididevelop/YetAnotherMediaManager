@@ -86,7 +86,7 @@ export function ImageInfoPanel({
                 <span
                   key={tag}
                   className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${own ? "bg-emerald-800/70 text-emerald-50" : "bg-neutral-800 text-neutral-200"}`}
-                  title={own ? tag : `${tag} (aus dem Darktable-Import)`}
+                  title={image.name_tags.includes(tag) ? `${tag} (aus Datei- oder Ordnername)` : own ? tag : `${tag} (aus dem Darktable-Import)`}
                 >
                   {tag.replaceAll("|", " › ")}
                   <button

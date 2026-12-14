@@ -5,6 +5,10 @@ verwalten. Ein Katalog mit KI-Bildern braucht die Prompt-Funktionen, aber keine 
 Ein Foto-Katalog braucht keine Prompts und kein Aufteilen der Ordner, dafür mehr EXIF und
 später RAW-Dateien.
 
+Ergänzung 2026-12-14: Dazu kam der Typ `digital_art` („Digital Art“): Funktionen wie
+`generative` und zusätzlich `name_tags`, Tags aus Datei- und Ordnernamen (`specs/namen.md`).
+`mixed` hat `name_tags` ebenfalls.
+
 ## 1. Ausgangslage
 
 - Jeder Katalog bietet alle Funktionen an. Die einzigen Schalter je Katalog sind

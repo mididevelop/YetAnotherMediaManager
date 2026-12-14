@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Catalog type "Digital Art" (`digital_art`): like "KI-Bilder", plus tags from file and
+  folder names (feature `name_tags`, also in "Gemischt"). The new tab "Namen" proposes
+  artists, series and characters from the folders (rules say which level is which) and from
+  the existing tags. Approved names give their tags to all images, also after every import;
+  ignored and taken back ones do not, and a tag removed by hand is not given again.
+  Migration: tables `catalog_name_rules`, `catalog_names`, `catalog_name_tags`, tag source
+  `name`. API: `/api/names…`; images list such tags in `name_tags`. See `specs/namen.md`.
+
 ## [0.81.0] – 2026-12-14
 
 Suggested names for topics

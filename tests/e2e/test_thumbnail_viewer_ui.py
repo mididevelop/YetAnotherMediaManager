@@ -52,6 +52,9 @@ CATALOG_TABLES = (
     "catalog_removed",
     "catalog_removed_files",
     "catalog_watch_folders",
+    "catalog_name_tags",
+    "catalog_names",
+    "catalog_name_rules",
     "tag_proposals",
     "image_cluster_members",
     "image_clusters",
@@ -68,6 +71,8 @@ CATALOG_TABLES = (
     "catalog_images",
     "upscale_results",
 )
+#: tooltip of a tag a name in the path gave
+NAME_SOURCE = "aus Datei- oder Ordnername"
 LINKS = [ImageTag(1, 1), ImageTag(1, 2), ImageTag(2, 1), ImageTag(3, 3)]
 
 
@@ -2728,3 +2733,37 @@ def test_names_are_suggested_for_topics(
     expect(best).to_have_count(0)
     app.reload()
     expect(topics.first.locator("strong")).to_have_text("Green")
+
+
+def test_names_of_folders_become_tags(app: Page, media_root: Path) -> None:
+    app.reload()  # a filter of "ge 0" is kept, the tab list is fresh
+    app.get_by_role("tab", name="Namen").click()
+    rules = app.get_by_role("form", name="Ordnerregeln")
+    rules.get_by_role("button", name="+ Ordner").click()
+    rules.get_by_label("Ordner 1", exact=True).fill(str(media_root))
+    rules.locator("select").first.select_option("artist")
+    rules.get_by_role("button", name="Speichern und Namen suchen").click()
+    # the folders a and b, and the plain tags of the catalog
+    table = app.get_by_role("table", name="Namen")
+    row = table.get_by_role("row").filter(has=app.get_by_role("button", name="▸ a", exact=True))
+    expect(row).to_contain_text("artist › a")
+    expect(row).to_contain_text("neu")
+    app.get_by_label("nur zu prüfen").check()
+    expect(table).to_contain_text("Tag ohne Serie")
+    app.get_by_label("nur zu prüfen").uncheck()
+    row.get_by_role("checkbox").check()
+    app.get_by_role("button", name="✓ Freigeben (1)").click()
+    expect(app.get_by_role("status")).to_contain_text("2 Tags an 2 Bilder vergeben")
+    app.get_by_role("button", name=re.compile("^Freigegeben")).click()
+    # the name leads to its images; the tag says where it comes from
+    table.get_by_role("button", name="artist › a").click()
+    expect(app.locator(f"[title*='{NAME_SOURCE}']")).to_have_count(2)
+    # taking the name back removes its tags
+    app.get_by_role("tab", name="Namen").click()
+    app.get_by_role("button", name=re.compile("^Freigegeben")).click()
+    table.get_by_role("checkbox").first.check()
+    app.get_by_role("button", name="↶ Zurücknehmen (1)").click()
+    app.get_by_role("button", name="Entfernen", exact=True).click()
+    expect(app.get_by_role("button", name="Freigegeben (0)")).to_be_visible()
+    app.get_by_role("tab", name="Katalog", exact=True).click()
+    expect(app.locator(f"[title*='{NAME_SOURCE}']")).to_have_count(0)

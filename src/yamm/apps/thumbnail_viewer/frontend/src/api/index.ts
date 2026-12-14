@@ -4,5 +4,6 @@ export * from "./catalog.ts";
 export * from "./series.ts";
 export * from "./search.ts";
 export * from "./prompts.ts";
+export * from "./names.ts";
 export * from "./media.ts";
 export * from "./admin.ts";

@@ -1,8 +1,9 @@
 """Catalog types and the features each one offers (``specs/katalogtyp.md``).
 
-A catalog's type (``catalog_info.kind``) decides which features it offers: a catalog of
-generated images has prompts and folder splitting, a photo catalog EXIF filters and later
-RAW files, a mixed one everything. The type only hides and refuses, it deletes nothing.
+A catalog's type (``catalog_info.kind``) decides which features it offers: one of
+generated images has prompts and folder splitting, one of digital art also tags from
+file and folder names, a photo catalog EXIF filters and RAW files, a mixed one
+everything. The type only hides and refuses, it deletes nothing.
 
 Code asks for a :class:`Feature` through :func:`has_feature`, never for the type itself;
 which type has which feature is written down only here.
@@ -17,6 +18,7 @@ class CatalogKind(StrEnum):
     """What a catalog holds."""
 
     GENERATIVE = "generative"
+    DIGITAL_ART = "digital_art"
     PHOTO = "photo"
     MIXED = "mixed"
 
@@ -29,6 +31,7 @@ class Feature(StrEnum):
     GIFJOIN = "gifjoin"
     EXIF_FILTERS = "exif_filters"
     RAW = "raw"
+    NAME_TAGS = "name_tags"
 
 
 #: the type of a new catalog and of one not migrated to ``catalog_info.kind`` yet
@@ -36,6 +39,9 @@ DEFAULT_KIND: Final = CatalogKind.MIXED
 
 FEATURES: Final[Mapping[CatalogKind, frozenset[Feature]]] = {
     CatalogKind.GENERATIVE: frozenset({Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN}),
+    CatalogKind.DIGITAL_ART: frozenset(
+        {Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN, Feature.NAME_TAGS}
+    ),
     CatalogKind.PHOTO: frozenset({Feature.EXIF_FILTERS, Feature.RAW}),
     CatalogKind.MIXED: frozenset(Feature),
 }
@@ -76,6 +82,7 @@ def has_feature(catalog: HasKind, feature: Feature) -> bool:
 #: how messages and the UI name the catalog types
 KIND_LABELS: Final[Mapping[CatalogKind, str]] = {
     CatalogKind.GENERATIVE: "KI-Bilder",
+    CatalogKind.DIGITAL_ART: "Digital Art",
     CatalogKind.PHOTO: "Fotografie",
     CatalogKind.MIXED: "Gemischt",
 }

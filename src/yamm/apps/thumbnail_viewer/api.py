@@ -7,6 +7,7 @@
 * ``/api/duplicates/...``: the duplicate finder's router (CNN scans of catalog images)
 * ``/api/search/...``: the semantic search's router (analysis of catalog images)
 * ``/api/captions/...``: the captioner's router (titles and descriptions by a VLM)
+* ``/api/names``: names of artists, series and characters in paths and the tags they give
 * ``/api/backup``: database backups (``pg_dump``), also on a schedule
 * ``/api/maintenance``: scheduled database maintenance of every catalog
 * ``/api/status``: health of the installation (database, backup, agent, jobs, disks)
@@ -49,6 +50,7 @@ from yamm.apps.thumbnail_viewer import (
     jobs_api,
     maintenance_api,
     manage_api,
+    names_api,
     playback,
     series_api,
     status_api,
@@ -182,6 +184,7 @@ def create_app(
     app.include_router(collections_api.router)
     app.include_router(undo_api.router)
     app.include_router(series_api.router)
+    app.include_router(names_api.router)
     app.include_router(backup_api.router)
     app.include_router(status_api.router)
     app.include_router(about_api.router)

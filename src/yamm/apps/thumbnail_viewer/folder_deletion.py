@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import InstrumentedAttribute
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
+from yamm.apps.name_tagger.models import CatalogNameRule
 from yamm.apps.prompt_manager.models import Prompt
 from yamm.apps.thumbnail_viewer.catalog import in_folder
 from yamm.apps.thumbnail_viewer.models import (
@@ -147,6 +148,7 @@ async def _forget(session: AsyncSession, folder: str) -> int:
         (UpscaleResult, UpscaleResult.output_path),
         (CatalogRemovedFile, CatalogRemovedFile.path),
         (CatalogWatchFolder, CatalogWatchFolder.path),
+        (CatalogNameRule, CatalogNameRule.dir),
     ):
         await session.execute(
             delete(model).where(_under(column, folder)).execution_options(synchronize_session=False)

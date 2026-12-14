@@ -166,6 +166,7 @@ def _image_out(
         color_labels=list(image.color_labels),
         tags=tags.all,
         user_tags=tags.user,
+        name_tags=tags.names,
         upscales=upscales or [],
         original=original,
         missing=image.missing,
@@ -581,7 +582,7 @@ async def tagging(
     current = await tags_of_images(session, body.image_ids)
     return TaggingResultOut(
         images={
-            i: ImageTagsOut(tags=t.all, user_tags=t.user)
+            i: ImageTagsOut(tags=t.all, user_tags=t.user, name_tags=t.names)
             for i in body.image_ids
             for t in [current.get(i, ImageTags())]
         },
@@ -623,6 +624,7 @@ async def paste(
                 color_labels=m.color_labels,
                 tags=current.get(i, ImageTags()).all,
                 user_tags=current.get(i, ImageTags()).user,
+                name_tags=current.get(i, ImageTags()).names,
                 **m.texts,
             )
             for i, m in meta.items()

@@ -25,6 +25,7 @@ log = get_logger(__name__)
 MODEL_MODULES = (
     "yamm.apps.captioner.models",
     "yamm.apps.duplicate_finder.models",
+    "yamm.apps.name_tagger.models",
     "yamm.apps.prompt_manager.models",
     "yamm.apps.semantic_search.models",
     "yamm.apps.thumbnail_viewer.models",

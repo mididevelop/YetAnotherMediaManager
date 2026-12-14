@@ -372,7 +372,7 @@ export function CatalogView({
     setImages((current) =>
       current.map((img) => {
         const update = result.images[String(img.id)];
-        return update ? { ...img, tags: update.tags, user_tags: update.user_tags } : img;
+        return update ? { ...img, tags: update.tags, user_tags: update.user_tags, name_tags: update.name_tags } : img;
       }),
     );
     onTagsChanged(result.tags);

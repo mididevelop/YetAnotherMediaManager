@@ -18,6 +18,12 @@ export const CATALOG_KINDS: readonly KindInfo[] = [
     hint: "Prompts, Ordner aufteilen, Hotfolder und GIFs zusammenführen – ohne Filter nach Kamera und Objektiv.",
   },
   {
+    kind: "digital_art",
+    label: "Digital Art",
+    symbol: "✎",
+    hint: "Wie KI-Bilder, dazu der Tab „Namen“: Artists, Serien und Personen aus Datei- und Ordnernamen werden zu Tags.",
+  },
+  {
     kind: "photo",
     label: "Fotografie",
     symbol: "◉",
@@ -27,7 +33,7 @@ export const CATALOG_KINDS: readonly KindInfo[] = [
     kind: "mixed",
     label: "Gemischt",
     symbol: "",
-    hint: "Alle Funktionen: Prompts, Ordner aufteilen, Hotfolder, GIFs zusammenführen und Kamerafilter.",
+    hint: "Alle Funktionen: Prompts, Ordner aufteilen, Hotfolder, GIFs zusammenführen, Tags aus Namen und Kamerafilter.",
   },
 ];
 

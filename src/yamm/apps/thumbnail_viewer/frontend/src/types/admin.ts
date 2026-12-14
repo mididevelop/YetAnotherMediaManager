@@ -161,10 +161,10 @@ export interface CatalogsState {
 }
 
 /** The type of a catalog (`specs/katalogtyp.md`). */
-export type CatalogKind = "generative" | "photo" | "mixed";
+export type CatalogKind = "generative" | "digital_art" | "photo" | "mixed";
 
 /** A feature a catalog type offers or not. */
-export type Feature = "prompts" | "folder_split" | "gifjoin" | "exif_filters" | "raw";
+export type Feature = "prompts" | "folder_split" | "gifjoin" | "exif_filters" | "raw" | "name_tags";
 
 export interface CatalogCreate {
   name: string;

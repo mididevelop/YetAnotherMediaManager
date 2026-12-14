@@ -56,6 +56,7 @@ class ImageTagsOut(BaseModel):
 
     tags: list[str]
     user_tags: list[str]
+    name_tags: list[str] = Field(default_factory=list)
 
 
 class TaggingResultOut(BaseModel):
@@ -87,6 +88,7 @@ class PastedImageOut(TextFields):
     color_labels: list[int]
     tags: list[str]
     user_tags: list[str]
+    name_tags: list[str] = Field(default_factory=list)
 
 
 class PasteResultOut(BaseModel):

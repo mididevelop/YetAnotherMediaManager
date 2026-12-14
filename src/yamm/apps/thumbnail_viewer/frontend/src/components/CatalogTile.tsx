@@ -339,7 +339,7 @@ export function CatalogTile({
                     type="button"
                     onClick={(e) => onTag(tag, e.altKey)}
                     className="rounded px-1.5 py-0.5 hover:bg-sky-700 hover:text-white"
-                    title={`${tag}${own ? "" : " (aus dem Darktable-Import)"} – nach diesem Tag filtern, Alt+Klick: Bilder mit ihm ausblenden`}
+                    title={`${tag}${image.name_tags.includes(tag) ? " (aus Datei- oder Ordnername)" : own ? "" : " (aus dem Darktable-Import)"} – nach diesem Tag filtern, Alt+Klick: Bilder mit ihm ausblenden`}
                   >
                     {tag.split("|").pop()}
                   </button>

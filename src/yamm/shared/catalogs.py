@@ -99,7 +99,9 @@ class CatalogInfo(Base):
     __tablename__ = "catalog_info"
     __table_args__ = (
         CheckConstraint("id = 1", name="ck_catalog_info_single_row"),
-        CheckConstraint("kind IN ('generative', 'photo', 'mixed')", name="ck_catalog_info_kind"),
+        CheckConstraint(
+            "kind IN ('generative', 'digital_art', 'photo', 'mixed')", name="ck_catalog_info_kind"
+        ),
     )
 
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, default=1)

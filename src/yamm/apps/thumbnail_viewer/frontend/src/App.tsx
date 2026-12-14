@@ -43,6 +43,7 @@ const DuplicateView = lazyNamed(() => import("./components/DuplicateView"), "Dup
 const FolderView = lazyNamed(() => import("./components/FolderView"), "FolderView");
 const PromptSidebar = lazyNamed(() => import("./components/PromptSidebar"), "PromptSidebar");
 const PromptView = lazyNamed(() => import("./components/PromptView"), "PromptView");
+const NamesView = lazyNamed(() => import("./components/NamesView"), "NamesView");
 const TopicsView = lazyNamed(() => import("./components/TopicsView"), "TopicsView");
 const SeriesDetectDialog = lazyNamed(() => import("./components/SeriesDetectDialog"), "SeriesDetectDialog");
 const SeriesSidebar = lazyNamed(() => import("./components/SeriesSidebar"), "SeriesSidebar");
@@ -205,6 +206,13 @@ export default function App() {
     if (promptsHidden && mode === "prompts") changeMode("catalog");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- changeMode is stable enough
   }, [promptsHidden, mode]);
+  // the same for the names
+  const namesOffered = hasFeature(catalogs?.active, "name_tags");
+  const namesHidden = catalogs !== null && !namesOffered;
+  useEffect(() => {
+    if (namesHidden && mode === "names") changeMode("catalog");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [namesHidden, mode]);
 
   // folders hidden in the folder view of the catalog in use (spec: ordner-ausblenden)
   const hiddenDirs = catalogs?.active.hidden_dirs;
@@ -336,7 +344,7 @@ export default function App() {
 
   const sidebar = (
     <>
-      <ModeTabs mode={mode} onChange={changeMode} topics={stats?.semantic_search ?? false} prompts={!promptsHidden} />
+      <ModeTabs mode={mode} onChange={changeMode} topics={stats?.semantic_search ?? false} prompts={!promptsHidden} names={namesOffered} />
       <Suspense fallback={null}>
         {mode === "duplicates" ? (
           <DuplicateSidebar folders={meta.folders} tags={tags} scope={duplicates.scope} onChange={duplicates.change} />
@@ -372,7 +380,7 @@ export default function App() {
             onCloseAlbum={catalog.closeAlbum}
             onFiltersChange={updateFilters}
           />
-        ) : mode === "topics" ? null : (
+        ) : mode === "topics" || mode === "names" ? null : (
           <DirectoryPicker
             selected={folder}
             onSelect={chooseFolder}
@@ -559,6 +567,17 @@ export default function App() {
               />
             ) : mode === "topics" ? (
               <TopicsView filters={filters} onOpen={openTopicImages} onTagged={meta.reload} />
+            ) : mode === "names" ? (
+              <NamesView
+                onTagged={() => {
+                  meta.reload();
+                  reloadImages();
+                }}
+                onShowTag={(tag) => {
+                  updateFilters({ ...DEFAULT_FILTERS, ...ANY_RATING, tags: [tag] });
+                  changeMode("catalog");
+                }}
+              />
             ) : mode === "prompts" ? null : (
               <FolderView
                 folder={folder}

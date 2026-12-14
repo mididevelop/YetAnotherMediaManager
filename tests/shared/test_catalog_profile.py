@@ -15,6 +15,12 @@ from yamm.shared.catalogs import Catalog
 #: the table of ``specs/katalogtyp.md`` (section 3)
 EXPECTED = {
     CatalogKind.GENERATIVE: {Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN},
+    CatalogKind.DIGITAL_ART: {
+        Feature.PROMPTS,
+        Feature.FOLDER_SPLIT,
+        Feature.GIFJOIN,
+        Feature.NAME_TAGS,
+    },
     CatalogKind.PHOTO: {Feature.EXIF_FILTERS, Feature.RAW},
     CatalogKind.MIXED: set(Feature),
 }

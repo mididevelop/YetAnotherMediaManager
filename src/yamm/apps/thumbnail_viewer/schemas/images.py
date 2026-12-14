@@ -112,6 +112,8 @@ class CatalogImageOut(TextFields, CameraFields):
     tags: list[str]
     #: subset of ``tags`` assigned in YAMM (these can be removed again)
     user_tags: list[str]
+    #: those of them given by a name in the path (``specs/namen.md``)
+    name_tags: list[str] = Field(default_factory=list)
     #: upscaled versions whose files still exist, newest first
     upscales: list[UpscaleOut] = Field(default_factory=list)
     #: set while the image points to its upscaled file (``path``) instead of the original

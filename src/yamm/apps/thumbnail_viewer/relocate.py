@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
+from yamm.apps.name_tagger.models import CatalogNameRule
 from yamm.apps.prompt_manager.importer import link_folder
 from yamm.apps.prompt_manager.models import Prompt
 from yamm.apps.thumbnail_viewer.models import (
@@ -270,6 +271,8 @@ async def relocate(
     removed += await _move(session, CatalogRemovedFile, [CatalogRemovedFile.path], old, new)
     replaced += await _drop_clashes(session, CatalogWatchFolder, CatalogWatchFolder.path, old, new)
     await _move(session, CatalogWatchFolder, [CatalogWatchFolder.path], old, new)
+    await _drop_clashes(session, CatalogNameRule, CatalogNameRule.dir, old, new)
+    await _move(session, CatalogNameRule, [CatalogNameRule.dir], old, new)
     collections = await move_collections(session, old, new)
     if listed := await move_dir_lists(session, old, new):
         log.info("relocate: %d hidden or variant folders moved", listed)
