@@ -1,6 +1,7 @@
 """File and directory helpers."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 IMAGE_SUFFIXES = frozenset(
@@ -32,11 +33,33 @@ RENDERED_SUFFIXES = frozenset({".psd", ".tif", ".tiff"}) | RAW_SUFFIXES
 #: images the upscaler (Upscayl / ncnn-vulkan) can read
 UPSCALABLE_SUFFIXES = IMAGE_SUFFIXES - {".psd"}
 
+#: threads asking for file sizes: they only wait for the drive, so more than there are CPUs
+#: pays off on slow ones (a Windows drive in WSL, a network share; 16 were no faster)
+_SIZE_WORKERS = 8
+
 
 def ensure_dir(path: Path) -> Path:
     """Create ``path`` (including parents) if missing and return it."""
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def _file_size(path: Path) -> int | None:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return None
+
+
+def file_sizes(paths: Iterable[Path]) -> dict[Path, int]:
+    """Return the sizes of the files that exist, several asked for at once (blocking)."""
+    wanted = list(dict.fromkeys(paths))
+    if len(wanted) < 2:
+        sizes = [_file_size(path) for path in wanted]
+    else:
+        with ThreadPoolExecutor(min(_SIZE_WORKERS, len(wanted)), "yamm-file-sizes") as pool:
+            sizes = list(pool.map(_file_size, wanted))
+    return {path: size for path, size in zip(wanted, sizes, strict=True) if size is not None}
 
 
 def is_image(path: Path) -> bool:

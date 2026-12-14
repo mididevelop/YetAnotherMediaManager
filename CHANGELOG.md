@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The pages of the catalog view load faster when the images lie on a slow drive (a Windows
+  drive in WSL, a network share): the server asks for the file sizes of a page's images
+  in parallel instead of one after the other.
+
 ## [0.77.0] – 2026-12-14
 
 Slideshows as videos and slideshow settings per collection

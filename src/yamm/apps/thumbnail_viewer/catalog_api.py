@@ -7,7 +7,7 @@ Imports, edits, removal, exports and saved filters live in :mod:`manage_api`.
 """
 
 import asyncio
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
@@ -117,7 +117,7 @@ from yamm.apps.thumbnail_viewer.undo import ACTION_PASTE, ACTION_TAGGING, captur
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
 from yamm.shared.cached_files import cached_file
 from yamm.shared.export_sets import variants_of
-from yamm.shared.files import is_raw, needs_rendering
+from yamm.shared.files import file_sizes, is_raw, needs_rendering
 from yamm.shared.logging import get_logger
 from yamm.shared.media import in_container
 from yamm.shared.raw import raw_installed
@@ -127,17 +127,6 @@ from yamm.shared.video import video_installed
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
-
-
-def file_sizes(paths: Iterable[Path]) -> dict[Path, int]:
-    """Return the sizes of the files that exist (blocking)."""
-    sizes: dict[Path, int] = {}
-    for path in paths:
-        try:
-            sizes[path] = path.stat().st_size
-        except OSError:
-            continue
-    return sizes
 
 
 def _image_out(
