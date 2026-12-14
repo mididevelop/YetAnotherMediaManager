@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0  # publishes no major-version tag
+      - uses: astral-sh/setup-uv@v10.4.2  # publishes no major-version tag
         with:
           enable-cache: true
       # the pre-commit hooks (ruff, whitespace, YAML/TOML, large files); tsc runs in the
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0  # publishes no major-version tag
+      - uses: astral-sh/setup-uv@v10.4.2  # publishes no major-version tag
         with:
           enable-cache: true
       # every extra: the checker resolves the imports of all modules (CPU-only torch)
@@ -82,7 +82,7 @@ jobs:
       - name: Test frontend modules (node --test)
         run: npm test
 
-      - uses: astral-sh/setup-uv@v10.4.0  # publishes no major-version tag
+      - uses: astral-sh/setup-uv@v10.4.2  # publishes no major-version tag
         with:
           enable-cache: true
       - name: Install Python dependencies (CPU-only torch)
