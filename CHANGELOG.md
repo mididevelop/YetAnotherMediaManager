@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The catalog lightbox plays every video in the browser first, like the folder view; the
+  offer to convert shows only when the browser fails (mkv with H.264, HEVC, AC3 sound and
+  the like often play in current Chrome/Edge or Firefox). The import's verdict
+  (`video_playback`) stays as a hint on the tile and in the info panel ("nicht überall").
+  A video whose sound plays but whose picture cannot be decoded counts as failed, in the
+  lightbox and in the slideshow.
+
 ## [0.85.1] – 2026-12-15
 
 Renaming fine-tuned

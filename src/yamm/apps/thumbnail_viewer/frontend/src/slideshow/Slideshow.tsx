@@ -553,6 +553,7 @@ export function Slideshow({ playlist, settings, onSettings, canVideo, onClose }:
           onPlaying={videoPlaying}
           onEnded={next}
           onError={() => skipVideo(shown)}
+          onLoadedMetadata={(e) => e.currentTarget.videoWidth === 0 && skipVideo(shown)}
           className={fit}
           style={fadeIn}
         />

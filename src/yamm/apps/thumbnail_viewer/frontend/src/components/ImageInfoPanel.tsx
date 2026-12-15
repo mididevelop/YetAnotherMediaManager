@@ -183,7 +183,7 @@ export function ImageInfoPanel({
                   className={needsConversion(image) ? "text-amber-300" : "text-neutral-200"}
                   title={needsConversion(image) ? conversionText(image.video_playback) : undefined}
                 >
-                  {image.video_playback === "native" ? "spielt direkt ab" : image.video_playback === "remux" ? "umpacken nötig" : "umwandeln nötig"}
+                  {image.video_playback === "native" ? "spielt direkt ab" : image.video_playback === "remux" ? "nicht überall (umpacken)" : "nicht überall (umwandeln)"}
                 </dd>
               </>
             )}

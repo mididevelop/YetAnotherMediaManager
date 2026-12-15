@@ -173,7 +173,7 @@ export function CatalogTile({
             className={`absolute right-2 bottom-2 rounded-md px-1.5 py-0.5 text-xs font-medium text-white ${needsConversion(image) ? "bg-amber-700/90" : "bg-black/70"}`}
             title={
               needsConversion(image)
-                ? `Video – der Browser spielt es erst nach einer Umwandlung ab.\n${conversionText(image.video_playback)}`
+                ? `Video – nicht jeder Browser spielt es ab; wenn nicht, bietet der Player die Umwandlung an.\n${conversionText(image.video_playback)}`
                 : "Video – Klick öffnet den Player"
             }
           >
