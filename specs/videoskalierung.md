@@ -153,4 +153,8 @@ reichen aus. In `model` steht `video2x:realesr-animevideov3`.
    vom Smartphone oder von der Kamera liegen können.
 2. **Nur `realesr-animevideov3`:** Es gibt im Dialog keine Modellwahl. Das Modell lässt
    sich nur über `<Upscaler> VideoModel` ändern.
-3. **RIFE (Bildrate verdoppeln) kommt später**, als eigene Erweiterung.
+3. **RIFE (Bildrate verdoppeln) wird nicht eingebaut** (getestet 2026-12-15): Ein
+   gezeichneter 2D-Clip (30 fps, 69 % wiederholte Frames) wurde mit `rife-v4.26` auf
+   60 fps sichtbar schlechter (Artefakte, die Ruhephasen bleiben nicht ruhig). Ein
+   3D-Rendering (24 → 48 fps) lief danach okay, aber nicht so viel besser, dass es eine
+   Funktion lohnt. Ein Drittel der Videos hat ohnehin schon 60 fps.
