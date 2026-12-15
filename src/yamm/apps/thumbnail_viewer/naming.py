@@ -21,6 +21,7 @@ CUT = "cut"
 TAGS = "tags"
 FOLDER = "folder"
 NUMBER = "number"
+PART = "part"
 
 FILLER_WORDS = frozenset(
     {
@@ -36,6 +37,7 @@ FILLER_WORDS = frozenset(
         "1080p",
         "sfm",
         "patreon",
+        "so",
     }
 )
 EXTENSIONS = {"jpeg": "jpg", "mpeg": "mpg", "tiff": "tif"}
@@ -45,7 +47,15 @@ MIN_WIDTH = 3
 _WORD = re.compile(r"[a-z0-9]+")
 _HASH = re.compile(r"(.*?)(?:[0-9a-f]{32}|[0-9a-f]{40})")
 _HEX = re.compile(r"(?=[0-9a-f]*\d)[0-9a-f]{12,13}")
-_POST_ID = re.compile(r"\d{5,9}")
+_POST_ID = re.compile(r"\d{4,9}")
+#: a small counter after a post id (``-55595-1``)
+_AFTER_ID = re.compile(r"\d{1,2}")
+#: four digits that are a year, not a post id (``gargoyles_2014``)
+_YEAR = re.compile(r"19[5-9]\d|20[0-3]\d")
+#: parts of a name written with spaces between them (``half-life`` is one word pair)
+_TOKENS = re.compile(r"\s+")
+#: an artist name glued and at least this long may be misspelt by one letter
+_FUZZY_ARTIST = 6
 _COPY = re.compile(r"\s*\(\d+\)$")
 _DIGITS = re.compile(r"\d+")
 #: a stem in the scheme, perhaps with the counter YAMM gave it
@@ -73,6 +83,28 @@ class Cleaned:
     reasons: frozenset[str] = frozenset()
 
 
+def _one_apart(a: str, b: str) -> bool:
+    """Whether ``a`` and ``b`` differ by at most one letter (added, left out or changed)."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    for index, (x, y) in enumerate(zip(a, b, strict=False)):
+        if x != y:
+            rest = index + 1
+            return a[index if len(a) < len(b) else rest :] == b[rest:]
+    return True
+
+
+def _is_artist(word: str, glued: str) -> bool:
+    """Whether ``word`` is the artist ``glued``, also misspelt by one letter (``kmspaint``)."""
+    if word == glued:
+        return True
+    if len(glued) < _FUZZY_ARTIST or len(word) < _FUZZY_ARTIST or word.isdigit():
+        return False
+    return _one_apart(word, glued)
+
+
 def _drop_sequence(found: list[str], sequence: Sequence[str]) -> tuple[list[str], bool]:
     """Remove every run of ``sequence`` (and its words glued together) from ``found``."""
     if not sequence:
@@ -86,7 +118,7 @@ def _drop_sequence(found: list[str], sequence: Sequence[str]) -> tuple[list[str]
         if found[index : index + size] == list(sequence):
             index += size
             dropped = True
-        elif size > 1 and found[index] == glued:
+        elif _is_artist(found[index], glued):
             index += 1
             dropped = True
         else:
@@ -111,7 +143,7 @@ def clean(
     if _COPY.search(text):
         text = _COPY.sub("", text)
         reasons.add(COPY)
-    found = words(text)
+    found = _without_parts(text, reasons)
     if drop_hashes:
         kept = []
         for word in found:
@@ -124,9 +156,8 @@ def clean(
             else:
                 kept.append(word)
         found = kept
-    if drop_post_ids and found and _POST_ID.fullmatch(found[-1]):
-        found = found[:-1]
-        reasons.add(POST_ID)
+    if drop_post_ids:
+        found = _without_post_id(found, reasons)
     for artist in artists:
         found, dropped = _drop_sequence(found, artist)
         if dropped:
@@ -142,6 +173,47 @@ def clean(
     if "_".join(words(text)) != text:
         reasons.add(FORM)
     return Cleaned(result, frozenset(reasons))
+
+
+def _without_parts(text: str, reasons: set[str]) -> list[str]:
+    """Return the words of ``text`` without repeated parts of a series.
+
+    Where spaces separate the parts, a part that repeats an earlier one or
+    goes on from it (``bioshock bioshock_infinite``, ``batman batman_(series)``) is left
+    out; a name with ``_`` only loses a word written twice in a row.
+    """
+    tokens = [t for t in _TOKENS.split(text) if t]
+    kept: list[str] = []
+    seen: list[str] = []
+    for token in tokens:
+        key = "_".join(words(token))
+        if key and any(key.startswith(f"{s}_") or (key == s and "_" in s) for s in seen):
+            reasons.add(PART)
+            continue
+        if key:
+            seen.append(key)
+        kept += words(token)
+    if len(tokens) == 1:  # one part: words only
+        single: list[str] = []
+        for word in kept:
+            if single and word == single[-1] and not word.isdigit():
+                reasons.add(PART)
+                continue
+            single.append(word)
+        kept = single
+    return kept
+
+
+def _without_post_id(found: list[str], reasons: set[str]) -> list[str]:
+    """Drop a post id at the end (4–9 digits, not a year), also with a counter after it."""
+    if len(found) >= 2 and _AFTER_ID.fullmatch(found[-1]) and _POST_ID.fullmatch(found[-2]):
+        if not _YEAR.fullmatch(found[-2]):
+            reasons.add(POST_ID)
+            return found[:-2]
+    if found and _POST_ID.fullmatch(found[-1]) and not _YEAR.fullmatch(found[-1]):
+        reasons.add(POST_ID)
+        return found[:-1]
+    return found
 
 
 def cut(found: Sequence[str]) -> str:

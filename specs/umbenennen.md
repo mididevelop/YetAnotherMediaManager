@@ -70,9 +70,10 @@ Auf den Wörtern nach § 3.1 (Teile zwischen `_`), in dieser Reihenfolge:
 |---|---|---|
 | md5 / sha1 | ein Wort aus 32 bzw. 40 Hex-Zeichen | `alice_3228e2c8…ec32f1` → `alice` |
 | uniqid / langer Hex-Wert | 12–13 Hex-Zeichen mit mindestens einer Ziffer | `…insertion_5feba7e4730a6` |
-| Post-ID | letztes Wort aus 5–9 Ziffern | `ellie_the_last_of_us_276295` → `ellie_the_last_of_us` |
-| Artist | ein oder mehrere Wörter, die den Artist des Ordners ergeben (Namensregel mit Ebene Artist, auch jeder `aka`-Name). Ein Artist, der nur als Tag bekannt ist, bleibt im Namen. | `…_pestilencesfm_…` unter `artists/pestilencesfm` |
-| Füllwörter | `vp8`, `vp9`, `webm`, `mp4`, `final`, `copy`, `kopie`, `small`, `hd`, `1080p`, `sfm`, `patreon` als ganzes Wort **am Ende** (mehrere nacheinander), damit `final_fantasy` bleibt | `doa_vp8` → `doa`, `starwars_2015_001_b_small` → `starwars_2015_001_b` |
+| Post-ID | letztes Wort aus 4–9 Ziffern, keine Jahreszahl 1950–2039; auch mit einem Zähler aus 1–2 Ziffern dahinter | `ellie_the_last_of_us_276295` → `ellie_the_last_of_us`, `elizabeth -55595-1` → `elizabeth`, `yennefer_0001` → `yennefer`; `gargoyles_2014` bleibt |
+| Serienteil | ein Teil (durch Leerzeichen getrennt; `half-life` bleibt ein Teil), der einen früheren wiederholt oder fortsetzt; bei Namen nur mit `_` ein doppeltes Wort direkt hintereinander | `bioshock bioshock_infinite elizabeth` → `bioshock_elizabeth`; `bioshock_bioshock_infinite` → `bioshock_infinite` |
+| Artist | ein oder mehrere Wörter, die den Artist des Ordners ergeben (Namensregel mit Ebene Artist, auch jeder `aka`-Name); zusammengeschrieben ab 6 Zeichen auch mit einem Buchstaben Unterschied (`kmspaint` unter `1KMSpaint`). Ein Artist, der nur als Tag bekannt ist, bleibt im Namen. | `…_pestilencesfm_…` unter `artists/pestilencesfm` |
+| Füllwörter | `vp8`, `vp9`, `webm`, `mp4`, `final`, `copy`, `kopie`, `small`, `hd`, `1080p`, `sfm`, `patreon`, `so` als ganzes Wort **am Ende** (mehrere nacheinander), damit `final_fantasy` bleibt | `doa_vp8` → `doa`, `starwars_2015_001_b_small` → `starwars_2015_001_b` |
 | Kopiezähler | `(n)` am Ende des **alten** Namens, vor § 3.1 | `a (83)` → `a` + Merker für § 3.5 |
 
 Ob Post-IDs und Hashes entfernt werden, sind zwei Schalter der Vorschau, beide an. Der alte

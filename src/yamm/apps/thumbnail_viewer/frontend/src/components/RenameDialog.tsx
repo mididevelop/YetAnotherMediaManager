@@ -20,6 +20,7 @@ export const REASONS: Record<string, string> = {
   tags: "aus Tags",
   folder: "aus Ordner",
   number: "Nr.",
+  part: "Serienteil",
   manual: "von Hand",
 };
 

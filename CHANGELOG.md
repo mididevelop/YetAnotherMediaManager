@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Renaming files: a part that repeats or goes on from an earlier one is left out
+  (`bioshock bioshock_infinite elizabeth` → `bioshock_elizabeth`, a word written twice in a
+  row in names with `_` only); post ids may have 4 digits (not a year) and a small counter
+  after them (`-55595-1`, `_0001`); `so` is a filler word at the end; the folder's artist is
+  also found misspelt by one letter (`kmspaint` under `1KMSpaint`).
+
 ## [0.85.0] – 2026-12-15
 
 Renaming files to one scheme

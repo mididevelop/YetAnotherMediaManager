@@ -50,6 +50,49 @@ def test_clean(old: str, artists: list[list[str]], new: str, reasons: set[str]) 
     assert cleaned.reasons == reasons
 
 
+KMS = [["1kmspaint"]]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reasons"),
+    [
+        (
+            "kmspaint bioshock bioshock_infinite elizabeth -55595-1",
+            "bioshock_elizabeth",
+            {naming.ARTIST, naming.FORM, naming.PART, naming.POST_ID},
+        ),
+        (
+            "1kmspaint_bioshock_bioshock_infinite_burial_at_sea_elizabeth_so_6065",
+            "bioshock_infinite_burial_at_sea_elizabeth",
+            {naming.ARTIST, naming.FILLER, naming.PART, naming.POST_ID},
+        ),
+        ("bayonetta bayonetta_(game) bayonetta_2", "bayonetta", {naming.FORM, naming.PART}),
+        ("star_wars star_wars rey", "star_wars_rey", {naming.FORM, naming.PART}),
+        ("Deep deep", "deep_deep", {naming.FORM}),
+        (
+            "combine half-life half-life_2 citizen",
+            "combine_half_life_citizen",
+            {naming.FORM, naming.PART},
+        ),
+        ("2023-08-20 20-12-57", "2023_08_20_20_12_57", {naming.FORM}),
+        ("gargoyles_2014", "gargoyles_2014", set()),
+        ("yennefer_0001", "yennefer", {naming.POST_ID}),
+        ("cam_1", "cam_1", set()),
+    ],
+)
+def test_series_parts_post_ids_and_misspelt_artists(old: str, new: str, reasons: set[str]) -> None:
+    """Parts going on from an earlier one, ids with a counter, an artist one letter off."""
+    cleaned = clean(old, artists=KMS)
+    assert cleaned.stem == new
+    assert cleaned.reasons == reasons
+
+
+def test_misspelt_artists_need_a_long_name() -> None:
+    """Short names are not matched loosely (``aki`` is no ``akr``)."""
+    assert clean("akr_lulu", artists=[["aki"]]).stem == "akr_lulu"
+    assert clean("deadboltreturns_raven", artists=[["deadboldreturns"]]).stem == "raven"
+
+
 def test_switches_keep_post_ids_and_hashes() -> None:
     """Both can be kept (§ 3.2)."""
     old = "ellie_ab4128edfcbe39f6ba1c8944e25ef652_276295"
@@ -58,9 +101,9 @@ def test_switches_keep_post_ids_and_hashes() -> None:
 
 def test_long_names_are_cut_at_a_word() -> None:
     """At most 80 characters, cut between words (§ 3.6)."""
-    cleaned = clean("_".join(["word"] * 30))
+    cleaned = clean("_".join(f"word{chr(97 + i % 26)}" for i in range(30)))
     assert len(cleaned.stem) <= naming.MAX_STEM
-    assert cleaned.stem.endswith("word")
+    assert cleaned.stem.split("_")[-1].startswith("word")
     assert naming.CUT in cleaned.reasons
 
 
