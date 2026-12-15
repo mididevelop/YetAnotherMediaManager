@@ -14,6 +14,11 @@ All notable changes to YAMM. The format follows
   after them (`-55595-1`, `_0001`); `so` is a filler word at the end; the folder's artist is
   also found misspelt by one letter (`kmspaint` under `1KMSpaint`).
 
+### Fixed
+
+- "Video aus Bildern": Escape that closes the finished video no longer closes the dialog
+  behind it too.
+
 ## [0.85.0] – 2026-12-15
 
 Renaming files to one scheme

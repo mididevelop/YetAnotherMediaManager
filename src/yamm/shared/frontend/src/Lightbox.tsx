@@ -122,7 +122,11 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
       const target = event.target;
       // keys typed into a field (e.g. a dialog above the lightbox) are not for us
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        // taken: a dialog that opened the lightbox must not close on the same key
+        event.preventDefault();
+        onClose();
+      }
       // a focused video uses the arrows to seek
       if (target instanceof HTMLVideoElement) return;
       if (event.key === "ArrowRight") onIndex((index + 1) % items.length);

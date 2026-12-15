@@ -153,7 +153,9 @@ export function ImageVideoDialog({ ids, scope, preset, onClose }: Props) {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !runningRef.current && !video) onClose(null);
+      // defaultPrevented: the Escape closed the video shown above (React may have
+      // re-rendered this dialog while the same key event is still being handled)
+      if (event.key === "Escape" && !event.defaultPrevented && !runningRef.current && !video) onClose(null);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
