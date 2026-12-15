@@ -6,6 +6,18 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Upscaling videos with Video2X in catalogs of type "Digital Art" (`specs/videoskalierung.md`):
+  selected videos get 1280 pixels on the long side; the AI factor (2 or 4) is the smallest
+  that reaches it, a larger result is scaled down to exactly 1280 with the aspect ratio kept
+  (640 × 360 → ×2, 500 × 281 → ×4 → 1280 × 720). The result `<stem>_x<n>.mp4` lies next to
+  the original and plays in every browser; the catalog video points to it and the original
+  can be restored, as with images. Runs on the upscale agent (new `POST /videos` tasks,
+  `<Upscaler> Video2xBinary`) or locally, on the queue "Hochskalieren", with progress and
+  cancelling. Other catalog types ("Gemischt" too) do not offer it. Update the upscale agent
+  and set `Video2xBinary` in its config.
+
 ## [0.85.2] – 2026-12-15
 
 Catalog videos play in the browser first

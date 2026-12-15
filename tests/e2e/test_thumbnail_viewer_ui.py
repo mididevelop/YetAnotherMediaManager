@@ -7,6 +7,7 @@ import shutil
 import time
 import zipfile
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from sqlalchemy.exc import DBAPIError
 from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
 from tests.e2e.dialogs import answer
-from tests.fakes import FakeCaptioner, FakeEncoder, write_fake_upscayl
+from tests.fakes import FakeCaptioner, FakeEncoder, write_fake_upscayl, write_fake_video2x
 from tests.gifs import cut_gifs
 from tests.raw import make_dng, require_raw
 from tests.video import make_video
@@ -36,6 +37,7 @@ from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.backup import BackupError, BackupOptions, BackupSettings, find_tools
+from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 
 # file -> (darktable id, rating, color)
@@ -194,7 +196,10 @@ def server(
             snapshot_dir=tools / "snapshots",
         ),
         upscaler=UpscalerSettings(
-            section={"Binary": str(write_fake_upscayl(tools))},
+            section={
+                "Binary": str(write_fake_upscayl(tools)),
+                "Video2xBinary": str(write_fake_video2x(tools)),
+            },
             output_dir=tools / "upscaled",
         ),
         # no schedule: backups only on demand, into a temp folder
@@ -675,6 +680,52 @@ def test_videos_get_a_poster_a_filter_and_a_player(app: Page, media_root: Path) 
         for file in clips.iterdir():
             file.unlink()
         clips.rmdir()
+
+
+def _set_kind(app: Page, server: LiveServer, kind: CatalogKind) -> None:
+    """Give the catalog in use another type (the e2e server manages no catalogs) and reload."""
+    state = server.app.state.yamm
+    state.context.catalog = replace(state.context.catalog, kind=kind)
+    app.reload()
+    app.get_by_label("Vergleich der Sterne").select_option("ge")
+
+
+def test_small_videos_are_upscaled_in_a_digital_art_catalog(
+    app: Page, server: LiveServer, media_root: Path
+) -> None:
+    clips = media_root / "small_clips"
+    clips.mkdir(exist_ok=True)
+    make_video(clips / "tiny.mp4", seconds=0.4, size=(320, 180))
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(clips), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("1 neu · 0 schon im Katalog")).to_be_visible()
+        app.get_by_role("tab", name="Katalog").click()
+
+        # a mixed catalog does not offer it (videos may come from a phone)
+        app.get_by_role("checkbox", name="tiny.mp4 auswählen").click()
+        _more_actions(app)
+        bar = app.get_by_role("region", name="Auswahl")
+        expect(bar.get_by_role("button", name=re.compile("hochskalieren"))).to_have_count(0)
+        expect(bar.get_by_role("button", name="⤢ Hochskalieren")).to_have_count(0)
+
+        _set_kind(app, server, CatalogKind.DIGITAL_ART)
+        app.get_by_role("checkbox", name="tiny.mp4 auswählen").click()
+        _more_actions(app)
+        button = bar.get_by_role("button", name="⤢ Auf 1280 hochskalieren")
+        expect(button).to_have_attribute(
+            "title", re.compile(r"tiny\.mp4: 320 × 180 → 1280 × 720 \(KI ×4\)")
+        )
+        button.click()
+        expect(bar.get_by_role("status")).to_have_text("1 hochskaliert", timeout=60_000)
+        expect(app.get_by_role("img", name="tiny_x4.mp4")).to_be_visible()
+        assert (clips / "tiny_x4.mp4").is_file()
+    finally:
+        _set_kind(app, server, CatalogKind.MIXED)
+        shutil.rmtree(clips)
 
 
 def test_raw_pairs_get_a_badge_a_lightbox_switch_and_a_filter(app: Page, media_root: Path) -> None:

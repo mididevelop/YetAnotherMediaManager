@@ -10,6 +10,8 @@ import type {
   Upscale,
   UpscaleJob,
   UpscaleOptions,
+  VideoUpscaleJob,
+  VideoUpscaleOptions,
 } from "../types";
 
 /** First or last frame of a GIF in the join dialog. */
@@ -82,4 +84,12 @@ export const upscaleApi = {
   jobs: () => request<UpscaleJob[]>("/api/upscale"),
   ofImages: (ids: number[]) =>
     request<Record<string, Upscale[]>>(`/api/upscale/images?${ids.map((id) => `ids=${id}`).join("&")}`),
+};
+
+/** Upscaling catalog videos with Video2X (catalogs of type "Digital Art"). */
+export const videoUpscaleApi = {
+  options: () => request<VideoUpscaleOptions>("/api/upscale/videos/options"),
+  start: (imageIds: number[]) =>
+    request<VideoUpscaleJob>("/api/upscale/videos", { method: "POST", body: JSON.stringify({ image_ids: imageIds }) }),
+  job: (id: string) => request<VideoUpscaleJob>(`/api/upscale/videos/${id}`),
 };

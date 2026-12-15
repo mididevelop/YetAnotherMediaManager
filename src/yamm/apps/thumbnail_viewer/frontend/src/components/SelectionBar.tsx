@@ -9,13 +9,14 @@ import type {
   UpscaleJob,
   UpscaleOptions,
 } from "../types";
-import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
+import { PROTECTED_HINT, useFeature, useProtectedFiles } from "../catalog";
 import type { MoveWay } from "../hooks/useReorder";
 import { CopyPasteControls } from "./CopyPasteControls";
 import { ExportMenu } from "./ExportMenu";
 import { MetaControls } from "./MetaControls";
 import { TagEditor } from "./TagEditor";
 import { UpscaleControls } from "./UpscaleControls";
+import { VideoUpscaleControls } from "./VideoUpscaleControls";
 
 interface Props {
   /** the selected images that are loaded */
@@ -44,6 +45,8 @@ interface Props {
   /** Rank the filtered images by content likeness (absent: no search by content). */
   onSimilarContent?: (image: CatalogImage) => void;
   onUpscaleStarted: (job: UpscaleJob) => void;
+  /** Upscaled videos (Video2X) ended: reload these catalog videos. */
+  onVideosUpscaled: (ids: number[]) => void;
   onEditFields: () => void;
   onCopy: (image: CatalogImage) => void;
   onPaste: () => void;
@@ -127,6 +130,7 @@ export function SelectionBar({
   onSimilar,
   onSimilarContent,
   onUpscaleStarted,
+  onVideosUpscaled,
   onEditFields,
   onCopy,
   onPaste,
@@ -156,6 +160,10 @@ export function SelectionBar({
   const protectedFiles = useProtectedFiles();
   // deleting and upscaling go file by file: not for huge selections
   const tooMany = ids.length > ID_CHUNK;
+  // only videos selected (and loaded): they are upscaled by Video2X, not Upscayl
+  const videoUpscale = useFeature("video_upscale");
+  const onlyVideos =
+    selected.length > 0 && selected.length === ids.length && selected.every((img) => img.media_type === "video");
   const tooManyHint = `Höchstens ${ID_CHUNK.toLocaleString("de-DE")} Bilder auf einmal`;
   const upscaled = selected.filter((img) => img.original).length;
   const inSeries = selected.filter((img) => img.series).length;
@@ -306,7 +314,11 @@ export function SelectionBar({
               🎞 Video erstellen…
             </button>
           )}
-          {!tooMany && <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />}
+          {onlyVideos ? (
+            videoUpscale && <VideoUpscaleControls videos={selected} onFinished={onVideosUpscaled} />
+          ) : (
+            !tooMany && <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />
+          )}
           <ExportMenu target={exportTarget} scope={`${ids.length} ausgewählte Bilder`} compact dropUp />
           <button
             type="button"

@@ -736,6 +736,7 @@ export function CatalogView({
           onSimilar={onSimilar}
           onSimilarContent={onSimilarContent}
           onUpscaleStarted={onUpscaleStarted}
+          onVideosUpscaled={onConverted}
           onEditFields={() => setFieldIds([...selected])}
           onCopy={copyFrom}
           onPaste={() => void pasteTo([...selected])}

@@ -32,6 +32,7 @@ const KINDS: Record<string, string> = {
   backup_verify: "Sicherung prüfen",
   db_maintenance: "Datenbank-Wartung",
   upscale: "Hochskalieren",
+  video_upscale: "Videos hochskalieren",
   playback: "Video umwandeln",
   gifjoin: "GIFs zusammenführen",
   imagevideo: "Video aus Bildern",

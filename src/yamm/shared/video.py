@@ -183,6 +183,8 @@ _WEBM_AUDIO = {"vorbis", "opus"}
 #: H.264 encoder settings of every video YAMM writes (``veryfast``: speed over file size)
 CRF = "23"
 PRESET = "veryfast"
+#: quality of upscaled videos (the AI result deserves more than :data:`CRF`)
+UPSCALED_CRF = "18"
 _AUDIO_RATE = 48000
 
 type ProgressFn = Callable[[float], None]
@@ -250,6 +252,32 @@ def convert_for_playback(
             if plan is not PlaybackPlan.REMUX:
                 raise
             run(PlaybackPlan.TRANSCODE)  # repacking was not possible: encode instead
+    except av.error.FFmpegError as exc:
+        raise VideoError(f"{type(exc).__name__}: {exc}") from exc
+
+
+def encode_scaled(
+    source: Path,
+    target: Path,
+    size: tuple[int, int],
+    on_progress: ProgressFn = lambda _fraction: None,
+    check: CheckFn = lambda: None,
+) -> None:
+    """Write ``source`` as a browser-playable MP4 of ``size`` to ``target`` (blocking).
+
+    H.264 (CRF :data:`UPSCALED_CRF`, Lanczos where the size changes) and AAC; used for
+    upscaled videos, whose intermediate file is nearly lossless. ``target`` is written
+    whatever its suffix, as MP4.
+    """
+    if not video_installed():
+        raise VideoError(VIDEO_MISSING)
+    import av.error  # noqa: PLC0415 - optional extra
+
+    try:
+        with av.open(str(source)) as src, av.open(str(target), "w", format="mp4") as out:
+            if _first_video(src) is None:
+                raise VideoError(f"no video stream: {source.name}")
+            _transcode(src, out, on_progress, check, size, UPSCALED_CRF)
     except av.error.FFmpegError as exc:
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc
 
@@ -326,19 +354,22 @@ def _transcode(
     out: av.container.OutputContainer,
     on_progress: ProgressFn,
     check: CheckFn,
+    size: tuple[int, int] | None = None,
+    crf: str = CRF,
 ) -> None:
+    """Encode the first video and audio stream as H.264/AAC, at ``size`` if given."""
     import av  # noqa: PLC0415 - optional extra
 
     video, audio = _first_video(src), _first_audio(src)
     assert video is not None
     rate = video.average_rate or Fraction(25)
     vout = out.add_stream("libx264", rate=rate)
-    vout.width, vout.height = (
+    vout.width, vout.height = size or (
         video.codec_context.width // 2 * 2,
         video.codec_context.height // 2 * 2,
     )
     vout.pix_fmt = "yuv420p"
-    vout.options = {"crf": CRF, "preset": PRESET}
+    vout.options = {"crf": crf, "preset": PRESET}
     aout = resampler = None
     if audio is not None:
         aout = out.add_stream("aac", rate=_AUDIO_RATE)
@@ -350,7 +381,12 @@ def _transcode(
         if packet.stream.type == "video":
             for frame in video.decode(packet):
                 last_pts = max(last_pts + 1, round(float(frame.time or 0) * float(rate)))
-                scaled = frame.reformat(width=vout.width, height=vout.height, format="yuv420p")
+                scaled = frame.reformat(
+                    width=vout.width,
+                    height=vout.height,
+                    format="yuv420p",
+                    interpolation="LANCZOS" if size else None,
+                )
                 scaled.pts, scaled.time_base = last_pts, 1 / rate
                 out.mux(vout.encode(scaled))
                 on_progress(_share(src, frame.time))

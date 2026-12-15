@@ -2,8 +2,9 @@
 
 A catalog's type (``catalog_info.kind``) decides which features it offers: one of
 generated images has prompts and folder splitting, one of digital art also tags from
-file and folder names, a photo catalog EXIF filters and RAW files, a mixed one
-everything. The type only hides and refuses, it deletes nothing.
+file and folder names and upscaled videos, a photo catalog EXIF filters and RAW files, a
+mixed one everything but upscaled videos. The type only hides and refuses, it deletes
+nothing.
 
 Code asks for a :class:`Feature` through :func:`has_feature`, never for the type itself;
 which type has which feature is written down only here.
@@ -32,6 +33,8 @@ class Feature(StrEnum):
     EXIF_FILTERS = "exif_filters"
     RAW = "raw"
     NAME_TAGS = "name_tags"
+    #: upscale small videos with Video2X (``specs/videoskalierung.md``)
+    VIDEO_UPSCALE = "video_upscale"
 
 
 #: the type of a new catalog and of one not migrated to ``catalog_info.kind`` yet
@@ -40,10 +43,17 @@ DEFAULT_KIND: Final = CatalogKind.MIXED
 FEATURES: Final[Mapping[CatalogKind, frozenset[Feature]]] = {
     CatalogKind.GENERATIVE: frozenset({Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN}),
     CatalogKind.DIGITAL_ART: frozenset(
-        {Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN, Feature.NAME_TAGS}
+        {
+            Feature.PROMPTS,
+            Feature.FOLDER_SPLIT,
+            Feature.GIFJOIN,
+            Feature.NAME_TAGS,
+            Feature.VIDEO_UPSCALE,
+        }
     ),
     CatalogKind.PHOTO: frozenset({Feature.EXIF_FILTERS, Feature.RAW}),
-    CatalogKind.MIXED: frozenset(Feature),
+    # videos of a mixed catalog may come from a phone or camera: they are not upscaled
+    CatalogKind.MIXED: frozenset(Feature) - {Feature.VIDEO_UPSCALE},
 }
 
 

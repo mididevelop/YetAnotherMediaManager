@@ -8,6 +8,8 @@ später RAW-Dateien.
 Ergänzung 2026-12-14: Dazu kam der Typ `digital_art` („Digital Art“): Funktionen wie
 `generative` und zusätzlich `name_tags`, Tags aus Datei- und Ordnernamen (`specs/namen.md`).
 `mixed` hat `name_tags` ebenfalls.
+Ergänzung 2026-12-15: `video_upscale` (Videos mit Video2X hochskalieren) hat nur
+`digital_art`, auch `mixed` nicht (`specs/videoskalierung.md`).
 
 ## 1. Ausgangslage
 
@@ -58,6 +60,7 @@ Welche Funktionen ein Typ hat, steht an einer einzigen Stelle (Abschnitt 4).
 | `gifjoin` | GIFs zusammenführen (zusätzlich zu `<GifJoin> Enabled`) | ✓ | – | ✓ |
 | `exif_filters` | Filter nach Kamera, Objektiv, Brennweite, Blende, ISO und Belichtungszeit | – | ✓ | ✓ |
 | `raw` | RAW-Dateien importieren und anzeigen (eigene Spezifikation, Abschnitt 9) | – | ✓ | ✓ |
+| `video_upscale` | Videos mit Video2X auf 1280 hochskalieren (`specs/videoskalierung.md`; nur `digital_art`, Ergänzung 2026-12-15) | – | – | – |
 
 **Für alle Typen gleich** bleiben Tags, Bewertung, Farben, Metadaten, Serien, Themen,
 Duplikate, semantische Suche, Geschmacksprofil, Upscaler, Titel und Beschreibung per

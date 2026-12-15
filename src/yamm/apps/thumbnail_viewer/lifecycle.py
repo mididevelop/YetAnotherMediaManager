@@ -20,6 +20,7 @@ from yamm.apps.thumbnail_viewer import (
     manage_api,
     rename_api,
     upscale_api,
+    video_upscale,
     watch_api,
 )
 from yamm.apps.thumbnail_viewer.catalog import unreachable_folders
@@ -55,7 +56,7 @@ async def start_context(state: AppState) -> list[asyncio.Task[None]]:
         | rename_api.resumers()
         | watch_api.resumers()
     )
-    await state.upscale_jobs.restore(upscale_api.resumers(state))
+    await state.upscale_jobs.restore(upscale_api.resumers(state) | video_upscale.resumers(state))
     # the semantic search's analysis shares the duplicate finder's queue
     await state.duplicates.jobs.restore(state.duplicates.resumers() | state.search.resumers())
     await state.captions.jobs.restore(state.captions.resumers())

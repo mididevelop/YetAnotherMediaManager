@@ -9,18 +9,25 @@ library (``urllib`` in a worker thread), so YAMM needs no HTTP client dependency
 import asyncio
 import json
 import shutil
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from yamm.apps.upscaler.commands import UpscaleCommand
 from yamm.apps.upscaler.runner import UpscaleError, UpscaleResult
+from yamm.apps.upscaler.video import ProgressFn
 
 #: seconds for the health check; a run waits for the image (plus this margin)
 HEALTH_TIMEOUT = 5.0
 RUN_MARGIN = 60.0
+#: seconds per request of a video job (the upload and download may take a while)
+VIDEO_TIMEOUT = 600.0
+#: seconds between two looks at a running video job
+VIDEO_POLL = 2.0
 #: header carrying ``<Upscaler> AgentToken``
 TOKEN_HEADER = "Authorization"
 
@@ -144,3 +151,103 @@ class AgentClient:
     async def run_async(self, command: UpscaleCommand, timeout: float | None) -> UpscaleResult:
         """Upscale one image on the agent without blocking the event loop."""
         return await asyncio.to_thread(self.run, command, timeout)
+
+    def _video_url(self, task_id: str = "", suffix: str = "") -> str:
+        base = f"{self.url.rstrip('/')}/videos"
+        return f"{base}/{urllib.parse.quote(task_id)}{suffix}" if task_id else base
+
+    def _video_request(
+        self, request: urllib.request.Request, timeout: float = VIDEO_TIMEOUT
+    ) -> Any:
+        try:
+            return self._open(request, timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404 and request.get_method() == "POST":
+                raise UpscaleError(
+                    f"upscale agent {self.url}: too old for videos (no /videos): update it"
+                ) from exc
+            raise self._http_error(exc) from exc
+
+    def submit_video(self, source: Path, factor: int) -> str:
+        """Upload ``source`` to be upscaled by ``factor``; return the agent's task id."""
+        query = urllib.parse.urlencode({"name": source.name, "factor": factor})
+        with source.open("rb") as body:
+            request = urllib.request.Request(
+                f"{self._video_url()}?{query}",
+                data=body,
+                method="POST",
+                headers={
+                    **self._headers(),
+                    "Content-Type": "application/octet-stream",
+                    "Content-Length": str(source.stat().st_size),
+                },
+            )
+            with self._video_request(request) as response:
+                return str(json.load(response)["id"])
+
+    def video_state(self, task_id: str) -> dict[str, Any]:
+        """Return ``state``, ``fraction`` and ``error`` of a video task."""
+        request = urllib.request.Request(self._video_url(task_id), headers=self._headers())
+        with self._video_request(request, HEALTH_TIMEOUT * 6) as response:
+            return json.load(response)
+
+    def download_video(self, task_id: str, output: Path) -> None:
+        """Write the finished video of a task to ``output`` (complete or not at all)."""
+        request = urllib.request.Request(self._video_url(task_id, "/file"), headers=self._headers())
+        partial = output.with_name(output.name + ".part")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with self._video_request(request) as response, partial.open("wb") as out:
+                shutil.copyfileobj(response, out)
+            partial.replace(output)
+        except (TimeoutError, OSError) as exc:
+            if isinstance(exc, UpscaleError):
+                raise
+            raise UpscaleError(f"upscale agent {self.url}: transfer failed: {exc}") from exc
+        finally:
+            partial.unlink(missing_ok=True)
+
+    def cancel_video(self, task_id: str) -> None:
+        """Stop a video task and let the agent forget it (errors are ignored)."""
+        request = urllib.request.Request(
+            self._video_url(task_id), method="DELETE", headers=self._headers()
+        )
+        try:
+            with self._video_request(request, HEALTH_TIMEOUT):
+                pass
+        except UpscaleError:
+            pass
+
+    def upscale_video(
+        self,
+        source: Path,
+        output: Path,
+        factor: int,
+        on_progress: ProgressFn,
+        cancelled: threading.Event,
+        poll: float = VIDEO_POLL,
+    ) -> None:
+        """Upscale ``source`` on the agent into ``output`` (blocking).
+
+        Uploads the video, follows the task until it is done and downloads the result.
+        Raises :class:`UpscaleError` when it fails or ``cancelled`` is set; the agent's
+        task is stopped and forgotten then.
+        """
+        if not source.is_file():
+            raise UpscaleError(f"input does not exist: {source}")
+        task_id = self.submit_video(source, factor)
+        fetched = False
+        try:
+            while not cancelled.wait(poll):
+                answer = self.video_state(task_id)
+                on_progress(float(answer.get("fraction") or 0.0))
+                if answer["state"] == "done":
+                    self.download_video(task_id, output)
+                    fetched = True
+                    return
+                if answer["state"] in {"failed", "cancelled"}:
+                    raise UpscaleError(str(answer.get("error") or "video2x failed"))
+            raise UpscaleError("cancelled")
+        finally:
+            if not fetched:
+                self.cancel_video(task_id)

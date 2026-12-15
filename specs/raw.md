@@ -101,10 +101,10 @@ def raw_installed() -> bool: ...
 
 @dataclass(frozen=True, slots=True)
 class RawInfo:
-    width: int            # of the developed picture, upright
+    width: int  # of the developed picture, upright
     height: int
     taken_at: datetime | None
-    camera: dict[str, object]   # same keys as exif.exif_camera
+    camera: dict[str, object]  # same keys as exif.exif_camera
 
 
 def read_raw(path: Path) -> RawInfo: ...

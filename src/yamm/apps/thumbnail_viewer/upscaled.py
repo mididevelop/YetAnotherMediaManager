@@ -7,6 +7,10 @@ are kept in ``original_*``; the original file stays where it is. Upscaling again
 from the original and replaces the previous result (moved into the trash folder).
 Restoring points the image back to the original and moves the upscaled file into the
 trash folder.
+
+Videos (upscaled by Video2X, :mod:`.video_upscale`) work the same; their length and
+whether a browser plays them as they are (``video_playback``) are read again from the
+file they point to.
 """
 
 import asyncio
@@ -18,22 +22,43 @@ from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage
 from yamm.apps.thumbnail_viewer.removal import sidecars_of
 from yamm.apps.upscaler.models import UpscaleResult
+from yamm.shared.files import is_video
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
+from yamm.shared.video import VideoError, VideoMeta, probe
 
 log = get_logger(__name__)
 
 
 def _size(path: Path) -> tuple[int | None, int | None]:
     """Return the pixel size of ``path`` (``None`` if it cannot be read; blocking)."""
+    if is_video(path):
+        meta = _video_meta(path)
+        return (meta.width, meta.height) if meta else (None, None)
     try:
         with Image.open(path) as img:
             return img.size
     except OSError:
         return None, None
+
+
+def _video_meta(path: Path) -> VideoMeta | None:
+    """Return size, length and playback plan of a video (``None`` if unreadable; blocking)."""
+    try:
+        return probe(path)
+    except VideoError as exc:
+        log.warning("cannot read video %s: %s", path, exc)
+        return None
+
+
+def _video_fields(row: CatalogImage, meta: VideoMeta | None) -> None:
+    """Take length and playback plan of the video ``row`` now points to."""
+    if row.media_type == MEDIA_VIDEO and meta is not None:
+        row.duration = meta.duration
+        row.video_playback = meta.playback.value if meta.playback else None
 
 
 def _trash_upscaled(path: Path, original: Path, trash_dir: Path) -> dict[Path, Path]:
@@ -71,6 +96,7 @@ async def switch_to_upscaled(
     if not rows:
         return 0
     width, height = await asyncio.to_thread(_size, output)
+    meta = await asyncio.to_thread(_video_meta, output) if is_video(output) else None
     previous = sorted({r.path for r in rows if r.original_path and r.path != str(output)})
     for row in rows:
         if row.original_path is None:
@@ -78,6 +104,7 @@ async def switch_to_upscaled(
             row.original_width, row.original_height = row.width, row.height
         row.path, row.filename = str(output), output.name
         row.width, row.height, row.missing = width, height, False
+        _video_fields(row, meta)
     await _forget(session, previous)
     await session.commit()
     for path in previous:
@@ -138,13 +165,19 @@ async def restore_originals(
 
     await asyncio.to_thread(move_all)
     done = [p for p in originals if p not in report.failed]
+    metas = {
+        p: await asyncio.to_thread(_video_meta, originals[p])
+        for p in done
+        if is_video(originals[p])
+    }
     for row in rows:
         if row.path in done and row.original_path:
-            original = Path(row.original_path)
+            original, meta = Path(row.original_path), metas.get(row.path)
             row.path, row.filename = str(original), original.name
             row.width, row.height = row.original_width, row.original_height
             row.original_path = row.original_width = row.original_height = None
             row.missing = False
+            _video_fields(row, meta)
             report.restored += 1
     await _forget(session, done)
     await session.commit()

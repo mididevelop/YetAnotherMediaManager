@@ -9,6 +9,13 @@ the client's media folders. Binary, models folder and GPU are the agent's own
 (``<Upscaler>`` of its config); the client only chooses model, scale and format. Images
 run one at a time (one GPU). With ``<Upscaler> AgentToken`` every request must carry
 that token (``Authorization: Bearer …``).
+
+Videos take minutes to hours, more than one request should wait: ``POST /videos``
+stores the upload and queues a Video2X run (``<Upscaler> Video2xBinary``, see
+:mod:`yamm.apps.upscaler.video`); the client follows it with ``GET /videos/{id}``,
+fetches the result from ``GET /videos/{id}/file`` and stops or forgets it with
+``DELETE /videos/{id}``. Images and videos share the GPU, one run at a time. Tasks
+nobody fetched are dropped after :data:`VIDEO_KEEP` seconds.
 """
 
 import asyncio
@@ -16,8 +23,12 @@ import hmac
 import re
 import shutil
 import tempfile
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -28,6 +39,7 @@ from yamm.apps.upscaler.commands import OUTPUT_FORMATS, SCALES
 from yamm.apps.upscaler.remote import bearer
 from yamm.apps.upscaler.runner import UpscaleError, resolve_binary, run_upscale_async
 from yamm.apps.upscaler.settings import UpscalerSettings
+from yamm.apps.upscaler.video import FACTORS, Video2xCommand, run_video2x
 from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config, resolve_path
 from yamm.shared.logging import configure_logging, get_logger
@@ -38,8 +50,20 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8010
 #: largest accepted upload (bytes)
 MAX_UPLOAD = 512 * 1024 * 1024
+#: largest accepted video upload (bytes)
+MAX_VIDEO_UPLOAD = 4 * 1024 * 1024 * 1024
+#: seconds a finished video task waits to be fetched
+VIDEO_KEEP = 24 * 3600
 #: characters kept from the uploaded file name (safe on Windows and Linux)
 _UNSAFE = re.compile(r"[^\w.\- ]")
+
+
+class VideoStatus(BaseModel):
+    """Whether the agent can upscale videos (Video2X) and with which model."""
+
+    available: bool
+    reason: str | None
+    model: str
 
 
 class AgentStatus(BaseModel):
@@ -50,6 +74,37 @@ class AgentStatus(BaseModel):
     models: list[str]
     model: str
     scale: int
+    video: VideoStatus | None = None
+
+
+type VideoState = Literal["queued", "running", "done", "failed", "cancelled"]
+
+
+class VideoTaskOut(BaseModel):
+    """State of a video task."""
+
+    id: str
+    state: VideoState
+    fraction: float
+    error: str | None
+
+
+@dataclass(slots=True)
+class VideoTask:
+    """One video being upscaled; its files lie in ``work``."""
+
+    id: str
+    work: Path
+    command: Video2xCommand
+    state: VideoState = "queued"
+    fraction: float = 0.0
+    error: str | None = None
+    cancelled: threading.Event = field(default_factory=threading.Event)
+    finished_at: float | None = None
+
+    def out(self) -> VideoTaskOut:
+        """Return the task's state for the client."""
+        return VideoTaskOut(id=self.id, state=self.state, fraction=self.fraction, error=self.error)
 
 
 class RunFailure(BaseModel):
@@ -71,12 +126,18 @@ def agent_status(settings: UpscalerSettings) -> AgentStatus:
         reason = str(exc)
     if reason is None and models and defaults.model not in models:
         reason = f"model {defaults.model!r} not found in {defaults.models_dir}"
+    video_reason = settings.video_problem()
     return AgentStatus(
         available=reason is None,
         reason=reason,
         models=models or [defaults.model],
         model=defaults.model,
         scale=defaults.scale,
+        video=VideoStatus(
+            available=video_reason is None,
+            reason=video_reason,
+            model=settings.video_command(Path(), Path(), FACTORS[0]).model,
+        ),
     )
 
 
@@ -87,15 +148,15 @@ def safe_name(name: str) -> str:
     return base or "input"
 
 
-async def _receive(request: Request, path: Path) -> Path:
-    """Write the request body to ``path`` (at most :data:`MAX_UPLOAD` bytes)."""
+async def _receive(request: Request, path: Path, limit: int = MAX_UPLOAD) -> Path:
+    """Write the request body to ``path`` (at most ``limit`` bytes)."""
     path.parent.mkdir(parents=True)
     size = 0
     with path.open("wb") as out:
         async for chunk in request.stream():
             size += len(chunk)
-            if size > MAX_UPLOAD:
-                raise HTTPException(413, f"image larger than {MAX_UPLOAD} bytes")
+            if size > limit:
+                raise HTTPException(413, f"upload larger than {limit} bytes")
             out.write(chunk)
     if size == 0:
         raise HTTPException(422, "empty upload")
@@ -170,6 +231,102 @@ def create_app(settings: UpscalerSettings) -> FastAPI:
             )
             return JSONResponse(failure.model_dump(), 422, background=cleanup)
         return FileResponse(target, media_type="application/octet-stream", background=cleanup)
+
+    videos: dict[str, VideoTask] = {}
+
+    def forget(task: VideoTask) -> None:
+        videos.pop(task.id, None)
+        shutil.rmtree(task.work, ignore_errors=True)
+
+    def expire() -> None:
+        now = time.monotonic()
+        for task in list(videos.values()):
+            if task.finished_at is not None and now - task.finished_at > VIDEO_KEEP:
+                forget(task)
+
+    def video_task(task_id: str) -> VideoTask:
+        expire()
+        if (task := videos.get(task_id)) is None:
+            raise HTTPException(404, "unknown video task")
+        return task
+
+    async def process(task: VideoTask) -> None:
+        def progress(fraction: float) -> None:
+            task.fraction = fraction
+
+        try:
+            async with lock:
+                if task.cancelled.is_set():
+                    return
+                task.state = "running"
+                await asyncio.to_thread(run_video2x, task.command, progress, task.cancelled)
+        except UpscaleError as exc:
+            if task.cancelled.is_set():
+                task.state = "cancelled"
+            else:
+                task.state, task.error = "failed", str(exc)
+                log.warning("video %s: %s", task.command.input_path.name, exc)
+        else:
+            task.state, task.fraction = "done", 1.0
+            log.info("video %s upscaled", task.command.input_path.name)
+        finally:
+            task.finished_at = time.monotonic()
+            if task.cancelled.is_set():
+                forget(task)
+
+    running: set[asyncio.Task[None]] = set()
+
+    @app.post("/videos")
+    async def submit_video(
+        request: Request, name: str, factor: Annotated[int, Query(ge=2, le=4)]
+    ) -> VideoTaskOut:
+        """Store the video in the request body and queue it for Video2X."""
+        if factor not in FACTORS:
+            raise HTTPException(422, f"factor must be one of {FACTORS}")
+        if reason := await asyncio.to_thread(settings.video_problem):
+            raise HTTPException(503, reason)
+        expire()
+        work = Path(tempfile.mkdtemp(prefix="yamm-video-"))
+        try:
+            source = await _receive(request, work / "in" / safe_name(name), MAX_VIDEO_UPLOAD)
+        except BaseException:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+        command = settings.video_command(source, work / "out" / f"{source.stem}.mkv", factor)
+        task = VideoTask(uuid.uuid4().hex, work, command)
+        videos[task.id] = task
+        job = asyncio.create_task(process(task))
+        running.add(job)
+        job.add_done_callback(running.discard)
+        return task.out()
+
+    @app.get("/videos/{task_id}")
+    async def video_state(task_id: str) -> VideoTaskOut:
+        """Return how far a video task is."""
+        return video_task(task_id).out()
+
+    @app.get("/videos/{task_id}/file", response_model=None)
+    async def video_file(task_id: str) -> FileResponse:
+        """Return the upscaled video; the task is forgotten afterwards."""
+        task = video_task(task_id)
+        if task.state != "done":
+            raise HTTPException(409, f"video task is {task.state}")
+        return FileResponse(
+            task.command.output_path,
+            media_type="application/octet-stream",
+            background=BackgroundTask(forget, task),
+        )
+
+    @app.delete("/videos/{task_id}")
+    async def cancel_video(task_id: str) -> VideoTaskOut:
+        """Stop a queued or running task, or forget a finished one."""
+        task = video_task(task_id)
+        task.cancelled.set()
+        if task.state in {"queued", "running"}:
+            task.state = "cancelled"
+        if task.finished_at is not None:
+            forget(task)  # an active one is forgotten by ``process`` when it stops
+        return task.out()
 
     return app
 

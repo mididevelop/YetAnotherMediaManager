@@ -57,6 +57,7 @@ from yamm.apps.thumbnail_viewer import (
     status_api,
     undo_api,
     upscale_api,
+    video_upscale,
     watch_api,
 )
 from yamm.apps.thumbnail_viewer.auth import basic_auth
@@ -207,6 +208,7 @@ def create_app(
     app.include_router(playback.router)
     app.include_router(gifjoin_api.router)
     app.include_router(imagevideo_api.router)
+    app.include_router(video_upscale.router)  # before upscale_api's /{job_id}
     app.include_router(upscale_api.router)
     app.include_router(create_media_router(get_media), prefix="/api")
     if FRONTEND_DIST.is_dir():

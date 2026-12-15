@@ -12,7 +12,9 @@
     "GpuId": 0,
     "TileSize": 0,
     "OutputDir": "var/upscaled",
-    "Timeout": 600
+    "Timeout": 600,
+    "VideoModel": "realesr-animevideov3",
+    "VideoMaxSide": 1280
   },
   "Darktable": {
     "SnapshotDir": "var/cache/darktable"

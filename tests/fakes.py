@@ -142,3 +142,45 @@ def write_fake_upscayl(directory: Path) -> Path:
     )
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     return script
+
+
+def write_fake_video2x(directory: Path) -> Path:
+    """Write an executable mimicking ``video2x`` (PyAV: every frame enlarged by ``-s``).
+
+    It prints ``frame=n/total`` progress and the success line, and ends with exit code 9
+    like ``video2x.exe`` called from WSL. Inputs whose name contains ``broken`` fail with
+    exit code 1 and an error line; inputs named ``slow*`` wait a second per frame.
+    """
+    script = directory / "video2x"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import sys, time\n"
+        "from fractions import Fraction\n"
+        "import av\n"
+        "a = dict(zip(sys.argv[1::2], sys.argv[2::2]))\n"
+        "if 'broken' in a['-i']:\n"
+        "    print('[error] Could not open input file', flush=True)\n"
+        "    sys.exit(1)\n"
+        "s = int(a['-s'])\n"
+        "slow = 'slow' in a['-i'].rsplit('/', 1)[-1]\n"
+        "with av.open(a['-i']) as src:\n"
+        "    v = src.streams.video[0]\n"
+        "    total = v.frames or 0\n"
+        "    frames = list(src.decode(v))\n"
+        "total = total or len(frames)\n"
+        "with av.open(a['-o'], 'w', format='matroska') as out:\n"
+        "    o = out.add_stream('libx264', rate=Fraction(25))\n"
+        "    o.width, o.height, o.pix_fmt = frames[0].width * s, frames[0].height * s, 'yuv420p'\n"
+        "    for n, f in enumerate(frames, 1):\n"
+        "        g = f.reformat(width=o.width, height=o.height, format='yuv420p')\n"
+        "        g.pts = n - 1\n"
+        "        out.mux(o.encode(g))\n"
+        "        print(f'\\rframe={n}/{total} ({100 * n / total:.2f}%)', end='', flush=True)\n"
+        "        if slow:\n"
+        "            time.sleep(1)\n"
+        "    out.mux(o.encode(None))\n"
+        "print('\\n[info] Video processed successfully', flush=True)\n"
+        "sys.exit(9)\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return script

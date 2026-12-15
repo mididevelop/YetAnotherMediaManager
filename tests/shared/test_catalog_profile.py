@@ -20,9 +20,10 @@ EXPECTED = {
         Feature.FOLDER_SPLIT,
         Feature.GIFJOIN,
         Feature.NAME_TAGS,
+        Feature.VIDEO_UPSCALE,
     },
     CatalogKind.PHOTO: {Feature.EXIF_FILTERS, Feature.RAW},
-    CatalogKind.MIXED: set(Feature),
+    CatalogKind.MIXED: set(Feature) - {Feature.VIDEO_UPSCALE},
 }
 
 
@@ -36,7 +37,7 @@ def test_every_kind_and_feature(kind: CatalogKind, feature: Feature) -> None:
 
 def test_every_kind_has_its_features() -> None:
     assert set(FEATURES) == set(CatalogKind)
-    assert FEATURES[CatalogKind.MIXED] == frozenset(Feature)
+    assert FEATURES[CatalogKind.MIXED] == frozenset(Feature) - {Feature.VIDEO_UPSCALE}
     assert Catalog("yamm", "Standard").kind is CatalogKind.MIXED  # the default
 
 

@@ -14,7 +14,8 @@ import uvicorn
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.fakes import write_fake_upscayl
+from tests.fakes import write_fake_upscayl, write_fake_video2x
+from tests.video import make_video
 from yamm.apps.thumbnail_viewer.api import create_app, get_session
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
@@ -41,7 +42,11 @@ def running_agent(tmp_path: Path, token: str | None = None) -> Iterator[str]:
     for name in ("upscayl-standard-4x", "fast"):
         (models / f"{name}.param").touch()
     settings = UpscalerSettings(
-        section={"Binary": str(write_fake_upscayl(tmp_path)), "ModelsDir": str(models)},
+        section={
+            "Binary": str(write_fake_upscayl(tmp_path)),
+            "ModelsDir": str(models),
+            "Video2xBinary": str(write_fake_video2x(tmp_path)),
+        },
         agent_token=token,
     )
     port = _free_port()
@@ -178,3 +183,56 @@ async def test_options_when_the_agent_is_down(tmp_path: Path) -> None:
         options = (await c.get("/api/upscale/options")).json()
     assert options["available"] is False
     assert "not reachable" in options["reason"] and "yamm-upscale-agent" in options["reason"]
+
+
+def test_agent_upscales_videos(agent_url: str, tmp_path: Path) -> None:
+    pytest.importorskip("av")
+    from yamm.shared.video import probe
+
+    client = AgentClient(agent_url)
+    video = client.status()["video"]
+    assert video == {"available": True, "reason": None, "model": "realesr-animevideov3"}
+
+    make_video(tmp_path / "clip.mp4", seconds=1, size=(32, 18))
+    progress: list[float] = []
+    out = tmp_path / "out" / "clip.mkv"
+    client.upscale_video(tmp_path / "clip.mp4", out, 4, progress.append, threading.Event(), 0.05)
+    meta = probe(out)
+    assert (meta.width, meta.height) == (128, 72)
+    assert progress and progress[-1] == 1.0
+    assert [p.name for p in out.parent.iterdir()] == ["clip.mkv"]  # no .part left
+
+    make_video(tmp_path / "broken.mp4", seconds=1, size=(32, 18))
+    with pytest.raises(UpscaleError, match="Could not open input"):
+        client.upscale_video(
+            tmp_path / "broken.mp4", tmp_path / "b.mkv", 2, lambda _f: None, threading.Event(), 0.05
+        )
+    assert not (tmp_path / "b.mkv").exists()
+
+
+def test_cancelling_a_video_on_the_agent(agent_url: str, tmp_path: Path) -> None:
+    pytest.importorskip("av")
+    client = AgentClient(agent_url)
+    make_video(tmp_path / "slow.mp4", seconds=1, size=(32, 18))
+    cancelled = threading.Event()
+    with pytest.raises(UpscaleError, match="cancelled"):
+        client.upscale_video(
+            tmp_path / "slow.mp4",
+            tmp_path / "s.mkv",
+            2,
+            lambda f: f > 0 and cancelled.set(),
+            cancelled,
+            0.05,
+        )
+    assert not (tmp_path / "s.mkv").exists()
+    task = client.submit_video(tmp_path / "slow.mp4", 2)
+    client.cancel_video(task)
+    for _ in range(100):  # the agent forgets it once video2x has stopped
+        try:
+            client.video_state(task)
+        except UpscaleError as exc:
+            assert "404" in str(exc)
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("the cancelled task was not forgotten")

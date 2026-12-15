@@ -56,6 +56,7 @@ class LiveServer:
     def __init__(self, app: FastAPI) -> None:
         """Start the server and wait until it accepts requests."""
         port = _free_port()
+        self.app = app
         self.url = f"http://127.0.0.1:{port}"
         self._server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")

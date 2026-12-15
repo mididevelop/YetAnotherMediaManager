@@ -499,6 +499,34 @@ the header shows progress and the list per file.
 * In a catalog with **file protection** nothing is written next to the images: results
   go to `OutputDir` and the image is only marked ("⤢ 2×" links the result), as before.
 
+### Upscaling videos (Video2X, `specs/videoskalierung.md`)
+
+Small videos of catalogs of type **"Digital Art"** (`Feature.VIDEO_UPSCALE`; no other
+type, not "Gemischt": videos from a phone or camera are not upscaled) are brought to
+**1280 pixels on the long side** (`<Upscaler> VideoMaxSide`) with
+[Video2X](https://github.com/k4yt3x/video2x) 6 (`video2x.exe`, Vulkan/ncnn like Upscayl,
+model `realesr-animevideov3`, `<Upscaler> VideoModel`). Set `<Upscaler> Video2xBinary`
+where the agent runs (WSL: `/mnt/c/Program Files/Video2X Qt6/video2x.exe`, natively on
+Windows: `C:/Program Files/Video2X Qt6/video2x.exe`); without an agent YAMM runs it itself.
+
+* The AI factor is the smallest of 2 and 4 that reaches 1280; a larger result is scaled
+  down to exactly 1280, aspect ratio kept, even sizes: 640 × 360 → ×2 → 1280 × 720,
+  500 × 281 → ×4 (2000 × 1124) → 1280 × 720. Videos of 1280 and more are skipped; ×4 is
+  the limit (300 × 200 → 1200 × 800).
+* Select only videos: the bottom bar offers "⤢ Auf 1280 hochskalieren" (tooltip: what
+  becomes of each video). Jobs run on the queue "Hochskalieren", one video at a time (the
+  GPU is shared with images); the ⟳ job overview shows progress ("KI" or "kodiert") and
+  cancels. Measured on the RX 5500 XT: about 11 frames per second at 640 × 360 ×2.
+* Video2X writes a nearly lossless intermediate file (CRF 12); YAMM encodes the final
+  `<stem>_x<factor>.mp4` (H.264 CRF 18, AAC, Lanczos where it scales down), which every
+  browser plays. It lies next to the original and the catalog video points to it, like an
+  upscaled image (original kept and restorable with "↶ Original wiederherstellen");
+  with file protection it goes to `OutputDir` and the catalog keeps the original.
+* The agent takes videos as tasks (`POST /videos`, `GET /videos/{id}`, `…/file`,
+  `DELETE`; up to 4 GiB, unfetched results are dropped after 24 h); `/health` reports
+  `video`. API of YAMM: `GET /api/upscale/videos/options`, `POST /api/upscale/videos`
+  (`image_ids`), `GET /api/upscale/videos/{job_id}`.
+
 ## Frontends
 
 The React app is an npm workspace (root `package.json`, one `node_modules` at the repo

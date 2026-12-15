@@ -63,6 +63,43 @@ export interface UpscaleOptions {
   beside_source: boolean;
 }
 
+/** Whether this catalog upscales videos (type "Digital Art") and whether Video2X runs. */
+export interface VideoUpscaleOptions {
+  offered: boolean;
+  available: boolean;
+  reason: string | null;
+  model: string | null;
+  /** long side of an upscaled video */
+  max_side: number;
+  beside_source: boolean;
+}
+
+export interface VideoUpscaleItem {
+  image_id: number;
+  source: string;
+  output: string;
+  width: number;
+  height: number;
+  factor: number;
+  target_width: number;
+  target_height: number;
+  status: "pending" | "running" | "done" | "skipped" | "failed";
+  error: string | null;
+}
+
+export interface VideoUpscaleJob {
+  id: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  error: string | null;
+  total: number;
+  done: number;
+  fraction: number;
+  current: string | null;
+  /** `video2x` (AI) or `encode` (the final MP4) */
+  phase: string | null;
+  videos: VideoUpscaleItem[];
+}
+
 export interface UpscaleItem {
   input: string;
   output: string;

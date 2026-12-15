@@ -1,7 +1,8 @@
 {
   "Upscaler": {
     "Binary": "/mnt/c/Program Files/Upscayl/resources/bin/upscayl-bin.exe",
-    "ModelsDir": "/mnt/c/Program Files/Upscayl/resources/models"
+    "ModelsDir": "/mnt/c/Program Files/Upscayl/resources/models",
+    "Video2xBinary": "/mnt/c/Program Files/Video2X Qt6/video2x.exe"
   },
   "Darktable": {
     "Library": "${USERPROFILE}/AppData/Local/darktable/library.db",

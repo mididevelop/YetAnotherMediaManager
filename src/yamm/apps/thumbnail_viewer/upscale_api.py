@@ -282,7 +282,8 @@ async def _upscale_inputs(
         if videos := sorted(name for _, _, name, _, kind in rows if kind == MEDIA_VIDEO):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                f"Videos lassen sich nicht hochskalieren, bitte abwählen: {', '.join(videos)}",
+                "Videos werden eigens hochskaliert (/api/upscale/videos, nur Digital Art), "
+                f"bitte abwählen: {', '.join(videos)}",
             )
         if raws := sorted(name for _, path, name, _, _ in rows if is_raw(Path(path))):
             raise HTTPException(
@@ -365,7 +366,7 @@ async def start_upscale(
 @router.get("")
 async def upscale_jobs(state: StateDep) -> list[UpscaleJobOut]:
     """Return known upscale jobs, newest first."""
-    return [_upscale_job_out(job) for job in state.upscale_jobs.list()]
+    return [_upscale_job_out(job) for job in state.upscale_jobs.list() if job.kind == "upscale"]
 
 
 @router.get("/images")
@@ -392,6 +393,6 @@ async def upscale_file(result_id: int, session: SessionDep) -> FileResponse:
 @router.get("/{job_id}")
 async def upscale_job(job_id: str, state: StateDep) -> UpscaleJobOut:
     """Return one upscale job with per-file progress."""
-    if (job := state.upscale_jobs.get(job_id)) is None:
+    if (job := state.upscale_jobs.get(job_id)) is None or job.kind != "upscale":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown job")
     return _upscale_job_out(job)

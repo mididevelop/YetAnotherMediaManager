@@ -143,15 +143,17 @@ src/yamm/apps/thumbnail_viewer/frontend/src/imagevideo/useImageVideo.ts  Extra v
 ```python
 @dataclass(frozen=True, slots=True)
 class SequenceSpec:
-    frames: Sequence[Path]      # schon in Frame-Reihenfolge, Wiederholung eingerechnet
+    frames: Sequence[Path]  # schon in Frame-Reihenfolge, Wiederholung eingerechnet
     fps: int
-    size: tuple[int, int]       # gerade Kanten
-    loader: Loader = load_image # liefert RGB, gedreht, unskaliert
+    size: tuple[int, int]  # gerade Kanten
+    loader: Loader = load_image  # liefert RGB, gedreht, unskaliert
+
 
 def frame_order(count: int, repeat: int = 1, *, pingpong: bool = False) -> list[int]: ...
 def video_size(first: tuple[int, int], choice: VideoSize = VideoSize.FIRST) -> tuple[int, int]: ...
-def encode_sequence(spec: SequenceSpec, target: Path,
-                    on_progress: FrameProgressFn, check: CheckFn) -> SequenceResult: ...
+def encode_sequence(
+    spec: SequenceSpec, target: Path, on_progress: FrameProgressFn, check: CheckFn
+) -> SequenceResult: ...
 ```
 
 - Die Ausgabe geht nach `target.with_suffix(".mp4.part")` mit `av.open(..., "w",

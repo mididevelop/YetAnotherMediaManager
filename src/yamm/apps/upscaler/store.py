@@ -24,6 +24,21 @@ async def record_upscales(session: AsyncSession, items: Iterable[UpscaleItem]) -
         for item in items
         if item.status is ItemStatus.DONE
     ]
+    await _upsert(session, rows)
+    return len(rows)
+
+
+async def record_upscale(
+    session: AsyncSession, source: Path, output: Path, model: str, scale: int
+) -> None:
+    """Store one finished upscale (e.g. of a video); an output done again replaces its row."""
+    await _upsert(
+        session,
+        [{"source_path": str(source), "output_path": str(output), "model": model, "scale": scale}],
+    )
+
+
+async def _upsert(session: AsyncSession, rows: list[dict[str, object]]) -> None:
     if rows:
         stmt = insert(UpscaleResult)
         await session.execute(
@@ -38,7 +53,6 @@ async def record_upscales(session: AsyncSession, items: Iterable[UpscaleItem]) -
             ),
             rows,
         )
-    return len(rows)
 
 
 async def upscales_of(

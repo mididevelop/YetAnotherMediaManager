@@ -8,6 +8,7 @@
     "Scale": 4,
     "GpuId": 0,
     "TileSize": 0,
+    "Video2xBinary": "C:/Program Files/Video2X Qt6/video2x.exe",
     "AgentHost": "0.0.0.0",
     "AgentPort": 8010,
     "AgentToken": "@TOKEN@"
