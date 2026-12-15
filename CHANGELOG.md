@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.84.0] – 2026-12-15
+
+Folder level for known series or characters
+
 ### Added
 
 - Names: folder level "Serie oder Person" for folders where series and characters lie side
@@ -1845,7 +1849,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.83.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.84.0...HEAD
+[0.84.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.83.1...v0.84.0
 [0.83.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.83.0...v0.83.1
 [0.83.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.81.0...v0.82.0
