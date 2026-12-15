@@ -3,7 +3,8 @@
 export type NameKind = "artist" | "series" | "character" | "other";
 export type NameState = "proposed" | "approved" | "ignored";
 /** What the folders of a level are named after (`""`: nothing). */
-export type NameLevel = "" | "artist" | "series" | "character";
+/** "known": a series or a character, whichever is known by the folder's name */
+export type NameLevel = "" | "artist" | "series" | "character" | "known";
 
 export interface NameRule {
   dir: string;

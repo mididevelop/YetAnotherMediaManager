@@ -19,6 +19,7 @@ from difflib import SequenceMatcher
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import PurePosixPath
+from typing import Literal
 
 type Key = tuple[str, ...]
 
@@ -31,6 +32,10 @@ class NameKind(StrEnum):
     CHARACTER = "character"
     OTHER = "other"
 
+
+#: a level of folders named after a series or a character, whichever is known by that name
+KNOWN: Literal["known"] = "known"
+type Level = NameKind | Literal["known"] | None
 
 #: parent tag of the artists
 ARTIST_ROOT = "artist"
@@ -67,10 +72,14 @@ def key_of(text: str) -> Key:
 
 @dataclass(frozen=True, slots=True)
 class Rule:
-    """What the folders below ``dir`` are named after, level by level (``None``: nothing)."""
+    """What the folders below ``dir`` are named after, level by level (``None``: nothing).
+
+    A level :data:`KNOWN` holds series and characters mixed (``artists/<artist>/tifa`` next
+    to ``artists/<artist>/overwatch``): a folder there stands for the known name it is.
+    """
 
     dir: str
-    levels: tuple[NameKind | None, ...]
+    levels: tuple[Level, ...]
 
     def below(self, path: str) -> list[str] | None:
         """Return the folders of ``path`` below :attr:`dir` (``None``: not below it)."""
@@ -149,6 +158,13 @@ class Matcher:
         for key in self._by_key:
             self._longest[key[0]] = max(self._longest.get(key[0], 0), len(key))
         self._words = {word for key in self._by_key for word in key}
+        #: characters by the first words of their names (``tifa`` → ``tifa lockhart``)
+        self._by_start: dict[Key, list[Name]] = defaultdict(list)
+        for name in self.names.values():
+            if name.kind is NameKind.CHARACTER:
+                for key in name.keys:
+                    for end in range(1, len(key)):
+                        self._by_start[key[:end]].append(name)
         self._folders: dict[str, frozenset[Key]] = {}
 
     def place(self, kind: NameKind, series_id: int | None, key: Key) -> int | None:
@@ -187,11 +203,38 @@ class Matcher:
             keys = self._folders[folder] = self._keys(folder)
         return keys
 
+    def known(self, key: Key, series: int | None) -> Name | None:
+        """Return the series or character called ``key`` (a character of ``series`` first).
+
+        A character may be called by the start of its name (``tifa`` for ``tifa lockhart``)
+        when no name is called ``key``. ``None`` when there is none or it is unclear which
+        one is meant.
+        """
+        named = [
+            n
+            for n in self._by_key.get(key, ())
+            if n.kind in (NameKind.SERIES, NameKind.CHARACTER) and not n.ignored
+        ]
+        candidates = named or list(
+            {n.id: n for n in self._by_start.get(key, ()) if not n.ignored}.values()
+        )
+        if series is not None:
+            own = [n for n in candidates if n.series_id == series]
+            candidates = own or candidates
+        clear = [n for n in candidates if not any(map(n.rivals, candidates))]
+        return clear[0] if len(clear) == 1 else None
+
     def _own(self, rule: Rule, folders: Sequence[str]) -> set[int]:
         own: set[int] = set()
         series: int | None = None
         for kind, folder in zip(rule.levels, folders, strict=False):
             if kind is None:
+                continue
+            if kind == KNOWN:
+                for word in folder_words(folder):
+                    if (name := self.known(key_of(word), series)) is not None:
+                        own.add(name.id)
+                        series = name.id if name.kind is NameKind.SERIES else name.series_id
                 continue
             parent = series if kind is NameKind.CHARACTER else None
             if kind is NameKind.CHARACTER and parent is None:
@@ -266,6 +309,8 @@ def _nameable(folder: str, kind: NameKind) -> bool:
 def discover(paths: Iterable[str], rules: Sequence[Rule]) -> list[Found]:
     """Return the names the folders of ``rules`` give, series before their characters.
 
+    Levels of known names (:data:`KNOWN`) give none.
+
     Folders that only sort (``_vidz``, ``misc``, numbers) are left out; so are folders on
     the character level that hold few images or look like the title of a set.
     """
@@ -276,7 +321,7 @@ def discover(paths: Iterable[str], rules: Sequence[Rule]) -> list[Found]:
             continue
         series: Key | None = None
         for kind, name in zip(hit[0].levels, hit[1], strict=False):
-            if kind is None or not _nameable(name, kind):
+            if kind is None or kind == KNOWN or not _nameable(name, kind):
                 continue
             label, *spellings = folder_words(name)
             key = key_of(label)

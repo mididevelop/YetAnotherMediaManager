@@ -1522,7 +1522,10 @@ artists, series and characters in paths into tags. You approve names, not images
 
 1. **Ordnerregeln** say what the folders below a folder are named after, level by level:
    `…/artists` → artist; `…/anime` → nothing, series, character for
-   `…/anime/A-E/borderlands/maya`. Folders called `artists` and folders
+   `…/anime/A-E/borderlands/maya`. A level "Serie oder Person" is for folders where
+   both lie side by side (`…/artists/aki/tifa` next to `…/artists/aki/overwatch/mercy`): a
+   folder there is the known series or character of that name (a character also by the
+   start of its name, `tifa`), and proposes no new names. Folders called `artists` and folders
    of series known from the tags are suggested.
 2. **Namen suchen** lists the names of these folders and of the existing tags, with the tag
    each one gives (`artist|<name>`, `<series>`, `<series>|<character>`; existing tags are

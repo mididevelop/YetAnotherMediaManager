@@ -37,7 +37,7 @@ class RuleIn(BaseModel):
     """What the folders below a folder are named after, level by level (blank: nothing)."""
 
     dir: str = Field(max_length=4096)
-    levels: list[Literal["", "artist", "series", "character"]] = Field(max_length=6)
+    levels: list[Literal["", "artist", "series", "character", "known"]] = Field(max_length=6)
 
 
 class RuleOut(RuleIn):
@@ -170,7 +170,7 @@ async def _out(session: AsyncSession) -> NamesOut:
         step = max(1, len(deep) // RULE_EXAMPLES)
         return RuleOut(
             dir=rule.dir,
-            levels=[k.value if k else "" for k in rule.levels],  # pyright: ignore[reportArgumentType]
+            levels=[k or "" for k in rule.levels],  # pyright: ignore[reportArgumentType]
             examples=deep[::step][:RULE_EXAMPLES],
         )
 

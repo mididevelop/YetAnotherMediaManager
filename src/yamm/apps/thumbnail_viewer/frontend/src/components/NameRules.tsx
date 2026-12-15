@@ -6,6 +6,7 @@ const LEVELS: { value: NameLevel; label: string }[] = [
   { value: "artist", label: "Artist" },
   { value: "series", label: "Serie" },
   { value: "character", label: "Person" },
+  { value: "known", label: "Serie oder Person" },
 ];
 /** Folder levels that can be set here. */
 const DEPTH = 4;
@@ -49,7 +50,9 @@ export function NameRules({
     >
       <p className="text-xs text-neutral-400">
         Nach wem sind die Ordner benannt? Ebene 1 sind die Ordner direkt unter dem angegebenen Ordner. Beispiel:{" "}
-        <code>…/anime/A-E/borderlands/maya</code> → Ebene 1 „–“, Ebene 2 „Serie“, Ebene 3 „Person“. Ordner, die mit „_“ anfangen
+        <code>…/anime/A-E/borderlands/maya</code> → Ebene 1 „–“, Ebene 2 „Serie“, Ebene 3 „Person“. „Serie oder Person“ passt, wo beides gemischt liegt
+        (<code>…/artists/aki/tifa</code> neben <code>…/artists/aki/overwatch/mercy</code>): Der Ordner zählt als die bekannte
+        Serie oder Person dieses Namens, neue Namen schlägt diese Ebene nicht vor. Ordner, die mit „_“ anfangen
         oder nur sortieren (misc, videos, Nummern), werden übergangen.
       </p>
       {rules.length === 0 && suggested.length > 0 && (

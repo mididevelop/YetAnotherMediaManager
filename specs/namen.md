@@ -24,7 +24,14 @@ antwortet mit 403 und ein Import vergibt keine Tags aus Namen. Schon vergebene b
 
 Eine Regel nennt einen Ordner und je Ebene darunter, wonach die Ordner benannt sind: Artist,
 Serie, Person oder nichts. Beispiele: `/mnt/d/media/artists` → Artist;
-`/mnt/d/media/serien` → nichts, Serie, Person. Eine Person braucht eine Serie darüber. Gibt es
+`/mnt/d/media/serien` → nichts, Serie, Person. Eine Person braucht eine Serie darüber.
+Die Ebene **„Serie oder Person“** passt, wo beides gemischt liegt (`artists/<Artist>/tifa`
+neben `artists/<Artist>/overwatch/mercy`): Ein Ordner dort zählt als die bekannte Serie oder
+Person dieses Namens, unter einer Serie zuerst als deren Person; eine Person auch nach dem
+Anfang ihres Namens (`tifa` → „tifa lockhart“), wenn ihn nur eine trägt. Ist unklar, welcher
+Name gemeint ist (zwei Personen „kasumi“ ohne Serie darüber), zählt der Ordner nicht. Diese
+Ebene schlägt keine neuen Namen vor. Vorgeschlagen wird für `artists` Artist, Serie oder
+Person, Serie oder Person. Gibt es
 für einen Ordner keine Regel, schlägt YAMM sie vor: jeden obersten Ordner namens `artists` (oder
 `artist`) und Ordner mit einer Ebene, auf der mindestens fünf Ordner (und 10 %) wie eine Serie
 aus den Tags heißen. In und über Ordnern mit eigener Regel wird nichts vorgeschlagen. Wird ein

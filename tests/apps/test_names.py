@@ -3,6 +3,7 @@
 import pytest
 
 from yamm.apps.name_tagger.matching import (
+    KNOWN,
     Matcher,
     Name,
     NameKind,
@@ -93,6 +94,26 @@ def test_series_folders_are_recognised() -> None:
     assert series_rules(folders, series, ["maya"], ["/m/artists"]) == [expected]
     assert series_rules(folders, series, ["maya"], ["/m/artists", "/m/anime"]) == []
     assert series_rules(folders, series[:4], ["maya"], ["/m/artists"]) == []
+
+
+def test_a_level_of_known_series_and_characters() -> None:
+    names = [
+        *NAMES,
+        Name(9, NameKind.SERIES, ("final fantasy",), approved=True),
+        Name(10, NameKind.CHARACTER, ("tifa lockhart",), series_id=9, approved=True),
+        Name(11, NameKind.CHARACTER, ("kasumi",), series_id=3),
+        Name(12, NameKind.CHARACTER, ("kasumi",), series_id=8),
+        Name(13, NameKind.SERIES, ("tifa",), ignored=True),
+    ]
+    rules = [Rule("/m/artists", (NameKind.ARTIST, KNOWN, KNOWN))]
+    matcher = Matcher(names, rules)
+    assert matcher.match("/m/artists/aki/tifa/x.jpg").folder == {2, 10}
+    assert matcher.match("/m/artists/aki/borderlands/maya/x.jpg").folder == {2, 3, 4}
+    assert matcher.match("/m/artists/aki/borderlands/kasumi/x.jpg").folder == {2, 3, 11}
+    # two characters of that name: only the series tells which one
+    assert matcher.match("/m/artists/aki/kasumi/x.jpg").folder == {2}
+    # a level of known names proposes none
+    assert discover(["/m/artists/aki/new one/x.jpg"] * 20, rules)[1:] == []
 
 
 def test_single_words_need_their_series(matcher: Matcher) -> None:

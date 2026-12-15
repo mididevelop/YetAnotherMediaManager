@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Names: folder level "Serie oder Person" for folders where series and characters lie side
+  by side (`artists/<artist>/tifa` next to `artists/<artist>/overwatch`): a folder there
+  counts as the known series or character of that name, a character also by the start of
+  its name (`tifa` → "tifa lockhart"). It proposes no new names. Rules suggested for
+  `artists` use it on the two levels below the artist.
+
 ## [0.83.1] – 2026-12-15
 
 Videos to convert found for older imports

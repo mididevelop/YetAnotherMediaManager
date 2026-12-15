@@ -21,8 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX, ancestors
 from yamm.apps.name_tagger.matching import (
     ARTIST_ROOT,
+    KNOWN,
     Found,
     Key,
+    Level,
     Match,
     Matcher,
     Name,
@@ -116,7 +118,14 @@ async def lock_names(session: AsyncSession) -> None:
 async def load_rules(session: AsyncSession) -> list[Rule]:
     """Return the folder rules by folder."""
     rows = await session.scalars(select(CatalogNameRule).order_by(CatalogNameRule.dir))
-    return [Rule(r.dir, tuple(NameKind(x) if x else None for x in r.levels)) for r in rows]
+    return [Rule(r.dir, tuple(_level(x) for x in r.levels)) for r in rows]
+
+
+def _level(text: str) -> Level:
+    """Return the level stored as ``text``."""
+    if text == KNOWN:
+        return KNOWN
+    return NameKind(text) if text else None
 
 
 def check_rule(folder: str, levels: Sequence[str]) -> Rule:
@@ -125,7 +134,7 @@ def check_rule(folder: str, levels: Sequence[str]) -> Rule:
     if not folder.startswith("/"):
         raise NamesError(f"not an absolute folder below /: {folder!r}")
     try:
-        kinds = [NameKind(level) if level else None for level in levels]
+        kinds: list[Level] = [_level(level) for level in levels]
     except ValueError as exc:
         raise NamesError(str(exc)) from None
     while kinds and kinds[-1] is None:
@@ -133,7 +142,7 @@ def check_rule(folder: str, levels: Sequence[str]) -> Rule:
     if not kinds or len(kinds) > MAX_LEVELS:
         raise NamesError(f"{folder}: say what one of the first {MAX_LEVELS} levels is")
     if NameKind.OTHER in kinds:
-        raise NamesError(f"{folder}: a level is an artist, a series or a character")
+        raise NamesError(f"{folder}: a level is an artist, a series, a character or known")
     if (
         NameKind.CHARACTER in kinds
         and NameKind.SERIES not in kinds[: kinds.index(NameKind.CHARACTER)]
@@ -214,7 +223,7 @@ def _artist_rules(folders: Iterable[str]) -> list[Rule]:
             if part.casefold() in ARTIST_FOLDERS:
                 roots.add("/".join(parts[: at + 1]))
                 break
-    return [Rule(root, (NameKind.ARTIST,)) for root in sorted(roots)]
+    return [Rule(root, (NameKind.ARTIST, KNOWN, KNOWN)) for root in sorted(roots)]
 
 
 # --- paths of names ------------------------------------------------------------------------

@@ -346,7 +346,10 @@ async def test_the_api(factory) -> None:
         listed = (await client.get("/api/names")).json()
         assert (listed["rules"], listed["names"]) == ([], [])
         (suggested,) = listed["suggested_rules"]
-        assert (suggested["dir"], suggested["levels"]) == ("/m/artists", ["artist"])
+        assert (suggested["dir"], suggested["levels"]) == (
+            "/m/artists",
+            ["artist", "known", "known"],
+        )
         assert suggested["examples"] == ["ganseki", "rrostek"]
         bad = await client.put("/api/names/rules", json={"rules": [{"dir": "x", "levels": []}]})
         assert bad.status_code == 422
