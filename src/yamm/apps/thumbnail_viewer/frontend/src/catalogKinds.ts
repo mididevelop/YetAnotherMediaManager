@@ -15,25 +15,25 @@ export const CATALOG_KINDS: readonly KindInfo[] = [
     kind: "generative",
     label: "KI-Bilder",
     symbol: "✦",
-    hint: "Prompts, Ordner aufteilen, Hotfolder und GIFs zusammenführen – ohne Filter nach Kamera und Objektiv.",
+    hint: "Prompts, Bildmodell (Beschreiben, Tag-Vorschläge, Themennamen, Prompt umwandeln), Ordner aufteilen, Hotfolder und GIFs zusammenführen – ohne Filter nach Kamera und Objektiv.",
   },
   {
     kind: "digital_art",
     label: "Digital Art",
     symbol: "✎",
-    hint: "Wie KI-Bilder, dazu der Tab „Namen“: Artists, Serien und Personen aus Datei- und Ordnernamen werden zu Tags.",
+    hint: "Ordner aufteilen, Hotfolder, GIFs zusammenführen, Videos hochskalieren und der Tab „Namen“: Artists, Serien und Personen aus Datei- und Ordnernamen werden zu Tags – ohne Prompts, Bildmodell und Kamerafilter.",
   },
   {
     kind: "photo",
     label: "Fotografie",
     symbol: "◉",
-    hint: "Filter nach Kamera und Objektiv – ohne Prompts, Ordner aufteilen, Hotfolder und GIFs zusammenführen.",
+    hint: "Filter nach Kamera und Objektiv, RAW-Dateien – ohne Prompts, Bildmodell, Ordner aufteilen, Hotfolder und GIFs zusammenführen.",
   },
   {
     kind: "mixed",
     label: "Gemischt",
     symbol: "",
-    hint: "Alle Funktionen: Prompts, Ordner aufteilen, Hotfolder, GIFs zusammenführen, Tags aus Namen und Kamerafilter.",
+    hint: "Alle Funktionen außer Videos hochskalieren: Prompts, Bildmodell, Ordner aufteilen, Hotfolder, GIFs zusammenführen, Tags aus Namen und Kamerafilter.",
   },
 ];
 

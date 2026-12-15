@@ -1,11 +1,11 @@
 """Catalog types and the features each one offers (``specs/katalogtyp.md``).
 
 A catalog's type (``catalog_info.kind``) decides which features it offers: one of
-generated images has prompts and folder splitting, one of digital art also tags from
-file and folder names and upscaled videos, a photo catalog EXIF filters and RAW files, a
-mixed one everything but upscaled videos. Only generated and mixed catalogs use the
-vision-language model (captions, tag proposals, topic names, prompt conversion). The
-type only hides and refuses, it deletes nothing.
+generated images has prompts and folder splitting, one of digital art folder splitting,
+tags from file and folder names and upscaled videos but no prompts, a photo catalog EXIF
+filters and RAW files, a mixed one everything but upscaled videos. Only generated and
+mixed catalogs use the vision-language model (captions, tag proposals, topic names,
+prompt conversion). The type only hides and refuses, it deletes nothing.
 
 Code asks for a :class:`Feature` through :func:`has_feature`, never for the type itself;
 which type has which feature is written down only here.
@@ -49,13 +49,8 @@ FEATURES: Final[Mapping[CatalogKind, frozenset[Feature]]] = {
         {Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN, Feature.CAPTIONER}
     ),
     CatalogKind.DIGITAL_ART: frozenset(
-        {
-            Feature.PROMPTS,
-            Feature.FOLDER_SPLIT,
-            Feature.GIFJOIN,
-            Feature.NAME_TAGS,
-            Feature.VIDEO_UPSCALE,
-        }
+        # no prompts: digital art is not generated (and the image model is too weak for it)
+        {Feature.FOLDER_SPLIT, Feature.GIFJOIN, Feature.NAME_TAGS, Feature.VIDEO_UPSCALE}
     ),
     CatalogKind.PHOTO: frozenset({Feature.EXIF_FILTERS, Feature.RAW}),
     # videos of a mixed catalog may come from a phone or camera: they are not upscaled

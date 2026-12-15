@@ -16,7 +16,8 @@ Reihenfolge gibt es nicht.
 
 ## 2. Katalogtyp und Funktion
 
-`digital_art` („Digital Art“) hat die Funktionen von `generative` und dazu `name_tags`;
+`digital_art` („Digital Art“) hat die Funktionen von `generative` und dazu `name_tags`
+(Ergänzung 2026-12-15: ohne Prompts und Bildmodell, `specs/katalogtyp.md`);
 `mixed` hat wie immer alle. Ohne `name_tags` gibt es den Tab „Namen“ nicht, `/api/names`
 antwortet mit 403 und ein Import vergibt keine Tags aus Namen. Schon vergebene bleiben.
 

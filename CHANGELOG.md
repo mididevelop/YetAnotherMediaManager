@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Catalogs of type "Digital Art" have no prompts any more (no tab "Prompts", no prompt
+  filters, prompt sidecars are not read): digital art is not generated. The filter for
+  converted prompts follows the image model ("KI-Bilder" and "Gemischt" only). The
+  catalog dialog describes the types accordingly.
+
 ## [0.87.0] – 2026-12-15
 
 Image model hidden in Digital Art and photo catalogs

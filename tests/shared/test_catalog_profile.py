@@ -21,7 +21,6 @@ EXPECTED = {
         Feature.CAPTIONER,
     },
     CatalogKind.DIGITAL_ART: {
-        Feature.PROMPTS,
         Feature.FOLDER_SPLIT,
         Feature.GIFJOIN,
         Feature.NAME_TAGS,

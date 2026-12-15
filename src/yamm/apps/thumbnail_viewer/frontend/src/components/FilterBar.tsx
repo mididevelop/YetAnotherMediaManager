@@ -63,6 +63,8 @@ export function FilterBar({
   const [more, setMore] = useState(() => loadValue(MORE_KEY, false));
   // hidden by the catalog type; chips of a saved filter stay so they can be removed
   const prompts = useFeature("prompts");
+  // converted prompts come from the image model
+  const captioner = useFeature("captioner");
   const exifFilters = useFeature("exif_filters");
   const raw = useFeature("raw");
   const chips = moreChips(filters);
@@ -366,7 +368,7 @@ export function FilterBar({
               </option>
             ))}
           </select>
-          <select
+          {captioner && <select
             value={filters.hasSuggestion}
             onChange={(e) => onChange({ hasSuggestion: e.target.value as PromptPresence })}
             className={selectClass(filters.hasSuggestion !== "any")}
@@ -378,7 +380,7 @@ export function FilterBar({
                 {m.label}
               </option>
             ))}
-          </select>
+          </select>}
           </>}
         </div>
       )}

@@ -10,6 +10,9 @@ Ergänzung 2026-12-14: Dazu kam der Typ `digital_art` („Digital Art“): Funkt
 `mixed` hat `name_tags` ebenfalls.
 Ergänzung 2026-12-15: `video_upscale` (Videos mit Video2X hochskalieren) hat nur
 `digital_art`, auch `mixed` nicht (`specs/videoskalierung.md`).
+Ergänzung 2026-12-15 (2): `digital_art` hat keine Prompts mehr (`prompts`) und kein
+Bildmodell (`captioner`): Digital Art ist nicht generiert, die Prompt-Filter und der
+Prompt-Tab hatten dort nichts zu zeigen (beide Digital-Art-Kataloge: 0 Prompts).
 
 ## 1. Ausgangslage
 
@@ -55,7 +58,7 @@ Welche Funktionen ein Typ hat, steht an einer einzigen Stelle (Abschnitt 4).
 
 | Funktion (`Feature`) | Umfang | `generative` | `photo` | `mixed` |
 |---|---|:-:|:-:|:-:|
-| `prompts` | Sidecars lesen, Tab „Prompts“, Prompt-Filter, Prompt in Lightbox und Infobereich, Umwandeln, Prompt als Hinweis für den Captioner, „Prompts einlesen“ | ✓ | – | ✓ |
+| `prompts` | Sidecars lesen, Tab „Prompts“, Prompt-Filter, Prompt in Lightbox und Infobereich, Umwandeln, Prompt als Hinweis für den Captioner, „Prompts einlesen“ (`digital_art`: –) | ✓ | – | ✓ |
 | `folder_split` | Ordner aufteilen (`NN_name`) und Hotfolder | ✓ | – | ✓ |
 | `gifjoin` | GIFs zusammenführen (zusätzlich zu `<GifJoin> Enabled`) | ✓ | – | ✓ |
 | `exif_filters` | Filter nach Kamera, Objektiv, Brennweite, Blende, ISO und Belichtungszeit | – | ✓ | ✓ |

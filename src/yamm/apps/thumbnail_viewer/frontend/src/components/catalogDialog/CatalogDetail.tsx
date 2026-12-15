@@ -51,7 +51,7 @@ export function CatalogDetail({
   /** Change the type; ask once before prompts disappear from view. */
   async function changeKind(kind: CatalogKind) {
     setError(null);
-    if (hasFeature(catalog, "prompts") && kind === "photo") {
+    if (hasFeature(catalog, "prompts") && (kind === "photo" || kind === "digital_art")) {
       try {
         const { prompts } = await catalogsApi.prompts(catalog.database);
         if (
