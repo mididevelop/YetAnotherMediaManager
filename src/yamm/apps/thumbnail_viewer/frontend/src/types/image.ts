@@ -95,6 +95,8 @@ export interface CatalogImage extends TextFields, CameraFields {
   variants?: string[];
   /** The variant group the image belongs to: the duplicate scan does not pair its images. */
   variant_group?: VariantGroup | null;
+  /** the file name before YAMM first renamed the file (spec: umbenennen) */
+  old_name?: string | null;
 }
 
 /** A variant group (spec: varianten). */

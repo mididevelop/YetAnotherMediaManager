@@ -67,6 +67,7 @@ from yamm.apps.thumbnail_viewer.models import (
     TEXT_FIELDS,
     CatalogImage,
 )
+from yamm.apps.thumbnail_viewer.renaming import old_names
 from yamm.apps.thumbnail_viewer.schemas import (
     CameraCountOut,
     CamerasOut,
@@ -141,6 +142,7 @@ def _image_out(
     file_size: int | None = None,
     companion_size: int | None = None,
     variant_group: VariantGroup | None = None,
+    old_name: str | None = None,
 ) -> CatalogImageOut:
     companion = None
     if image.companion_path:
@@ -182,6 +184,7 @@ def _image_out(
             if variant_group
             else None
         ),
+        old_name=old_name,
         **{f: getattr(image, f) for f in (*CAMERA_FIELDS, *TEXT_FIELDS)},
     )
 
@@ -471,6 +474,7 @@ async def _images_out(
     targets = await suggestion_targets_of_images(session, ids)
     series = await series_of_images(session, ids)
     variant_groups = await variant_groups_of_images(session, ids)
+    renamed = await old_names(session, ids)
     files = {i.id: Path(i.original_path or i.path) for i in images}
     variants = await asyncio.to_thread(variants_of, files.values())
     paths = {Path(p) for i in images for p in (i.path, i.companion_path) if p}
@@ -488,6 +492,7 @@ async def _images_out(
             sizes.get(Path(i.path)),
             sizes.get(Path(i.companion_path)) if i.companion_path else None,
             variant_groups.get(i.id),
+            renamed.get(i.id),
         )
         for i in images
     }

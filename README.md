@@ -629,7 +629,27 @@ reject state, color labels, folder (optionally recursive) and date range.
   files and sub-folders stay. The dialog shows every folder before → after; "Leer
   gewordene Ordner löschen" removes the emptied folders unless other files are left in
   them. Runs as a catalog job like moving (`POST /api/files/split`, preview
-  `/api/files/split/preview`). Rating, color labels, reject, tags, upscaling, similar images and prompts work
+  `/api/files/split/preview`).
+  "Aa Dateinamen vereinheitlichen …" (also "Aa Dateinamen …" for a selection in the
+  catalog) renames the catalog files of the folder (optionally with sub-folders) to one
+  scheme (`specs/umbenennen.md`): lower case and ASCII, `_` between words, `jpeg` → `jpg`;
+  without md5/hex hashes, post ids at the end (`-276295`), the artist the folder rules name,
+  filler words at the end (`vp8`, `webm`, `small`, `sfm`, …) and copy counters `(12)`; at
+  most 80 characters. A name left empty is made from the image's series and persons, else
+  the folder's name. Files of a folder that would be called the same get `-001`, `-002` …
+  in the order of their old names (natural sort); files outside the catalog block their
+  names, and a name in the scheme already stays (a second run changes nothing, new files
+  count on). Format variants (`a.jpg`/`a.png`) keep one stem; XMP and prompt sidecars are
+  renamed along. The preview lists old → new with the reason of each change; rows can be
+  left out and names given by hand, post ids and hashes can be kept. Runs as a catalog job
+  (`POST /api/rename`, preview `/api/rename/preview`; refused with file protection and
+  while upscales run): each folder goes to temporary names first, then to the new ones, and
+  is renamed back if the catalog refuses. The old names are kept for good
+  (`catalog_renames`): the file name filter finds them, the image info shows "Früher", and
+  ⚙ → Verlauf → "Umbenennungen" takes a run back (files that still have their new name and
+  whose old name is free). `uv run yamm-rename DIR [-r] [--apply]` does the same from a
+  terminal (without `--apply` only the preview, with it the server must be stopped).
+  Rating, color labels, reject, tags, upscaling, similar images and prompts work
   on catalog images only: "In Katalog aufnehmen" adds a folder (optionally with
   sub-folders) to the catalog first: size and capture date (EXIF) from the file, rating,
   color labels, reject and tags from an XMP sidecar if present (so a YAMM export or

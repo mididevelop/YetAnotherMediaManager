@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { undoApi } from "../api";
-import type { UndoEntry } from "../types";
+import { renameApi, undoApi } from "../api";
+import { useJob } from "../hooks/useJob";
+import type { CatalogJob, RenameRun, UndoEntry } from "../types";
 import { describeUndo, UNDONE_EVENT } from "../undo";
 import { undoEntry } from "../undoActions";
 
@@ -14,6 +15,68 @@ const ACTIONS: Record<string, string> = {
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/** Runs of renaming files (spec: umbenennen): kept for good, each can be taken back once. */
+function RenameRuns() {
+  const [runs, setRuns] = useState<RenameRun[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = useCallback(() => {
+    renameApi
+      .runs()
+      .then(setRuns)
+      .catch((e: Error) => setError(e.message));
+  }, []);
+  const onDone = useCallback((_job: CatalogJob) => refresh(), [refresh]);
+  const revert = useJob("rename-revert", onDone);
+  useEffect(refresh, [refresh]);
+
+  if (runs === null || runs.length === 0) return null;
+  const result = revert.job?.status === "done" ? revert.job.result : null;
+  const skipped = result && Array.isArray(result.skipped) ? (result.skipped as string[]) : [];
+  return (
+    <section className="flex flex-col gap-1 border-t border-neutral-800 pt-3" aria-label="Umbenennungen">
+      <h3 className="text-sm font-semibold">Umbenennungen</h3>
+      <p className="text-xs text-neutral-400">
+        Zurücknehmen benennt jede Datei zurück, die noch ihren neuen Namen hat und deren alter Name frei ist.
+      </p>
+      {(error || revert.error) && <p className="text-xs text-red-300">{error ?? revert.error}</p>}
+      {revert.running && <p className="text-xs text-sky-300">Benenne zurück …</p>}
+      {result && (
+        <p className="text-xs text-emerald-200" role="status">
+          {Number(result.restored ?? 0).toLocaleString("de-DE")} Dateien zurückbenannt
+          {skipped.length > 0 && `, ${skipped.length.toLocaleString("de-DE")} übersprungen (verschoben oder Name vergeben)`}.
+        </p>
+      )}
+      <ul className="flex flex-col divide-y divide-neutral-800">
+        {runs.map((run) => (
+          <li key={run.id} className={`flex items-center gap-3 py-2 ${run.reverted_at ? "opacity-50" : ""}`}>
+            <span className="w-24 shrink-0 text-xs text-neutral-400">{when(run.created_at)}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-xs" title={run.label}>
+              {run.label}
+              <span className="font-sans text-neutral-400">
+                {" "}
+                · {run.images.toLocaleString("de-DE")} Bilder, {run.files.toLocaleString("de-DE")} Dateien
+              </span>
+            </span>
+            {run.reverted_at ? (
+              <span className="shrink-0 text-xs text-neutral-400">zurückgenommen</span>
+            ) : (
+              <button
+                type="button"
+                disabled={revert.running}
+                onClick={() => revert.start(() => renameApi.revert(run.id))}
+                className="shrink-0 rounded-md border border-neutral-700 px-2 py-0.5 hover:bg-neutral-800 disabled:opacity-50"
+                title="Die Dateien dieses Laufs zurückbenennen"
+              >
+                ↶ Zurücknehmen
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 function HistoryDialog({ onClose }: { onClose: () => void }) {
   const [entries, setEntries] = useState<UndoEntry[] | null>(null);
@@ -112,6 +175,7 @@ function HistoryDialog({ onClose }: { onClose: () => void }) {
             ))}
           </ul>
         )}
+        <RenameRuns />
       </div>
     </div>
   );

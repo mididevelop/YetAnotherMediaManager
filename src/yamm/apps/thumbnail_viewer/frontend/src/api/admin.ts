@@ -15,6 +15,10 @@ import type {
   JobsOverview,
   MovePreview,
   MoveTarget,
+  RenameOnly,
+  RenamePreview,
+  RenameRequest,
+  RenameRun,
   SplitPreview,
   SplitRequest,
   Status,
@@ -70,6 +74,21 @@ export const filesApi = {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds, trash }),
     }),
+};
+
+/** Renaming catalog files to one scheme of names (`/api/rename`, spec: umbenennen). */
+export const renameApi = {
+  /** A page of the new names (nothing changes). */
+  preview: (body: RenameRequest, only: RenameOnly, offset = 0, limit = 500) =>
+    request<RenamePreview>("/api/rename/preview", {
+      method: "POST",
+      body: JSON.stringify({ ...body, only, offset, limit }),
+    }),
+  /** Rename in the background: a catalog job of kind `file-rename`. */
+  start: (body: RenameRequest) => request<CatalogJob>("/api/rename", { method: "POST", body: JSON.stringify(body) }),
+  runs: () => request<RenameRun[]>("/api/rename/runs"),
+  /** Rename the files of a run back: a catalog job of kind `rename-revert`. */
+  revert: (id: number) => request<CatalogJob>(`/api/rename/runs/${id}/revert`, { method: "POST" }),
 };
 
 export const statusApi = {

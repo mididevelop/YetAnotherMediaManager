@@ -1,0 +1,290 @@
+"""Rules for one scheme of file names (``specs/umbenennen.md`` § 3), without database.
+
+:func:`clean` turns an old file name stem into the new one (form, hashes, post ids, the
+artist of the folder, filler words); :func:`number` gives the files of one folder their
+final names, counting on with ``-001`` where several would be called the same.
+"""
+
+import re
+import unicodedata
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+
+#: reasons a name changed, as the preview shows them
+FORM = "form"
+HASH = "hash"
+POST_ID = "post_id"
+ARTIST = "artist"
+FILLER = "filler"
+COPY = "copy"
+CUT = "cut"
+TAGS = "tags"
+FOLDER = "folder"
+NUMBER = "number"
+
+FILLER_WORDS = frozenset(
+    {
+        "vp8",
+        "vp9",
+        "webm",
+        "mp4",
+        "final",
+        "copy",
+        "kopie",
+        "small",
+        "hd",
+        "1080p",
+        "sfm",
+        "patreon",
+    }
+)
+EXTENSIONS = {"jpeg": "jpg", "mpeg": "mpg", "tiff": "tif"}
+MAX_STEM = 80
+MIN_WIDTH = 3
+
+_WORD = re.compile(r"[a-z0-9]+")
+_HASH = re.compile(r"(.*?)(?:[0-9a-f]{32}|[0-9a-f]{40})")
+_HEX = re.compile(r"(?=[0-9a-f]*\d)[0-9a-f]{12,13}")
+_POST_ID = re.compile(r"\d{5,9}")
+_COPY = re.compile(r"\s*\(\d+\)$")
+_DIGITS = re.compile(r"\d+")
+#: a stem in the scheme, perhaps with the counter YAMM gave it
+SETTLED = re.compile(r"([a-z0-9]+(?:_[a-z0-9]+)*)(?:-(\d{3,}))?")
+_NATURAL = re.compile(r"(\d+)")
+
+
+def words(text: str) -> list[str]:
+    """Return the words of ``text``: ASCII, lower case, split at everything else."""
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return _WORD.findall(ascii_text.lower())
+
+
+def extension(suffix: str) -> str:
+    """Return the file suffix (without the dot) in the scheme: lower case, ``jpeg`` → ``jpg``."""
+    lower = suffix.lower()
+    return EXTENSIONS.get(lower, lower)
+
+
+@dataclass(frozen=True, slots=True)
+class Cleaned:
+    """A stem after the rules and why it changed; ``stem`` is empty if nothing is left."""
+
+    stem: str
+    reasons: frozenset[str] = frozenset()
+
+
+def _drop_sequence(found: list[str], sequence: Sequence[str]) -> tuple[list[str], bool]:
+    """Remove every run of ``sequence`` (and its words glued together) from ``found``."""
+    if not sequence:
+        return found, False
+    glued = "".join(sequence)
+    out: list[str] = []
+    dropped = False
+    index = 0
+    size = len(sequence)
+    while index < len(found):
+        if found[index : index + size] == list(sequence):
+            index += size
+            dropped = True
+        elif size > 1 and found[index] == glued:
+            index += 1
+            dropped = True
+        else:
+            out.append(found[index])
+            index += 1
+    return out, dropped
+
+
+def clean(
+    stem: str,
+    *,
+    artists: Iterable[Sequence[str]] = (),
+    drop_post_ids: bool = True,
+    drop_hashes: bool = True,
+) -> Cleaned:
+    """Apply the rules of § 3.1–3.3 and 3.6 to an old file name ``stem``.
+
+    ``artists`` are the names of the folder's artist as word lists (each ``aka`` name).
+    """
+    reasons: set[str] = set()
+    text = stem
+    if _COPY.search(text):
+        text = _COPY.sub("", text)
+        reasons.add(COPY)
+    found = words(text)
+    if drop_hashes:
+        kept = []
+        for word in found:
+            if match := _HASH.fullmatch(word):
+                reasons.add(HASH)
+                if match[1]:
+                    kept.append(match[1])
+            elif _HEX.fullmatch(word):
+                reasons.add(HASH)
+            else:
+                kept.append(word)
+        found = kept
+    if drop_post_ids and found and _POST_ID.fullmatch(found[-1]):
+        found = found[:-1]
+        reasons.add(POST_ID)
+    for artist in artists:
+        found, dropped = _drop_sequence(found, artist)
+        if dropped:
+            reasons.add(ARTIST)
+    # only at the end: "final" is filler in "doa_final", not in "final_fantasy"
+    while found and found[-1] in FILLER_WORDS:
+        found = found[:-1]
+        reasons.add(FILLER)
+    result = "_".join(found)
+    if len(result) > MAX_STEM:
+        result = cut(found)
+        reasons.add(CUT)
+    if "_".join(words(text)) != text:
+        reasons.add(FORM)
+    return Cleaned(result, frozenset(reasons))
+
+
+def cut(found: Sequence[str]) -> str:
+    """Join ``found`` up to :data:`MAX_STEM` characters, at a word boundary if possible."""
+    result = ""
+    for word in found:
+        joined = f"{result}_{word}" if result else word
+        if len(joined) > MAX_STEM:
+            break
+        result = joined
+    return result or found[0][:MAX_STEM]
+
+
+def fallback(tag_words: Sequence[str], folder: str, video: bool) -> tuple[str, str]:
+    """Return a stem left empty and why (§ 3.4): from tags, else the folder, else bild/video."""
+    if tag_words:
+        return cut(tag_words), TAGS
+    found = words(folder)
+    if found and _DIGITS.fullmatch(found[0]):
+        found = found[1:]
+    if found:
+        return cut(found), FOLDER
+    return ("video" if video else "bild"), FOLDER
+
+
+def settled(
+    stem: str,
+    suffixes: Iterable[str],
+    *,
+    artists: Iterable[Sequence[str]] = (),
+    drop_post_ids: bool = True,
+    drop_hashes: bool = True,
+) -> tuple[str, int | None] | None:
+    """Return ``(base, counter)`` if ``stem`` is in the scheme already (§ 3.7), else ``None``.
+
+    The suffixes of its files must be in the scheme too, and the rules must leave the base
+    as it is.
+    """
+    match = SETTLED.fullmatch(stem)
+    if match is None or any(s != extension(s) for s in suffixes):
+        return None
+    base = match[1]
+    rules = clean(base, artists=artists, drop_post_ids=drop_post_ids, drop_hashes=drop_hashes)
+    if rules.stem != base:
+        return None
+    return base, int(match[2]) if match[2] else None
+
+
+def natural_key(name: str) -> tuple[tuple[int, int | str], ...]:
+    """Sort key: numbers by value (``p2`` before ``p10``), the rest ignoring case."""
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part.casefold())
+        for part in _NATURAL.split(name)
+        if part
+    )
+
+
+@dataclass(slots=True)
+class Unit:
+    """Files of one old stem in a folder that get one new stem (an image and its variants)."""
+
+    #: the old stem; also the unit's key in problems
+    old: str
+    #: the stem the rules give (empty: decided by :func:`number` from ``settled``)
+    stem: str
+    #: ``(base, counter)`` when the old name is in the scheme already
+    settled: tuple[str, int | None] | None = None
+    #: a name given by hand: taken as it is
+    fixed: str | None = None
+    #: sort key among the units of the same name (old name, date, id)
+    order: tuple[object, ...] = ()
+    #: the final stem, set by :func:`number`
+    final: str = ""
+    numbered: bool = False
+
+
+def _free(stem: str, blocked: set[str]) -> bool:
+    return stem.casefold() not in blocked
+
+
+def number(units: Sequence[Unit], blocked: Iterable[str]) -> list[str]:
+    """Give each of ``units`` (one folder) its final stem (§ 3.5); return the problems.
+
+    ``blocked`` are the stems of files and folders that stay (case is ignored). A name
+    given by hand that is blocked or given twice is a problem; its unit keeps the name
+    and the caller leaves it out.
+    """
+    taken = {b.casefold() for b in blocked}
+    problems: list[str] = []
+    for unit in units:
+        if unit.fixed is not None:
+            key = unit.fixed.casefold()
+            if key in taken:
+                problems.append(unit.old)
+            taken.add(key)
+            unit.final = unit.fixed
+    groups: dict[str, list[Unit]] = {}
+    for unit in units:
+        if unit.fixed is None:
+            base = unit.settled[0] if unit.settled else unit.stem
+            groups.setdefault(base.casefold(), []).append(unit)
+    for members in groups.values():
+        base = members[0].settled[0] if members[0].settled else members[0].stem
+        if len(members) == 1 and (
+            (members[0].settled is not None and members[0].settled[1] is not None)
+            or _free(base, taken)
+        ):
+            unit = members[0]
+            # a counter of an earlier run stays as written, even if alone now
+            unit.final = unit.old if unit.settled is not None and unit.settled[1] else base
+            taken.add(unit.final.casefold())
+            continue
+        kept = [u for u in members if u.settled is not None and u.settled[1] is not None]
+        new = sorted((u for u in members if u not in kept), key=lambda u: u.order)
+        for unit in kept:
+            unit.final = unit.old
+            taken.add(unit.final.casefold())
+        counter = max((u.settled[1] for u in kept if u.settled and u.settled[1]), default=0)
+        width = max(MIN_WIDTH, len(str(counter + len(new))))
+        for unit in new:
+            counter += 1
+            while not _free(f"{base}-{counter:0{width}d}", taken):
+                counter += 1
+            unit.final = f"{base}-{counter:0{width}d}"
+            unit.numbered = True
+            taken.add(unit.final.casefold())
+    return problems
+
+
+def sidecar_name(name: str, old_image: str, new_image: str, old_stem: str, new_stem: str) -> str:
+    """Return a sidecar's new name: ``image.ext.xmp`` follows the image, ``stem.json`` the stem."""
+    lower = name.casefold()
+    if lower.startswith(old_image.casefold() + "."):
+        return new_image + name[len(old_image) :]
+    if lower.startswith(old_stem.casefold() + "."):
+        return new_stem + name[len(old_stem) :]
+    return name
+
+
+def tag_words(tags: Mapping[str, Sequence[str]]) -> list[str]:
+    """Words of the series, then the persons of an image (at most two each, alphabetical)."""
+    found: list[str] = []
+    for kind in ("series", "character"):
+        for label in sorted(tags.get(kind, ()), key=str.casefold)[:2]:
+            found += words(label)
+    return found

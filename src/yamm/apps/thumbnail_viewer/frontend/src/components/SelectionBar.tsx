@@ -84,6 +84,8 @@ interface Props {
   onImageVideo?: () => void;
   /** Convert the selected PSD images into JPEG files. */
   onConvertPsd: () => void;
+  /** Rename the files of the selection to one scheme (preview first). */
+  onRenameFiles?: () => void;
   /** Make the selection one variant group: the duplicate scan no longer pairs them (absent: not offered). */
   onMarkVariants?: () => void;
   /** Take the selected images out of their variant groups. */
@@ -147,6 +149,7 @@ export function SelectionBar({
   onJoinGifs,
   onImageVideo,
   onConvertPsd,
+  onRenameFiles,
   onMarkVariants,
   onUnmarkVariants,
 }: Props) {
@@ -468,6 +471,21 @@ export function SelectionBar({
               className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
             >
               ⇄ Zu Paar verbinden
+            </button>
+          )}
+          {onRenameFiles && (
+            <button
+              type="button"
+              disabled={busy || protectedFiles}
+              onClick={onRenameFiles}
+              title={
+                protectedFiles
+                  ? PROTECTED_HINT
+                  : "Dateinamen der ausgewählten Bilder einheitlich machen (klein, ohne Hashes und Post-IDs, -001 bei gleichen Namen) – erst eine Vorschau"
+              }
+              className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
+            >
+              Aa Dateinamen …
             </button>
           )}
           <button

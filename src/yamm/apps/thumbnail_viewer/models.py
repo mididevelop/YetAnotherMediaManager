@@ -389,3 +389,41 @@ class CatalogUndoItem(Base):
     image_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     before: Mapped[dict[str, Any]] = mapped_column(JSONB)
     after: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+
+class CatalogRenameRun(Base):
+    """One run of renaming files to the scheme (:mod:`~.renaming`); kept for good."""
+
+    __tablename__ = "catalog_rename_runs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    #: the folder renamed, or a label for a selection of images
+    label: Mapped[str] = mapped_column(Text)
+    #: catalog images and files (with sidecars and variants) renamed
+    images: Mapped[int] = mapped_column(Integer, default=0)
+    files: Mapped[int] = mapped_column(Integer, default=0)
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: what taking it back did: ``{"restored": n, "skipped": [paths]}``
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+
+class CatalogRename(Base):
+    """A file a run renamed; ``image_id`` is set for the catalog image itself.
+
+    The old name stays findable (catalog filter, image info) and the run can be taken back.
+    """
+
+    __tablename__ = "catalog_renames"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_rename_runs.id", ondelete="CASCADE"), index=True
+    )
+    image_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_images.id", ondelete="SET NULL"), index=True
+    )
+    old_path: Mapped[str] = mapped_column(Text)
+    new_path: Mapped[str] = mapped_column(Text)

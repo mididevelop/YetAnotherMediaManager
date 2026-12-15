@@ -52,6 +52,7 @@ from yamm.apps.thumbnail_viewer import (
     manage_api,
     names_api,
     playback,
+    rename_api,
     series_api,
     status_api,
     undo_api,
@@ -192,6 +193,7 @@ def create_app(
     app.include_router(jobs_api.router)
     app.include_router(watch_api.router)
     app.include_router(files_api.router)
+    app.include_router(rename_api.router)
     app.include_router(
         create_prompt_router(
             get_session, manage_api.writable_trash_dir, require_feature(Feature.PROMPTS)

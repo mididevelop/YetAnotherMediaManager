@@ -1,6 +1,6 @@
 # Umbenennen: einheitliche Dateinamen mit Vorschau
 
-Stand 2026-12-15 (nach YAMM 0.84.0), abgestimmt, noch nicht umgesetzt. Wunsch: „analysiere die
+Stand 2026-12-15 (nach YAMM 0.84.0), umgesetzt. Wunsch: „analysiere die
 Dateinamen und mache dir Gedanken wie diese vereinheitlicht werden können. dabei können dann
 auch duplikate entstehen die eine entsprechende Regel benötigen z.b eine Nummerierung“.
 
@@ -72,7 +72,7 @@ Auf den Wörtern nach § 3.1 (Teile zwischen `_`), in dieser Reihenfolge:
 | uniqid / langer Hex-Wert | 12–13 Hex-Zeichen mit mindestens einer Ziffer | `…insertion_5feba7e4730a6` |
 | Post-ID | letztes Wort aus 5–9 Ziffern | `ellie_the_last_of_us_276295` → `ellie_the_last_of_us` |
 | Artist | ein oder mehrere Wörter, die den Artist des Ordners ergeben (Namensregel mit Ebene Artist, auch jeder `aka`-Name). Ein Artist, der nur als Tag bekannt ist, bleibt im Namen. | `…_pestilencesfm_…` unter `artists/pestilencesfm` |
-| Füllwörter | `vp8`, `vp9`, `webm`, `mp4`, `final`, `copy`, `kopie`, `small`, `hd`, `1080p`, `sfm`, `patreon` als ganzes Wort | `doa_vp8` → `doa`, `starwars_2015_001_b_small` → `starwars_2015_001_b` |
+| Füllwörter | `vp8`, `vp9`, `webm`, `mp4`, `final`, `copy`, `kopie`, `small`, `hd`, `1080p`, `sfm`, `patreon` als ganzes Wort **am Ende** (mehrere nacheinander), damit `final_fantasy` bleibt | `doa_vp8` → `doa`, `starwars_2015_001_b_small` → `starwars_2015_001_b` |
 | Kopiezähler | `(n)` am Ende des **alten** Namens, vor § 3.1 | `a (83)` → `a` + Merker für § 3.5 |
 
 Ob Post-IDs und Hashes entfernt werden, sind zwei Schalter der Vorschau, beide an. Der alte
@@ -152,64 +152,80 @@ Ein zweiter Lauf auf denselben Ordner darf nichts ändern:
   Katalogbilder und importieren nichts doppelt. Die temporären Namen (`.yamm-rename-…`)
   überspringen Import und Überwachung ausdrücklich, damit ein Lauf dazwischen sie nicht als
   neue Bilder aufnimmt.
-- Vorher läuft der Namens-Tagger für die betroffenen Bilder (falls `name_tags`), damit kein
-  Tag aus einem alten Namen verloren geht.
+- Vorher läuft der Namens-Tagger (falls `name_tags` und Namen vorhanden; ein Lauf über den
+  Katalog wie nach einem Import), damit kein Tag aus einem alten Namen verloren geht.
+  Vergebene Tags hängen an der Bild-Id und bleiben auch, wenn der neue Name sie nicht mehr
+  hergibt.
 
 ## 5. Alter Name und Zurücknehmen
 
-Neue Tabelle `catalog_renames` (Migration):
+Zwei neue Tabellen (Migration `a1c3e5f7b902`):
 
-| Spalte | |
+| `catalog_rename_runs` | |
 |---|---|
-| `id` | |
-| `run_id` | ein Lauf = eine Id |
-| `image_id` | `ON DELETE SET NULL` |
+| `id`, `created_at` | |
+| `label` | der Ordner oder „Auswahl (n)“ |
+| `images`, `files` | umbenannte Katalogbilder und Dateien (mit Begleitdateien, Varianten) |
+| `reverted_at`, `result` | Zurücknehmen: `{"restored": n, "skipped": [Pfade]}` |
+
+| `catalog_renames` | eine Zeile je umbenannter Datei |
+|---|---|
+| `id`, `run_id` | `ON DELETE CASCADE` |
+| `image_id` | nur beim Katalogbild selbst; `ON DELETE SET NULL` |
 | `old_path`, `new_path` | vollständige Pfade |
-| `renamed_at` | |
 
 - Der alte Name bleibt so auffindbar: Die Textsuche im Katalogfilter sucht auch in
   `old_path` (Dateiname), z. B. nach der md5 oder Post-ID.
 - Die Bildinfo zeigt „Früher: `<alter Name>`“.
 - **Zurücknehmen** eines Laufs (⚙ → Verlauf, eigener Abschnitt „Umbenennungen“) benennt jede
   Datei zurück, die noch ihren neuen Pfad hat und deren alter Name frei ist; die übrigen werden
-  aufgelistet. Rückgängig im Sinne von `specs/rueckgaengig.md` (Strg+Z) ist es nicht, da es
-  eine Dateiaktion ist.
+  aufgelistet. Zurückbenannte Dateien verlieren ihre Zeile in `catalog_renames`. Rückgängig
+  im Sinne von `specs/rueckgaengig.md` (Strg+Z) ist es nicht, da es eine Dateiaktion ist.
 - Die Einträge bleiben **dauerhaft**; die Wartung löscht sie nicht. Wird ein Bild mehrmals
   umbenannt, zeigt die Bildinfo den ersten alten Namen, die Suche findet alle.
 
 ## 6. Vorschau und Ablauf
 
-**Aufruf:** Ordneransicht → Kontextmenü eines Ordners „Dateinamen vereinheitlichen …“, und
-in der Katalogansicht für die Auswahl.
+**Aufruf:** Ordneransicht → „Aa Dateinamen vereinheitlichen …“ für den gezeigten Ordner, und
+in der Katalogansicht für die Auswahl („Aa Dateinamen …“ in der Auswahlleiste).
 
 **Vorschau (Dialog, berechnet auf dem Server ohne Schreiben):**
 
-- Kopf: Ordner, Schalter „mit Unterordnern“, „Post-IDs entfernen“, „Hashes entfernen“.
-- Zahlen: geprüft, werden umbenannt, bleiben, nummeriert (Gruppen / Dateien), Probleme.
+- Kopf: Ordner, Schalter „mit Unterordnern“ (nur für einen Ordner), „Post-IDs entfernen“,
+  „Hashes entfernen“.
+- Zahlen: Bilder, werden umbenannt (Dateien mit Begleitdateien, Ordner), bleiben,
+  nummeriert, aus Tags, ausgenommen, Probleme.
 - Tabelle je Ordner gruppiert, mit Thumbnail, alter Name, neuer Name, Grund als kleine
-  Marken (`Hash`, `Post-ID`, `Artist`, `Form`, `Nr.`, `aus Tags`, `gekürzt`). Filter: „nur
-  Änderungen“, „nur nummerierte“, „nur aus Tags“.
-- Jede Zeile hat ein Häkchen (ausnehmen) und einen editierbaren neuen Namen. Nach einer
-  Änderung rechnet der Server die Nummerierung des Ordners neu.
-- Probleme (Zeile rot, Umbenennen dieser Datei gesperrt): Datei fehlt, Ziel belegt durch
-  einen Ordner, Name ungültig, Dateischutz.
-- Ab 5.000 Zeilen wird seitenweise geladen.
+  Marken (`Form`, `Hash`, `Post-ID`, `Artist`, `Füllwort`, `Kopie (n)`, `gekürzt`,
+  `aus Tags`, `aus Ordner`, `Nr.`, `von Hand`). Filter: Änderungen (Standard), nummeriert,
+  aus Tags, Probleme, alle.
+- Jede Zeile hat ein Häkchen (ausnehmen) und einen neuen Namen, der sich per Klick ändern
+  lässt (nur der Stamm, die Endung bleibt). Nach einer Änderung rechnet der Server die
+  Nummerierung des Ordners neu.
+- Probleme (Umbenennen dieser Datei gesperrt): Datei fehlt, von Hand gegebener Name schon
+  vergeben oder ungültig, zwei Varianten bekämen dieselbe Endung. Ein Ordner oder eine
+  fremde Datei mit dem Namen führt nicht zu einem Problem, sondern zur nächsten Nummer.
+  Dateischutz lehnt die ganze Anfrage ab (403).
+- Geladen wird in Seiten zu 300 Zeilen („Weitere laden“).
 
 **Ausführen:** „Umbenennen (n)“ startet einen Job `file-rename`, gebaut wie `file-move` in
 `files_api.py`: abgelehnt, solange Upscales laufen; der Job plant beim Start neu, damit ein
 inzwischen gelaufener Import mitzählt; Vorgaben aus der Vorschau (ausgenommen, von Hand
-geändert) gelten weiter. ⟳ zeigt den Fortschritt je Ordner, abbrechbar zwischen Ordnern. Danach: „n umbenannt, m übersprungen“
-und ein Link „Zurücknehmen“.
+geändert) gelten weiter. ⟳ zeigt den Fortschritt je Ordner. Danach: „Umbenannt: n Bilder
+(m Dateien)“, gescheiterte Ordner (zurückbenannt) und der Hinweis auf ⚙ → Verlauf.
 
 ## 7. API und Werkzeug
 
-- `POST /api/rename/preview` `{dir, recursive, drop_post_ids, drop_hashes, overrides:
-  {image_id: name}, exclude: [image_id], offset, limit}` → `{counts, rows: [{image_id, folder,
-  old, new, reasons, problem}]}`.
+- `POST /api/rename/preview` `{dir, recursive | image_ids, drop_post_ids, drop_hashes,
+  overrides: {image_id: stem}, exclude: [image_id], only, offset, limit}` → `{label, counts,
+  total, rows: [{image_id, folder, old, new, reasons, problem, excluded}]}`.
 - `POST /api/rename` (gleicher Körper) → Job-Id. `GET /api/rename/runs`,
   `POST /api/rename/runs/{id}/revert`.
 - `yamm-rename DIR [--recursive] [--keep-post-ids] [--keep-hashes] [--apply] [--catalog …]`:
-  ohne `--apply` nur die Vorschau als Tabelle bzw. `--json`.
+  ohne `--apply` nur die Vorschau als Liste bzw. `--json` (`--all` auch unveränderte); mit
+  `--apply` bei gestopptem Server, nach einer Sicherung.
+- Am Katalog `gross` (75.408 Dateien) dauert die Vorschau über `/mnt/d/media`
+  rund 16 Sekunden: 61.788 würden umbenannt, 13.618 bleiben, 0 Probleme.
 
 ## 8. Entscheidungen (2026-12-15)
 

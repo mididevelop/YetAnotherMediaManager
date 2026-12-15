@@ -139,6 +139,8 @@ class CatalogImageOut(TextFields, CameraFields):
     variants: list[str] = Field(default_factory=list)
     #: the variant group the image belongs to (spec: varianten)
     variant_group: VariantGroupOut | None = None
+    #: the file name before YAMM first renamed the file (spec: umbenennen)
+    old_name: str | None = None
 
 
 class ImagePageOut(BaseModel):

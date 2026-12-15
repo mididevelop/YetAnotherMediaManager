@@ -11,11 +11,11 @@ import {
   type FileInfo,
 } from "@yamm/ui";
 import { useCallback, useContext, useEffect, useState, type MouseEvent } from "react";
-import { filesApi } from "../api";
+import { filesApi, renameApi } from "../api";
 import { ActiveCatalog, useFolderSplit, useVariantFolder } from "../catalog";
 import { gridColumns } from "../grid";
 import { useJob } from "../hooks/useJob";
-import type { CatalogJob, MoveTarget, SplitRequest } from "../types";
+import type { CatalogJob, MoveTarget, RenameRequest, SplitRequest } from "../types";
 import { promptDialog } from "./Dialogs";
 import { ExifOverlay } from "./ExifOverlay";
 import { FolderDelete } from "./FolderDelete";
@@ -23,6 +23,7 @@ import { FolderRemove } from "./FolderRemove";
 import { FolderSeries } from "./FolderSeries";
 import { FolderImport } from "./ImportControls";
 import { MoveDialog } from "./MoveDialog";
+import { RenameDialog } from "./RenameDialog";
 import { SplitDialog } from "./SplitDialog";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
@@ -108,6 +109,8 @@ export function FolderView({
     [folder, onChanged],
   );
   const split = useJob("folder-split", onSplitDone);
+  const [renaming, setRenaming] = useState(false);
+  const renameFiles = useJob("file-rename", onSplitDone);
   const canSplit = useFolderSplit();
   const hiddenDirs = useContext(ActiveCatalog)?.hidden_dirs;
   const variants = useVariantFolder(folder ?? "");
@@ -154,7 +157,12 @@ export function FolderView({
   const totalBytes = images?.reduce((sum, f) => sum + f.size, 0) ?? 0;
   const isRoot = roots.includes(current);
   const hiddenUnder = hiddenBy(current, hiddenDirs);
-  const busy = move.running || split.running;
+  const busy = move.running || split.running || renameFiles.running;
+
+  function startRename(body: RenameRequest) {
+    setRenaming(false);
+    renameFiles.start(() => renameApi.start(body));
+  }
 
   function startSplit(body: SplitRequest) {
     setSplitting(false);
@@ -286,6 +294,15 @@ export function FolderView({
           onDeleted={(job) => onFolderDeleted?.(String(job.params.folder), job.status === "done")}
           disabled={busy}
         />
+        <button
+          type="button"
+          onClick={() => setRenaming(true)}
+          disabled={busy}
+          className={action}
+          title="Dateinamen der Katalogbilder hier (optional mit Unterordnern) einheitlich machen – erst eine Vorschau"
+        >
+          Aa Dateinamen vereinheitlichen …
+        </button>
         {numbered && canSplit && (
           <button
             type="button"
@@ -363,6 +380,22 @@ export function FolderView({
             </span>
           )}
           {split.error && <span className="text-red-300">{split.error}</span>}
+          {renameFiles.job?.status === "queued" && <span className="text-amber-300/80">Wartet, bis die laufende Aufgabe fertig ist …</span>}
+          {renameFiles.job?.status === "running" && (
+            <span className="text-sky-300">
+              Benenne um … {fmt(renameFiles.job.progress?.done)}/{fmt(renameFiles.job.progress?.total)} Ordner
+            </span>
+          )}
+          {renameFiles.job?.status === "done" && renameFiles.job.params.dir === current && renameFiles.job.result && (
+            <span className="text-neutral-400">
+              Umbenannt: {fmt(renameFiles.job.result.images)} Bilder ({fmt(renameFiles.job.result.files)} Dateien)
+              {Array.isArray(renameFiles.job.result.failed) &&
+                renameFiles.job.result.failed.length > 0 &&
+                ` · ${fmt(renameFiles.job.result.failed.length)} Ordner zurückbenannt (Fehler)`}
+              {" "}· zurücknehmen unter ⚙ → Verlauf
+            </span>
+          )}
+          {renameFiles.error && <span className="text-red-300">{renameFiles.error}</span>}
         </span>
       </div>
       {error && (
@@ -438,6 +471,7 @@ export function FolderView({
         />
       )}
       {splitting && <SplitDialog parent={current} onStart={startSplit} onClose={() => setSplitting(false)} />}
+      {renaming && <RenameDialog target={{ dir: current }} onStart={startRename} onClose={() => setRenaming(false)} />}
     </>
   );
 }

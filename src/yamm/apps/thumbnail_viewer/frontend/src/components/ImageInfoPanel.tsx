@@ -213,6 +213,14 @@ export function ImageInfoPanel({
             </>
           )
         )}
+        {image.old_name && (
+          <>
+            <dt className="text-neutral-500">Früher</dt>
+            <dd className="break-all text-neutral-400" title="Dateiname vor dem Vereinheitlichen (auch im Dateinamen-Filter suchbar)">
+              {image.old_name}
+            </dd>
+          </>
+        )}
         {image.taken_at && (
           <>
             <dt className="text-neutral-500">Datum</dt>

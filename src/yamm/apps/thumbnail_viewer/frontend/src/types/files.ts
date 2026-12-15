@@ -82,3 +82,62 @@ export interface WatchState {
   /** newest hotfolder run (archives unpacked, images sorted, problems) */
   hotfolder_job: CatalogJob | null;
 }
+
+/** What to rename to one scheme of names (`specs/umbenennen.md`): a folder or catalog images. */
+export interface RenameRequest {
+  dir?: string | null;
+  recursive?: boolean;
+  image_ids?: number[];
+  drop_post_ids: boolean;
+  drop_hashes: boolean;
+  /** image id → stem given by hand */
+  overrides: Record<number, string>;
+  /** images left as they are */
+  exclude: number[];
+}
+
+/** Which rows of the preview to show. */
+export type RenameOnly = "all" | "changes" | "numbered" | "tags" | "problems";
+
+/** Why a name changed (`form`, `hash`, `post_id`, `artist`, `filler`, `copy`, `cut`, `tags`, `folder`, `number`, `manual`). */
+export type RenameReason = string;
+
+export interface RenameRow {
+  image_id: number;
+  folder: string;
+  old: string;
+  new: string;
+  reasons: RenameReason[];
+  /** `missing`, `taken`, `invalid` or `same_suffix`: the file keeps its name */
+  problem: string | null;
+  excluded: boolean;
+}
+
+export interface RenamePreview {
+  label: string;
+  counts: {
+    images: number;
+    changes: number;
+    unchanged: number;
+    numbered: number;
+    tags: number;
+    problems: number;
+    excluded: number;
+    files: number;
+    folders: number;
+  };
+  /** rows matching `only` */
+  total: number;
+  rows: RenameRow[];
+}
+
+/** A run of renaming; kept for good, can be taken back once. */
+export interface RenameRun {
+  id: number;
+  created_at: string;
+  label: string;
+  images: number;
+  files: number;
+  reverted_at: string | null;
+  result: { restored?: number; skipped?: string[] } | null;
+}

@@ -47,6 +47,8 @@ FILES = {
 TAGS = [DtTag(1, "Beach"), DtTag(2, "Caribbean"), DtTag(3, "Places|City")]
 CITY_CAMERA = CameraData("SONY", "ILCE-5000", "E 55-210mm", 0.004, 6.3, 100, 145.0)
 CATALOG_TABLES = (
+    "catalog_renames",
+    "catalog_rename_runs",
     "catalog_collections",
     "catalog_collection_images",
     "catalog_removed",
@@ -2777,3 +2779,50 @@ def test_names_of_folders_become_tags(app: Page, media_root: Path) -> None:
     expect(app.get_by_role("button", name="Freigegeben (0)")).to_be_visible()
     app.get_by_role("tab", name="Katalog", exact=True).click()
     expect(app.locator(f"[title*='{NAME_SOURCE}']")).to_have_count(0)
+
+
+def test_rename_files_with_a_preview_and_take_it_back(app: Page, media_root: Path) -> None:
+    folder = media_root / "umbenennen"
+    folder.mkdir()
+    for name in ("Ciri 10.png", "lara_276295.png", "lara_311811.png"):
+        Image.new("RGB", (30, 20), "maroon").save(folder / name)
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+        picker.get_by_title(str(folder), exact=True).click()
+        app.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("3 neu · 0 schon im Katalog")).to_be_visible()
+
+        app.get_by_role("button", name="Aa Dateinamen vereinheitlichen …").click()
+        dialog = app.get_by_role("dialog", name="Dateinamen vereinheitlichen")
+        preview = dialog.get_by_role("table", name="Vorschau")
+        expect(preview).to_contain_text("lara-001.png")
+        expect(preview).to_contain_text("lara-002.png")
+        # a name given by hand
+        preview.get_by_role("button", name="ciri_10.png").click()
+        dialog.get_by_label("Neuer Name").fill("ciri_am_see")
+        dialog.get_by_label("Neuer Name").press("Enter")
+        expect(preview).to_contain_text("ciri_am_see.png")
+        expect(dialog.get_by_text(re.compile(r"^3 Bilder: 3 werden umbenannt"))).to_be_visible()
+        dialog.get_by_role("button", name="Umbenennen (3)").click()
+        expect(app.get_by_text(re.compile(r"Umbenannt: 3 Bilder"))).to_be_visible()
+        assert sorted(p.name for p in folder.iterdir()) == [
+            "ciri_am_see.png",
+            "lara-001.png",
+            "lara-002.png",
+        ]
+
+        _admin(app, "↶ Verlauf …")
+        history = app.get_by_role("dialog", name="Verlauf")
+        runs = history.get_by_role("region", name="Umbenennungen")
+        runs.get_by_role("button", name="↶ Zurücknehmen").click()
+        expect(runs.get_by_text("3 Dateien zurückbenannt.")).to_be_visible()
+        assert sorted(p.name for p in folder.iterdir()) == [
+            "Ciri 10.png",
+            "lara_276295.png",
+            "lara_311811.png",
+        ]
+        history.get_by_role("button", name="Schließen").click()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)

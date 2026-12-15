@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Renaming files to one scheme (`specs/umbenennen.md`): "Aa Dateinamen vereinheitlichen …"
+  in the folder view (and for a selection in the catalog) shows old → new names first:
+  lower case, `_` between words, without hashes, post ids, the folder's artist and filler
+  words at the end; names left empty come from the image's series and persons. Equal names
+  in a folder get `-001`, `-002` … in their old order. Sidecars and format variants follow,
+  the catalog keeps every tag and rating. Old names stay searchable and are shown in the
+  image info; ⚙ → Verlauf takes a run back. `yamm-rename` does the same in a terminal.
+
 ## [0.84.0] – 2026-12-15
 
 Folder level for known series or characters

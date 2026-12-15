@@ -28,6 +28,8 @@ RAW_SUFFIXES = frozenset(
     }
 )
 MEDIA_SUFFIXES = IMAGE_SUFFIXES | VIDEO_SUFFIXES | PDF_SUFFIXES
+#: start of the temporary names renaming files gives them for a moment (``renaming.py``)
+RENAME_PREFIX = ".yamm-rename-"
 #: images browsers cannot show: the lightbox gets a rendered copy (display copy)
 RENDERED_SUFFIXES = frozenset({".psd", ".tif", ".tiff"}) | RAW_SUFFIXES
 #: images the upscaler (Upscayl / ncnn-vulkan) can read
@@ -101,8 +103,11 @@ def is_media(path: Path, *, raw: bool = False) -> bool:
     """Return whether ``path`` is an image, a video or a PDF by its file suffix.
 
     Camera RAW files count only with ``raw`` (catalogs with the feature ``raw`` and the
-    ``raw`` extra installed).
+    ``raw`` extra installed). A file renaming has parked on a temporary name
+    (:data:`RENAME_PREFIX`) never counts, so imports and the folder watch skip it.
     """
+    if path.name.startswith(RENAME_PREFIX):
+        return False
     suffix = path.suffix.lower()
     return suffix in MEDIA_SUFFIXES or (raw and suffix in RAW_SUFFIXES)
 

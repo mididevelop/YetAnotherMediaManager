@@ -44,6 +44,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogCollectionImage,
     CatalogImage,
     CatalogImageTag,
+    CatalogRename,
     CatalogSeries,
     CatalogTag,
     CatalogTagClosure,
@@ -332,12 +333,22 @@ def _apply_filters(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySele
         )
     if f.filename and f.filename.strip():
         text = f.filename.strip()
+        # a name the file had before it was renamed (specs/umbenennen.md) counts too
+        renamed = (
+            select(CatalogRename.id)
+            .where(
+                CatalogRename.image_id == CatalogImage.id,
+                func.split_part(CatalogRename.old_path, "/", -1).icontains(text, autoescape=True),
+            )
+            .exists()
+        )
         stmt = stmt.where(
             or_(
                 *(
                     getattr(CatalogImage, column).icontains(text, autoescape=True)
                     for column in ("filename", *TEXT_FIELDS)
-                )
+                ),
+                renamed,
             )
         )
     if f.camera:

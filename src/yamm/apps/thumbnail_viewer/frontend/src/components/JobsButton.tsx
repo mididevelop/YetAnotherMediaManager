@@ -25,6 +25,8 @@ const KINDS: Record<string, string> = {
   "folder-split": "Ordner aufteilen",
   "folder-delete": "Ordner löschen",
   "psd-convert": "PSD → JPEG",
+  "file-rename": "Dateinamen vereinheitlichen",
+  "rename-revert": "Umbenennung zurücknehmen",
   hotfolder: "Hotfolder",
   backup: "Sicherung",
   backup_verify: "Sicherung prüfen",

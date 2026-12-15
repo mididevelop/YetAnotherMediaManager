@@ -55,6 +55,7 @@ const CaptionDialog = lazyNamed(() => import("./CaptionDialog"), "CaptionDialog"
 const GifJoinDialog = lazyNamed(() => import("./GifJoinDialog"), "GifJoinDialog");
 const ImageVideoDialog = lazyNamed(() => import("./ImageVideoDialog"), "ImageVideoDialog");
 const ConvertDialog = lazyNamed(() => import("./ConvertDialog"), "ConvertDialog");
+const RenameSelection = lazyNamed(() => import("./RenameDialog"), "RenameSelection");
 
 interface Props {
   filters: Filters;
@@ -171,6 +172,7 @@ export function CatalogView({
   const gifJoin = useFeature("gifjoin");
   // images of a video being made (`specs/bildvideo.md`), if the server can
   const [imageVideoIds, setImageVideoIds] = useState<number[] | null>(null);
+  const [renameIds, setRenameIds] = useState<number[] | null>(null);
   const imageVideo = useImageVideoAvailable();
   // tiles rated or rejected in the show get their new state once it ends
   const slideshow = useSlideshow();
@@ -775,6 +777,7 @@ export function CatalogView({
           onJoinGifs={gifJoinEnabled && gifJoin ? () => setGifJoinIds([...selected]) : undefined}
           onImageVideo={imageVideo ? () => void onSelection(async (ids) => setImageVideoIds(ids)) : undefined}
           onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
+          onRenameFiles={() => void onSelection(async (ids) => setRenameIds(ids))}
           onMarkVariants={() =>
             void onSelection(async (ids) => {
               const group = await duplicatesApi.markVariants(ids);
@@ -831,6 +834,9 @@ export function CatalogView({
               if (job) setCaptionJob(job);
             }}
           />
+        )}
+        {renameIds !== null && (
+          <RenameSelection imageIds={renameIds} onRenamed={onConverted} onClose={() => setRenameIds(null)} />
         )}
         {convertImages !== null && (
           <ConvertDialog images={convertImages} onConverted={onConverted} onClose={() => setConvertImages(null)} />

@@ -86,12 +86,14 @@ def _name(name: str) -> str:
     return name
 
 
-def _upscaling(state: AppState) -> bool:
+def upscaling(state: AppState) -> bool:
+    """Return whether upscales run (they write next to the originals)."""
     return any(j.status in ACTIVE for j in state.upscale_jobs.list())
 
 
-def _refuse_while_upscaling(state: AppState) -> None:
-    if _upscaling(state):
+def refuse_while_upscaling(state: AppState) -> None:
+    """Refuse changing files while upscales run (409)."""
+    if upscaling(state):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "upscales are running: move files when they are done"
         )
@@ -198,13 +200,13 @@ async def move(body: MoveRequest, state: StateDep) -> JobOut:
     account; it stops at the first failure (the moves before it stay done).
     """
     check_files_writable(state)
-    _refuse_while_upscaling(state)
+    refuse_while_upscaling(state)
     await asyncio.to_thread(_plan, state, body)  # refuse right away what cannot work
     params = body.model_dump()
     progress = MoveProgress()
 
     async def work() -> MoveProgress:
-        if _upscaling(state):
+        if upscaling(state):
             raise MoveError("upscales are running: move files when they are done")
         try:
             moves = await asyncio.to_thread(_plan, state, MoveRequest.model_validate(params))
@@ -257,13 +259,13 @@ async def delete_folder_job(body: FolderDeleteRequest, state: StateDep) -> JobOu
     them); the job checks the folder again when it starts.
     """
     check_files_writable(state)
-    _refuse_while_upscaling(state)
+    refuse_while_upscaling(state)
     await asyncio.to_thread(_folder_to_delete, state, body)
     params = body.model_dump()
     progress = FolderDeleteProgress()
 
     async def work() -> FolderDeleteProgress:
-        if _upscaling(state):
+        if upscaling(state):
             raise FolderDeleteError("upscales are running: delete folders when they are done")
         try:
             folder = await asyncio.to_thread(
@@ -334,13 +336,13 @@ async def split_preview(body: SplitRequest, state: StateDep) -> SplitPreviewOut:
 async def split(body: SplitRequest, state: StateDep) -> JobOut:
     """Split the numbered folders of ``parent`` in the background (see :mod:`.splitting`)."""
     check_split_allowed(state)
-    _refuse_while_upscaling(state)
+    refuse_while_upscaling(state)
     await asyncio.to_thread(_split_plan, state, body)  # refuse right away what cannot work
     params = body.model_dump()
     progress = SplitProgress()
 
     async def work() -> SplitProgress:
-        if _upscaling(state):
+        if upscaling(state):
             raise MoveError("upscales are running: move files when they are done")
         try:
             plan, _ = await asyncio.to_thread(
