@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Clearer layout of the thumbnail viewer: the tabs stand in one row in the header (also
+  with the sidebar hidden); the line above the grid holds the image count ("N Bilder von
+  M", the catalog's number), the tile size, "Serien gestapelt" and the sort order; "⧉
+  Duplikate prüfen" and "▤ Serien erkennen" for the current filter and the one-time
+  Darktable import moved into the ⚙ menu; the hint on selecting and keys became a ⌨
+  button with the list of keys; the number of tags stands over the tag tree.
+
 ## [0.88.0] – 2026-12-15
 
 Digital Art catalogs without prompts

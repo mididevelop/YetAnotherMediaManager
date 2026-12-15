@@ -14,6 +14,8 @@ interface Props {
   onMaintenanceChanged: () => void;
   /** Entries of the current view above the catalog-wide ones (e.g. the export); gets a close function. */
   view?: (close: () => void) => ReactNode;
+  /** The (one-time) Darktable import, last in the menu; stays mounted like the rest. */
+  importer?: ReactNode;
 }
 
 const BADGE: Record<Exclude<AdminStatus, "ok">, { className: string; title: string }> = {
@@ -30,11 +32,12 @@ function worst(...states: AdminStatus[]): AdminStatus {
 
 /**
  * ⚙ menu for catalog-wide jobs: database backup, the file check with thumbnails, the undo
- * history and the status page, below entries of the current view (the catalog's export).
+ * history and the status page, below entries of the current view (the catalog's export),
+ * last the Darktable import.
  * The entries stay mounted while the menu is closed, so their dialogs and polling go on;
  * a dot on the button shows a failed, running or overdue job.
  */
-export function AdminMenu({ maintenanceKey, onMaintenanceChanged, view }: Props) {
+export function AdminMenu({ maintenanceKey, onMaintenanceChanged, view, importer }: Props) {
   const [open, setOpen] = useState(false);
   const [backup, setBackup] = useState<AdminStatus>("ok");
   const [check, setCheck] = useState<AdminStatus>("ok");
@@ -92,6 +95,12 @@ export function AdminMenu({ maintenanceKey, onMaintenanceChanged, view }: Props)
         />
         <UndoHistoryButton onOpened={() => setOpen(false)} />
         <StatusButton onStatus={setHealth} onOpened={() => setOpen(false)} />
+        {importer && (
+          <>
+            <hr className="my-1 border-neutral-800" />
+            {importer}
+          </>
+        )}
       </div>
     </div>
   );

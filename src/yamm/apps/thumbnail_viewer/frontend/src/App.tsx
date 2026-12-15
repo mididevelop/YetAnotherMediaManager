@@ -9,6 +9,8 @@ import { CatalogSwitcher } from "./components/CatalogSwitcher";
 import { CatalogView } from "./components/CatalogView";
 import { DialogHost } from "./components/Dialogs";
 import { ExportMenu } from "./components/ExportMenu";
+import { FilterActions } from "./components/FilterActions";
+import { DarktableImport } from "./components/ImportControls";
 import { FilterBar } from "./components/FilterBar";
 import { JobsButton } from "./components/JobsButton";
 import { ModeTabs } from "./components/ModeTabs";
@@ -51,7 +53,6 @@ const SeriesView = lazyNamed(() => import("./components/SeriesView"), "SeriesVie
 
 const DEFAULT_PROMPT_QUERY: PromptQuery = { q: "", favorites: false, linkedOnly: false, order: "newest" };
 
-const actionClass = "rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800";
 
 export default function App() {
   const contentRef = useRef<HTMLDivElement>(null);
@@ -342,9 +343,19 @@ export default function App() {
     changeMode("folders");
   }
 
+  // the catalog view has it above its grid, the folder view in the header
+  const tileSlider = (
+    <TileSizeSlider
+      value={tileSize}
+      onChange={(size) => {
+        setTileSize(size);
+        save("yamm.thumbnails.size", size);
+      }}
+    />
+  );
+
   const sidebar = (
     <>
-      <ModeTabs mode={mode} onChange={changeMode} topics={stats?.semantic_search ?? false} prompts={!promptsHidden} names={namesOffered} />
       <Suspense fallback={null}>
         {mode === "duplicates" ? (
           <DuplicateSidebar folders={meta.folders} tags={tags} scope={duplicates.scope} onChange={duplicates.change} />
@@ -371,7 +382,7 @@ export default function App() {
             onTagSynonyms={tagActions.synonyms}
             onMergeTag={tagActions.merge}
             onImported={onImported}
-            darktableLibrary={stats?.darktable_library ?? null}
+            tagCount={stats?.tags ?? null}
             filters={filters}
             recentFilters={catalog.recent}
             onApplyFilters={(saved) => updateFilters(restore(saved))}
@@ -414,26 +425,31 @@ export default function App() {
               <AboutButton />
             </h1>
             {catalogs && <CatalogSwitcher state={catalogs} onState={setCatalogs} />}
+            <ModeTabs mode={mode} onChange={changeMode} topics={stats?.semantic_search ?? false} prompts={!promptsHidden} names={namesOffered} />
             {mode === "catalog" && stats && <CatalogCounts stats={stats} onFilter={updateFilters} onRemoved={onMaintenanceChanged} />}
             <div className="ml-auto flex items-center gap-2 sm:gap-3">
-              {(mode === "catalog" || mode === "folders") && (
-                <TileSizeSlider
-                  value={tileSize}
-                  onChange={(size) => {
-                    setTileSize(size);
-                    save("yamm.thumbnails.size", size);
-                  }}
-                />
-              )}
+              {mode === "folders" && tileSlider}
               <JobsButton />
               <UpscaleQueue refreshKey={upscaleKey} onOpenFolder={openFolder} onItemsDone={onUpscaleItemsDone} />
               <AdminMenu
                 maintenanceKey={maintenanceKey}
                 onMaintenanceChanged={onMaintenanceChanged}
+                importer={<DarktableImport library={stats?.darktable_library ?? null} onImported={onImported} />}
                 view={
                   mode === "catalog"
                     ? (close) => (
                         <>
+                          <FilterActions
+                            series={filters.series !== null}
+                            onScanDuplicates={() => {
+                              close();
+                              scanDuplicates(filters);
+                            }}
+                            onDetectSeries={() => {
+                              close();
+                              setDetectOpen(true);
+                            }}
+                          />
                           <ExportMenu
                             menu
                             target={{ filter: filters }}
@@ -456,32 +472,7 @@ export default function App() {
               contentSearch={stats?.semantic_search ?? false}
               onChange={changeFilters}
               onReset={() => updateFilters(DEFAULT_FILTERS)}
-              actions={
-                <>
-                  <button
-                    type="button"
-                    onClick={() => scanDuplicates(filters)}
-                    className={actionClass}
-                    title={
-                      filters.series
-                        ? "Die Bilder dieser Serie untereinander auf Duplikate prüfen"
-                        : "Duplikat-Scan mit dem aktuellen Filter vorbereiten"
-                    }
-                  >
-                    ⧉ Duplikate prüfen
-                  </button>
-                  {!filters.series && (
-                    <button
-                      type="button"
-                      onClick={() => setDetectOpen(true)}
-                      className={actionClass}
-                      title="Serienbilder und KI-Batches unter den gefilterten Bildern finden und als Serie zusammenfassen"
-                    >
-                      ▤ Serien erkennen
-                    </button>
-                  )}
-                </>
-              }
+              viewControls={false}
             />
           )}
           {mode === "duplicates" && (
@@ -519,6 +510,9 @@ export default function App() {
             {mode === "catalog" ? (
               <CatalogView
                 filters={filters}
+                onFiltersChange={changeFilters}
+                catalogTotal={stats?.images ?? null}
+                tileSlider={tileSlider}
                 tileSize={tileSize}
                 reloadKey={reloadKey}
                 tags={tags}

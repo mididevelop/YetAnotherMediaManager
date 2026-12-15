@@ -96,9 +96,10 @@ def app(
 
 
 def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_path: Path) -> None:
-    # the catalog's "check for duplicates" presets the scan with the catalog filter
+    # the catalog's "check for duplicates" (⚙ menu) presets the scan with the catalog filter
     app.get_by_title("Farben", exact=True).get_by_role("checkbox").check()
-    app.get_by_role("button", name="⧉ Duplikate prüfen").click()
+    app.get_by_role("button", name="Verwaltung").click()
+    app.get_by_role("menuitem", name="⧉ Duplikate prüfen").click()
     expect(app.get_by_role("tab", name="Duplikate")).to_have_attribute("aria-selected", "true")
     chosen = app.get_by_label("Gewählte Bilder")
     expect(chosen).to_have_text("Farben · unbewertet")

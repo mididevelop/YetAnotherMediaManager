@@ -595,7 +595,7 @@ tenth of the assignments name tags missing in `data.db`, the two do not belong t
 ### Catalog (PostgreSQL)
 
 The thumbnail viewer's catalog **replaces Darktable**. `uv run yamm-darktable-import`
-(or "⇧ Aus Darktable importieren …" at the bottom of the Katalog tab) snapshots Darktable
+(or "⇧ Aus Darktable importieren …" at the bottom of the ⚙ menu) snapshots Darktable
 and imports it once. The import is strictly additive and safe to repeat: it only adds
 images whose Darktable id is unknown, plus the tags they need (the first import takes
 all tags); existing images, tags (even renamed or deleted ones) and every edit made in
@@ -616,7 +616,16 @@ reject state, color labels, folder (optionally recursive) and date range.
 
 ### Thumbnail viewer UI
 
-`uv run yamm-thumbnails` (http://127.0.0.1:8001). The left column has four tabs:
+`uv run yamm-thumbnails` (http://127.0.0.1:8001). The tabs (Katalog, Ordner, Prompts,
+Serien, Themen, Duplikate, Namen; some depend on the catalog type) stand in the header
+next to the catalog switcher, so they stay reachable with the sidebar hidden; the left
+column shows what belongs to the open tab. The header has the quick filters; the line
+above the grid the number of images ("72.961 Bilder von 75.704": the filter's of the
+catalog's), the tile size, "▤ Serien gestapelt", the sort order, the slideshow and ⌨
+with the keys. Missing and damaged images are named in the header, the number of tags
+over the tag tree. Actions on everything the filter matches ("⧉ Duplikate prüfen",
+"▤ Serien erkennen", export) are in the ⚙ menu.
+
 
 * **Katalog** – catalog folders and the tag tree (checkboxes, hierarchical counts,
   quick filter; ⊘ excludes a tag, as does Alt+click on a tile's tag). The filter bar
@@ -1327,7 +1336,7 @@ them, each with its sub-folders while `recursive`).
 * **"Im Katalog zeigen →"** shows exactly the files of a group in the catalog (chip
   "Duplikatgruppe") to rate, tag or reject them; "≈ Ähnliche im Katalog" on a tile starts
   the similarity search.
-* **"⧉ Duplikate prüfen"** in the catalog's filter bar opens the tab with the catalog's current
+* **"⧉ Duplikate prüfen"** in the ⚙ menu of the catalog view opens the tab with the catalog's current
   filter preset.
 
 ### Series
@@ -1337,14 +1346,14 @@ Burst shots of a camera and batches of AI images differ only slightly. A **serie
 groups them: the grid shows a series as one stack with its cover image and the number
 of images ("▤ 12"); a click on the number opens the series (all its images in series
 order, the cover marked "★", banner with "Umbenennen", "Serie auflösen" and "← Zurück").
-"▤ Serien gestapelt" in the filter bar switches the stacks off; while it is on, a series
+"▤ Serien gestapelt" above the grid switches the stacks off; while it is on, a series
 whose cover does not match the filter shows its first matching image. Every image
 belongs to at most one series; a series left with one image is dissolved.
 
 * **By hand:** select images, "⋯ Mehr" → "▤ Als Serie" (they leave their old series),
   "Aus Serie lösen", and in an opened series "★ Als Titelbild". To tag or rate a whole
   series, open it and select all its images.
-* **"▤ Serien erkennen"** in the filter bar looks at the filtered images that are in no
+* **"▤ Serien erkennen"** in the ⚙ menu of the catalog view (or the Serien tab) looks at the filtered images that are in no
   series and proposes series (nothing changes before "N Serien anlegen"):
   * *Serienbilder:* same camera and folder, at most 2 s between two shots (capture
     time, seconds only);
@@ -1363,7 +1372,7 @@ belongs to at most one series; a series left with one image is dissolved.
   cover); Darktable itself is only read.
 * **Duplicates:** with "▤ Serien gestapelt" (the default) a duplicate scan compares only
   one image per series, so nearly equal shots of a series are no duplicates, while a copy
-  of the series elsewhere is still found. "⧉ Duplikate prüfen" in an opened series
+  of the series elsewhere is still found. "⧉ Duplikate prüfen" (⚙ menu) in an opened series
   compares its images with each other.
 
 ### Slideshow

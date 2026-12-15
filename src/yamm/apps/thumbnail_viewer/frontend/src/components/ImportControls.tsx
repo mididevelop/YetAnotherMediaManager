@@ -39,7 +39,7 @@ function darktableStep(progress: CatalogJob["progress"]): string {
   }
 }
 
-/** One-time import of the Darktable library (additive: never overwrites YAMM data). */
+/** One-time import of the Darktable library (additive: never overwrites YAMM data); in the ⚙ menu. */
 export function DarktableImport({ library, onImported }: DarktableProps) {
   const { job, error, start, running } = useJob("darktable-import", onImported);
   const result = job?.status === "done" ? job.result : null;
@@ -56,18 +56,19 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
   }
 
   return (
-    <footer className="border-t border-neutral-800 px-3 py-2 text-xs">
+    <div className="flex flex-col px-3 py-2 text-xs">
       <button
         type="button"
+        role="menuitem"
         onClick={() => void run()}
         disabled={running}
-        className="text-neutral-400 hover:text-neutral-200 disabled:opacity-60"
+        className="-mx-3 -my-1 rounded-md px-3 py-1 text-left text-sm text-neutral-100 hover:bg-neutral-800 disabled:opacity-60"
         title={library ? `Quelle: ${library}` : undefined}
       >
         {running ? "Importiere aus Darktable …" : "⇧ Aus Darktable importieren …"}
       </button>
       {library && (
-        <p className="truncate font-mono text-neutral-600" title={library} aria-label="Darktable-Datenbank">
+        <p className="truncate font-mono text-neutral-500" title={library} aria-label="Darktable-Datenbank">
           {shortPath(library)}
         </p>
       )}
@@ -96,7 +97,7 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
         </p>
       )}
       {error && <p className="truncate text-red-300" title={error}>{error}</p>}
-    </footer>
+    </div>
   );
 }
 

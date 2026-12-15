@@ -239,7 +239,8 @@ def _tag_checkbox(page: Page, path: str) -> Locator:
 
 def test_catalog_lists_images_and_filters_by_several_tags(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
-    expect(app.get_by_text("3 Bilder · 4 Tags")).to_be_visible()
+    # the catalog's tags are counted over the tag tree
+    expect(app.get_by_role("heading", name=re.compile(r"^Tags\s*4$"))).to_be_visible()
 
     _tag_checkbox(app, "Beach").check()
     expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
@@ -496,14 +497,18 @@ def test_upscale_switches_the_image_and_restores_it(app: Page, media_root: Path)
 
 
 def test_darktable_import_names_its_database(app: Page) -> None:
+    # the one-time import is in the ⚙ menu
+    app.get_by_role("button", name="Verwaltung").click()
     source = app.get_by_label("Darktable-Datenbank")
     expect(source).to_have_text(re.compile(r"^…/[^/]+/darktable/library-privat.db$"))
     library = source.get_attribute("title")
     assert library is not None and library.endswith("/darktable/library-privat.db")
 
-    app.get_by_role("button", name="⇧ Aus Darktable importieren …").click()
+    app.get_by_role("menuitem", name="⇧ Aus Darktable importieren …").click()
     assert f"Quelle: {library}" in answer(app, accept=False)
-    expect(app.get_by_role("button", name="⇧ Aus Darktable importieren …")).to_be_enabled()
+    if not app.get_by_role("menuitem", name="⇧ Aus Darktable importieren …").is_visible():
+        app.get_by_role("button", name="Verwaltung").click()  # the dialog closed the menu
+    expect(app.get_by_role("menuitem", name="⇧ Aus Darktable importieren …")).to_be_enabled()
 
 
 def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
@@ -1441,7 +1446,7 @@ def test_describe_images_by_the_image_model(app: Page) -> None:
 
 def test_sidebar_and_its_sections_fold_away(app: Page) -> None:
     sidebar = app.locator("aside")
-    tags = app.get_by_role("button", name="Tags", exact=True)
+    tags = app.get_by_role("button", name=re.compile(r"^Tags\s*\d*$"))  # with the number of tags
     expect(_tag_checkbox(app, "Beach")).to_be_visible()
     tags.click()
     expect(tags).to_have_attribute("aria-expanded", "false")
@@ -1463,8 +1468,9 @@ def test_sidebar_and_its_sections_fold_away(app: Page) -> None:
     expect(sidebar).to_be_hidden()
     app.reload()
     expect(sidebar).to_be_hidden()
+    expect(app.get_by_role("tab", name="Katalog")).to_be_visible()  # the tabs are in the header
     app.get_by_role("button", name="Seitenleiste einblenden").click()
-    expect(sidebar.get_by_role("tab", name="Katalog")).to_be_visible()
+    expect(sidebar.get_by_role("region", name="Sammlungen")).to_be_visible()
 
 
 def test_remove_and_delete_images_with_their_sidecars(
@@ -2138,7 +2144,8 @@ def test_slideshow_plays_more_images_than_are_loaded(
     run_async(_reset_catalog(e2e_database, data))
     app.reload()
     app.get_by_label("Vergleich der Sterne").select_option("ge")
-    expect(_count(app)).to_have_text(re.compile(r"^128 Bilder · 120 geladen"))
+    expect(_count(app)).to_have_text(re.compile(r"^128 Bilder"))
+    expect(_count(app)).to_have_attribute("title", "120 davon geladen")
 
     show = _start_filter_slideshow(app)
     position = show.get_by_label("Position")

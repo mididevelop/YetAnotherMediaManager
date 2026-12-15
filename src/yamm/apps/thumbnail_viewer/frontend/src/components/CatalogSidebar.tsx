@@ -4,7 +4,6 @@ import type { CatalogFolder, CatalogJob, Filters, Tag } from "../types";
 import { CollectionsPanel } from "./CollectionsPanel";
 import { FolderTree } from "./FolderTree";
 import { FoldHeading, useFolded } from "./Fold";
-import { DarktableImport } from "./ImportControls";
 import { TagMatch } from "./TagMatch";
 import { TagTree } from "./TagTree";
 import { WatchPanel } from "./WatchPanel";
@@ -25,8 +24,8 @@ interface Props {
   onTagSynonyms: (tag: Tag, synonyms: string[]) => Promise<boolean>;
   onMergeTag: (tag: Tag, into: string) => Promise<boolean>;
   onImported: (job: CatalogJob) => void;
-  /** Darktable database the import reads (``<Darktable> Library``). */
-  darktableLibrary: string | null;
+  /** number of tags of the catalog (`null`: still loading) */
+  tagCount: number | null;
   filters: Filters;
   recentFilters: Partial<Filters>[];
   onApplyFilters: (filters: Partial<Filters>) => void;
@@ -54,7 +53,7 @@ export function CatalogSidebar({
   onTagSynonyms,
   onMergeTag,
   onImported,
-  darktableLibrary,
+  tagCount,
   filters,
   recentFilters,
   onApplyFilters,
@@ -99,6 +98,9 @@ export function CatalogSidebar({
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
         <FoldHeading folded={tagsFolded} onToggle={toggleTags}>
           Tags
+          {tagCount !== null && (
+            <span className="ml-1 font-normal tracking-normal text-neutral-600">{tagCount.toLocaleString("de-DE")}</span>
+          )}
           {tagsFolded && selectedTags.length > 0 && (
             <span className="ml-1 font-normal tracking-normal normal-case text-sky-300">· {selectedTags.length} gewählt</span>
           )}
@@ -126,7 +128,6 @@ export function CatalogSidebar({
           onMerge={onMergeTag}
         />
       )}
-      <DarktableImport library={darktableLibrary} onImported={onImported} />
     </div>
   );
 }

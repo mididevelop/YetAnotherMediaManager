@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useFeature } from "../catalog";
 import {
   type Cameras,
@@ -8,15 +8,12 @@ import {
   type MissingMode,
   type PromptPresence,
   type RatingOp,
-  type SortOrder,
 } from "../types";
 import { loadValue, save } from "../storage";
 import { moreChips } from "./filterBar/chips.ts";
 import {
-  ALBUM_ORDER,
   EXTENSIONS,
   MISSING,
-  ORDERS,
   PRESENCE,
   RATING_OPS,
   REJECT_MODES,
@@ -26,6 +23,7 @@ import {
   SUGGESTION_PRESENCE,
 } from "./filterBar/options.ts";
 import { SearchInput } from "./filterBar/SearchInput";
+import { ViewControls } from "./filterBar/ViewControls";
 import { ShotGroup } from "./filterBar/ShotGroup";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
@@ -38,8 +36,8 @@ interface Props {
   onReset: () => void;
   /** The filter "Zurücksetzen" returns to (default: the catalog's start filter). */
   defaults?: Filters;
-  /** Actions for everything the filter matches (duplicate check), before the sort order. */
-  actions?: ReactNode;
+  /** Show the series toggle and the sort order here (the catalog view has them above its grid). */
+  viewControls?: boolean;
   /** Tooltip of the series toggle (what stacking means here). */
   stackTitle?: string;
   /** Offer the search by content (the server can encode texts). */
@@ -48,16 +46,14 @@ interface Props {
 
 const MORE_KEY = "yamm.thumbnails.moreFilters";
 
-const STACK_TITLE = "An: eine Serie (Serienbilder, KI-Batch) als Stapel mit ihrem Titelbild zeigen · Aus: alle Bilder einzeln";
-
 export function FilterBar({
   filters,
   onChange,
   onReset,
   defaults = DEFAULT_FILTERS,
   cameras = null,
-  actions,
-  stackTitle = STACK_TITLE,
+  viewControls = true,
+  stackTitle,
   contentSearch = false,
 }: Props) {
   const [more, setMore] = useState(() => loadValue(MORE_KEY, false));
@@ -204,39 +200,7 @@ export function FilterBar({
               zurücksetzen
             </button>
           )}
-          {actions}
-          <button
-            type="button"
-            aria-pressed={filters.stackSeries}
-            disabled={filters.series !== null || filters.album !== null}
-            onClick={() => onChange({ stackSeries: !filters.stackSeries })}
-            title={
-              filters.series
-                ? "Eine Serie zeigt immer alle ihre Bilder"
-                : filters.album
-                  ? "In einem Album steht jedes Bild für sich"
-                  : stackTitle
-            }
-            className={`rounded-md border px-2 py-1 text-xs disabled:opacity-50 ${filters.stackSeries ? "border-neutral-700 text-neutral-200" : "border-sky-600 text-sky-100"} hover:bg-neutral-800`}
-          >
-            ▤ {filters.stackSeries ? "Serien gestapelt" : "Serien einzeln"}
-          </button>
-          <select
-            value={filters.order}
-            onChange={(e) => onChange({ order: e.target.value as SortOrder })}
-            disabled={filters.content.trim() !== "" || filters.contentLike !== null}
-            title={
-              filters.content.trim() || filters.contentLike ? "Die Inhaltssuche zeigt die passendsten Bilder zuerst" : undefined
-            }
-            className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs disabled:opacity-50"
-            aria-label="Sortierung"
-          >
-            {(filters.album ? [ALBUM_ORDER, ...ORDERS] : ORDERS).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+          {viewControls && <ViewControls filters={filters} onChange={onChange} stackTitle={stackTitle} />}
         </span>
       </div>
 

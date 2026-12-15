@@ -1,5 +1,5 @@
 import { Lightbox, type LightboxItem } from "@yamm/ui";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { catalogApi, duplicatesApi, gifJoinApi, seriesApi } from "../api";
 import { useFeature } from "../catalog";
 import { gridColumns } from "../grid";
@@ -59,6 +59,12 @@ const RenameSelection = lazyNamed(() => import("./RenameDialog"), "RenameSelecti
 
 interface Props {
   filters: Filters;
+  /** Change the filter (the series toggle and the sort order above the grid). */
+  onFiltersChange: (patch: Partial<Filters>) => void;
+  /** images in the catalog (`null`: still loading): "N Bilder von M" */
+  catalogTotal: number | null;
+  /** the tile size slider, shown above the grid */
+  tileSlider?: ReactNode;
   tileSize: number;
   /** Changes after a sync to force a reload. */
   reloadKey: number;
@@ -101,6 +107,9 @@ interface Props {
 
 export function CatalogView({
   filters,
+  onFiltersChange,
+  catalogTotal,
+  tileSlider,
   tileSize,
   reloadKey,
   tags,
@@ -598,10 +607,13 @@ export function CatalogView({
     <>
       <CatalogHeader
         total={total}
+        catalogTotal={catalogTotal}
+        tileSlider={tileSlider}
         loaded={images.length}
+        filters={filters}
+        onFiltersChange={onFiltersChange}
         folderAll={folderAll}
         onShowFilters={onShowFilters}
-        hint={images.length > 0 && selected.size === 0}
         rejectedOnly={filters.rejectedOnly}
         slideshowReady={slideshow.ready}
         onSlideshow={(dialog) => slideshowOfFilter(dialog)}

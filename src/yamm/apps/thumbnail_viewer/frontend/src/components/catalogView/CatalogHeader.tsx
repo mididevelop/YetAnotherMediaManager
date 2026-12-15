@@ -1,16 +1,23 @@
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Filters } from "../../types";
+import { ViewControls } from "../filterBar/ViewControls";
 import { FolderActions } from "../FolderActions";
 
 interface Props {
   /** images matching the filter (`null`: still loading) */
   total: number | null;
+  /** images in the catalog (`null`: unknown) */
+  catalogTotal: number | null;
+  /** the tile size slider */
+  tileSlider?: ReactNode;
   /** images loaded so far */
   loaded: number;
+  /** the filter: series stacked or not and the sort order are chosen here */
+  filters: Filters;
+  onFiltersChange: (patch: Partial<Filters>) => void;
   /** the shown folder without the filter: how many of its images the filter hides */
   folderAll: { filters: Filters; total: number } | null;
   onShowFilters: (filters: Filters) => void;
-  /** show the hint on selecting and the keys (nothing selected yet) */
-  hint: boolean;
   /** the filter shows only rejected images (never in a slideshow) */
   rejectedOnly: boolean;
   /** a slideshow can be started (the catalog is known, none is starting) */
@@ -27,13 +34,82 @@ interface Props {
   onFolderNote: (text: string, failed: boolean) => void;
 }
 
-/** The line above the grid: number of images, what the filter hides, slideshow and folder menu. */
+/** How to select and the keys of the grid (like Darktable's). */
+const KEYS: [string, string][] = [
+  ["Strg/Shift+Klick oder ☐", "Bilder auswählen (zum Taggen und Bearbeiten)"],
+  ["Pfeiltasten", "Cursor bewegen (Shift: Auswahl erweitern)"],
+  ["Leertaste", "Bild unter dem Cursor auswählen"],
+  ["Strg+A", "alle auswählen"],
+  ["Enter", "Vollbild"],
+  ["Esc", "Auswahl aufheben"],
+  ["0–5", "Sterne (Auswahl oder Bild unter dem Cursor)"],
+  ["R", "ablehnen"],
+  ["F1–F5", "Farblabels"],
+  ["Strg+Z", "letzte Änderung zurücknehmen"],
+];
+
+/** ⌨: the keys of the grid in a small panel, instead of a hint always shown. */
+function KeysButton() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function onDown(event: MouseEvent) {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-label="Tastenkürzel"
+        title="Auswählen und Tastenkürzel (wie in Darktable)"
+        className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+      >
+        ⌨
+      </button>
+      {open && (
+        <div className="absolute right-0 z-40 mt-1 w-96 max-w-[calc(100vw-1.5rem)] rounded-lg border border-neutral-700 bg-neutral-900 p-3 text-xs shadow-xl">
+          <table>
+            <tbody>
+              {KEYS.map(([key, what]) => (
+                <tr key={key}>
+                  <td className="py-0.5 pr-3 font-mono whitespace-nowrap text-neutral-200">{key}</td>
+                  <td className="py-0.5 text-neutral-400">{what}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The line above the grid: number of images (of the catalog's), what the filter hides,
+ * series stacked or not, sort order, slideshow, folder menu and the keys.
+ */
 export function CatalogHeader({
   total,
+  catalogTotal,
+  tileSlider,
   loaded,
+  filters,
+  onFiltersChange,
   folderAll,
   onShowFilters,
-  hint,
   rejectedOnly,
   slideshowReady,
   onSlideshow,
@@ -45,10 +121,15 @@ export function CatalogHeader({
   onFolderNote,
 }: Props) {
   return (
-    <div className="mb-3 flex items-start gap-3">
-      <p className="min-w-0 text-sm text-neutral-400">
+    <div className="mb-3 flex flex-wrap items-start gap-3">
+      <p
+        className="min-w-0 text-sm text-neutral-400"
+        title={total !== null && loaded < total ? `${loaded.toLocaleString("de-DE")} davon geladen` : undefined}
+      >
         {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Bilder`}
-        {total !== null && loaded < total && ` · ${loaded} geladen`}
+        {total !== null && catalogTotal !== null && total < catalogTotal && (
+          <span className="text-neutral-500"> von {catalogTotal.toLocaleString("de-DE")}</span>
+        )}
         {total !== null && folderAll && folderAll.total > total && (
           <span className="text-amber-300/90">
             {" "}
@@ -64,20 +145,10 @@ export function CatalogHeader({
             </button>
           </span>
         )}
-        {hint && (
-          <span
-            className="hidden text-neutral-600 md:inline"
-            title={
-              "Pfeiltasten: Cursor (Shift: Auswahl erweitern) · Leertaste: auswählen · Strg+A: alle\n" +
-              "Enter: Vollbild · Esc: Auswahl aufheben · 0–5 / R / F1–F5: Auswahl oder Bild unter dem Cursor"
-            }
-          >
-            {" "}
-            · Strg/Shift+Klick oder ☐ wählt Bilder zum Taggen aus · ⌨ Tasten wie in Darktable
-          </span>
-        )}
       </p>
-      <div className="ml-auto flex shrink-0 items-start gap-2">
+      <div className="ml-auto flex flex-wrap items-start gap-2">
+        <span className="self-center">{tileSlider}</span>
+        <ViewControls filters={filters} onChange={onFiltersChange} />
         <button
           type="button"
           disabled={!total || rejectedOnly || !slideshowReady}
@@ -112,6 +183,7 @@ export function CatalogHeader({
             onNote={onFolderNote}
           />
         )}
+        <KeysButton />
       </div>
     </div>
   );

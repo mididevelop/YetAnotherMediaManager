@@ -30,7 +30,10 @@ async function removeMissing(stats: CatalogStats): Promise<string | null> {
   return `${fmt(removed)} fehlende Bilder aus dem Katalog entfernt.`;
 }
 
-/** Image and tag counts of the catalog; missing and damaged images are a click away. */
+/**
+ * Problems of the catalog in the header: missing and damaged images, a click away.
+ * The numbers of images and tags stand above the grid and over the tag tree.
+ */
 export function CatalogCounts({ stats, onFilter, onRemoved }: CountsProps) {
   const [message, setMessage] = useState<string | null>(null);
 
@@ -44,12 +47,11 @@ export function CatalogCounts({ stats, onFilter, onRemoved }: CountsProps) {
       .catch((e: Error) => setMessage(e.message));
   }
 
+  if (stats.missing === 0 && stats.damaged === 0 && !message) return null;
   return (
-    <span className="text-sm text-neutral-400">
-      {fmt(stats.images)} Bilder · {stats.tags} Tags
+    <span className="flex flex-wrap items-baseline gap-x-3 text-sm text-neutral-400">
       {stats.missing > 0 && (
-        <>
-          {" · "}
+        <span>
           <button
             type="button"
             onClick={() => onFilter({ missing: "only" })}
@@ -75,25 +77,22 @@ export function CatalogCounts({ stats, onFilter, onRemoved }: CountsProps) {
           >
             (entfernen …)
           </button>
-        </>
+        </span>
       )}
       {message && (
-        <span role="status" className="ml-2 text-xs text-neutral-400">
+        <span role="status" className="text-xs text-neutral-400">
           {message}
         </span>
       )}
       {stats.damaged > 0 && (
-        <>
-          {" · "}
-          <button
-            type="button"
-            onClick={() => onFilter({ damaged: true })}
-            className="text-amber-300 hover:text-amber-200"
-            title="Bilder mit abgeschnittener oder nicht lesbarer Datei anzeigen"
-          >
-            {fmt(stats.damaged)} beschädigt
-          </button>
-        </>
+        <button
+          type="button"
+          onClick={() => onFilter({ damaged: true })}
+          className="text-amber-300 hover:text-amber-200"
+          title="Bilder mit abgeschnittener oder nicht lesbarer Datei anzeigen"
+        >
+          {fmt(stats.damaged)} beschädigt
+        </button>
       )}
     </span>
   );
