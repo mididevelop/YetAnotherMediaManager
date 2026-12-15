@@ -2538,14 +2538,24 @@ def _shown_names(page: Page, show: Locator, count: int) -> list[str]:
     return names
 
 
+def _grid_names(page: Page, tiles: Locator, count: int) -> list[str]:
+    """Names of the grid's images, read once the re-sorted grid has settled."""
+    expect(tiles).to_have_count(count)
+    for _ in range(50):
+        names = tiles.evaluate_all("imgs => imgs.map(i => i.alt)")
+        if len(names) == count and all(names):
+            return names
+        page.wait_for_timeout(100)
+    raise AssertionError(f"the grid does not show {count} images")
+
+
 def test_slideshow_follows_the_order_of_the_grid(app: Page) -> None:
     tiles = app.locator("main li figure").get_by_role("img")
     for order in ("taken", "name", "rating", "taken_desc"):
         _more_filters(app)
         app.get_by_label("Sortierung").select_option(order)
         expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
-        expect(tiles).to_have_count(3)
-        grid = tiles.evaluate_all("imgs => imgs.map(i => i.alt)")
+        grid = _grid_names(app, tiles, 3)
         show = _start_filter_slideshow(app)
         app.keyboard.press(" ")
         assert _shown_names(app, show, 3) == grid, order
