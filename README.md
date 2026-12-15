@@ -926,6 +926,9 @@ Run `yamm-initdb` for the two columns.
   restart drops a running conversion, and the half written `….mp4.tmp` is removed.
   Playable copies older versions kept in the thumbnail cache (`<id>_play.mp4`) are removed
   by the next catalog maintenance.
+* Media filter "Videos zum Umwandeln" (`media=convert`): videos no browser plays as they are.
+  The import decides it; videos imported before 0.67.0 are looked at by a short job when the
+  catalog is opened (kind `video-check`).
 * Needs `uv sync --extra video` (in the Docker image). Without it videos are left out of
   the import with a warning, `GET /api/catalog/stats` shows `video: false`.
 * Not for videos: upscaling (refused by name), titles by the image model (skipped), the

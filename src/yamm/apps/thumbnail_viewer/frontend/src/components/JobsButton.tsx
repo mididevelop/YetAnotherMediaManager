@@ -18,6 +18,7 @@ const KINDS: Record<string, string> = {
   "folder-import": "Ordner-Import",
   maintenance: "Katalog prüfen",
   names: "Namen suchen und taggen",
+  "video-check": "Videos auf Browser-Wiedergabe prüfen",
   "prompt-import": "Prompt-Import",
   "xmp-export": "XMP-Export",
   "file-move": "Dateien verschieben",

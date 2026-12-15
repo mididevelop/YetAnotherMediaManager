@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The filter "Videos zum Umwandeln" stayed empty for videos imported before 0.67.0 until the
+  catalog was checked by hand. A short job now looks at them when the catalog is opened.
+
 ## [0.83.0] – 2026-12-14
 
 Names with glued hashes, suggested series rules

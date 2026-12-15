@@ -31,6 +31,7 @@ from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, impor
 from yamm.apps.thumbnail_viewer.maintenance import MaintenanceProgress, run_maintenance
 from yamm.apps.thumbnail_viewer.models import TEXT_FIELDS
 from yamm.apps.thumbnail_viewer.pairing import PairingError, detach_companions, join_pair
+from yamm.apps.thumbnail_viewer.playback import VideoCheckProgress, any_undecided, plan_videos
 from yamm.apps.thumbnail_viewer.removal import (
     FolderRemoveError,
     delete_images,
@@ -77,6 +78,7 @@ DARKTABLE_IMPORT = "darktable-import"
 FOLDER_IMPORT = "folder-import"
 MAINTENANCE = "maintenance"
 NAMES = "names"
+VIDEO_CHECK = "video-check"
 PROMPT_IMPORT = "prompt-import"
 XMP_EXPORT = "xmp-export"
 
@@ -196,6 +198,25 @@ def queue_names(state: AppState) -> Job:
     progress, token = NamesProgress(), CancelToken()
     return state.jobs.submit(
         NAMES, {}, _names_work(state, progress, token), progress=progress, cancel_token=token
+    )
+
+
+def _video_work(state: AppState, progress: VideoCheckProgress, cancel: CancelToken) -> Work:
+    return lambda: plan_videos(
+        state.session_factory, progress, cancel, workers=state.settings.maintenance_workers
+    )
+
+
+async def queue_video_check(state: AppState) -> Job | None:
+    """Queue deciding which videos need a conversion, if that is open for any (else ``None``)."""
+    if (job := state.pending(VIDEO_CHECK)) is not None:
+        return job
+    async with state.session_factory() as session:
+        if not await any_undecided(session):
+            return None
+    progress, token = VideoCheckProgress(), CancelToken()
+    return state.jobs.submit(
+        VIDEO_CHECK, {}, _video_work(state, progress, token), progress=progress, cancel_token=token
     )
 
 
@@ -336,8 +357,13 @@ def resumers(state: AppState) -> dict[str, Resumer]:
         job.progress = NamesProgress()
         return _names_work(state, job.progress, token(job))
 
+    def videos(job: Job) -> Work:
+        job.progress = VideoCheckProgress()
+        return _video_work(state, job.progress, token(job))
+
     return {
         NAMES: names,
+        VIDEO_CHECK: videos,
         DARKTABLE_IMPORT: darktable,
         "darktable-sync": lambda job: None,
         MAINTENANCE: maintenance,

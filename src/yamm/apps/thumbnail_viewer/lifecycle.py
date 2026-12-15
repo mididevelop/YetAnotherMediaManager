@@ -37,7 +37,8 @@ class CatalogBusyError(CatalogError):
 async def start_context(state: AppState) -> list[asyncio.Task[None]]:
     """Resume the active catalog's interrupted jobs, start its backup schedule and watch.
 
-    Finished jobs older than ``job_keep_days`` are deleted first.
+    Finished jobs older than ``job_keep_days`` are deleted first. Videos of which nobody
+    looked yet whether a browser plays them are looked at in a job.
     """
     await prune_jobs(state)
     await state.jobs.restore(
@@ -50,11 +51,20 @@ async def start_context(state: AppState) -> list[asyncio.Task[None]]:
     # the semantic search's analysis shares the duplicate finder's queue
     await state.duplicates.jobs.restore(state.duplicates.resumers() | state.search.resumers())
     await state.captions.jobs.restore(state.captions.resumers())
+    await check_videos(state)
     return [
         asyncio.create_task(backup_api.run_scheduler(state)),
         asyncio.create_task(warn_unreachable(state)),
         asyncio.create_task(watch_api.run_watcher(state)),
     ]
+
+
+async def check_videos(state: AppState) -> None:
+    """Queue looking at videos imported before the import decided how they are played."""
+    try:
+        await manage_api.queue_video_check(state)
+    except Exception:
+        log.exception("could not look for videos to check")
 
 
 async def prune_jobs(state: AppState) -> None:

@@ -11,26 +11,34 @@ new file keeps the old one's modification time. Refused with file protection.
 
 Whether a video needs this is decided by the import already (``video_playback``: the
 tile marks it, the lightbox offers the button right away); videos imported before that
-get it from the catalog check (:mod:`.maintenance`).
+get it from a job at the start of their catalog (:func:`plan_videos`) or the catalog
+check (:mod:`.maintenance`).
 """
 
 import asyncio
 import os
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import update
+from sqlalchemy import ColumnElement, and_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.thumbnail_viewer.catalog import get_image
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
-from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage, CatalogRemovedFile
+from yamm.apps.thumbnail_viewer.models import (
+    DAMAGE_UNREADABLE,
+    MEDIA_VIDEO,
+    CatalogImage,
+    CatalogRemovedFile,
+)
 from yamm.apps.thumbnail_viewer.relocate import RelocateError, relocate_file
 from yamm.apps.thumbnail_viewer.removal import sidecars_of
 from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
@@ -55,6 +63,9 @@ router = APIRouter(prefix="/api/catalog/images", tags=["playback"])
 #: job kind of converting one video
 PLAYBACK = "playback"
 
+#: videos looked at between two commits
+CHUNK = 256
+
 type PlaybackState = Literal["none", "queued", "running", "ready", "failed"]
 
 
@@ -64,6 +75,17 @@ class PlaybackProgress:
 
     plan: str | None = None
     fraction: float = 0.0
+
+
+@dataclass(slots=True)
+class VideoCheckProgress:
+    """Live state of :func:`plan_videos`."""
+
+    total: int = 0
+    checked: int = 0
+    #: videos no browser plays as they are
+    videos_to_convert: int = 0
+    failed: int = 0
 
 
 class PlaybackOut(BaseModel):
@@ -156,6 +178,64 @@ async def remember_plan(session: AsyncSession, plans: dict[str, PlaybackPlan]) -
         )
         changed += affected_rows(result)
     return changed
+
+
+def _undecided() -> ColumnElement[bool]:
+    """Match readable videos of which nobody looked yet whether a browser plays them."""
+    return and_(
+        CatalogImage.media_type == MEDIA_VIDEO,
+        CatalogImage.video_playback.is_(None),
+        CatalogImage.missing.is_(False),
+        CatalogImage.file_damage.is_distinct_from(DAMAGE_UNREADABLE),
+    )
+
+
+async def any_undecided(session: AsyncSession) -> bool:
+    """Whether :func:`plan_videos` has something to do."""
+    return video_installed() and bool(
+        await session.scalar(select(select(1).where(_undecided()).exists()))
+    )
+
+
+async def plan_videos(
+    session_factory: async_sessionmaker[AsyncSession],
+    progress: VideoCheckProgress | None = None,
+    cancel: CancelToken | None = None,
+    workers: int | None = None,
+) -> VideoCheckProgress:
+    """Decide for the videos imported before the import did whether a browser plays them.
+
+    Only the headers of the files are read. A video that cannot be read stays undecided.
+    """
+    progress = progress or VideoCheckProgress()
+
+    def plan_of(path: str) -> PlaybackPlan | None:
+        try:
+            return playback_plan(Path(path))
+        except OSError as exc:
+            log.warning("cannot tell whether a browser plays %s: %s", path, exc)
+            return None
+
+    async with session_factory() as session:
+        paths = (
+            await session.scalars(
+                select(CatalogImage.path).where(_undecided()).distinct().order_by(CatalogImage.path)
+            )
+        ).all()
+    progress.total = len(paths)
+    with ThreadPoolExecutor(workers, "yamm-video-check") as pool:
+        for chunk in batched(paths, CHUNK, strict=False):
+            if cancel is not None:
+                cancel.check()
+            found = await asyncio.to_thread(lambda chunk=chunk: list(pool.map(plan_of, chunk)))
+            plans = {p: plan for p, plan in zip(chunk, found, strict=True) if plan is not None}
+            async with session_factory() as session:
+                await remember_plan(session, plans)
+                await session.commit()
+            progress.checked += len(chunk)
+            progress.failed += len(chunk) - len(plans)
+            progress.videos_to_convert += sum(p is not PlaybackPlan.NATIVE for p in plans.values())
+    return progress
 
 
 async def replace_with_playable(

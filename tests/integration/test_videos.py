@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer import folder_import
 from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
+from yamm.apps.thumbnail_viewer.manage_api import queue_video_check
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
@@ -158,6 +159,29 @@ async def test_the_check_decides_it_for_videos_imported_before(
     assert plans == {"photo.png": None, **{f"clip{s}": p for s, p in _PLANS.items()}}
     again = await run_maintenance(_factory(session), tmp_path / "c", "db", sizes=())
     assert again.videos_checked == 0
+
+
+async def test_undecided_videos_are_looked_at_in_a_job(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    await _import(client)
+    state = client.state  # type: ignore[attr-defined]
+    assert await queue_video_check(state) is None  # the import decided it
+    await session.execute(update(CatalogImage).values(video_playback=None))
+    await session.commit()
+    (client.folder / "clip.avi").write_bytes(b"broken")  # type: ignore[attr-defined]
+    job = await queue_video_check(state)
+    assert job is not None and job is await queue_video_check(state)
+    await state.jobs.wait_idle()
+    _, result = job.snapshot()
+    assert result == {
+        "total": len(VIDEO_FORMATS), "checked": len(VIDEO_FORMATS),
+        "videos_to_convert": 4, "failed": 1,
+    }  # fmt: skip
+    page = (await client.get("/api/catalog/images", params={"media": "convert"})).json()
+    assert {i["filename"] for i in page["images"]} == {
+        f"clip{s}" for s, plan in _PLANS.items() if plan != "native" and s != ".avi"
+    }
 
 
 async def test_extension_filter(client: httpx2.AsyncClient) -> None:
