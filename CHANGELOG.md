@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.83.1] – 2026-12-15
+
+Videos to convert found for older imports
+
 ### Fixed
 
 - The filter "Videos zum Umwandeln" stayed empty for videos imported before 0.67.0 until the
@@ -1833,7 +1837,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.83.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.83.1...HEAD
+[0.83.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.83.0...v0.83.1
 [0.83.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.80.0...v0.81.0
