@@ -466,8 +466,18 @@ in einer PowerShell auf dem Windows-PC:
 ```powershell
 cd C:\applications\upscale-agent
 git pull
-Stop-ScheduledTask -TaskName "YAMM Upscale-Agent"; Start-ScheduledTask -TaskName "YAMM Upscale-Agent"
+Stop-ScheduledTask -TaskName "YAMM Upscale-Agent"
+# die Aufgabe hält an, ihre uv/python-Prozesse nicht: beenden, sonst hält der alte Agent Port 8010
+Get-CimInstance Win32_Process | Where-Object CommandLine -like "*yamm-upscale-agent*" |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-ScheduledTask -TaskName "YAMM Upscale-Agent"
 ```
+
+Endet die Aufgabe gleich wieder (Ergebnis 1 in der Aufgabenplanung), zeigt
+`docker\upscale-agent\start-windows.ps1` von Hand gestartet den Grund. Ein zu altes Python
+(z. B. eine 3.15-Vorabversion, Meldung „module 'builtins' has no attribute 'sentinel'“)
+beheben `uv self update`, `uv python install 3.15.2` und
+`uv sync --no-default-groups --python 3.15.2`.
 
 Neue Schlüssel aus `docker\upscale-agent\upscale-agent.windows.json` (z. B.
 `Video2xBinary`) von Hand in `config\upscale-agent.json` übernehmen, das Installskript

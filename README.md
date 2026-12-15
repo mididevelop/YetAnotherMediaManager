@@ -489,11 +489,19 @@ its folder `git pull` (the clone's `origin` may be the WSL project,
 installer keeps an existing file), then restart it in a PowerShell:
 
 ```powershell
-Stop-ScheduledTask -TaskName "YAMM Upscale-Agent"; Start-ScheduledTask -TaskName "YAMM Upscale-Agent"
+Stop-ScheduledTask -TaskName "YAMM Upscale-Agent"
+# the task stops, its uv/python processes do not: end them, or the old agent keeps port 8010
+Get-CimInstance Win32_Process | Where-Object CommandLine -like "*yamm-upscale-agent*" |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-ScheduledTask -TaskName "YAMM Upscale-Agent"
 ```
 
-`/health` (with the token) then reports `"video": {"available": true, …}` once
-`Video2xBinary` is set.
+If the task ends at once (exit code 1 in the task scheduler), start
+`docker\upscale-agent\start-windows.ps1` by hand to see why. A Python older than the
+project's (e.g. a 3.15 alpha) cannot build it ("module 'builtins' has no attribute
+'sentinel'"): `uv self update`, `uv python install 3.15.2`, `uv sync --no-default-groups
+--python 3.15.2`. `/health` (with the token) then reports `"video": {"available": true, …}`
+once `Video2xBinary` is set.
 
 In the thumbnail viewer's catalog select images (☐ / Ctrl+click), pick model and factor
 in the bottom bar and click "Hochskalieren". Jobs queue up and run one image at a time;
