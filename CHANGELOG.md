@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The selection bar groups its actions in three menus instead of the row behind
+  "⋯ Mehr": **Bearbeiten** (tag suggestions, fields, describing, file names, copy and
+  paste of metadata), **Ordnen** (album, series, variants, RAW+JPEG pair) and **Dateien**
+  (upscaling, restoring originals, PSD → JPEG, GIF join, video, export, removing from the
+  catalog). Compare, similar, ▶ slideshow and delete stay in the first row; the controls
+  of an opened series or album (order, cover, split, whole stacks) get a row of their own.
+
 ## [0.89.0] – 2026-12-15
 
 Clearer layout of the thumbnail viewer

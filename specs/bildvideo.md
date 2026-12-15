@@ -74,7 +74,7 @@ src/yamm/apps/thumbnail_viewer/frontend/src/imagevideo/useImageVideo.ts  Extra v
 
 ### 4.1 Start
 
-- **Auswahlleiste:** „⋯ Mehr“ → „🎞 Video erstellen…“ öffnet den Dialog. Stapel zählen
+- **Auswahlleiste:** „Dateien ▾“ → „🎞 Video erstellen…“ öffnet den Dialog. Stapel zählen
   als alle ihre Bilder (`wholeIds`). Über 10 000 Bilder ist der Knopf gesperrt.
 - **Tab „Serien“:** Ein 🎞 auf der Karte einer Serie, neben dem ▶ der Diashow, öffnet den
   Dialog für alle Bilder der Serie (ein Menü je Serie gibt es nicht). Die Ids kommen über

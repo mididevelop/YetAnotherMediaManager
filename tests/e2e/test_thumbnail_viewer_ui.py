@@ -87,10 +87,10 @@ def _more_filters(app: Page) -> None:
         toggle.click()
 
 
-def _more_actions(app: Page) -> None:
-    """Fold out the rarer actions of the selection bar ("⋯ Mehr")."""
+def _menu(app: Page, name: str) -> None:
+    """Open the menu ``name`` of the selection bar ("Bearbeiten", "Ordnen", "Dateien")."""
     bar = app.get_by_role("region", name="Auswahl")
-    toggle = bar.get_by_role("button", name=re.compile("Mehr"))
+    toggle = bar.locator("button[aria-haspopup]").filter(has_text=re.compile(f"^{name}"))
     if toggle.get_attribute("aria-expanded") == "false":
         toggle.click()
 
@@ -339,7 +339,7 @@ def test_select_all_filtered_images_and_tag_them(app: Page) -> None:
 def test_series_stack_cover_and_dissolve(app: Page) -> None:
     for name in ("beach1.png", "beach2.png"):
         app.get_by_role("checkbox", name=f"{name} auswählen").click()
-    _more_actions(app)
+    _menu(app, "Ordnen")
     app.get_by_role("button", name="▤ Als Serie").click()
     answer(app, "Strand")
     expect(app.get_by_role("status")).to_contain_text("Serie „Strand“ mit 2 Bildern angelegt.")
@@ -351,7 +351,6 @@ def test_series_stack_cover_and_dissolve(app: Page) -> None:
     expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
     expect(app.get_by_title("Titelbild der Serie (zeigt den Stapel)")).to_have_text("★ 1/2")
     app.get_by_role("checkbox", name="beach2.png auswählen").click()
-    _more_actions(app)
     app.get_by_role("button", name="★ Als Titelbild").click()
     expect(app.get_by_text("beach2.png ist jetzt das Titelbild.")).to_be_visible()
 
@@ -374,7 +373,7 @@ def test_series_stack_cover_and_dissolve(app: Page) -> None:
 def test_series_overview_opens_and_dissolves(app: Page) -> None:
     for name in ("beach1.png", "beach2.png"):
         app.get_by_role("checkbox", name=f"{name} auswählen").click()
-    _more_actions(app)
+    _menu(app, "Ordnen")
     app.get_by_role("button", name="▤ Als Serie").click()
     answer(app, "Strand")
 
@@ -449,7 +448,7 @@ def test_upscale_switches_the_image_and_restores_it(app: Page, media_root: Path)
     folder = media_root / "a"
     try:
         app.get_by_role("checkbox", name="beach1.png auswählen").click()
-        _more_actions(app)
+        _menu(app, "Dateien")
         app.get_by_label("Faktor").select_option("2")
         app.get_by_role("button", name="⤢ Hochskalieren").click()
         expect(app.get_by_role("button", name=re.compile("1 fertig"))).to_be_visible()
@@ -478,6 +477,7 @@ def test_upscale_switches_the_image_and_restores_it(app: Page, media_root: Path)
         assert not (folder / "beach1_x2.png").exists()  # into the trash folder
 
         # deleting an upscaled image keeps its original unless asked otherwise
+        _menu(app, "Dateien")
         app.get_by_role("button", name="⤢ Hochskalieren").click()
         expect(app.get_by_role("img", name="beach1_x2.png")).to_be_visible()
         app.get_by_role("button", name="🗑 Löschen").click()
@@ -619,12 +619,11 @@ def test_import_folder_rate_label_and_write_xmp(app: Page, media_root: Path) -> 
         app.get_by_role("checkbox", name="fresh.png auswählen").click()
         app.get_by_role("button", name="Lila setzen").click()
         expect(app.get_by_role("button", name="Lila entfernen")).to_be_visible()
-        _more_actions(app)
+        _menu(app, "Dateien")
         bar = app.get_by_role("region", name="Auswahl")
-        bar.get_by_role("button", name="⇩ Export").click()
-        app.get_by_role("button", name="XMP-Dateien schreiben").click()
+        bar.get_by_role("menuitem", name="XMP-Dateien schreiben").click()
         answer(app)
-        expect(bar.get_by_role("button", name="⇩ Export")).to_be_visible()
+        expect(bar.get_by_role("button", name=re.compile("^Dateien"))).to_be_visible()
         for _ in range(100):
             if (meta := read_sidecar(new / "fresh.png")) is not None:
                 break
@@ -712,14 +711,14 @@ def test_small_videos_are_upscaled_in_a_digital_art_catalog(
 
         # a mixed catalog does not offer it (videos may come from a phone)
         app.get_by_role("checkbox", name="tiny.mp4 auswählen").click()
-        _more_actions(app)
+        _menu(app, "Dateien")
         bar = app.get_by_role("region", name="Auswahl")
         expect(bar.get_by_role("button", name=re.compile("hochskalieren"))).to_have_count(0)
         expect(bar.get_by_role("button", name="⤢ Hochskalieren")).to_have_count(0)
 
         _set_kind(app, server, CatalogKind.DIGITAL_ART)
         app.get_by_role("checkbox", name="tiny.mp4 auswählen").click()
-        _more_actions(app)
+        _menu(app, "Dateien")
         button = bar.get_by_role("button", name="⤢ Auf 1280 hochskalieren")
         expect(button).to_have_attribute(
             "title", re.compile(r"tiny\.mp4: 320 × 180 → 1280 × 720 \(KI ×4\)")
@@ -779,7 +778,7 @@ def test_raw_pairs_get_a_badge_a_lightbox_switch_and_a_filter(app: Page, media_r
         expect(app.get_by_title(re.compile("^Kamera-RAW: IMG_1.DNG"))).to_have_text("RAW")
         app.get_by_role("checkbox", name="IMG_1.DNG auswählen").click()
         app.get_by_role("checkbox", name="IMG_1.JPG auswählen").click()
-        _more_actions(app)
+        _menu(app, "Ordnen")
         app.get_by_role("button", name="⇄ Zu Paar verbinden").click()
         answer(app)
         expect(app.get_by_role("status")).to_contain_text("sind jetzt ein Paar")
@@ -808,7 +807,7 @@ def test_gif_snippets_are_joined_in_the_proposed_order(app: Page, media_root: Pa
         # selected out of order; one image alone does not offer the join
         for name in ("part2.gif", "part0.gif", "part1.gif"):
             app.get_by_role("checkbox", name=f"{name} auswählen").click()
-        _more_actions(app)
+        _menu(app, "Dateien")
         app.get_by_role("button", name="⧉ GIFs zusammenführen").click()
         dialog = app.get_by_role("dialog", name="GIFs zusammenführen")
         # Esc closes the dialog only: the grid keys are off, the selection stays
@@ -816,6 +815,7 @@ def test_gif_snippets_are_joined_in_the_proposed_order(app: Page, media_root: Pa
         app.keyboard.press("Escape")
         expect(dialog).to_have_count(0)
         expect(app.get_by_text("3 ausgewählt")).to_be_visible()
+        _menu(app, "Dateien")
         app.get_by_role("button", name="⧉ GIFs zusammenführen").click()
         order = dialog.get_by_role("list", name="Reihenfolge").get_by_role("listitem")
         expect(order).to_have_count(3)
@@ -854,7 +854,7 @@ def test_a_video_is_made_from_selected_images(app: Page, media_root: Path) -> No
     try:
         for name in ("beach2.png", "beach1.png"):
             app.get_by_role("checkbox", name=f"{name} auswählen").click()
-        _more_actions(app)
+        _menu(app, "Dateien")
         app.get_by_role("button", name="🎞 Video erstellen…").click()
         dialog = app.get_by_role("dialog", name="Video aus Bildern")
         result = dialog.get_by_label("Ergebnis")
@@ -878,7 +878,7 @@ def test_a_video_is_made_from_selected_images(app: Page, media_root: Path) -> No
 
         # the selection stays; the dialog remembers its settings (4 fps, 3×, ping-pong)
         app.get_by_role("checkbox", name="city.png auswählen").click()
-        _more_actions(app)
+        _menu(app, "Dateien")
         app.get_by_role("button", name="🎞 Video erstellen…").click()
         expect(dialog.get_by_label("Bilder pro Sekunde")).to_have_value("4")
         expect(dialog.get_by_label("Ergebnis")).to_have_text("3 Bilder → 12 Frames · 3 s")
@@ -893,7 +893,7 @@ def test_the_images_of_a_video_can_be_sorted_by_hand(app: Page, media_root: Path
     try:
         for name in ("city.png", "beach2.png", "beach1.png"):
             app.get_by_role("checkbox", name=f"{name} auswählen").click()
-        _more_actions(app)
+        _menu(app, "Dateien")
         app.get_by_role("button", name="🎞 Video erstellen…").click()
         dialog = app.get_by_role("dialog", name="Video aus Bildern")
         expect(dialog.get_by_role("img", name="Erstes Bild: beach1.png")).to_be_visible()
@@ -916,7 +916,7 @@ def test_the_images_of_a_video_can_be_sorted_by_hand(app: Page, media_root: Path
         dialog.get_by_role("button", name="Schließen").click()
 
         # sorting by hand is not remembered: the next dialog starts by name again
-        _more_actions(app)
+        _menu(app, "Dateien")
         app.get_by_role("button", name="🎞 Video erstellen…").click()
         expect(dialog.get_by_label("Reihenfolge")).to_have_value("name")
     finally:
@@ -926,7 +926,7 @@ def test_the_images_of_a_video_can_be_sorted_by_hand(app: Page, media_root: Path
 def test_a_series_offers_a_video_of_its_images(app: Page) -> None:
     for name in ("beach1.png", "city.png"):
         app.get_by_role("checkbox", name=f"{name} auswählen").click()
-    _more_actions(app)
+    _menu(app, "Ordnen")
     app.get_by_role("button", name="▤ Als Serie").click()
     answer(app, "Gemischt")
     app.get_by_role("tab", name="Serien").click()
@@ -1109,28 +1109,28 @@ def test_selection_bar_rows_and_export_menu_fit(app: Page) -> None:
         assert result is not None
         return result
 
-    # rating and the frequent actions share the first row, the tag input starts the
-    # second one; the rarer actions fold out below ("⋯ Mehr")
+    # rating, the actions and their menus share the first row, the tag input starts the
+    # second one
     count = box(bar.get_by_text("3 ausgewählt"))
-    more = box(bar.get_by_role("button", name=re.compile("Mehr")))
+    files = bar.locator("button[aria-haspopup]").filter(has_text=re.compile("^Dateien"))
+    menu = box(files)
     reject = box(bar.get_by_role("button", name="⊘ ablehnen"))
     tag_input = box(bar.get_by_label("Tag hinzufügen"))
-    for item in (more, reject):
+    for item in (menu, reject):
         assert abs(item["y"] + item["height"] / 2 - (count["y"] + count["height"] / 2)) < 8
-    assert tag_input["y"] >= more["y"] + more["height"]
-    expect(bar.get_by_role("button", name="⤢ Hochskalieren")).to_have_count(0)
-    _more_actions(app)
-    upscale = box(bar.get_by_role("button", name="⤢ Hochskalieren"))
-    assert upscale["y"] >= tag_input["y"] + tag_input["height"]
+    assert tag_input["y"] >= menu["y"] + menu["height"]
+    expect(bar.get_by_role("button", name="⤢ Hochskalieren")).to_have_count(0)  # menu closed
 
-    # the export menu of the bottom bar opens upwards, inside the viewport
-    export = bar.get_by_role("button", name="⇩ Export")
-    export.click()
-    item = box(app.get_by_role("button", name="Als JSON herunterladen"))
+    # the menus open upwards, inside the viewport
+    _menu(app, "Dateien")
+    upscale = box(bar.get_by_role("button", name="⤢ Hochskalieren"))
+    item = box(bar.get_by_role("menuitem", name="Als JSON herunterladen"))
     viewport = app.viewport_size
     assert viewport is not None
     assert item["y"] + item["height"] <= viewport["height"]
-    assert item["y"] + item["height"] <= box(export)["y"]
+    assert upscale["y"] + upscale["height"] <= menu["y"]
+    app.keyboard.press("Escape")
+    expect(bar.get_by_role("button", name="⤢ Hochskalieren")).to_have_count(0)
 
 
 def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root: Path) -> None:
@@ -1392,6 +1392,7 @@ def test_tag_suggestions_for_each_image_reviewed_and_given(
     app.get_by_role("checkbox", name="city.png auswählen").click()
     bar = app.get_by_role("region", name="Auswahl")
     bar.get_by_role("button", name="alle geladenen").click()
+    _menu(app, "Bearbeiten")
     bar.get_by_role("button", name="◈ Tags vorschlagen").click()
     dialog = app.get_by_role("dialog", name="Tags vorschlagen")
     # city.png is like both beaches: Beach; each beach has one neighbour per other tag only
@@ -1422,7 +1423,7 @@ def test_tag_suggestions_for_each_image_reviewed_and_given(
 
 def test_describe_images_by_the_image_model(app: Page) -> None:
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
-    _more_actions(app)
+    _menu(app, "Bearbeiten")
     bar = app.get_by_role("region", name="Auswahl")
     bar.get_by_role("button", name="✎ Beschreiben (KI)").click()
     dialog = app.get_by_role("dialog", name="Bilder beschreiben")
@@ -1432,6 +1433,7 @@ def test_describe_images_by_the_image_model(app: Page) -> None:
     expect(app.get_by_text("Beschreiben fertig: 1 beschrieben.")).to_be_visible()
 
     # the loaded image shows its new texts
+    _menu(app, "Bearbeiten")
     bar.get_by_role("button", name="✎ Felder").click()
     fields = app.get_by_role("dialog", name="Felder bearbeiten")
     expect(fields.get_by_label("Titel")).to_have_value("Rot")
@@ -1439,6 +1441,7 @@ def test_describe_images_by_the_image_model(app: Page) -> None:
     fields.get_by_role("button", name="Abbrechen").click()
 
     # the texts stay: a second run skips the image
+    _menu(app, "Bearbeiten")
     bar.get_by_role("button", name="✎ Beschreiben (KI)").click()
     dialog.get_by_role("button", name="Beschreiben starten").click()
     expect(app.get_by_text("Beschreiben fertig: 0 beschrieben, 1 übersprungen.")).to_be_visible()
@@ -1509,7 +1512,7 @@ def test_remove_and_delete_images_with_their_sidecars(
         assert sorted(p.name for p in folder.iterdir()) == ["keep.png"]
 
         app.get_by_role("checkbox", name="keep.png auswählen").click()
-        _more_actions(app)
+        _menu(app, "Dateien")
         app.get_by_role("button", name="Aus Katalog entfernen").click()
         answer(app)
         expect(app.get_by_role("status")).to_contain_text("1 Bild(er) aus dem Katalog entfernt")
@@ -1824,7 +1827,7 @@ def test_copy_and_paste_metadata(app: Page) -> None:
 
     # beach1: 3 stars, tags Beach + Caribbean; city: 5 stars, tag City
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
-    _more_actions(app)
+    _menu(app, "Bearbeiten")
     app.get_by_role("button", name="Kopieren", exact=True).click()
     expect(app.get_by_role("status")).to_contain_text(
         "Metadaten von beach1.png kopiert: ★3 · keine Farbe · 2 Tags"
@@ -1832,6 +1835,7 @@ def test_copy_and_paste_metadata(app: Page) -> None:
     app.get_by_role("button", name="Auswahl aufheben").click()
 
     app.get_by_role("checkbox", name="city.png auswählen").click()
+    _menu(app, "Bearbeiten")
     app.get_by_role("button", name="Einfügen ▾").click()
     paste = app.get_by_role("dialog", name="Metadaten einfügen")
     paste.get_by_role("button", name="Auf Auswahl einfügen (Strg+V)").click()
@@ -1841,6 +1845,7 @@ def test_copy_and_paste_metadata(app: Page) -> None:
     expect(tile("city.png")).to_contain_text("City")  # appended
 
     # replace: tags become exactly the copied ones, the rating is left out
+    _menu(app, "Bearbeiten")
     app.get_by_role("button", name="Einfügen ▾").click()
     paste.get_by_label("Bewertung").uncheck()
     paste.get_by_label("ersetzen").check()
@@ -1867,10 +1872,11 @@ def test_undo_paste_and_history(app: Page) -> None:
 
     # beach1: 3 stars, tags Beach + Caribbean; city: 5 stars, tag City
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
-    _more_actions(app)
+    _menu(app, "Bearbeiten")
     app.get_by_role("button", name="Kopieren", exact=True).click()
     app.get_by_role("button", name="Auswahl aufheben").click()
     app.get_by_role("checkbox", name="city.png auswählen").click()
+    _menu(app, "Bearbeiten")
     app.get_by_role("button", name="Einfügen ▾").click()
     paste = app.get_by_role("dialog", name="Metadaten einfügen")
     paste.get_by_role("button", name="Auf Auswahl einfügen (Strg+V)").click()
@@ -1921,6 +1927,7 @@ def test_camera_data_and_descriptive_fields(app: Page) -> None:
     # several images at once: differing fields stay untouched
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
     app.get_by_role("checkbox", name="city.png auswählen").click()
+    _menu(app, "Bearbeiten")
     app.get_by_role("button", name="✎ Felder", exact=True).click()
     expect(fields.get_by_label("Titel")).to_have_attribute(
         "placeholder", re.compile("unterschiedlich")
@@ -2096,7 +2103,6 @@ def test_slideshow_over_the_filter_and_the_selection(app: Page) -> None:
     # the selection's button plays only the selection, the toolbar's the whole filter
     app.get_by_role("checkbox", name="beach1.png auswählen").click()
     app.get_by_role("checkbox", name="city.png auswählen").click()
-    _more_actions(app)
     app.get_by_role("region", name="Auswahl").get_by_role("button", name="▶ Diashow").click()
     expect(position).to_have_text("1 / 1")
     expect(show.get_by_role("img")).to_have_attribute("alt", "beach1.png")
@@ -2300,7 +2306,7 @@ def test_slideshow_of_a_collection_a_series_and_the_address(app: Page, server: L
     app.get_by_label("Vergleich der Sterne").select_option("ge")
     for name in ("beach1.png", "city.png"):
         app.get_by_role("checkbox", name=f"{name} auswählen").click()
-    _more_actions(app)
+    _menu(app, "Ordnen")
     app.get_by_role("button", name="▤ Als Serie").click()
     answer(app, "Gemischt")
     app.get_by_role("tab", name="Serien").click()
@@ -2431,7 +2437,7 @@ def test_a_running_slideshow_becomes_a_video(app: Page, media_root: Path) -> Non
 
         # an image sequence keeps its own settings
         app.get_by_role("checkbox", name="beach1.png auswählen").click()
-        _more_actions(app)
+        _menu(app, "Dateien")
         app.get_by_role("button", name="🎞 Video erstellen…").click()
         expect(dialog.get_by_label("Art")).to_have_value("sequence")
         expect(dialog.get_by_label("Bilder pro Sekunde")).to_have_value("4")
@@ -2550,7 +2556,6 @@ def test_slideshow_follows_the_order_of_the_grid(app: Page) -> None:
     grid = tiles.evaluate_all("imgs => imgs.map(i => i.alt)")
     for name in reversed(grid):
         app.get_by_role("checkbox", name=f"{name} auswählen").click()
-    _more_actions(app)
     app.get_by_role("region", name="Auswahl").get_by_role("button", name="▶ Diashow").click()
     show = _slideshow(app)
     expect(show.get_by_role("img")).to_be_visible()
@@ -2559,6 +2564,7 @@ def test_slideshow_follows_the_order_of_the_grid(app: Page) -> None:
     app.keyboard.press("Escape")
 
     # a series in its own order (the order of the series view)
+    _menu(app, "Ordnen")
     app.get_by_role("button", name="▤ Als Serie").click()
     answer(app, "Alle")
     app.get_by_role("tab", name="Serien").click()
@@ -2590,7 +2596,7 @@ def test_an_album_keeps_the_order_made_by_hand(app: Page, server: LiveServer) ->
     _expect_order(app, "city.png", "beach2.png", "beach1.png")  # newest first
     for name in ("beach1.png", "city.png"):
         app.get_by_role("checkbox", name=f"{name} auswählen").click()
-    _more_actions(app)
+    _menu(app, "Ordnen")
     app.get_by_role("button", name="▦ Zu Album …").click()
     dialog = app.get_by_role("dialog", name="Zu Album hinzufügen")
     dialog.get_by_label("Name des neuen Albums").fill("Reise")
@@ -2601,7 +2607,7 @@ def test_an_album_keeps_the_order_made_by_hand(app: Page, server: LiveServer) ->
     # more images go to the end, the ones it has stay where they are
     for name in ("beach1.png", "beach2.png"):
         app.get_by_role("checkbox", name=f"{name} auswählen").click()
-    _more_actions(app)
+    _menu(app, "Ordnen")
     app.get_by_role("button", name="▦ Zu Album …").click()
     dialog.get_by_role("list", name="Alben").get_by_role("button", name="Reise").click()
     expect(
@@ -2619,7 +2625,6 @@ def test_an_album_keeps_the_order_made_by_hand(app: Page, server: LiveServer) ->
     _expect_order(app, "beach2.png", "city.png", "beach1.png")
     expect(app.get_by_label("beach2.png: Platz 1 im Album")).to_be_visible()
     app.get_by_role("checkbox", name="beach2.png auswählen").click()
-    _more_actions(app)
     order = app.get_by_role("group", name="Reihenfolge im Album")
     order.get_by_role("button", name="→").click()
     _expect_order(app, "city.png", "beach2.png", "beach1.png")
@@ -2645,7 +2650,6 @@ def test_an_album_keeps_the_order_made_by_hand(app: Page, server: LiveServer) ->
 
     # out of the album, not out of the catalog
     app.get_by_role("checkbox", name="beach2.png auswählen").click()
-    _more_actions(app)
     app.get_by_role("button", name="Aus Album nehmen").click()
     _expect_order(app, "beach1.png", "city.png")
     expect(app.get_by_role("status", name="Album")).to_contain_text("2 Bilder im Album")
@@ -2713,7 +2717,7 @@ def test_an_album_plays_in_its_order(app: Page, server: LiveServer) -> None:
 def test_variants_have_a_filter_and_the_badge_opens_their_group(app: Page) -> None:
     for name in ("beach1.png", "city.png"):
         app.get_by_role("checkbox", name=f"{name} auswählen").click()
-    _more_actions(app)
+    _menu(app, "Ordnen")
     app.get_by_role("button", name="≠ Varianten").click()
     badge = app.get_by_role("button", name="city.png: Variante in einer Gruppe mit 2 Bildern")
     expect(badge).to_be_visible()

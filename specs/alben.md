@@ -122,7 +122,7 @@ Neu, nur für Alben (bei einer Filter-Sammlung 422, unbekannt 404):
 - **Seitenleiste „Sammlungen“:** Alben stehen mit eigenem Zeichen und ihrer Anzahl zwischen den
   Filtern, nach Namen sortiert. ▶ 🎞 ✎ 🗑 wie bisher. „+ Album“ legt ein leeres an. Das Löschen
   fragt nach und sagt, dass die Reihenfolge verloren geht und die Bilder bleiben.
-- **Hinzufügen:** In der Auswahlleiste unter „⋯ Mehr“ steht „Zu Album …“ mit den vorhandenen
+- **Hinzufügen:** In der Auswahlleiste unter „Ordnen ▾“ steht „Zu Album …“ mit den vorhandenen
   Alben und „Neues Album …“. Neue Alben beginnen in der Reihenfolge des Rasters. Ein
   ausgewählter Stapel bringt alle seine Bilder in Serienreihenfolge mit (`wholeIds`). Der
   Hinweis sagt: „12 Bilder zu ‚Urlaub‘ hinzugefügt, 3 waren schon drin.“

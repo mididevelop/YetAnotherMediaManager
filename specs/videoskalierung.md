@@ -71,7 +71,7 @@ kurz   = gerade(round(kurze_Seite * ziel / lang))  # H.264 braucht gerade Maße
 
 ## 4. Ablauf
 
-1. Sind im Katalog nur Videos ausgewählt, bietet die Auswahlleiste (unter „⋯ Mehr“)
+1. Sind im Katalog nur Videos ausgewählt, bietet die Auswahlleiste (unter „Dateien ▾“)
    „⤢ Auf 1280 hochskalieren“ an. Der Tooltip nennt für jedes Video, was daraus wird.
    Videos mit langer Seite ≥ 1280 werden übersprungen und gezählt.
 2. Der Job (Warteschlange „Hochskalieren“, eigene Job-Art `video_upscale`, die GPU

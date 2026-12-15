@@ -69,8 +69,8 @@ Seitenbereich und muss zwei Bilder für das Überblenden übereinanderlegen.
 - **Katalogansicht:** Es gibt zwei getrennte Knöpfe:
   - „▶ Diashow“ in der Werkzeugleiste läuft immer über den aktuellen Filter, auch wenn
     Bilder ausgewählt sind.
-  - „▶ Diashow“ in der Auswahlleiste (`SelectionBar`, unter „⋯ Mehr“, weil die erste
-    Zeile voll ist) läuft nur über die Auswahl. Stapel
+  - „▶ Diashow“ in der Auswahlleiste (`SelectionBar`, seit 0.90 als „▶“ in der
+    ersten Zeile) läuft nur über die Auswahl. Stapel
     zählen dabei als alle ihre Bilder (`wholeIds`, wie bei den übrigen Aktionen der
     Auswahl).
 - **Lightbox:** Die Taste `S` startet die Diashow ab dem gezeigten Bild über dieselbe

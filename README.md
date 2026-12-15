@@ -649,7 +649,7 @@ over the tag tree. Actions on everything the filter matches ("⧉ Duplikate prü
   eight filters that stayed unchanged for a moment (kept per browser). A similarity
   search or a duplicate group is never saved.
   **Alben** (▦, `specs/alben.md`) stand among them: lists of images in an order made by
-  hand, e.g. for a slideshow. "+ Album" makes an empty one; "▦ Zu Album …" under "⋯ Mehr"
+  hand, e.g. for a slideshow. "+ Album" makes an empty one; "▦ Zu Album …" under "Ordnen ▾"
   in the selection bar appends the selection to an album or makes a new one of it, in the
   order of the grid (a stack with all its images). An image can be in any number of albums.
   An opened album shows all its images, also rejected and missing ones; dragging tiles or
@@ -739,7 +739,12 @@ case-insensitively); every tag can be renamed or deleted (✎ 🗑, own tags are
 Select images (☐, Ctrl/Shift+click) and use the bottom bar to assign or remove tags,
 set the rating, toggle color labels and the reject flag. The stars on a tile rate it
 directly; in the full-size view the darktable keys work: `0`–`5` stars, `R` reject,
-`F1`–`F5` color labels.
+`F1`–`F5` color labels. The bar keeps compare, similar, ▶ slideshow and 🗑 delete in its
+first row; the other actions are in three menus that open upwards: **Bearbeiten** (tag
+suggestions, fields, describing, file names, copy/paste of metadata), **Ordnen** (album,
+series, variants, RAW+JPEG pair) and **Dateien** (upscaling, originals, PSD → JPEG, GIF
+join, video, export, remove from the catalog). With a series or album open, its
+controls (order, cover, split, whole stacks) stand in a row of their own.
 
 **Keyboard and compare view** (like Darktable's lighttable and culling):
 
@@ -808,7 +813,7 @@ editor):
   upscales run, for a `<Media> Root` and for the trash folder; only the catalog in use
   follows. If an image cannot be moved, the folder stays.
 
-**Export** (in the ⚙ menu of the catalog for the current filter, under "⋯ Mehr" in the
+**Export** (in the ⚙ menu of the catalog for the current filter, under "Dateien ▾" in the
 bottom bar for the selection; `uv run yamm-catalog-export --json FILE|- --xmp [--folder F -r] [--tag T]`):
 
 * **JSON** download: path, size, dates, rating, reject, color labels, tags, missing flag,
@@ -1128,7 +1133,7 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
 > (only `GET /api/catalog/gifjoin/status` is available).
 
 Some animated GIFs are snippets of a longer one. Select two or more GIFs of the same pixel
-size and choose "⋯ Mehr" → "⧉ GIFs zusammenführen". The dialog shows a **proposed order**,
+size and choose "Dateien ▾" → "⧉ GIFs zusammenführen". The dialog shows a **proposed order**,
 which can be changed with ▲▼ ("Neu vorschlagen" starts over), then writes a new GIF. Every
 snippet shows its first and last frame (`GET /api/catalog/gifjoin/{id}/frame?which=first|last`),
 so a seam can be judged by eye.
@@ -1158,7 +1163,7 @@ Catalog images become an MP4, in one of two kinds ("Art"): an **image sequence**
 time lapse), or a **slideshow** ("Diashow"), in which every image stands for seconds. Needs the `video` extra (PyAV); without it the buttons are
 missing and `GET /api/image-video` says `{"available": false}`.
 
-* Start with "⋯ Mehr" → "🎞 Video erstellen…" in the selection bar (stacks count as all
+* Start with "Dateien ▾" → "🎞 Video erstellen…" in the selection bar (stacks count as all
   their images, up to 10 000 images) or with the 🎞 on a series card in the "Serien" tab
   (all images of the series, in series order). Both start as an image sequence.
 * **Slideshow:** starts with "🎞 Video…" in the controls of a running show (its images in
@@ -1350,7 +1355,7 @@ order, the cover marked "★", banner with "Umbenennen", "Serie auflösen" and "
 whose cover does not match the filter shows its first matching image. Every image
 belongs to at most one series; a series left with one image is dissolved.
 
-* **By hand:** select images, "⋯ Mehr" → "▤ Als Serie" (they leave their old series),
+* **By hand:** select images, "Ordnen ▾" → "▤ Als Serie" (they leave their old series),
   "Aus Serie lösen", and in an opened series "★ Als Titelbild". To tag or rate a whole
   series, open it and select all its images.
 * **"▤ Serien erkennen"** in the ⚙ menu of the catalog view (or the Serien tab) looks at the filtered images that are in no
@@ -1383,7 +1388,7 @@ at them (also on a second screen or a TV's browser) and for sorting them out qui
 * **Start:** "▶ Diashow" at the right of the image count plays every image of the filter,
   not only the loaded tiles, in the filter's sort order (by their ids,
   `POST /api/catalog/images/ids?order=…`; a similarity or content ranking plays its
-  loaded hits). "▶ Diashow" under "⋯ Mehr" in the selection bar plays only the
+  loaded hits). "▶" in the selection bar plays only the
   selection, in the order of the grid (a stack with all its images in series order,
   where the stack is). `S` in the lightbox plays the same images from the shown one on.
   A ▶ next to a collection (on hover, in its saved sort order; an album in its own) and on every card of the
@@ -1510,7 +1515,7 @@ images (a lateral index scan each), the tag names are encoded once.
 
 ### Titles and descriptions by an image model (captioner)
 
-"✎ Beschreiben (KI)" under "⋯ Mehr" of the selection bar lets a small vision-language
+"✎ Beschreiben (KI)" under "Bearbeiten ▾" of the selection bar lets a small vision-language
 model look at each selected image and write a short **title** and one or two sentences of
 **description** into the catalog fields (and from there into the XMP and JSON exports).
 Only catalogs of type "KI-Bilder" and "Gemischt" offer the model: for "Digital Art" and

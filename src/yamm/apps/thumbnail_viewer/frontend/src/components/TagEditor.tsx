@@ -1,7 +1,6 @@
 import { BOTTOM_BAR_VAR } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { catalogThumbnailUrl } from "../api";
-import { loadValue, save } from "../storage";
 import type { CatalogImage, Tag } from "../types";
 import { TagSuggestionChips } from "./TagSuggestionChips";
 
@@ -22,19 +21,17 @@ interface Props {
   onSelectAll: () => void;
   /** Metadata controls shown next to the selection count (rating, labels, …). */
   edit?: ReactNode;
-  /** Frequent actions, right-aligned in the first row (compare, fields, delete, …). */
+  /** Actions, right-aligned in the first row (compare, the menus, delete, …). */
   actions?: ReactNode;
-  /** Rarely used actions in a row folded out with "⋯ Mehr" (upscaling, export, …). */
-  more?: ReactNode;
+  /** Controls of the opened series or album, in a row of their own below the tags. */
+  context?: ReactNode;
   /** Offer tags from similar images and the content (the search by content is available). */
   suggest?: boolean;
 }
 
-const MORE_KEY = "yamm.thumbnails.selectionMore";
-
 /**
  * Bottom bar for the current selection: selection, `edit` and `actions` on top, the tag
- * input and the tags of the selection below, `more` folded out on demand. A single
+ * input and the tags of the selection below, then `context` (series, album). A single
  * selected image is shown with its thumbnail and name.
  */
 export function TagEditor({
@@ -50,11 +47,10 @@ export function TagEditor({
   onSelectAll,
   edit,
   actions,
-  more,
+  context,
   suggest = false,
 }: Props) {
   const [input, setInput] = useState("");
-  const [showMore, setShowMore] = useState(() => loadValue(MORE_KEY, false));
   const bar = useRef<HTMLDivElement>(null);
 
   // tell the layout how high this bar is, so its floating buttons stay above it
@@ -79,10 +75,6 @@ export function TagEditor({
       </button>
     ) : null;
 
-  function toggleMore() {
-    setShowMore(!showMore);
-    save(MORE_KEY, !showMore);
-  }
   const byPath = useMemo(() => new Map(tags.map((t) => [t.path, t])), [tags]);
 
   // tag path -> number of selected images having it
@@ -157,17 +149,6 @@ export function TagEditor({
         {edit}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {actions}
-          {more && (
-            <button
-              type="button"
-              onClick={toggleMore}
-              aria-expanded={showMore}
-              className={`rounded-md border px-2.5 py-1 text-xs ${showMore ? "border-sky-600 text-sky-100" : "border-neutral-700 text-neutral-300"} hover:bg-neutral-800`}
-              title="Beschreiben, Hochskalieren, Export, Metadaten kopieren/einfügen, aus dem Katalog entfernen"
-            >
-              ⋯ Mehr {showMore ? "▴" : "▾"}
-            </button>
-          )}
         </div>
       </div>
 
@@ -236,8 +217,8 @@ export function TagEditor({
         {suggest && selected.length > 0 && <TagSuggestionChips selected={selected} busy={busy} onAdd={onAdd} />}
       </div>
 
-      {more && showMore && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-neutral-800 pt-2">{more}</div>
+      {context && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-neutral-800 pt-2">{context}</div>
       )}
     </div>
   );

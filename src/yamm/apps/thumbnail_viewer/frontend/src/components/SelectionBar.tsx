@@ -11,6 +11,7 @@ import type {
 } from "../types";
 import { PROTECTED_HINT, useFeature, useProtectedFiles } from "../catalog";
 import type { MoveWay } from "../hooks/useReorder";
+import { ActionMenu, MENU_ENTRY, MenuLine } from "./ActionMenu";
 import { CopyPasteControls } from "./CopyPasteControls";
 import { ExportMenu } from "./ExportMenu";
 import { MetaControls } from "./MetaControls";
@@ -108,7 +109,11 @@ const SERIES_BUTTON =
 const ALBUM_BUTTON =
   "rounded-md border border-fuchsia-800 px-2.5 py-1 text-xs text-fuchsia-100 hover:bg-fuchsia-900/50 disabled:opacity-50";
 
-/** Bottom bar for the selected catalog images: reject, rating, labels, tags and the bulk actions. */
+/**
+ * Bottom bar for the selected catalog images: reject, rating, labels, tags; compare,
+ * similar and slideshow directly, the rest in the menus "Bearbeiten", "Ordnen" and
+ * "Dateien"; delete last; the controls of an opened series or album in a row below.
+ */
 export function SelectionBar({
   selected,
   ids,
@@ -169,6 +174,10 @@ export function SelectionBar({
   const inSeries = selected.filter((img) => img.series).length;
   const single = ids.length === 1 && selected.length === 1 ? selected[0] : null;
   const canBeCover = onSetCover && single?.series && single.series.cover_id !== single.id;
+  const isPsd = selected.some((img) => /\.psd$/i.test(img.filename));
+  const gifs =
+    onJoinGifs && ids.length > 1 && selected.length === ids.length && selected.every((img) => /\.gif$/i.test(img.filename));
+  const context = wholeStacks || join || (onSplit && single && (single.series?.position ?? 0) > 0) || order || canBeCover || onTakeFromAlbum;
   return (
     <TagEditor
       selected={selected}
@@ -215,25 +224,246 @@ export function SelectionBar({
               ◈ Ähnlicher Inhalt
             </button>
           )}
-          {ids.length > 1 && onSuggestTags && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onSuggestTags}
-              title="Für jedes ausgewählte Bild Tags vorschlagen (ähnliche getaggte Bilder, Bildinhalt), prüfen und vergeben"
-              className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
-            >
-              ◈ Tags vorschlagen
-            </button>
-          )}
           <button
             type="button"
-            onClick={onEditFields}
-            title="Titel, Beschreibung, Urheber, Herausgeber, Rechte und Notizen bearbeiten"
-            className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800"
+            disabled={!onSlideshow}
+            onClick={(e) => onSlideshow?.(e.shiftKey)}
+            aria-label="▶ Diashow"
+            title="Diashow nur über die ausgewählten Bilder (ohne abgelehnte) · Shift+Klick: Einstellungen"
+            className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
           >
-            ✎ Felder
+            ▶
           </button>
+
+          <ActionMenu label="Bearbeiten">
+            {ids.length > 1 && onSuggestTags && (
+              <button
+                type="button"
+                data-closes
+                disabled={busy}
+                onClick={onSuggestTags}
+                title="Für jedes ausgewählte Bild Tags vorschlagen (ähnliche getaggte Bilder, Bildinhalt), prüfen und vergeben"
+                className={MENU_ENTRY}
+              >
+                ◈ Tags vorschlagen
+              </button>
+            )}
+            <button
+              type="button"
+              data-closes
+              onClick={onEditFields}
+              title="Titel, Beschreibung, Urheber, Herausgeber, Rechte und Notizen bearbeiten"
+              className={MENU_ENTRY}
+            >
+              ✎ Felder
+            </button>
+            {onDescribe && (
+              <button
+                type="button"
+                data-closes
+                disabled={busy}
+                onClick={onDescribe}
+                title="Ein Bildmodell schreibt Titel und Beschreibung (im Hintergrund)"
+                className={MENU_ENTRY}
+              >
+                ✎ Beschreiben (KI)
+              </button>
+            )}
+            {onRenameFiles && (
+              <button
+                type="button"
+                data-closes
+                disabled={busy || protectedFiles}
+                onClick={onRenameFiles}
+                title={
+                  protectedFiles
+                    ? PROTECTED_HINT
+                    : "Dateinamen der ausgewählten Bilder einheitlich machen (klein, ohne Hashes und Post-IDs, -001 bei gleichen Namen) – erst eine Vorschau"
+                }
+                className={MENU_ENTRY}
+              >
+                Aa Dateinamen …
+              </button>
+            )}
+            <MenuLine label="Metadaten">
+              <CopyPasteControls
+                canCopy={ids.length === 1 && selected.length === 1}
+                copied={copied}
+                options={pasteOptions}
+                busy={busy}
+                onCopy={() => onCopy(selected[0])}
+                onPaste={onPaste}
+                onOptions={onPasteOptions}
+              />
+            </MenuLine>
+          </ActionMenu>
+
+          <ActionMenu label="Ordnen">
+            <button
+              type="button"
+              data-closes
+              disabled={busy}
+              onClick={onAddToAlbum}
+              title="Die ausgewählten Bilder an ein Album anhängen oder ein neues daraus machen (feste Reihenfolge, z. B. für eine Diashow)"
+              className={MENU_ENTRY}
+            >
+              ▦ Zu Album …
+            </button>
+            {ids.length > 1 && (
+              <button
+                type="button"
+                data-closes
+                disabled={busy || ids.length > 10_000}
+                onClick={onMakeSeries}
+                title="Die ausgewählten Bilder zu einer Serie zusammenfassen (Stapel mit Titelbild); sie verlassen ihre bisherige Serie"
+                className={MENU_ENTRY}
+              >
+                ▤ Als Serie
+              </button>
+            )}
+            {inSeries > 0 && (
+              <button
+                type="button"
+                data-closes
+                disabled={busy}
+                onClick={onLeaveSeries}
+                title="Die Bilder aus ihrer Serie nehmen; eine Serie mit nur einem Bild wird aufgelöst"
+                className={MENU_ENTRY}
+              >
+                Aus Serie lösen{inSeries > 1 ? ` (${inSeries})` : ""}
+              </button>
+            )}
+            {onMarkVariants && ids.length > 1 && (
+              <button
+                type="button"
+                data-closes
+                disabled={busy}
+                onClick={onMarkVariants}
+                title="Gewollte Varianten: der Duplikat-Scan meldet diese Bilder nicht mehr untereinander (eine Kopie anderswo weiterhin)"
+                className={MENU_ENTRY}
+              >
+                ≠ Varianten
+              </button>
+            )}
+            {onUnmarkVariants && (
+              <button
+                type="button"
+                data-closes
+                disabled={busy}
+                onClick={onUnmarkVariants}
+                title="Die Bilder aus ihrer Variantengruppe nehmen: der Duplikat-Scan vergleicht sie wieder untereinander"
+                className={MENU_ENTRY}
+              >
+                ≠ aufheben
+              </button>
+            )}
+            {onJoinPair && (
+              <button
+                type="button"
+                data-closes
+                disabled={busy}
+                onClick={onJoinPair}
+                title="Die Einträge der RAW-Datei und ihres JPEGs zu einem Paar verbinden"
+                className={MENU_ENTRY}
+              >
+                ⇄ Zu Paar verbinden
+              </button>
+            )}
+          </ActionMenu>
+
+          <ActionMenu label="Dateien">
+            {(close) => (
+              <>
+                {onlyVideos ? (
+                  videoUpscale && (
+                    <MenuLine>
+                      <VideoUpscaleControls videos={selected} onFinished={onVideosUpscaled} />
+                    </MenuLine>
+                  )
+                ) : (
+                  !tooMany && (
+                    <MenuLine>
+                      <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />
+                    </MenuLine>
+                  )
+                )}
+                {upscaled > 0 && (
+                  <button
+                    type="button"
+                    data-closes
+                    disabled={busy || protectedFiles}
+                    onClick={onRestoreOriginal}
+                    title={
+                      protectedFiles
+                        ? PROTECTED_HINT
+                        : "Die Originale wieder zeigen; die hochskalierten Dateien kommen in den Papierkorb-Ordner"
+                    }
+                    className={MENU_ENTRY}
+                  >
+                    ↶ Original{upscaled > 1 ? `e (${upscaled})` : ""} wiederherstellen
+                  </button>
+                )}
+                {isPsd && (
+                  <button
+                    type="button"
+                    data-closes
+                    disabled={busy || protectedFiles}
+                    onClick={onConvertPsd}
+                    title={
+                      protectedFiles
+                        ? PROTECTED_HINT
+                        : "Die ausgewählten PSD-Dateien als JPEG daneben speichern; die Katalogbilder zeigen danach das JPEG"
+                    }
+                    className={MENU_ENTRY}
+                  >
+                    ⇄ PSD → JPEG
+                  </button>
+                )}
+                {gifs && (
+                  <button
+                    type="button"
+                    data-closes
+                    disabled={busy || ids.length > 200}
+                    onClick={onJoinGifs}
+                    title="Experimentell: die animierten GIFs in der passenden Reihenfolge zu einem GIF verbinden (Vorschlag aus den Randbildern, zum Prüfen)"
+                    className={MENU_ENTRY}
+                  >
+                    ⧉ GIFs zusammenführen
+                  </button>
+                )}
+                {onImageVideo && (
+                  <button
+                    type="button"
+                    data-closes
+                    disabled={busy || ids.length > 10_000}
+                    onClick={onImageVideo}
+                    title={
+                      ids.length > 10_000
+                        ? "Höchstens 10.000 Bilder in einem Video"
+                        : "Aus den ausgewählten Bildern ein Video machen: jedes Bild ein Frame (z. B. Einzelbilder einer Animation) oder eine Diashow"
+                    }
+                    className={MENU_ENTRY}
+                  >
+                    🎞 Video erstellen…
+                  </button>
+                )}
+                <hr className="my-1 border-neutral-800" />
+                <ExportMenu menu target={exportTarget} scope="die Auswahl" onChosen={close} />
+                <hr className="my-1 border-neutral-800" />
+                <button
+                  type="button"
+                  data-closes
+                  disabled={busy}
+                  onClick={onRemove}
+                  title="Aus dem Katalog entfernen, Dateien bleiben"
+                  className={MENU_ENTRY}
+                >
+                  Aus Katalog entfernen
+                </button>
+              </>
+            )}
+          </ActionMenu>
+
           <button
             type="button"
             disabled={busy || protectedFiles || tooMany}
@@ -251,265 +481,88 @@ export function SelectionBar({
           </button>
         </>
       }
-      more={
-        <>
-          <button
-            type="button"
-            disabled={!onSlideshow}
-            onClick={(e) => onSlideshow?.(e.shiftKey)}
-            title="Diashow nur über die ausgewählten Bilder (ohne abgelehnte) · Shift+Klick: Einstellungen"
-            className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
-          >
-            ▶ Diashow
-          </button>
-          {onDescribe && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onDescribe}
-              title="Ein Bildmodell schreibt Titel und Beschreibung (im Hintergrund)"
-              className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
-            >
-              ✎ Beschreiben (KI)
-            </button>
-          )}
-          {selected.some((img) => /\.psd$/i.test(img.filename)) && (
-            <button
-              type="button"
-              disabled={busy || protectedFiles}
-              onClick={onConvertPsd}
-              title={
-                protectedFiles
-                  ? PROTECTED_HINT
-                  : "Die ausgewählten PSD-Dateien als JPEG daneben speichern; die Katalogbilder zeigen danach das JPEG"
-              }
-              className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
-            >
-              ⇄ PSD → JPEG
-            </button>
-          )}
-          {onJoinGifs && ids.length > 1 && selected.length === ids.length && selected.every((img) => /\.gif$/i.test(img.filename)) && (
-            <button
-              type="button"
-              disabled={busy || ids.length > 200}
-              onClick={onJoinGifs}
-              title="Experimentell: die animierten GIFs in der passenden Reihenfolge zu einem GIF verbinden (Vorschlag aus den Randbildern, zum Prüfen)"
-              className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
-            >
-              ⧉ GIFs zusammenführen
-            </button>
-          )}
-          {onImageVideo && (
-            <button
-              type="button"
-              disabled={busy || ids.length > 10_000}
-              onClick={onImageVideo}
-              title={
-                ids.length > 10_000
-                  ? "Höchstens 10.000 Bilder in einem Video"
-                  : "Aus den ausgewählten Bildern ein Video machen: jedes Bild ein Frame (z. B. Einzelbilder einer Animation) oder eine Diashow"
-              }
-              className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
-            >
-              🎞 Video erstellen…
-            </button>
-          )}
-          {onlyVideos ? (
-            videoUpscale && <VideoUpscaleControls videos={selected} onFinished={onVideosUpscaled} />
-          ) : (
-            !tooMany && <UpscaleControls imageIds={ids} options={upscaleOptions} onStarted={onUpscaleStarted} />
-          )}
-          <ExportMenu target={exportTarget} scope={`${ids.length} ausgewählte Bilder`} compact dropUp />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onAddToAlbum}
-            title="Die ausgewählten Bilder an ein Album anhängen oder ein neues daraus machen (feste Reihenfolge, z. B. für eine Diashow)"
-            className={ALBUM_BUTTON}
-          >
-            ▦ Zu Album …
-          </button>
-          {onTakeFromAlbum && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onTakeFromAlbum}
-              title="Nur aus diesem Album nehmen; die Bilder bleiben im Katalog"
-              className={ALBUM_BUTTON}
-            >
-              Aus Album nehmen
-            </button>
-          )}
-          {ids.length > 1 && (
-            <button
-              type="button"
-              disabled={busy || ids.length > 10_000}
-              onClick={onMakeSeries}
-              title="Die ausgewählten Bilder zu einer Serie zusammenfassen (Stapel mit Titelbild); sie verlassen ihre bisherige Serie"
-              className="rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50"
-            >
-              ▤ Als Serie
-            </button>
-          )}
-          {inSeries > 0 && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onLeaveSeries}
-              title="Die Bilder aus ihrer Serie nehmen; eine Serie mit nur einem Bild wird aufgelöst"
-              className="rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50"
-            >
-              Aus Serie lösen{inSeries > 1 ? ` (${inSeries})` : ""}
-            </button>
-          )}
-          {onMarkVariants && ids.length > 1 && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onMarkVariants}
-              title="Gewollte Varianten: der Duplikat-Scan meldet diese Bilder nicht mehr untereinander (eine Kopie anderswo weiterhin)"
-              className="rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50"
-            >
-              ≠ Varianten
-            </button>
-          )}
-          {onUnmarkVariants && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onUnmarkVariants}
-              title="Die Bilder aus ihrer Variantengruppe nehmen: der Duplikat-Scan vergleicht sie wieder untereinander"
-              className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
-            >
-              ≠ aufheben
-            </button>
-          )}
-          {wholeStacks && (
-            <label
-              className="flex items-center gap-1 text-xs text-teal-100"
-              title="An: Bewertung, Farben, Tags, Ablehnen, Entfernen und Löschen gelten für alle Bilder der ausgewählten Stapel. Aus: nur für die sichtbaren Titelbilder."
-            >
-              <input
-                type="checkbox"
-                checked={wholeStacks.on}
-                onChange={(e) => wholeStacks.onChange(e.target.checked)}
-              />
-              Ganze Stapel{wholeStacks.on ? ` (${wholeStacks.images} Bilder)` : ""}
-            </label>
-          )}
-          {join && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={join.onJoin}
-              title={
-                join.merged > 0
-                  ? `Die Serien und Bilder der Auswahl in die Serie „${join.name}“ zusammenführen; die anderen Serien lösen sich auf`
-                  : `Die Bilder der Auswahl ans Ende der Serie „${join.name}“ setzen`
-              }
-              className={SERIES_BUTTON}
-            >
-              {join.merged > 0 ? `▤ Serien zusammenführen (${join.merged + 1})` : "▤ Zur Serie hinzufügen"}
-            </button>
-          )}
-          {onSplit && single && (single.series?.position ?? 0) > 0 && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onSplit}
-              title="Dieses Bild und alle folgenden zu einer neuen Serie machen"
-              className={SERIES_BUTTON}
-            >
-              ✂ Ab hier teilen
-            </button>
-          )}
-          {order && (
-            <span className="flex gap-1" role="group" aria-label={order.of === "Serie" ? "Reihenfolge in der Serie" : "Reihenfolge im Album"}>
-              {MOVES.map(([way, label, hint]) => (
-                <button
-                  key={way}
-                  type="button"
-                  disabled={busy || order.blocked !== undefined || !order.can(way)}
-                  onClick={() => order.onMove(way)}
-                  title={order.blocked ?? `${hint} (oder Bild auf ein anderes ziehen)`}
-                  className={SERIES_BUTTON}
-                >
-                  {label}
-                </button>
-              ))}
-            </span>
-          )}
-          {canBeCover && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onSetCover}
-              title="Dieses Bild zeigt künftig den Stapel der Serie"
-              className="rounded-md border border-teal-800 px-2.5 py-1 text-xs text-teal-100 hover:bg-teal-900/50 disabled:opacity-50"
-            >
-              ★ Als Titelbild
-            </button>
-          )}
-          <CopyPasteControls
-            canCopy={ids.length === 1 && selected.length === 1}
-            copied={copied}
-            options={pasteOptions}
-            busy={busy}
-            onCopy={() => onCopy(selected[0])}
-            onPaste={onPaste}
-            onOptions={onPasteOptions}
-          />
-          {upscaled > 0 && (
-            <button
-              type="button"
-              disabled={busy || protectedFiles}
-              onClick={onRestoreOriginal}
-              title={
-                protectedFiles
-                  ? PROTECTED_HINT
-                  : "Die Originale wieder zeigen; die hochskalierten Dateien kommen in den Papierkorb-Ordner"
-              }
-              className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
-            >
-              ↶ Original{upscaled > 1 ? `e (${upscaled})` : ""} wiederherstellen
-            </button>
-          )}
-          {onJoinPair && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onJoinPair}
-              title="Die Einträge der RAW-Datei und ihres JPEGs zu einem Paar verbinden"
-              className="rounded-md border border-violet-800 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-900/50 disabled:opacity-50"
-            >
-              ⇄ Zu Paar verbinden
-            </button>
-          )}
-          {onRenameFiles && (
-            <button
-              type="button"
-              disabled={busy || protectedFiles}
-              onClick={onRenameFiles}
-              title={
-                protectedFiles
-                  ? PROTECTED_HINT
-                  : "Dateinamen der ausgewählten Bilder einheitlich machen (klein, ohne Hashes und Post-IDs, -001 bei gleichen Namen) – erst eine Vorschau"
-              }
-              className="rounded-md border border-sky-800 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-900/50 disabled:opacity-50"
-            >
-              Aa Dateinamen …
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onRemove}
-            title="Aus dem Katalog entfernen, Dateien bleiben"
-            className="ml-auto rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
-          >
-            Aus Katalog entfernen
-          </button>
-        </>
+      context={
+        context ? (
+          <>
+            {wholeStacks && (
+              <label
+                className="flex items-center gap-1 text-xs text-teal-100"
+                title="An: Bewertung, Farben, Tags, Ablehnen, Entfernen und Löschen gelten für alle Bilder der ausgewählten Stapel. Aus: nur für die sichtbaren Titelbilder."
+              >
+                <input
+                  type="checkbox"
+                  checked={wholeStacks.on}
+                  onChange={(e) => wholeStacks.onChange(e.target.checked)}
+                />
+                Ganze Stapel{wholeStacks.on ? ` (${wholeStacks.images} Bilder)` : ""}
+              </label>
+            )}
+            {join && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={join.onJoin}
+                title={
+                  join.merged > 0
+                    ? `Die Serien und Bilder der Auswahl in die Serie „${join.name}“ zusammenführen; die anderen Serien lösen sich auf`
+                    : `Die Bilder der Auswahl ans Ende der Serie „${join.name}“ setzen`
+                }
+                className={SERIES_BUTTON}
+              >
+                {join.merged > 0 ? `▤ Serien zusammenführen (${join.merged + 1})` : "▤ Zur Serie hinzufügen"}
+              </button>
+            )}
+            {onSplit && single && (single.series?.position ?? 0) > 0 && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onSplit}
+                title="Dieses Bild und alle folgenden zu einer neuen Serie machen"
+                className={SERIES_BUTTON}
+              >
+                ✂ Ab hier teilen
+              </button>
+            )}
+            {order && (
+              <span className="flex gap-1" role="group" aria-label={order.of === "Serie" ? "Reihenfolge in der Serie" : "Reihenfolge im Album"}>
+                {MOVES.map(([way, label, hint]) => (
+                  <button
+                    key={way}
+                    type="button"
+                    disabled={busy || order.blocked !== undefined || !order.can(way)}
+                    onClick={() => order.onMove(way)}
+                    title={order.blocked ?? `${hint} (oder Bild auf ein anderes ziehen)`}
+                    className={SERIES_BUTTON}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </span>
+            )}
+            {canBeCover && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onSetCover}
+                title="Dieses Bild zeigt künftig den Stapel der Serie"
+                className={SERIES_BUTTON}
+              >
+                ★ Als Titelbild
+              </button>
+            )}
+            {onTakeFromAlbum && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onTakeFromAlbum}
+                title="Nur aus diesem Album nehmen; die Bilder bleiben im Katalog"
+                className={ALBUM_BUTTON}
+              >
+                Aus Album nehmen
+              </button>
+            )}
+          </>
+        ) : undefined
       }
     />
   );
