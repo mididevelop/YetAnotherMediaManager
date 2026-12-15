@@ -394,19 +394,22 @@ Bilder gehen per HTTP hin und zurück; es ist keine Freigabe und kein Laufwerk n
 **Auf dem Windows-PC:**
 
 1. [Upscayl](https://upscayl.org) für Windows installieren (Standardpfad
-   `C:\Program Files\Upscayl`), dazu [uv](https://docs.astral.sh/uv/) und Git.
+   `C:\Program Files\Upscayl`), für Videos [Video2X](https://github.com/k4yt3x/video2x) 6
+   (Standardpfad `C:\Program Files\Video2X Qt6`), dazu [uv](https://docs.astral.sh/uv/)
+   und Git.
 2. Das Projekt in einen **Windows**-Ordner klonen (nicht nach `\\wsl$`), z. B.
-   `git clone https://github.com/mididevelop/YetAnotherMediaManager C:\YAMM`.
+   `git clone https://github.com/mididevelop/YetAnotherMediaManager C:\applications\upscale-agent`.
 3. In einer **Administrator-PowerShell**, mit der IP des Debian-Servers:
 
    ```powershell
-   cd C:\YAMM
+   cd C:\applications\upscale-agent
    powershell -ExecutionPolicy Bypass -File docker\upscale-agent\install-windows.ps1 -AllowFrom 192.168.1.20
    ```
 
    Das Skript legt `config\upscale-agent.json` mit einem zufälligen `AgentToken` an
-   (liegt Upscayl woanders, dort `Binary`/`ModelsDir` anpassen und die Aufgabe „YAMM
-   Upscale-Agent“ in der Aufgabenplanung neu starten), richtet den Autostart bei der
+   (liegt Upscayl oder Video2X woanders, dort `Binary`/`ModelsDir`/`Video2xBinary`
+   anpassen und die Aufgabe „YAMM Upscale-Agent“ in der Aufgabenplanung neu starten),
+   richtet den Autostart bei der
    Anmeldung ein, öffnet Port 8010 in der Windows-Firewall **nur** für den Server und
    gibt am Ende `AgentUrl` und `AgentToken` aus.
 
@@ -439,7 +442,7 @@ Bilder gehen per HTTP hin und zurück; es ist keine Freigabe und kein Laufwerk n
    zeigt den Agenten dann als bereit. Die Schritte 1–5 aus Abschnitt 8 entfallen.
 
 Der Agent läuft, solange jemand am PC angemeldet ist. Sein Protokoll steht in
-`C:\YAMM\var\logs\upscale_agent.log`; `docker\upscale-agent\start-windows.ps1` startet
+`C:\applications\upscale-agent\var\logs\upscale_agent.log`; `docker\upscale-agent\start-windows.ps1` startet
 ihn zum Zuschauen in einem Fenster. `install-windows.ps1 -Uninstall` entfernt Autostart
 und Firewall-Regel wieder.
 
@@ -456,6 +459,19 @@ docker compose --profile app up -d
 
 Datenbank-Änderungen spielt YAMM beim Start selbst ein. Vorher eine Sicherung
 schadet nicht (⚙ → „Datenbank-Sicherung …“ → „Jetzt sichern“).
+
+**Upscale-Agent aktualisieren** (wenn ein Release ihn ändert, z. B. Videos in 0.86.0),
+in einer PowerShell auf dem Windows-PC:
+
+```powershell
+cd C:\applications\upscale-agent
+git pull
+Stop-ScheduledTask -TaskName "YAMM Upscale-Agent"; Start-ScheduledTask -TaskName "YAMM Upscale-Agent"
+```
+
+Neue Schlüssel aus `docker\upscale-agent\upscale-agent.windows.json` (z. B.
+`Video2xBinary`) von Hand in `config\upscale-agent.json` übernehmen, das Installskript
+überschreibt eine vorhandene Datei nicht.
 
 **Stoppen und starten:**
 

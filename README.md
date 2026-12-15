@@ -378,9 +378,10 @@ docker compose logs -f yamm
 * The container runs as your user (`YAMM_UID`/`YAMM_GID`, default 1000) with your `HOME`,
   so written files belong to you and `~` in the config means the same folder.
 * **Upscaling runs on the upscale agent** (see *Upscaler*): the container cannot start the
-  Windows Upscayl binary nor use the GPU via Vulkan, so it sends each image to
-  `yamm-upscale-agent` running natively in WSL (`http://host.docker.internal:8010`) or
-  on another computer (`YAMM_AGENT_URL` in `.env`).
+  Windows Upscayl binary nor use the GPU via Vulkan, so it sends each image and video to
+  `yamm-upscale-agent`, which normally runs **natively on Windows** (installed e.g. in
+  `C:\applications\upscale-agent`, reached at `http://host.docker.internal:8010` or
+  `YAMM_AGENT_URL` in `.env`); running it in WSL is the alternative.
   Without the agent the bottom bar says so and nothing else is affected.
 * On Windows run Docker Desktop with WSL integration for your distribution and use
   `docker compose` inside WSL: folders in the WSL file system are mounted without the
@@ -450,8 +451,10 @@ on both sides every request must carry that token; set it whenever the agent lis
 more than localhost (it warns at start otherwise). `AgentPathMap` of older versions is
 no longer needed and ignored.
 
-*In WSL*, next to YAMM: containers reach it via `host.docker.internal` even though it only
-listens on localhost. To start it automatically with WSL (systemd):
+*Natively on Windows* is the usual setup (Upscayl and Video2X are Windows programs, the
+GPU is Windows'); see below. *In WSL*, next to YAMM, is the alternative: containers reach
+it via `host.docker.internal` even though it only listens on localhost. To start it
+automatically with WSL (systemd):
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -461,9 +464,11 @@ loginctl enable-linger "$USER"      # keep running without an open WSL terminal
 journalctl --user -u yamm-upscale-agent -f
 ```
 
-*Natively on Windows* (e.g. for a YAMM on another computer, such as a Linux server): clone
-the project to a Windows folder (not `\\wsl$`), install [uv](https://docs.astral.sh/uv/)
-and Upscayl, then in an administrator PowerShell:
+*Natively on Windows* (for a YAMM in WSL on the same PC as well as on another computer,
+such as a Linux server): clone the project to a Windows folder (not `\\wsl$`), e.g.
+`C:\applications\upscale-agent`, install [uv](https://docs.astral.sh/uv/), Upscayl and,
+for videos, [Video2X](https://github.com/k4yt3x/video2x) 6, then in an administrator
+PowerShell in that folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File docker\upscale-agent\install-windows.ps1 -AllowFrom 192.168.1.20
@@ -476,6 +481,19 @@ addresses only and prints `AgentUrl` and `AgentToken` for the YAMM side (`-Unins
 removes task and rule). The agent then runs hidden; `start-windows.ps1` starts it in a
 console to watch it, its log is `var\logs\upscale_agent.log`. Stop a WSL agent on the
 same PC first (`systemctl --user disable --now yamm-upscale-agent`): both use port 8010.
+
+**Updating the Windows agent** (a release changed the agent, e.g. videos in 0.86.0): in
+its folder `git pull` (the clone's `origin` may be the WSL project,
+`\\wsl.localhost\<distro>\home\<user>\projects\YetAnotherMediaManager`), add new keys of
+`docker/upscale-agent/upscale-agent.windows.json` to `config\upscale-agent.json` (the
+installer keeps an existing file), then restart it in a PowerShell:
+
+```powershell
+Stop-ScheduledTask -TaskName "YAMM Upscale-Agent"; Start-ScheduledTask -TaskName "YAMM Upscale-Agent"
+```
+
+`/health` (with the token) then reports `"video": {"available": true, …}` once
+`Video2xBinary` is set.
 
 In the thumbnail viewer's catalog select images (☐ / Ctrl+click), pick model and factor
 in the bottom bar and click "Hochskalieren". Jobs queue up and run one image at a time;
@@ -506,8 +524,9 @@ type, not "Gemischt": videos from a phone or camera are not upscaled) are brough
 **1280 pixels on the long side** (`<Upscaler> VideoMaxSide`) with
 [Video2X](https://github.com/k4yt3x/video2x) 6 (`video2x.exe`, Vulkan/ncnn like Upscayl,
 model `realesr-animevideov3`, `<Upscaler> VideoModel`). Set `<Upscaler> Video2xBinary`
-where the agent runs (WSL: `/mnt/c/Program Files/Video2X Qt6/video2x.exe`, natively on
-Windows: `C:/Program Files/Video2X Qt6/video2x.exe`); without an agent YAMM runs it itself.
+in the config of the agent: natively on Windows `config\upscale-agent.json` with
+`C:/Program Files/Video2X Qt6/video2x.exe` (in WSL: `/mnt/c/Program Files/Video2X
+Qt6/video2x.exe`); without an agent YAMM runs it itself.
 
 * The AI factor is the smallest of 2 and 4 that reaches 1280; a larger result is scaled
   down to exactly 1280, aspect ratio kept, even sizes: 640 × 360 → ×2 → 1280 × 720,

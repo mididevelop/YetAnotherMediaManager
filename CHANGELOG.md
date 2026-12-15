@@ -16,7 +16,13 @@ All notable changes to YAMM. The format follows
   can be restored, as with images. Runs on the upscale agent (new `POST /videos` tasks,
   `<Upscaler> Video2xBinary`) or locally, on the queue "Hochskalieren", with progress and
   cancelling. Other catalog types ("Gemischt" too) do not offer it. Update the upscale agent
-  and set `Video2xBinary` in its config.
+  (`git pull` in its Windows folder, restart the task "YAMM Upscale-Agent") and set
+  `Video2xBinary` in its `config\upscale-agent.json`.
+
+### Changed
+
+- The documentation treats the upscale agent running natively on Windows as the usual
+  setup (WSL as the alternative) and describes how to update it.
 
 ## [0.85.2] – 2026-12-15
 
