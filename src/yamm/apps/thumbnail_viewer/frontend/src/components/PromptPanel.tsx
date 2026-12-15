@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { promptApi } from "../api";
+import { useFeature } from "../catalog";
 import type { PromptDetail } from "../types";
 import { CopyButton, FavoriteButton, ParamChips } from "./PromptParts";
 import { PromptSuggestions } from "./PromptSuggestions";
@@ -21,6 +22,8 @@ interface Props {
 export function PromptPanel({ promptId, imageId, onShowImages, onSuggestionsChanged }: Props) {
   const [detail, setDetail] = useState<PromptDetail | null>(() => cache.get(promptId) ?? null);
   const [error, setError] = useState<string | null>(null);
+  // converted prompts come from the image model, hidden where the catalog type has none
+  const captioner = useFeature("captioner");
 
   useEffect(() => {
     const cached = cache.get(promptId);
@@ -81,7 +84,7 @@ export function PromptPanel({ promptId, imageId, onShowImages, onSuggestionsChan
         </p>
       )}
       <ParamChips params={detail} />
-      <PromptSuggestions imageId={imageId} onChanged={onSuggestionsChanged} />
+      {captioner && <PromptSuggestions imageId={imageId} onChanged={onSuggestionsChanged} />}
     </section>
   );
 }

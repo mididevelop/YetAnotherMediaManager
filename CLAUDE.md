@@ -59,6 +59,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
 6. `semantic_search`:
    - SigLIP 2 vectors (768, pgvector) of catalog images (`clip` extra, CPU): search by content, similar content, tag suggestions (per selection or per image), a taste profile (logistic regression on ratings/rejects → probable favourites/rejects among unrated images, `taste.py`) series outliers (`outliers.py`) and topics (k-means clusters of the vectors, tab "Themen", `clusters.py`); hosted by the `thumbnail_viewer` (`/api/search`).
 7. `captioner`:
+   - Only catalogs of type "KI-Bilder" and "Gemischt" offer it (`Feature.CAPTIONER`); for "Digital Art" and "Fotografie" every part of it is hidden and refused.
    - A small vision-language model (default Qwen3-VL 2B via `transformers`, CPU, `clip` extra) writes titles and descriptions of catalog images into their fields, optionally with the linked prompt as a hint; background job on its own queue, hosted by the `thumbnail_viewer` (`/api/captions`, `<Captions>`).
    - The same model proposes tags for images from the catalog's most used tags (`tag_proposals`, shown among the tag suggestions, never applied by itself; `captioner/tagging.py`).
    - The same model suggests names for topics from a sheet of typical images, ranked by SigLIP (`image_clusters.suggestions`, taken over by a click; `captioner/topics.py`).

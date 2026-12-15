@@ -11,8 +11,10 @@ from yamm.shared.jobs import JobStatus
 class CaptionStatusOut(BaseModel):
     """Whether and how images can be captioned."""
 
-    #: the model can run (the ``clip`` extra is installed)
+    #: the model can run (the ``clip`` extra is installed) and the catalog type offers it
     available: bool
+    #: the catalog type offers the model (``False``: digital art and photo catalogs)
+    offered: bool = True
     #: Hugging Face id of the configured model
     model: str
     #: language of the texts (``de`` or ``en``)

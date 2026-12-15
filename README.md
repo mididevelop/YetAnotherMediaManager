@@ -1503,7 +1503,10 @@ images (a lateral index scan each), the tag names are encoded once.
 
 "✎ Beschreiben (KI)" under "⋯ Mehr" of the selection bar lets a small vision-language
 model look at each selected image and write a short **title** and one or two sentences of
-**description** into the catalog fields (and from there into the XMP and JSON exports):
+**description** into the catalog fields (and from there into the XMP and JSON exports).
+Only catalogs of type "KI-Bilder" and "Gemischt" offer the model: for "Digital Art" and
+"Fotografie" it is too weak (without a prompt it writes no useful description), so there
+everything of it is hidden (describing, its tag proposals, topic names, prompt conversion):
 
 * The dialog chooses the fields, whether existing texts are **overwritten** (off: only
   empty fields are filled, images without one are skipped without loading the model) and

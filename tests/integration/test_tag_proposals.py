@@ -4,6 +4,8 @@
 The fake captioner picks the offered tag named like the dominant colour of an image.
 """
 
+from dataclasses import replace
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +14,7 @@ from yamm.apps.captioner.models import TagProposal
 from yamm.apps.captioner.tagging import candidate_tags, parse_choice
 from yamm.apps.thumbnail_viewer.models import CatalogTag
 from yamm.apps.thumbnail_viewer.tagging import assign_tags, ensure_tags
+from yamm.shared.catalog_profile import CatalogKind
 
 from .test_captions import _client, ids, make_app
 
@@ -68,6 +71,22 @@ async def test_proposals_show_up_as_suggestions(session: AsyncSession, ids, make
             await client.post("/api/search/tag-suggestions", json={"image_ids": [ids["red.jpg"]]})
         ).json()
         assert [(s["path"], s["vlm"]) for s in single["suggestions"]] == [("Farbe|Rot", True)]
+
+        # a catalog type without the model does not show its proposals
+        state = app.state.yamm
+        kind = state.catalog.kind
+        state.context.catalog = replace(state.catalog, kind=CatalogKind.DIGITAL_ART)
+        hidden = (
+            await client.post("/api/search/tag-suggestions", json={"image_ids": [ids["red.jpg"]]})
+        ).json()
+        assert hidden["suggestions"] == []
+        hidden = (
+            await client.post(
+                "/api/search/tag-suggestions/per-image", json={"image_ids": [ids["red.jpg"]]}
+            )
+        ).json()
+        assert hidden["images"] == {}
+        state.context.catalog = replace(state.catalog, kind=kind)
 
         # a tag the image has is not proposed again
         await assign_tags(session, [ids["red.jpg"]], ["Farbe|Rot"])

@@ -73,6 +73,10 @@ def conversion_out(job: Job) -> ConversionJobOut:
     )
 
 
+#: refusal of a new job in a catalog type without the model (``specs/katalogtyp.md``)
+MODEL_NOT_OFFERED = "the catalog does not offer the vision-language model (catalog type)"
+
+
 def _always() -> bool:
     return True
 
@@ -81,16 +85,27 @@ def create_router(
     get_captioner: Callable[..., ImageCaptioner],
     get_session: Callable[..., AsyncIterator[AsyncSession]],
     prompts_offered: Callable[..., bool] = _always,
+    model_offered: Callable[..., bool] = _always,
 ) -> APIRouter:
     """Build the ``/api/captions`` router on the host app's dependencies.
 
     ``prompts_offered`` tells whether the catalog in use offers prompts: without them the
     prompt is no hint for the captions and prompts cannot be converted (403).
+    ``model_offered`` whether it offers the model at all: without it the status says
+    unavailable and every new job is refused (403).
     """
     router = APIRouter(prefix="/api/captions", tags=["captions"])
     captioner_dep = Annotated[ImageCaptioner, Depends(get_captioner)]
     session_dep = Annotated[AsyncSession, Depends(get_session, scope="function")]
     prompts_dep = Annotated[bool, Depends(prompts_offered)]
+    model_dep = Annotated[bool, Depends(model_offered)]
+
+    def startable(captioner: ImageCaptioner, model: bool) -> None:
+        """Refuse a new job: 403 for a catalog type without the model, 503 without it."""
+        if not model:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, MODEL_NOT_OFFERED)
+        if not captioner.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
 
     def captioning(captioner: ImageCaptioner, job_id: str) -> Job:
         """Return a job over images or topics or raise 404."""
@@ -100,40 +115,40 @@ def create_router(
         return job
 
     @router.get("/status")
-    async def caption_status(captioner: captioner_dep) -> CaptionStatusOut:
+    async def caption_status(captioner: captioner_dep, model: model_dep) -> CaptionStatusOut:
         """Return whether images can be captioned, with which model and in which language."""
         return CaptionStatusOut(
-            available=captioner.available,
+            available=captioner.available and model,
+            offered=model,
             model=captioner.settings.model,
             language=captioner.settings.language,
         )
 
     @router.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
     async def start(
-        body: CaptionRequest, captioner: captioner_dep, prompts: prompts_dep
+        body: CaptionRequest, captioner: captioner_dep, prompts: prompts_dep, model: model_dep
     ) -> CaptionJobOut:
         """Caption catalog images in the background (one after another, on the CPU)."""
-        if not captioner.available:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
+        startable(captioner, model)
         options = CaptionOptions(
             tuple(dict.fromkeys(body.fields)), body.overwrite, body.use_prompt and prompts
         )
         return job_out(captioner.submit(body.image_ids, options))
 
     @router.post("/tags", status_code=status.HTTP_202_ACCEPTED)
-    async def propose_tags(body: TagProposalRequest, captioner: captioner_dep) -> CaptionJobOut:
+    async def propose_tags(
+        body: TagProposalRequest, captioner: captioner_dep, model: model_dep
+    ) -> CaptionJobOut:
         """Let the model choose tags from the catalog's tags; shown as tag suggestions."""
-        if not captioner.available:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
+        startable(captioner, model)
         return job_out(captioner.submit_tag_proposals(body.image_ids, body.overwrite))
 
     @router.post("/topics", status_code=status.HTTP_202_ACCEPTED)
     async def name_topics(
-        body: TopicNamesRequest, captioner: captioner_dep, session: session_dep
+        body: TopicNamesRequest, captioner: captioner_dep, session: session_dep, model: model_dep
     ) -> CaptionJobOut:
         """Let the model suggest names for topics; a topic is named only by a click."""
-        if not captioner.available:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
+        startable(captioner, model)
         wanted = body.cluster_ids or await unnamed_clusters(session)
         if not wanted:
             raise HTTPException(status.HTTP_409_CONFLICT, "every topic has a name or suggestions")
@@ -146,15 +161,14 @@ def create_router(
 
     @router.post("/prompts", status_code=status.HTTP_202_ACCEPTED)
     async def convert_prompt(
-        body: ConversionRequest, captioner: captioner_dep, prompts: prompts_dep
+        body: ConversionRequest, captioner: captioner_dep, prompts: prompts_dep, model: model_dep
     ) -> ConversionJobOut:
         """Convert the prompt of an image for other generators; saved as proposals."""
         if not prompts:
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN, "the catalog does not offer prompts (catalog type)"
             )
-        if not captioner.available:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CAPTIONS_MISSING)
+        startable(captioner, model)
         targets = [Target(t) for t in body.targets]
         return conversion_out(captioner.submit_conversion(body.image_id, targets))
 

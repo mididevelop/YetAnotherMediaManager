@@ -128,7 +128,12 @@ async def test_captions_fill_empty_fields(session: AsyncSession, ids, make_app) 
     )
     async with _client(app) as client:
         status = (await client.get("/api/captions/status")).json()
-    assert status == {"available": True, "model": "Qwen/Qwen3-VL-2B-Instruct", "language": "de"}
+    assert status == {
+        "available": True,
+        "offered": True,
+        "model": "Qwen/Qwen3-VL-2B-Instruct",
+        "language": "de",
+    }
 
     job = await _run(app, {"image_ids": [ids["red.jpg"], ids["blue.jpg"], ids["gone.jpg"]]})
     assert job["result"] == {"images": 3, "written": 2, "skipped": 1, "failed": 0}
@@ -279,16 +284,36 @@ async def test_prompt_conversion_needs_a_prompt(ids, make_app) -> None:
     assert job["status"] == "failed" and "no prompt" in job["error"] and job["saved"] == []
 
 
-async def test_a_photo_catalog_gives_no_prompt_hint(ids, make_app) -> None:
-    captioner = FakeCaptioner()
-    app = make_app(lambda _: captioner)
+@pytest.mark.parametrize("kind", [CatalogKind.DIGITAL_ART, CatalogKind.PHOTO])
+async def test_digital_art_and_photo_catalogs_have_no_model(
+    ids, make_app, kind: CatalogKind
+) -> None:
+    app = make_app(lambda _: FakeCaptioner())
     state = app.state.yamm
-    state.context.catalog = replace(state.catalog, kind=CatalogKind.PHOTO)
-    job = await _run(app, {"image_ids": [ids["red.jpg"]], "use_prompt": True})
-    assert job["result"]["written"] == 1
-    assert captioner.hints == [None]  # the red image has a prompt, but no hint is given
-    assert job["params"]["use_prompt"] is False
+    state.context.catalog = replace(state.catalog, kind=kind)
+    image = ids["red.jpg"]
     async with _client(app) as client:
-        body = {"image_id": ids["red.jpg"], "targets": ["sdxl"]}
-        refused = await client.post("/api/captions/prompts", json=body)
-    assert refused.status_code == 403 and "does not offer prompts" in refused.text
+        status = (await client.get("/api/captions/status")).json()
+        assert status["available"] is False and status["offered"] is False
+        for url, body in [
+            ("/api/captions/jobs", {"image_ids": [image]}),
+            ("/api/captions/tags", {"image_ids": [image]}),
+            ("/api/captions/topics", {}),
+            ("/api/captions/prompts", {"image_id": image, "targets": ["sdxl"]}),
+        ]:
+            refused = await client.post(url, json=body)
+            assert refused.status_code == 403, url
+        assert state.captions.jobs.list() == []
+        # the jobs before stay readable
+        assert (await client.get("/api/captions/jobs")).json() == []
+
+
+async def test_a_generated_catalog_has_the_model(ids, make_app) -> None:
+    app = make_app(lambda _: FakeCaptioner())
+    state = app.state.yamm
+    state.context.catalog = replace(state.catalog, kind=CatalogKind.GENERATIVE)
+    async with _client(app) as client:
+        status = (await client.get("/api/captions/status")).json()
+    assert status["available"] is True and status["offered"] is True
+    job = await _run(app, {"image_ids": [ids["red.jpg"]]})
+    assert job["result"]["written"] == 1

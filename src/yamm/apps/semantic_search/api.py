@@ -63,16 +63,30 @@ from yamm.shared.logging import get_logger
 
 log = get_logger(__name__)
 
+#: refusal of the vision-language model's results in a catalog type without it
+MODEL_NOT_OFFERED = "the catalog does not offer the vision-language model (catalog type)"
+
 type SessionGetter = Callable[..., AsyncIterator[AsyncSession]]
 
 
+def _always() -> bool:
+    return True
+
+
 def create_router(
-    get_session: SessionGetter, get_search: Callable[..., SemanticSearch]
+    get_session: SessionGetter,
+    get_search: Callable[..., SemanticSearch],
+    model_offered: Callable[..., bool] = _always,
 ) -> APIRouter:
-    """Build the ``/api/search`` router on the host app's dependencies."""
+    """Build the ``/api/search`` router on the host app's dependencies.
+
+    ``model_offered`` tells whether the catalog in use offers the vision-language model:
+    without it neither its tag proposals nor its topic names are shown.
+    """
     router = APIRouter(prefix="/api/search", tags=["search"])
     session_dep = Annotated[AsyncSession, Depends(get_session, scope="function")]
     search_dep = Annotated[SemanticSearch, Depends(get_search)]
+    model_dep = Annotated[bool, Depends(model_offered)]
 
     def analysis(search: SemanticSearch, job_id: str) -> Job:
         """Return an analysis job of the semantic search or raise 404."""
@@ -117,7 +131,7 @@ def create_router(
             raise HTTPException(status.HTTP_409_CONFLICT, f"job is {job.status.value}")
         return job_out(job)
 
-    def cluster_out(c: Cluster) -> ClusterOut:
+    def cluster_out(c: Cluster, model: bool = True) -> ClusterOut:
         return ClusterOut(
             id=c.id,
             name=c.name,
@@ -125,27 +139,27 @@ def create_router(
             cover_id=c.cover_id,
             created_at=c.created_at,
             renamed=c.renamed,
-            suggestions=list(c.suggestions),
+            suggestions=list(c.suggestions) if model else [],
         )
 
     async def clusters_out(
-        session: AsyncSession, search: SemanticSearch, found: Sequence[Cluster]
+        session: AsyncSession, search: SemanticSearch, found: Sequence[Cluster], model: bool
     ) -> ClustersOut:
         return ClustersOut(
-            clusters=[cluster_out(c) for c in found],
+            clusters=[cluster_out(c, model) for c in found],
             analysed=await analysed_images(session, search.settings.model),
         )
 
     rebuilding = asyncio.Lock()
 
     @router.get("/clusters")
-    async def clusters(session: session_dep, search: search_dep) -> ClustersOut:
+    async def clusters(session: session_dep, search: search_dep, model: model_dep) -> ClustersOut:
         """Return the topics (clusters of images with alike content), biggest first."""
-        return await clusters_out(session, search, await list_clusters(session))
+        return await clusters_out(session, search, await list_clusters(session), model)
 
     @router.post("/clusters")
     async def rebuild(
-        body: ClusterRequest, session: session_dep, search: search_dep
+        body: ClusterRequest, session: session_dep, search: search_dep, model: model_dep
     ) -> ClustersOut:
         """Cluster the analysed images (``filter``: which) again; replaces the topics before.
 
@@ -163,15 +177,17 @@ def create_router(
                 found = await rebuild_clusters(session, search.settings.model, body.count, scope)
             except TooFewImagesError as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-            return await clusters_out(session, search, found)
+            return await clusters_out(session, search, found, model)
 
     @router.post("/clusters/adopt-suggestions")
-    async def adopt(session: session_dep, search: search_dep) -> ClustersOut:
+    async def adopt(session: session_dep, search: search_dep, model: model_dep) -> ClustersOut:
         """Name every topic with suggested names after its best one."""
+        if not model:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, MODEL_NOT_OFFERED)
         if rebuilding.locked():
             raise HTTPException(status.HTTP_409_CONFLICT, "topics are being calculated")
         await adopt_suggestions(session)
-        return await clusters_out(session, search, await list_clusters(session))
+        return await clusters_out(session, search, await list_clusters(session), model)
 
     @router.delete("/clusters/{cluster_id}/suggestions", status_code=status.HTTP_204_NO_CONTENT)
     async def discard(cluster_id: int, session: session_dep) -> None:
@@ -251,14 +267,18 @@ def create_router(
 
     @router.post("/tag-suggestions")
     async def tag_suggestions(
-        body: TagSuggestionsIn, session: session_dep, search: search_dep
+        body: TagSuggestionsIn, session: session_dep, search: search_dep, model: model_dep
     ) -> TagSuggestionsOut:
         """Suggest tags for catalog images: from similar tagged images and the content.
 
         Without the model (no ``clip`` extra, not loadable) only similar images count.
         """
         found = await suggest_tags(
-            session, body.image_ids, search.settings.model, _tag_encoder(search)
+            session,
+            body.image_ids,
+            search.settings.model,
+            _tag_encoder(search),
+            proposals=model,
         )
         return TagSuggestionsOut(
             suggestions=[_suggestion_out(t) for t in found.tags],
@@ -269,14 +289,21 @@ def create_router(
 
     @router.post("/tag-suggestions/per-image")
     async def tag_suggestions_per_image(
-        body: ImageTagSuggestionsIn, session: session_dep, search: search_dep
+        body: ImageTagSuggestionsIn,
+        session: session_dep,
+        search: search_dep,
+        model: model_dep,
     ) -> ImageTagSuggestionsOut:
         """Suggest tags for each image on its own (tagging many images at once).
 
         Images not analysed for the search by content are left out of the answer.
         """
         found = await suggest_tags_per_image(
-            session, body.image_ids, search.settings.model, _tag_encoder(search)
+            session,
+            body.image_ids,
+            search.settings.model,
+            _tag_encoder(search),
+            proposals=model,
         )
         return ImageTagSuggestionsOut(
             images={i: [_suggestion_out(t) for t in tags] for i, tags in found.images.items()},

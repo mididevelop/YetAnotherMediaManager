@@ -433,11 +433,14 @@ async def suggest_tags(
     image_ids: Sequence[int],
     model_name: str,
     encode_texts: TextEncoder | None = None,
+    *,
+    proposals: bool = True,
 ) -> Suggestions:
     """Suggest tags for ``image_ids`` (the first :data:`MAX_SOURCES`), best first.
 
     ``encode_texts`` encodes tag names (``None``: no content suggestions, e.g. without
-    the ``clip`` extra).
+    the ``clip`` extra); ``proposals=False`` leaves out the vision-language model's tags
+    (a catalog type without the captioner).
     """
     image_ids = list(dict.fromkeys(image_ids))[:MAX_SOURCES]
     sources = await _sources(session, image_ids, model_name)
@@ -454,7 +457,7 @@ async def suggest_tags(
     if compared is not None:
         ids, matrix = compared
         content = _best_content(ids, matrix.mean(axis=0).tolist(), set(tags))
-    proposed = await _proposed(session, image_ids)
+    proposed = await _proposed(session, image_ids) if proposals else {}
     votes: dict[int, int] = {}
     for tag_ids in proposed.values():
         for tag_id in tag_ids & set(tags):
@@ -478,6 +481,8 @@ async def suggest_tags_per_image(
     image_ids: Sequence[int],
     model_name: str,
     encode_texts: TextEncoder | None = None,
+    *,
+    proposals: bool = True,
 ) -> ImageSuggestions:
     """Suggest tags for each of ``image_ids`` (at most :data:`MAX_PER_IMAGE`) on its own.
 
@@ -492,7 +497,7 @@ async def suggest_tags_per_image(
     tags = await _user_tag_paths(session)
     similar = await _similar_shares(session, sources, model_name)
     compared = await _content(session, sources, tags, model_name, encode_texts)
-    proposed = await _proposed(session, image_ids)
+    proposed = await _proposed(session, image_ids) if proposals else {}
     in_prompts = await _in_prompts(session, image_ids, tags)
     analysed = {s.id for s in sources}
     unanalysed = [i for i in image_ids if (i in proposed or i in in_prompts) and i not in analysed]

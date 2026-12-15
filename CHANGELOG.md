@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The image model (captioner) is hidden in catalogs of type "Digital Art" and "Fotografie":
+  no "Beschreiben (KI)", no model tag proposals among the tag suggestions, no topic names
+  and no prompt conversion (new catalog feature `captioner`, only "KI-Bilder" and
+  "Gemischt"). Too weak there to describe an image without a prompt. New jobs are refused
+  (403), `GET /api/captions/status` reports `offered`; stored proposals stay in the
+  database.
+
 ## [0.86.0] – 2026-12-15
 
 Small videos of Digital Art catalogs upscaled with Video2X

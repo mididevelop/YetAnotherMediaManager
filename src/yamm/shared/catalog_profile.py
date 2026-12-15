@@ -3,8 +3,9 @@
 A catalog's type (``catalog_info.kind``) decides which features it offers: one of
 generated images has prompts and folder splitting, one of digital art also tags from
 file and folder names and upscaled videos, a photo catalog EXIF filters and RAW files, a
-mixed one everything but upscaled videos. The type only hides and refuses, it deletes
-nothing.
+mixed one everything but upscaled videos. Only generated and mixed catalogs use the
+vision-language model (captions, tag proposals, topic names, prompt conversion). The
+type only hides and refuses, it deletes nothing.
 
 Code asks for a :class:`Feature` through :func:`has_feature`, never for the type itself;
 which type has which feature is written down only here.
@@ -35,13 +36,18 @@ class Feature(StrEnum):
     NAME_TAGS = "name_tags"
     #: upscale small videos with Video2X (``specs/videoskalierung.md``)
     VIDEO_UPSCALE = "video_upscale"
+    #: the vision-language model: captions, tag proposals, topic names, prompt
+    #: conversion (too weak for images without a prompt, ``specs/katalogtyp.md``)
+    CAPTIONER = "captioner"
 
 
 #: the type of a new catalog and of one not migrated to ``catalog_info.kind`` yet
 DEFAULT_KIND: Final = CatalogKind.MIXED
 
 FEATURES: Final[Mapping[CatalogKind, frozenset[Feature]]] = {
-    CatalogKind.GENERATIVE: frozenset({Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN}),
+    CatalogKind.GENERATIVE: frozenset(
+        {Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN, Feature.CAPTIONER}
+    ),
     CatalogKind.DIGITAL_ART: frozenset(
         {
             Feature.PROMPTS,

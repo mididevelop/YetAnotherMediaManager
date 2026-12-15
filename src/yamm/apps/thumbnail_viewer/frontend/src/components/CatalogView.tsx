@@ -170,6 +170,7 @@ export function CatalogView({
   const [gifJoinEnabled, setGifJoinEnabled] = useState(false);
   // and offered by the catalog type
   const gifJoin = useFeature("gifjoin");
+  const captioner = useFeature("captioner");
   // images of a video being made (`specs/bildvideo.md`), if the server can
   const [imageVideoIds, setImageVideoIds] = useState<number[] | null>(null);
   const [renameIds, setRenameIds] = useState<number[] | null>(null);
@@ -774,7 +775,7 @@ export function CatalogView({
               : undefined
           }
           onSuggestTags={onSimilarContent ? () => setReviewIds([...selected]) : undefined}
-          onDescribe={captions?.available ? () => setCaptionIds([...selected]) : undefined}
+          onDescribe={captioner && captions?.available ? () => setCaptionIds([...selected]) : undefined}
           onJoinGifs={gifJoinEnabled && gifJoin ? () => setGifJoinIds([...selected]) : undefined}
           onImageVideo={imageVideo ? () => void onSelection(async (ids) => setImageVideoIds(ids)) : undefined}
           onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}

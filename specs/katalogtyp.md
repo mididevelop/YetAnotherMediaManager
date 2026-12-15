@@ -61,6 +61,7 @@ Welche Funktionen ein Typ hat, steht an einer einzigen Stelle (Abschnitt 4).
 | `exif_filters` | Filter nach Kamera, Objektiv, Brennweite, Blende, ISO und Belichtungszeit | – | ✓ | ✓ |
 | `raw` | RAW-Dateien importieren und anzeigen (eigene Spezifikation, Abschnitt 9) | – | ✓ | ✓ |
 | `video_upscale` | Videos mit Video2X auf 1280 hochskalieren (`specs/videoskalierung.md`; nur `digital_art`, Ergänzung 2026-12-15) | – | – | – |
+| `captioner` | Das Bildmodell (Captioner): Beschreiben, KI-Tag-Vorschläge, Themennamen, Prompt umwandeln. Für Digital Art und Fotografie zu schwach (ohne Prompt keine brauchbare Beschreibung), dort ganz ausgeblendet (Ergänzung 2026-12-15; `digital_art`: –) | ✓ | – | ✓ |
 
 **Für alle Typen gleich** bleiben Tags, Bewertung, Farben, Metadaten, Serien, Themen,
 Duplikate, semantische Suche, Geschmacksprofil, Upscaler, Titel und Beschreibung per
@@ -140,6 +141,8 @@ Die Antwort ist 403, wie heute bei `check_split_allowed`, mit der Meldung
 | `folder_import.py` (Import, Ordnerüberwachung) | `import_prompts` wird übersprungen, `progress.prompts` bleibt 0. Kein Fehler. |
 | `POST /api/import/prompts` (`manage_api.py`) | 403 (`prompts`) |
 | `POST /api/captions/prompts` (Umwandeln) | 403 (`prompts`) |
+| `POST /api/captions/jobs`, `/tags`, `/topics`, `/prompts` | 403 (`captioner`); `GET /api/captions/status` meldet `available: false`, `offered: false`. |
+| Tag-Vorschläge (`/api/search/tag-suggestions…`), Themen (`/api/search/clusters`) | ohne die gespeicherten Vorschläge des Bildmodells (`captioner`); „Vorschläge übernehmen“ 403. Gespeicherte Vorschläge bleiben in der Datenbank. |
 | Captioner-Jobs (`captioner/jobs.py`) | `use_prompt` wird als `False` behandelt (`prompts`). |
 | `GET /api/prompts…`, Prompt-Felder in `FilterIn`, Export | unverändert (lesend) |
 | `check_split_allowed` (`files_api.py`) | 403 wie bisher, die Abfrage nutzt die wirksame Option (Abschnitt 3). |
@@ -184,6 +187,7 @@ mitwandern.
 | `ImportControls`: „Prompts einlesen“ | fehlt (`prompts`) |
 | `FolderActions`/`SplitDialog`, Hotfolder-Hinweis in `WatchPanel` | wie bisher über `useFolderSplit()` |
 | `SelectionBar`: „GIFs zusammenführen“ | fehlt (`gifjoin`) |
+| `SelectionBar`: „Beschreiben“, `CaptionDialog`, Themennamen in `TopicsView`, `PromptSuggestions` | fehlen (`captioner`) |
 | `FilterBar`: Kamera, Objektiv, neue Bereiche | fehlen (`exif_filters`). In `photo` und `mixed` stehen sie in einer aufklappbaren Gruppe „Aufnahme“. |
 
 `ExifOverlay` und die Aufnahmedaten im Infobereich bleiben in allen Typen sichtbar, denn

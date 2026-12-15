@@ -6,6 +6,7 @@ The fake captioner names every colour as a title; the fake encoder knows which o
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import httpx2
@@ -24,6 +25,7 @@ from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings
 
 from .catalog_data import load_catalog
@@ -147,6 +149,13 @@ async def test_suggested_names_wait_for_a_click(ids, make_app) -> None:
         topics = (await client.get(url)).json()["clusters"]
         assert {t["suggestions"][0] for t in topics} == {"Red", "Blue"}
         assert all(not t["renamed"] and t["name"].startswith("Thema ") for t in topics)
+        # a photo catalog has no model: no suggestions shown, none adopted
+        state = app.state.yamm
+        kind = state.catalog.kind
+        state.context.catalog = replace(state.catalog, kind=CatalogKind.PHOTO)
+        assert all(t["suggestions"] == [] for t in (await client.get(url)).json()["clusters"])
+        assert (await client.post(f"{url}/adopt-suggestions")).status_code == 403
+        state.context.catalog = replace(state.catalog, kind=kind)
         # the job is listed for the topics, not among the captioning runs
         assert len((await client.get("/api/captions/topics")).json()) == 1
         assert (await client.get("/api/captions/jobs")).json() == []

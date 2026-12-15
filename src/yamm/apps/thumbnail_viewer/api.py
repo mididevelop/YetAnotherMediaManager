@@ -201,9 +201,16 @@ def create_app(
         )
     )
     app.include_router(create_duplicate_router(get_session, get_duplicates))
-    app.include_router(create_search_router(get_session, get_search))
     app.include_router(
-        create_caption_router(get_captioner, get_session, offers_feature(Feature.PROMPTS))
+        create_search_router(get_session, get_search, offers_feature(Feature.CAPTIONER))
+    )
+    app.include_router(
+        create_caption_router(
+            get_captioner,
+            get_session,
+            offers_feature(Feature.PROMPTS),
+            offers_feature(Feature.CAPTIONER),
+        )
     )
     app.include_router(playback.router)
     app.include_router(gifjoin_api.router)

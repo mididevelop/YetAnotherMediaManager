@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { captionApi } from "../api";
+import { useFeature } from "../catalog";
 import { captionActive } from "../components/CaptionBanner";
 import type { CaptionJob } from "../types";
 
@@ -10,6 +11,7 @@ const POLL_MS = 3000;
  * runs, also after a reload) and starting it. `onChange` is called when topics got names.
  */
 export function useTopicNames(onChange: () => void, onError: (message: string) => void) {
+  const offered = useFeature("captioner");
   const [available, setAvailable] = useState(false);
   const [job, setJob] = useState<CaptionJob | null>(null);
   const changed = useRef(onChange);
@@ -59,5 +61,5 @@ export function useTopicNames(onChange: () => void, onError: (message: string) =
       .catch((e: Error) => failed.current(e.message));
   }, []);
 
-  return { available, job, active, start, cancel, dismiss: () => setJob(null) };
+  return { available: available && offered, job, active, start, cancel, dismiss: () => setJob(null) };
 }

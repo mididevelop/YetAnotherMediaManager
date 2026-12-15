@@ -4,6 +4,8 @@
 export interface CaptionStatus {
   /** the model can run (the server has the clip extra) */
   available: boolean;
+  /** the catalog type offers the model (not digital art and photo catalogs) */
+  offered?: boolean;
   /** the model's Hugging Face id */
   model: string;
   language: "de" | "en";
