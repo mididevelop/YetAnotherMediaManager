@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.88.0] – 2026-12-15
+
+Digital Art catalogs without prompts
+
 ### Changed
 
 - Catalogs of type "Digital Art" have no prompts any more (no tab "Prompts", no prompt
@@ -1935,7 +1939,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.87.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.88.0...HEAD
+[0.88.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.86.0...v0.87.0
 [0.86.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.85.2...v0.86.0
 [0.85.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.85.1...v0.85.2
