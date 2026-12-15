@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.86.0] – 2026-12-15
+
+Small videos of Digital Art catalogs upscaled with Video2X
+
 ### Added
 
 - Upscaling videos with Video2X in catalogs of type "Digital Art" (`specs/videoskalierung.md`):
@@ -1911,7 +1915,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.85.2...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.86.0...HEAD
+[0.86.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.85.2...v0.86.0
 [0.85.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.85.1...v0.85.2
 [0.85.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.85.0...v0.85.1
 [0.85.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.84.0...v0.85.0
