@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.90.0] – 2026-12-16
+
+Selection bar actions in three menus
+
 ### Added
 
 - YAMM is licensed under the Apache License 2.0 (`LICENSE`, `license` in
@@ -1969,7 +1973,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.89.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.90.0...HEAD
+[0.90.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.89.0...v0.90.0
 [0.89.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.88.0...v0.89.0
 [0.88.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.86.0...v0.87.0
