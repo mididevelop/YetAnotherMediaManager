@@ -4,7 +4,7 @@ Stand 2026-12-15 (nach YAMM 0.84.0), umgesetzt. Wunsch: „analysiere die
 Dateinamen und mache dir Gedanken wie diese vereinheitlicht werden können. dabei können dann
 auch duplikate entstehen die eine entsprechende Regel benötigen z.b eine Nummerierung“.
 
-## 1. Ausgangslage (gemessen an `yamm_gross`, 75.408 Dateien)
+## 1. Ausgangslage (gemessen an einem Katalog mit 75.408 Dateien)
 
 | Merkmal | Dateien | Anteil |
 |---|---:|---:|
@@ -225,7 +225,7 @@ geändert) gelten weiter. ⟳ zeigt den Fortschritt je Ordner. Danach: „Umbena
 - `yamm-rename DIR [--recursive] [--keep-post-ids] [--keep-hashes] [--apply] [--catalog …]`:
   ohne `--apply` nur die Vorschau als Liste bzw. `--json` (`--all` auch unveränderte); mit
   `--apply` bei gestopptem Server, nach einer Sicherung.
-- Am Katalog `gross` (75.408 Dateien) dauert die Vorschau über `/mnt/d/media`
+- An einem Katalog mit 75.408 Dateien dauert die Vorschau über `/mnt/d/media`
   rund 16 Sekunden: 61.788 würden umbenannt, 13.618 bleiben, 0 Probleme.
 
 ## 8. Entscheidungen (2026-12-15)

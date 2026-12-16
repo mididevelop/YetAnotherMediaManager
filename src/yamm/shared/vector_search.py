@@ -2,7 +2,7 @@
 
 An HNSW scan follows the ``hnsw.ef_search`` best candidates through the graph and returns
 at most that many rows. pgvector's default of 40 misses some of the true nearest vectors:
-compared with exact search on ``yamm_gross`` (108 000 CNN vectors, 400
+compared with exact search on a large catalog (108 000 CNN vectors, 400
 queries for the 20 nearest) it found 92.7 %, 100 found 96.4 %, 200 97.9 % (about 4 ms a
 query) and 400 98.5 % (7 ms). :data:`DEFAULT_EF_SEARCH` searches that deep; a scan for
 more rows searches deeper still.

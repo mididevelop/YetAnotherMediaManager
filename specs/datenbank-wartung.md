@@ -7,14 +7,12 @@ laufenden Container (`yamm-postgres`), nur lesend abgefragt.
 
 | Datenbank | Größe | Bemerkung |
 |---|---|---|
-| `yamm_gross` | 1201 MB | ~53 500 Bilder, Hauptlast |
-| `yamm_privat` | 115 MB | |
-| `yamm` | 105 MB | Standardkatalog |
-| `yamm_klein` | 31 MB | |
-| `yamm_test_cat` | 23 MB | Katalog „Test“, wird mitgesichert |
+| größter Katalog | 1201 MB | ~53 500 Bilder, Hauptlast |
+| zwei mittlere Kataloge | je 105–115 MB | einer davon der Standardkatalog `yamm` |
+| zwei kleine Kataloge | je 23–31 MB | darunter `yamm_test_cat` (Katalog „Test“, wird mitgesichert) |
 | 10 × `yamm_*_test`, `yamm_*e2e` | je 9–11 MB | Reste von Testläufen (keine Kataloge) |
 
-Verteilung in `yamm_gross`:
+Verteilung im größten Katalog:
 
 | Objekt | Größe |
 |---|---|
@@ -62,7 +60,7 @@ Neuaufbau fehlt.
 ### B5 – Vektoren in voller Genauigkeit
 CNN 1024 × float32 = 4 KB pro Bild, SigLIP 768 × float32 = 3 KB. Für Ähnlichkeitssuche mit
 Kosinus-Schwellen ist `halfvec` (float16) praktisch gleichwertig und halbiert Tabelle *und*
-Index (~1,1 GB → ~0,55 GB in `yamm_gross`).
+Index (~1,1 GB → ~0,55 GB im größten Katalog).
 
 ### B6 – Test-Datenbanken bleiben liegen
 Zehn `yamm_*_test`/`*_e2e`-Datenbanken (~100 MB) liegen auf dem Produktionsserver. Sie sind
@@ -94,7 +92,7 @@ durch `RESERVED_SUFFIXES` keine Kataloge (werden also nicht gesichert), aber Bal
    ein erneuter Import spart Stunden). Ein leerer, zurückgesetzter Katalog hat deshalb nur
    „verwaiste“ Embeddings, die erhalten bleiben müssen. Am 2026-11-15 wurden die 7169 von
    `yamm` versehentlich mitgelöscht und aus dem Backup zurückgeholt; gelöscht blieben 1021
-   (`yamm_gross`) und 20 (`yamm_klein`), alle zu entfernten Bildern. Dieselbe Regel
+   (größter Katalog) und 20 (ein kleiner Katalog), alle zu entfernten Bildern. Dieselbe Regel
    gilt für `yamm-db prune` (3.3) und für R1.
 4. Test-Datenbanken droppen (B6) – Liste vorher prüfen, `yamm_test_cat` ist ein echter Katalog
    und bleibt.

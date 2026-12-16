@@ -5,10 +5,10 @@ digitale Malerei), der Artists, Serien und Personen aus Datei- und Ordnernamen e
 Bilder damit taggt. In den Dateinamen trennen meist `_` und `-` die Teile, eine feste
 Reihenfolge gibt es nicht.
 
-## 1. Ausgangslage (gemessen an `yamm_gross`, 75.469 Bilder)
+## 1. Ausgangslage (gemessen an einem Katalog mit 75.469 Bildern)
 
-- Nur ein kleiner Teil der Bilder ist getaggt; viele Ordner sind nach
-  Artists, Serien oder Personen benannt, viele Dateinamen nur aus Ziffern oder Hashwerten.
+- Nur ein kleiner Teil der Bilder ist getaggt. Viele Ordner sind nach Artists, Serien
+  oder Personen benannt, viele Dateinamen bestehen nur aus Ziffern oder Hashwerten.
 - Bloßes Vergleichen trifft daneben: „maya“ auch in `autodesk_maya`, „rachel“ auch in
   `rachel_amber`, „aki“ in `date_aki_0`. Ordner und Tags schreiben sich verschieden („the last
   of us“ / `last of us`, „horzion zero dawn“).

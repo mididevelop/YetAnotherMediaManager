@@ -209,7 +209,7 @@ def test_windows_to_local(raw: str, local: str) -> None:
     ("raw", "local"),
     [
         ("D:\\bilder\\to_upscale\\a.jpg", "/daten/a.jpg"),
-        ("d:/bilder/to_upscale/x/b.png", "/daten/x/b.png"),
+        ("d:/Bilder/to_upscale/x/b.png", "/daten/x/b.png"),
         ("D:\\bilder\\to_upscale", "/daten"),
         ("D:\\bilder\\to_upscale_old\\a.jpg", "/mnt/d/bilder/to_upscale_old/a.jpg"),
         ("D:\\bilder\\to_upscale\\keep\\c.jpg", "/archiv/c.jpg"),

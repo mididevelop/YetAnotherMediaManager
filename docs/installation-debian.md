@@ -148,7 +148,7 @@ dem Rechner wie im Container). Anzupassen:
 * **`Darktable`**: nur für den einmaligen Import aus Darktable
   (`${HOME}/.config/darktable/`). Stammt die Datenbank von einem anderen Rechner, auf
   dem die Bilder woanders lagen, ordnet `PathMap` die alten Ordner den neuen zu, z. B.
-  `"PathMap": {"D:\\bilder\\to_upscale": "/daten"}` (im JSON jeder `\`
+  `"PathMap": {"D:\\bilder\\import": "/daten"}` (im JSON jeder `\`
   doppelt). `uv run yamm-darktable-info` zeigt vor dem Import, ob alle Ordner gefunden
   werden.
 

@@ -354,7 +354,7 @@ Embeddings in half precision, deeper vector searches
 ### Changed
 
 - The CNN and SigLIP embeddings are stored in half precision (`halfvec`): tables and HNSW
-  indexes take less than half the room (`yamm_gross`: 1.4 GB → 0.6 GB and
+  indexes take less than half the room (largest test catalog: 1.4 GB → 0.6 GB and
   0.6 GB → 0.26 GB) and are rebuilt faster. Cosine distances change by at most 0.0002; in
   a comparison on two catalogs no duplicate pair changed sides and the indexes' recall
   dropped by at most half a percentage point. The migration converts both columns and

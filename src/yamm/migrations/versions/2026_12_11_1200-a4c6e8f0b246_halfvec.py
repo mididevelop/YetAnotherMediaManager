@@ -1,7 +1,7 @@
 """halfvec: the embeddings in half precision, their HNSW indexes rebuilt.
 
 Both vector columns become ``halfvec`` (2 bytes a dimension instead of 4): tables and
-HNSW indexes take about half the room (``yamm_gross``: CNN 1.4 GB → 0.6 GB,
+HNSW indexes take about half the room (largest test catalog: CNN 1.4 GB → 0.6 GB,
 SigLIP 0.6 GB → 0.26 GB) and the indexes build faster. Cosine distances change by at most
 0.0002, no duplicate pair (≤ 0.05) changed sides in a comparison on two catalogs, and the
 recall of the indexes dropped by at most half a percentage point.
