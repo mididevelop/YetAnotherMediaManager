@@ -185,7 +185,7 @@ export function FilterBar({
           onClick={toggleMore}
           aria-expanded={more}
           className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${more || chips.length ? "border-sky-600 text-sky-100" : "border-neutral-700 text-neutral-300"} hover:bg-neutral-800`}
-          title="Abgelehnte, fehlende, beschädigte, Datum, Aufnahme (Kamera, Objektiv, Brennweite, Blende, ISO, Belichtung) und Prompt"
+          title="Prompt, Dateiart, Abgelehnte, Endung, fehlende, beschädigte, Varianten, Datum und Aufnahme (Kamera, Objektiv, Brennweite, Blende, ISO, Belichtung)"
         >
           Filter
           {chips.length > 0 && (
@@ -206,35 +206,15 @@ export function FilterBar({
 
       {more && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-neutral-800 bg-neutral-900/60 p-2 text-sm">
-          <select
-            value={rejectMode(filters)}
-            onChange={(e) => {
-              const mode = e.target.value as RejectMode;
-              onChange({ rejected: mode !== "hide", rejectedOnly: mode === "only" });
-            }}
-            aria-label="Abgelehnte Bilder"
-            className={selectClass(rejectMode(filters) !== "hide")}
-          >
-            {REJECT_MODES.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={filters.missing}
-            onChange={(e) => onChange({ missing: e.target.value as MissingMode })}
-            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.missing === "hide" ? "border-neutral-700" : "border-red-700 text-red-200"}`}
-            aria-label="Fehlende Dateien"
-            title="Bilder, deren Datei bei der letzten Prüfung nicht gefunden wurde"
-          >
-            {MISSING.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+          {prompts && (
+            <SearchInput
+              value={filters.prompt}
+              onChange={(prompt) => onChange({ prompt })}
+              placeholder="Prompt enthält …"
+              label="Prompt enthält"
+              title='Volltextsuche in den Prompts: Wörter, "Phrase", or, -ausschließen; ein Tag-Name oder Synonym findet auch die anderen Wörter des Tags (Terrasse → veranda)'
+            />
+          )}
 
           <select
             value={filters.media}
@@ -254,6 +234,22 @@ export function FilterBar({
           </select>
 
           <select
+            value={rejectMode(filters)}
+            onChange={(e) => {
+              const mode = e.target.value as RejectMode;
+              onChange({ rejected: mode !== "hide", rejectedOnly: mode === "only" });
+            }}
+            aria-label="Abgelehnte Bilder"
+            className={selectClass(rejectMode(filters) !== "hide")}
+          >
+            {REJECT_MODES.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+
+          <select
             value={filters.extension}
             onChange={(e) => onChange({ extension: e.target.value })}
             className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.extension ? "border-violet-600 text-violet-200" : "border-neutral-700"}`}
@@ -264,6 +260,51 @@ export function FilterBar({
             {EXTENSIONS.map((ext) => (
               <option key={ext} value={ext}>
                 .{ext}
+              </option>
+            ))}
+          </select>
+
+          {prompts && (
+            <select
+              value={filters.hasPrompt}
+              onChange={(e) => onChange({ hasPrompt: e.target.value as PromptPresence })}
+              className={selectClass(filters.hasPrompt !== "any")}
+              aria-label="Prompt vorhanden"
+            >
+              {PRESENCE.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {prompts && captioner && (
+            <select
+              value={filters.hasSuggestion}
+              onChange={(e) => onChange({ hasSuggestion: e.target.value as PromptPresence })}
+              className={selectClass(filters.hasSuggestion !== "any")}
+              aria-label="Umgewandelte Prompts (⇄)"
+              title="Alternativer Prompt: für SDXL, Midjourney oder Flux umgewandelt (⇄ auf der Kachel)"
+            >
+              {SUGGESTION_PRESENCE.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            value={filters.missing}
+            onChange={(e) => onChange({ missing: e.target.value as MissingMode })}
+            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.missing === "hide" ? "border-neutral-700" : "border-red-700 text-red-200"}`}
+            aria-label="Fehlende Dateien"
+            title="Bilder, deren Datei bei der letzten Prüfung nicht gefunden wurde"
+          >
+            {MISSING.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
               </option>
             ))}
           </select>
@@ -311,41 +352,6 @@ export function FilterBar({
           </span>
 
           {exifFilters && cameras && <ShotGroup filters={filters} cameras={cameras} onChange={onChange} />}
-
-          {prompts && <>
-          <SearchInput
-            value={filters.prompt}
-            onChange={(prompt) => onChange({ prompt })}
-            placeholder="Prompt enthält …"
-            label="Prompt enthält"
-            title='Volltextsuche in den Prompts: Wörter, "Phrase", or, -ausschließen; ein Tag-Name oder Synonym findet auch die anderen Wörter des Tags (Terrasse → veranda)'
-          />
-          <select
-            value={filters.hasPrompt}
-            onChange={(e) => onChange({ hasPrompt: e.target.value as PromptPresence })}
-            className={selectClass(filters.hasPrompt !== "any")}
-            aria-label="Prompt vorhanden"
-          >
-            {PRESENCE.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-          {captioner && <select
-            value={filters.hasSuggestion}
-            onChange={(e) => onChange({ hasSuggestion: e.target.value as PromptPresence })}
-            className={selectClass(filters.hasSuggestion !== "any")}
-            aria-label="Umgewandelte Prompts (⇄)"
-            title="Alternativer Prompt: für SDXL, Midjourney oder Flux umgewandelt (⇄ auf der Kachel)"
-          >
-            {SUGGESTION_PRESENCE.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>}
-          </>}
         </div>
       )}
 
