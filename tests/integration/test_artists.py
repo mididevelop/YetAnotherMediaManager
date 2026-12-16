@@ -1,0 +1,261 @@
+"""The artist overview: figures, covers and pinning of the artist tags (``specs/artists.md``)."""
+
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+
+import httpx2
+import pytest
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from tests.db import recreate_database, with_database
+from yamm.apps.name_tagger import artists as lib
+from yamm.apps.name_tagger import names
+from yamm.apps.name_tagger.matching import NameKind, Rule
+from yamm.apps.name_tagger.models import CatalogArtist, CatalogName
+from yamm.apps.thumbnail_viewer import api as tv_api
+from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage, CatalogTag
+from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.tagging import assign_tags, delete_tag, merge_tag, rename_tag
+from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
+
+START = datetime(2026, 1, 1)
+
+
+async def add_image(
+    session: AsyncSession,
+    path: str,
+    *,
+    rating: int = 0,
+    rejected: bool = False,
+    video: bool = False,
+    day: int = 0,
+) -> int:
+    image = CatalogImage(
+        path=path, source_path=path, folder=path.rpartition("/")[0],
+        filename=path.rpartition("/")[2], version=0, rating=rating, rejected=rejected,
+        color_labels=[], imported_at=START + timedelta(days=day),
+    )  # fmt: skip
+    if video:
+        image.media_type = MEDIA_VIDEO
+    session.add(image)
+    await session.flush()
+    return image.id
+
+
+async def tag_id(session: AsyncSession, path: str) -> int:
+    found = await session.scalar(select(CatalogTag.id).where(CatalogTag.path == path))
+    assert found is not None, path
+    return found
+
+
+async def by_label(session: AsyncSession) -> dict[str, lib.Artist]:
+    return {a.label: a for a in (await lib.overview(session)).artists}
+
+
+@pytest.fixture
+async def catalog(session: AsyncSession) -> dict[str, int]:
+    """Two artists, one with a sub-tag, a rejected image and a video; one without images."""
+    ids = {
+        "a": await add_image(session, "/m/artists/alpha/a.png", rating=2, day=1),
+        "b": await add_image(session, "/m/artists/alpha/b.png", rating=4, day=2),
+        "c": await add_image(session, "/m/artists/alpha/sketches/c.png", rating=4, day=3),
+        "d": await add_image(session, "/m/artists/alpha/d.png", rating=5, rejected=True),
+        "e": await add_image(session, "/m/artists/alpha/e.mp4", rating=5, video=True, day=9),
+        "f": await add_image(session, "/m/other/f.png", rating=1),
+        "g": await add_image(session, "/m/artists/gamma/g.png"),
+    }
+    await assign_tags(session, [ids["a"], ids["b"], ids["d"], ids["e"]], ["artist|Alpha"])
+    # b again through the sub-tag: counted once
+    await assign_tags(session, [ids["b"], ids["c"]], ["artist|Alpha|sketches"])
+    await assign_tags(session, [ids["f"]], ["landscape"])
+    await assign_tags(session, [ids["g"]], ["artist|gamma"])
+    await assign_tags(session, [ids["g"]], ["artist|gamma|old|deep"])
+    tag = (await assign_tags(session, [ids["f"]], ["artist|beta"]))[0]
+    await session.execute(
+        text("DELETE FROM catalog_image_tags WHERE tag_id = :t"), {"t": tag.id}
+    )  # beta keeps its tag, but has no images
+    return ids
+
+
+async def test_figures_and_cover_by_default(session: AsyncSession, catalog) -> None:
+    found = await lib.overview(session)
+    assert [a.label for a in found.artists] == ["Alpha", "beta", "gamma"]
+    alpha = (await by_label(session))["Alpha"]
+    # a, b, c and the video; b twice (tag and sub-tag) counts once; d is rejected
+    assert (alpha.images, alpha.videos, alpha.rated, alpha.rejected) == (4, 1, 4, 1)
+    assert alpha.avg_rating == pytest.approx((2 + 4 + 4 + 5) / 4)
+    assert alpha.last_imported == START + timedelta(days=9)
+    # best rated image (the video and the rejected one are rated better): newest of b, c
+    assert (alpha.cover_id, alpha.cover_chosen) == (catalog["c"], False)
+    beta = (await by_label(session))["beta"]
+    assert (beta.images, beta.cover_id, beta.avg_rating) == (0, None, None)
+    # sub-tags two levels down are no artists of their own
+    assert "old" not in await by_label(session)
+
+
+async def test_a_chosen_cover_is_never_a_rejected_one(session: AsyncSession, catalog) -> None:
+    alpha = await tag_id(session, "artist|Alpha")
+    artist = await lib.change(session, alpha, cover_id=catalog["a"])
+    assert (artist.cover_id, artist.cover_chosen) == (catalog["a"], True)
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.id == catalog["a"]).values(rejected=True)
+    )
+    artist = (await by_label(session))["Alpha"]
+    assert (artist.cover_id, artist.cover_chosen) == (catalog["c"], False)
+    # taken back: the choice counts again
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.id == catalog["a"]).values(rejected=False)
+    )
+    assert (await by_label(session))["Alpha"].cover_id == catalog["a"]
+    with pytest.raises(lib.ArtistError, match="rejected"):
+        await lib.change(session, alpha, cover_id=catalog["d"])
+    with pytest.raises(lib.ArtistError):
+        await lib.change(session, alpha, cover_id=catalog["f"])  # not the artist's
+    artist = await lib.change(session, alpha, reset_cover=True)
+    assert (artist.cover_id, artist.cover_chosen) == (catalog["c"], False)
+    assert await session.get(CatalogArtist, alpha) is None
+
+
+async def test_only_artists_can_be_changed(session: AsyncSession, catalog) -> None:
+    for path in ("landscape", "artist", "artist|Alpha|sketches"):
+        with pytest.raises(lib.UnknownArtist):
+            await lib.change(session, await tag_id(session, path), pinned=True)
+    with pytest.raises(lib.UnknownArtist):
+        await lib.covers(session, await tag_id(session, "landscape"))
+
+
+async def test_pinning(session: AsyncSession, catalog) -> None:
+    gamma = await tag_id(session, "artist|gamma")
+    pinned = (await lib.change(session, gamma, pinned=True)).pinned_at
+    assert pinned is not None
+    # pinning again keeps the time
+    assert (await lib.change(session, gamma, pinned=True)).pinned_at == pinned
+    assert (await lib.change(session, gamma, pinned=False)).pinned_at is None
+    assert await session.get(CatalogArtist, gamma) is None
+
+
+async def test_covers_to_choose_from(session: AsyncSession, catalog) -> None:
+    alpha = await tag_id(session, "artist|Alpha")
+    # rejected left out, the video last, best rated and newest first
+    assert await lib.covers(session, alpha) == [
+        catalog["c"], catalog["b"], catalog["a"], catalog["e"],
+    ]  # fmt: skip
+    assert await lib.covers(session, alpha, limit=1) == [catalog["c"]]
+
+
+async def test_cover_and_pin_follow_the_tag(session: AsyncSession, catalog) -> None:
+    alpha = await tag_id(session, "artist|Alpha")
+    gamma = await tag_id(session, "artist|gamma")
+    await lib.change(session, alpha, cover_id=catalog["b"], pinned=True)
+    await rename_tag(session, alpha, "Alpha Studio")
+    artist = (await by_label(session))["Alpha Studio"]
+    assert (artist.cover_id, artist.pinned_at is not None) == (catalog["b"], True)
+    # merged into a tag without a row: it takes the source's
+    target = (await merge_tag(session, alpha, gamma)).id
+    session.expire_all()
+    row = await session.get(CatalogArtist, target)
+    assert row is not None and row.cover_id == catalog["b"]
+    assert (await by_label(session))["gamma"].cover_id == catalog["b"]
+    await delete_tag(session, target)
+    session.expire_all()
+    assert await session.get(CatalogArtist, target) is None
+
+
+async def test_merging_keeps_the_targets_row(session: AsyncSession, catalog) -> None:
+    alpha = await tag_id(session, "artist|Alpha")
+    gamma = await tag_id(session, "artist|gamma")
+    await lib.change(session, alpha, cover_id=catalog["b"])
+    await lib.change(session, gamma, cover_id=catalog["g"])
+    await merge_tag(session, alpha, gamma)
+    session.expire_all()
+    assert (await by_label(session))["gamma"].cover_id == catalog["g"]
+
+
+async def test_spellings_folder_and_proposed(session: AsyncSession, catalog) -> None:
+    await names.set_rules(session, [Rule("/m/artists", (NameKind.ARTIST,))])
+    alpha = await tag_id(session, "artist|Alpha")
+    session.add_all([
+        CatalogName(kind="artist", label="alpha", spellings=["alphasfm", "Alpha Art"],
+                    state="approved", tag_id=alpha),
+        CatalogName(kind="artist", label="waiting", state="proposed"),
+        CatalogName(kind="series", label="other", state="proposed"),
+    ])  # fmt: skip
+    await session.flush()
+    found = await lib.overview(session)
+    artist = next(a for a in found.artists if a.label == "Alpha")
+    assert artist.spellings == ["alphasfm", "Alpha Art"]  # the label itself left out
+    # the artist level of the rule, not the sub-folder ``sketches``
+    assert artist.folder == "/m/artists/alpha"
+    assert next(a for a in found.artists if a.label == "gamma").folder == "/m/artists/gamma"
+    assert found.proposed == 1
+
+
+async def test_no_artist_tag(session: AsyncSession) -> None:
+    assert (await lib.overview(session)).artists == []
+
+
+@pytest.fixture
+async def factory(
+    test_database: DatabaseSettings,
+) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """A catalog of its own: the API commits."""
+    database = await recreate_database(with_database(test_database.url, "yamm_artists_test"))
+    engine = create_engine(database)
+    sessions = create_session_factory(engine)
+    yield sessions
+    await engine.dispose()
+
+
+@asynccontextmanager
+async def _client(factory, kind: str) -> AsyncGenerator[httpx2.AsyncClient]:
+    async with factory() as session:
+        await session.execute(text("UPDATE catalog_info SET kind = :k"), {"k": kind})
+        await session.commit()
+        url = session.bind.url.render_as_string(hide_password=False)
+    app = tv_api.create_app(ThumbnailViewerSettings(database=DatabaseSettings(url)))
+    async with (
+        app.router.lifespan_context(app),
+        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://t") as client,
+    ):
+        yield client
+
+
+async def test_the_api_needs_name_tags(factory) -> None:
+    async with _client(factory, "photo") as client:
+        assert (await client.get("/api/artists")).status_code == 403
+        assert (await client.patch("/api/artists/1", json={"pinned": True})).status_code == 403
+
+
+async def test_the_api(factory) -> None:
+    async with factory() as session:
+        good = await add_image(session, "/m/artists/x/one.png", rating=3)
+        bad = await add_image(session, "/m/artists/x/two.png", rejected=True)
+        await assign_tags(session, [good, bad], ["artist|x"])
+        await assign_tags(session, [good], ["landscape"])
+        artist = await tag_id(session, "artist|x")
+        other = await tag_id(session, "landscape")
+        await session.commit()
+    async with _client(factory, "digital_art") as client:
+        listed = await client.get("/api/artists")
+        assert listed.status_code == 200, listed.text
+        body = listed.json()
+        assert body["proposed"] == 0
+        assert [(a["label"], a["images"], a["cover_id"]) for a in body["artists"]] == [
+            ("x", 1, good)
+        ]
+        pinned = await client.patch(f"/api/artists/{artist}", json={"pinned": True})
+        assert pinned.status_code == 200 and pinned.json()["pinned_at"] is not None
+        # cover left out: unchanged; ``null``: back to the one by default
+        chosen = await client.patch(f"/api/artists/{artist}", json={"cover_id": good})
+        assert chosen.json()["cover_chosen"] is True
+        assert chosen.json()["pinned_at"] is not None
+        reset = await client.patch(f"/api/artists/{artist}", json={"cover_id": None})
+        assert reset.json()["cover_chosen"] is False
+        refused = await client.patch(f"/api/artists/{artist}", json={"cover_id": bad})
+        assert refused.status_code == 422
+        unknown = await client.patch(f"/api/artists/{other}", json={"pinned": True})
+        assert unknown.status_code == 404
+        assert (await client.get(f"/api/artists/{artist}/covers")).json() == [good]
+        assert (await client.get(f"/api/artists/{other}/covers")).status_code == 404

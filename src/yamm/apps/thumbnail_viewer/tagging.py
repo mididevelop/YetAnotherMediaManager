@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.captioner.models import TagProposal
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
-from yamm.apps.name_tagger.models import CatalogName, CatalogNameTag
+from yamm.apps.name_tagger.models import CatalogArtist, CatalogName, CatalogNameTag
 from yamm.apps.thumbnail_viewer.hierarchy import rebuild_hierarchy
 from yamm.apps.thumbnail_viewer.models import (
     SOURCE_USER,
@@ -224,7 +224,8 @@ async def _merge(session: AsyncSession, source: CatalogTag, target: CatalogTag) 
             node.depth = node.path.count("|")
         kid.parent_id = target.id  # deleting ``source`` would cascade to it otherwise
     await session.flush()
-    for model in (CatalogImageTag, TagProposal, CatalogNameTag):
+    # the target keeps its own artist row (cover, pin); without one it takes the source's
+    for model in (CatalogImageTag, TagProposal, CatalogNameTag, CatalogArtist):
         table = table_of(model)
         keys = [c.name for c in table.primary_key.columns]
         others = [c for c in table.columns if c.name != "tag_id"]

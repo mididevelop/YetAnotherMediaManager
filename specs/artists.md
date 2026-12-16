@@ -101,12 +101,13 @@ Je Artist:
 | `last_imported` | jüngstes `imported_at` |
 | `cover_id`, `cover_chosen` | Titelbild (gewählt oder Vorgabe); `cover_chosen` = von Hand |
 | `pinned_at` | angeheftet seit oder `null` |
-| `folders` | Ordner der Namensregel des Artists, meist einer (Hinweis auf der Karte) |
+| `folder` | Artist-Ordner nach den Namensregeln, der die meisten seiner Bilder hält, oder `null` |
 
 Ein `GROUP BY` über `catalog_image_tags` ⋈ Unter-Tags von `artist` ⋈ `catalog_images`.
 Das Titelbild der Vorgabe kommt aus `DISTINCT ON (tag_id)`, sortiert nach Bewertung und
-Importzeit. Ziel: **unter 300 ms** bei 100.000 Bildern und 1000 Artists. Die Messung kommt
-in die Tests der Abfrage und wird bei der Umsetzung hier eingetragen. Reicht das nicht,
+Importzeit. Die Bilder werden nur einmal verbunden (`members AS MATERIALIZED`). Ziel: **unter
+300 ms** bei 100.000 Bildern und 1000 Artists. Gemessen am 2026-12-16 im Katalog „computer
+graphics“ (82.303 Bilder, 88 Artists, 28.143 Artist-Bilder): rund 90 ms. Reicht das nicht,
 erledigt ein Index auf `catalog_image_tags(tag_id, image_id)` den Rest. Einen Cache gibt es
 nicht.
 

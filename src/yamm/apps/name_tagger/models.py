@@ -81,3 +81,23 @@ class CatalogNameTag(Base):
     tag_id: Mapped[int] = mapped_column(
         ForeignKey("catalog_tags.id", ondelete="CASCADE"), primary_key=True, index=True
     )
+
+
+class CatalogArtist(Base):
+    """Cover image and pinning of an artist tag of the overview (``specs/artists.md``).
+
+    A row exists only while one of them is set; it belongs to the tag, so it follows a
+    renamed tag and goes with a deleted one.
+    """
+
+    __tablename__ = "catalog_artists"
+
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_tags.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: the cover chosen by hand (stays while it is invalid: it counts again once valid)
+    cover_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_images.id", ondelete="SET NULL")
+    )
+    #: pinned since (``NULL``: not pinned)
+    pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

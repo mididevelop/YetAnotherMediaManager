@@ -40,6 +40,7 @@ from yamm.apps.semantic_search.analysis import EncoderFactory, default_encoder_f
 from yamm.apps.semantic_search.api import create_router as create_search_router
 from yamm.apps.thumbnail_viewer import (
     about_api,
+    artists_api,
     backup_api,
     catalog_api,
     catalogs_api,
@@ -187,6 +188,7 @@ def create_app(
     app.include_router(undo_api.router)
     app.include_router(series_api.router)
     app.include_router(names_api.router)
+    app.include_router(artists_api.router)
     app.include_router(backup_api.router)
     app.include_router(status_api.router)
     app.include_router(about_api.router)
