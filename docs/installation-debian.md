@@ -84,20 +84,11 @@ source ~/.bashrc          # oder neues Terminal: ~/.local/bin muss im PATH sein
 uv --version
 ```
 
-Das Repository ist privat. Einen SSH-Schlüssel anlegen und bei GitHub eintragen
-(*Settings → SSH and GPG keys → New SSH key*):
-
-```bash
-ssh-keygen -t ed25519 -C "$USER@$(hostname)"   # Enter für die Vorgaben
-cat ~/.ssh/id_ed25519.pub                       # diesen Text bei GitHub einfügen
-ssh -T git@github.com                           # "Hi …! You've successfully authenticated"
-```
-
 Klonen (der Ort ist frei wählbar; die Anleitung nimmt `~/projects`):
 
 ```bash
 mkdir -p ~/projects && cd ~/projects
-git clone git@github.com:mididevelop/YetAnotherMediaManager.git
+git clone https://github.com/mididevelop/YetAnotherMediaManager.git
 cd YetAnotherMediaManager
 uv sync                   # Python 3.15 + Abhängigkeiten für die Werkzeuge
 uv run yamm-version       # z. B. 0.2.1.dev5+g0be4c94d6
@@ -181,26 +172,16 @@ schwächeren Rechnern (ein Notebook braucht für den Bau 20–30 Minuten).
 
 ### 5a. Fertiges Image aus der GitHub Container Registry (empfohlen)
 
-GitHub baut das Image bei jedem Release (`v0.2.1` …) und legt es als privates Paket
-`ghcr.io/mididevelop/yamm` ab. Zum Herunterladen braucht Docker einmalig eine
-Anmeldung mit einem **Personal Access Token**:
+GitHub baut das Image bei jedem Release (`v0.2.1` …) und legt es als öffentliches Paket
+`ghcr.io/mididevelop/yamm` ab; zum Herunterladen ist keine Anmeldung nötig.
 
-1. GitHub → *Settings → Developer settings → Personal access tokens → Tokens
-   (classic) → Generate new token (classic)*, Name z. B. „yamm-notebook“, Ablauf nach
-   Wunsch, nur das Recht **`read:packages`** ankreuzen, erzeugen und kopieren.
-2. Anmelden (der Token wird in `~/.docker/config.json` gespeichert):
-
-   ```bash
-   echo "TOKEN-HIER-EINFÜGEN" | docker login ghcr.io -u mididevelop --password-stdin
-   ```
-
-3. In `.env` das Image eintragen:
+1. In `.env` das Image eintragen:
 
    ```
    YAMM_IMAGE=ghcr.io/mididevelop/yamm:latest
    ```
 
-4. Holen und starten – wie alle `docker compose`-Befehle **im Projektordner**, denn dort
+2. Holen und starten – wie alle `docker compose`-Befehle **im Projektordner**, denn dort
    liegen `docker-compose.yml`, `.env` und `docker-compose.override.yml`:
 
    ```bash
@@ -505,7 +486,6 @@ Sicherung auf derselben Platte hilft nicht, wenn die Platte ausfällt.
 | `yamm` startet immer wieder neu | `docker compose logs yamm`; oft falsches Passwort in `Database` → `Url` oder ein Tippfehler in `config/yamm.json` |
 | Version zeigt `0+unknown` | Build ohne `YAMM_VERSION=$(uv run yamm-version)` |
 | `no configuration file provided: not found` | Befehl nicht im Projektordner gestartet (`cd ~/projects/YetAnotherMediaManager`) oder Repository noch nicht geklont (Schritt 3) |
-| `pull` meldet `unauthorized` / `denied` | nicht bei `ghcr.io` angemeldet oder Token ohne `read:packages` bzw. abgelaufen: Schritt 5a wiederholen |
 | Bilder „fehlen“ / Ordner „nicht erreichbar“ | Ordner nicht in `docker-compose.override.yml` eingebunden oder unter einem anderen Pfad als auf dem alten Rechner |
 | Ordner unter `var/` gehören `root` | `var/` bzw. `darktable/` vor dem ersten Start nicht angelegt: `sudo chown -R "$USER": var darktable` |
 | „Hochskalieren“ gesperrt, Hinweis „… uv run yamm-upscale-agent“ | Agent läuft nicht (`systemctl --user status yamm-upscale-agent`), `extra_hosts` fehlt oder `AgentHost` passt nicht zu `docker0`; Agent auf Windows: Aufgabe „YAMM Upscale-Agent“ läuft nicht, PC nicht angemeldet, Firewall-Regel ohne die Server-IP oder `YAMM_AGENT_URL` falsch |

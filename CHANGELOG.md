@@ -13,6 +13,9 @@ All notable changes to YAMM. The format follows
 
 ### Changed
 
+- The repository and the image `ghcr.io/mididevelop/yamm` are public: cloning needs no
+  SSH key and pulling the image no `docker login`; README, Debian guide and the `.env`
+  template no longer ask for them.
 - The selection bar groups its actions in three menus instead of the row behind
   "⋯ Mehr": **Bearbeiten** (tag suggestions, fields, describing, file names, copy and
   paste of metadata), **Ordnen** (album, series, variants, RAW+JPEG pair) and **Dateien**
