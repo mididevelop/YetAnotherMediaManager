@@ -293,7 +293,14 @@ export const collectionsApi = {
 
 export const MISSING_LIST_URL = "/api/catalog/missing.txt";
 
-/** `file` (the image's file name) makes browsers fetch anew once the image shows another file. */
+/**
+ * The `file` argument of the URLs below: name and size of the image's file, so browsers fetch
+ * anew once the image shows another file or its file was rewritten (repaired).
+ */
+export const fileKey = (img: { filename: string; file_size: number | null }) =>
+  img.file_size != null ? `${img.filename}:${img.file_size}` : img.filename;
+
+/** `file` (see `fileKey`) makes browsers fetch anew once the image shows another file. */
 export const catalogThumbnailUrl = (id: number, size = 256, file?: string) =>
   `/api/catalog/images/${id}/thumbnail?size=${size}${file ? `&f=${encodeURIComponent(file)}` : ""}`;
 

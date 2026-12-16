@@ -6,6 +6,18 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Truncated JPEG and PNG files can be repaired (selection → Dateien → "✚ Reparieren"):
+  the readable part is written as a complete file under the same name, either cropped to
+  what the file holds or with the grey part kept; the old file goes into the trash, tags,
+  texts and sidecars stay and the notes record the repair (`POST /api/files/repair`).
+
+### Changed
+
+- Thumbnail and file addresses carry the file size besides the name, so a browser loads
+  a rewritten file anew.
+
 ## [0.90.1] – 2026-12-16
 
 Filter bar starts with prompt, file type and rejected

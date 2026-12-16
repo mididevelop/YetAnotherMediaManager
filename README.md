@@ -1266,6 +1266,17 @@ or replace the file outside YAMM with an intact one: the next check decodes the 
 file (new modification time, new thumbnails) and removes the mark. Unreadable files are
 decoded again by every check; a truncated file keeps its mark until it changes.
 
+Truncated JPEG and PNG files can be **repaired** (selection → Dateien → "✚ Reparieren",
+`POST /api/files/repair`, job `file-repair`, spec `specs/reparieren.md`): the readable
+part is written as a complete file under the same name, the old file goes into the trash
+folder (sidecars stay), the mark goes and the notes get a line about the repair. Two
+modes: **Zuschneiden** cuts away the filled strip at the bottom (the image gets smaller;
+not possible for progressive JPEGs, which show the whole image blurred instead of a
+strip) and **Nur neu schreiben** keeps the size and the grey (JPEG) or black (PNG) part.
+EXIF, ICC profile, XMP and PNG text chunks (a prompt) are carried over; a cropped image's
+embeddings are computed anew. The missing data does not come back: an intact copy from
+the source is always better. Refused with file protection and while upscales run.
+
 The similar-image analysis and duplicate scans leave unreadable files out (they no longer
 count as "not analysed") and encode truncated ones in tolerant mode; upscaling refuses
 unreadable files by name.

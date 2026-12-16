@@ -16,4 +16,4 @@ export function describeDamage(image: Pick<CatalogImage, "file_damage" | "file_e
 
 /** What can be done about a damaged file (tooltip and lightbox). */
 export const DAMAGE_HINT =
-  "Behalten, löschen, aus dem Katalog entfernen oder die Datei außerhalb von YAMM durch eine heile ersetzen – die nächste Prüfung hebt die Markierung dann auf.";
+  "Abgeschnittene Dateien reparieren (Auswahl → Dateien), behalten, löschen, aus dem Katalog entfernen oder die Datei außerhalb von YAMM durch eine heile ersetzen – die nächste Prüfung hebt die Markierung dann auf.";

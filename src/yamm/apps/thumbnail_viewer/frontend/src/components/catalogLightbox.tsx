@@ -1,5 +1,5 @@
 import { formatBytes, formatClock, formatDimensions, type LightboxItem } from "@yamm/ui";
-import { catalogDisplayUrl, catalogThumbnailUrl } from "../api";
+import { catalogDisplayUrl, catalogThumbnailUrl, fileKey } from "../api";
 import type { CatalogImage } from "../types";
 import { PlaybackFallback } from "./PlaybackFallback";
 
@@ -12,10 +12,10 @@ export function catalogLightboxItem(img: CatalogImage, onReplaced?: (id: number)
   const companion = img.raw ? img.companion : null;
   return {
     key: String(img.id),
-    src: catalogDisplayUrl(img.id, img.filename),
+    src: catalogDisplayUrl(img.id, fileKey(img)),
     video,
     pdf: img.media_type === "pdf",
-    poster: video ? catalogThumbnailUrl(img.id, 512, img.filename) : undefined,
+    poster: video ? catalogThumbnailUrl(img.id, 512, fileKey(img)) : undefined,
     unplayable: video ? <PlaybackFallback image={img} onReplaced={onReplaced} /> : undefined,
     title: img.path,
     details: [
@@ -28,10 +28,10 @@ export function catalogLightboxItem(img: CatalogImage, onReplaced?: (id: number)
       .join(" · "),
     views: companion
       ? [
-          { label: "JPEG", src: catalogDisplayUrl(img.id, img.filename), title: `Das JPEG der Kamera: ${companion.filename}` },
+          { label: "JPEG", src: catalogDisplayUrl(img.id, fileKey(img)), title: `Das JPEG der Kamera: ${companion.filename}` },
           {
             label: "RAW-Vorschau",
-            src: catalogDisplayUrl(img.id, img.filename, true),
+            src: catalogDisplayUrl(img.id, fileKey(img), true),
             title: `Die Vorschau aus der RAW-Datei: ${img.filename}`,
           },
         ]

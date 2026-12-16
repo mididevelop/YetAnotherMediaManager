@@ -74,7 +74,16 @@ export const filesApi = {
       method: "POST",
       body: JSON.stringify({ image_ids: imageIds, trash }),
     }),
+  /** Repair the truncated files of these images in place: a catalog job of kind `file-repair`. */
+  repair: (imageIds: number[], mode: RepairMode) =>
+    request<CatalogJob>("/api/files/repair", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, mode }),
+    }),
 };
+
+/** How a truncated file is repaired: cut away the missing part or keep it (grey). */
+export type RepairMode = "crop" | "rewrite";
 
 /** Renaming catalog files to one scheme of names (`/api/rename`, spec: umbenennen). */
 export const renameApi = {

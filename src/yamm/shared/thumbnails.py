@@ -245,3 +245,10 @@ def tolerant_decoding() -> Generator[None]:
     """Decode truncated files in Pillow's tolerant mode within the block (one at a time)."""
     with _mode.tolerant():
         yield
+
+
+@contextmanager
+def strict_decoding() -> Generator[None]:
+    """Decode strictly within the block: a truncated file raises (never while a tolerant runs)."""
+    with _mode.strict():
+        yield

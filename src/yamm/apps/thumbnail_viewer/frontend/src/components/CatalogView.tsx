@@ -55,6 +55,7 @@ const CaptionDialog = lazyNamed(() => import("./CaptionDialog"), "CaptionDialog"
 const GifJoinDialog = lazyNamed(() => import("./GifJoinDialog"), "GifJoinDialog");
 const ImageVideoDialog = lazyNamed(() => import("./ImageVideoDialog"), "ImageVideoDialog");
 const ConvertDialog = lazyNamed(() => import("./ConvertDialog"), "ConvertDialog");
+const RepairDialog = lazyNamed(() => import("./RepairDialog"), "RepairDialog");
 const RenameSelection = lazyNamed(() => import("./RenameDialog"), "RenameSelection");
 
 interface Props {
@@ -175,6 +176,7 @@ export function CatalogView({
   // GIF snippets being joined
   const [gifJoinIds, setGifJoinIds] = useState<number[] | null>(null);
   const [convertImages, setConvertImages] = useState<CatalogImage[] | null>(null);
+  const [repairImages, setRepairImages] = useState<CatalogImage[] | null>(null);
   // experimental, off unless `<GifJoin> Enabled`
   const [gifJoinEnabled, setGifJoinEnabled] = useState(false);
   // and offered by the catalog type
@@ -791,6 +793,7 @@ export function CatalogView({
           onJoinGifs={gifJoinEnabled && gifJoin ? () => setGifJoinIds([...selected]) : undefined}
           onImageVideo={imageVideo ? () => void onSelection(async (ids) => setImageVideoIds(ids)) : undefined}
           onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
+          onRepair={() => setRepairImages(selectedImages.filter((img) => img.file_damage === "truncated"))}
           onRenameFiles={() => void onSelection(async (ids) => setRenameIds(ids))}
           onMarkVariants={() =>
             void onSelection(async (ids) => {
@@ -854,6 +857,9 @@ export function CatalogView({
         )}
         {convertImages !== null && (
           <ConvertDialog images={convertImages} onConverted={onConverted} onClose={() => setConvertImages(null)} />
+        )}
+        {repairImages !== null && (
+          <RepairDialog images={repairImages} onRepaired={onConverted} onClose={() => setRepairImages(null)} />
         )}
         {gifJoinIds !== null && (
           <GifJoinDialog

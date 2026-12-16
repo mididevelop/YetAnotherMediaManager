@@ -10,7 +10,8 @@ refuses all of it. An interrupted move is not resumed (the next try plans afresh
 Deleting a folder with everything in it (:mod:`.folder_deletion`) is a catalog job too:
 its catalog images go into the trash with their sidecars, then the rest of the folder.
 
-Converting PSD images into JPEG files (:mod:`.converting`) is a catalog job too.
+Converting PSD images into JPEG files (:mod:`.converting`) and repairing truncated
+image files (:mod:`.repairing`) are catalog jobs too.
 
 Splitting numbered folders (:mod:`.splitting`) works the same way: a preview, then a
 catalog job that plans again when it starts. It is an option of each catalog
@@ -31,9 +32,15 @@ from yamm.apps.thumbnail_viewer.folder_deletion import (
     delete_folder,
     folder_contents,
 )
-from yamm.apps.thumbnail_viewer.manage_api import check_files_writable, drop_thumbnails_of, job_out
+from yamm.apps.thumbnail_viewer.manage_api import (
+    check_files_writable,
+    drop_thumbnails_of,
+    job_out,
+    queue_analysis,
+)
 from yamm.apps.thumbnail_viewer.moving import Move, MoveError, plan_moves, preview, run_moves
 from yamm.apps.thumbnail_viewer.relocate import RelocateError
+from yamm.apps.thumbnail_viewer.repairing import RepairProgress, repair_images
 from yamm.apps.thumbnail_viewer.schemas import (
     ConvertRequest,
     CreatedFolderOut,
@@ -44,6 +51,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     MovePreviewItem,
     MovePreviewOut,
     MoveRequest,
+    RepairRequest,
     SplitFolderOut,
     SplitPreviewOut,
     SplitRequest,
@@ -58,6 +66,7 @@ from yamm.apps.thumbnail_viewer.splitting import (
 )
 from yamm.shared.jobs import ACTIVE, Resumer
 from yamm.shared.media_api import allowed_path
+from yamm.shared.repair import RepairError, RepairMode
 
 router = APIRouter(prefix="/api/files", tags=["file manager"])
 
@@ -65,6 +74,7 @@ FILE_MOVE = "file-move"
 FOLDER_SPLIT = "folder-split"
 FOLDER_DELETE = "folder-delete"
 PSD_CONVERT = "psd-convert"
+FILE_REPAIR = "file-repair"
 
 
 @dataclass(slots=True)
@@ -382,6 +392,38 @@ async def convert(body: ConvertRequest, state: StateDep) -> JobOut:
     return job_out(state.jobs.submit(PSD_CONVERT, params, work, progress=progress))
 
 
+@router.post("/repair", status_code=status.HTTP_202_ACCEPTED)
+async def repair(body: RepairRequest, state: StateDep) -> JobOut:
+    """Repair the truncated files among these catalog images (see :mod:`.repairing`).
+
+    Each repaired file takes the old one's place, which goes into the trash folder;
+    images without the mark "truncated" are skipped. Refused while upscales run (they
+    read the files) and with file protection.
+    """
+    check_files_writable(state)
+    refuse_while_upscaling(state)
+    if not body.image_ids:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "no images given")
+    params = body.model_dump()
+    progress = RepairProgress()
+
+    async def work() -> RepairProgress:
+        if upscaling(state):
+            raise RepairError("upscales are running: repair files when they are done")
+        await repair_images(
+            state.session_factory,
+            params["image_ids"],
+            RepairMode(params["mode"]),
+            state.settings.trash_dir,
+            progress=progress,
+        )
+        if progress.cropped:
+            queue_analysis(state)  # the embeddings of cropped images were dropped
+        return progress
+
+    return job_out(state.jobs.submit(FILE_REPAIR, params, work, progress=progress))
+
+
 def resumers() -> dict[str, Resumer]:
     """Fail interrupted moves instead of repeating them (the user looks and tries again)."""
     return {
@@ -389,4 +431,5 @@ def resumers() -> dict[str, Resumer]:
         FOLDER_SPLIT: lambda job: None,
         FOLDER_DELETE: lambda job: None,
         PSD_CONVERT: lambda job: None,
+        FILE_REPAIR: lambda job: None,
     }

@@ -88,6 +88,8 @@ interface Props {
   onImageVideo?: () => void;
   /** Convert the selected PSD images into JPEG files. */
   onConvertPsd: () => void;
+  /** Repair the truncated files among the selected images. */
+  onRepair: () => void;
   /** Rename the files of the selection to one scheme (preview first). */
   onRenameFiles?: () => void;
   /** Make the selection one variant group: the duplicate scan no longer pairs them (absent: not offered). */
@@ -158,6 +160,7 @@ export function SelectionBar({
   onJoinGifs,
   onImageVideo,
   onConvertPsd,
+  onRepair,
   onRenameFiles,
   onMarkVariants,
   onUnmarkVariants,
@@ -175,6 +178,7 @@ export function SelectionBar({
   const single = ids.length === 1 && selected.length === 1 ? selected[0] : null;
   const canBeCover = onSetCover && single?.series && single.series.cover_id !== single.id;
   const isPsd = selected.some((img) => /\.psd$/i.test(img.filename));
+  const truncated = selected.filter((img) => img.file_damage === "truncated").length;
   const gifs =
     onJoinGifs && ids.length > 1 && selected.length === ids.length && selected.every((img) => /\.gif$/i.test(img.filename));
   const context = wholeStacks || join || (onSplit && single && (single.series?.position ?? 0) > 0) || order || canBeCover || onTakeFromAlbum;
@@ -417,6 +421,22 @@ export function SelectionBar({
                     className={MENU_ENTRY}
                   >
                     ⇄ PSD → JPEG
+                  </button>
+                )}
+                {truncated > 0 && (
+                  <button
+                    type="button"
+                    data-closes
+                    disabled={busy || protectedFiles}
+                    onClick={onRepair}
+                    title={
+                      protectedFiles
+                        ? PROTECTED_HINT
+                        : "Abgeschnittene Dateien als vollständige Datei neu schreiben (zuschneiden oder graue Fläche behalten); die alte Datei kommt in den Papierkorb"
+                    }
+                    className={MENU_ENTRY}
+                  >
+                    ✚ Reparieren{truncated > 1 ? ` (${truncated})` : ""}
                   </button>
                 )}
                 {gifs && (

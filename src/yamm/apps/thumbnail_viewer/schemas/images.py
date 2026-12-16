@@ -225,6 +225,14 @@ class ConvertRequest(BaseModel):
     trash: bool = False
 
 
+class RepairRequest(BaseModel):
+    """Catalog images whose truncated files are repaired (others are skipped)."""
+
+    image_ids: list[int] = Field(max_length=100_000)
+    #: ``crop``: cut away the missing part at the bottom; ``rewrite``: keep it (filled)
+    mode: Literal["crop", "rewrite"] = "crop"
+
+
 class CollectionOut(BaseModel):
     """A saved filter or an album."""
 

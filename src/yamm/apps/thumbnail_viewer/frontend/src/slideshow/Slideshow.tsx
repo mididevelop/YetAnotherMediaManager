@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
-import { catalogApi, catalogDisplayUrl, catalogThumbnailUrl } from "../api";
+import { catalogApi, catalogDisplayUrl, catalogThumbnailUrl, fileKey } from "../api";
 import { editForKey } from "../keys";
 import type { CatalogImage, ImageEdit } from "../types";
 import { slideshowCommand } from "./keys.ts";
@@ -52,9 +52,9 @@ const KEPT_IMAGES = 6;
 
 const OVERLAY_NAMES: Record<Overlay, string> = { off: "aus", short: "kurz", full: "ausführlich" };
 
-const sourceOf = (image: CatalogImage) => catalogDisplayUrl(image.id, image.filename);
+const sourceOf = (image: CatalogImage) => catalogDisplayUrl(image.id, fileKey(image));
 /** The poster frame of a video (shown until it plays). */
-const posterOf = (image: CatalogImage) => catalogThumbnailUrl(image.id, 512, image.filename);
+const posterOf = (image: CatalogImage) => catalogThumbnailUrl(image.id, 512, fileKey(image));
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 /** Wait until `url` is decoded (true) or failed or took longer than `LOAD_TIMEOUT_MS` (false). */
