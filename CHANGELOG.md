@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The expanded filter bar starts with the prompt search, the file type and the rejected
+  images; file extension, prompt presence, missing, damaged, variants, date and shot
+  details follow.
+
 ## [0.90.0] – 2026-12-16
 
 Selection bar actions in three menus
