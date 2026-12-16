@@ -23,6 +23,7 @@ const TABS: Tab[] = [
   { mode: "prompts", label: "Prompts", icon: icon("M4 5h16v11H9l-5 4z", "M8 9h8", "M8 12h5") },
   { mode: "series", label: "Serien", icon: icon("M8 8h12v12H8z", "M4 16V4h12") },
   { mode: "topics", label: "Themen", icon: icon("M7 7m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0", "M17 7m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0", "M12 17m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0") },
+  { mode: "artists", label: "Artists", icon: icon("M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-.9-.6-1.2-.6-2 0-.8.7-1.5 1.6-1.5H17a4 4 0 0 0 4-4c0-4.4-4-9-9-9z", "M7.5 11h.01", "M10.5 7h.01", "M15 7.5h.01") },
   { mode: "duplicates", label: "Duplikate", icon: icon("M9 9h11v11H9z", "M15 9V4H4v11h5") },
   { mode: "names", label: "Namen", icon: icon("M3 12V4h8l10 10-8 8z", "M7.5 8.5h.01") },
 ];
@@ -37,7 +38,7 @@ const tabClass = (active: boolean) =>
  *
  * `topics`: the "Themen" tab is offered (the search by content is available);
  * `prompts`: the "Prompts" tab is offered (the catalog type has prompts);
- * `names`: the "Namen" tab is offered (the catalog type takes tags from names).
+ * `names`: the "Namen" and "Artists" tabs are offered (the catalog type takes tags from names).
  */
 export function ModeTabs({
   mode,
@@ -52,7 +53,7 @@ export function ModeTabs({
   prompts?: boolean;
   names?: boolean;
 }) {
-  const offered: Partial<Record<Mode, boolean>> = { topics, prompts, names };
+  const offered: Partial<Record<Mode, boolean>> = { topics, prompts, names, artists: names };
   return (
     <nav className="flex min-w-0 gap-0.5 overflow-x-auto" role="tablist" aria-label="Ansicht">
       {TABS.filter((tab) => offered[tab.mode] ?? true).map((tab) => (

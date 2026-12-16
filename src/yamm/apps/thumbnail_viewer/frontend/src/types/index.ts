@@ -9,3 +9,4 @@ export * from "./names.ts";
 export * from "./jobs.ts";
 export * from "./files.ts";
 export * from "./admin.ts";
+export * from "./artists.ts";

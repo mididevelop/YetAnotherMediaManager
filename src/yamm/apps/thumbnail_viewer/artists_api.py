@@ -31,6 +31,7 @@ class ArtistOut(BaseModel):
     tag_path: str
     label: str
     spellings: list[str]
+    named: bool
     images: int
     videos: int
     rated: int

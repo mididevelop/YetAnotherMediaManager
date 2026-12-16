@@ -6,6 +6,18 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tab "Artists" in catalogs of type "Digital Art" and "Gemischt": every tag right below
+  `artist` as a card with cover, number of images, share of rated images and mean rating;
+  search over names and spellings (spaces and signs left out), letter bar A–Z, sorting by
+  name, images, last import or rating, "nur mit unbewerteten Bildern / ohne gewähltes
+  Titelbild". A click opens the catalog filtered by the artist (sub-tags included),
+  Strg+Klick marks several to open them together (ODER) or pin them. Pinned artists stand
+  on top. The cover is the best rated image unless one is chosen on the card or with
+  "★ Titelbild: <Artist>" in the selection bar; a rejected image is never a cover
+  (`/api/artists`, table `catalog_artists`, `specs/artists.md`).
+
 ## [0.91.0] – 2026-12-16
 
 Repair truncated JPEG and PNG files

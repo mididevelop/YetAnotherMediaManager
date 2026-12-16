@@ -34,6 +34,7 @@ from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.tagging import assign_tags
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.backup import BackupError, BackupOptions, BackupSettings, find_tools
@@ -56,6 +57,7 @@ CATALOG_TABLES = (
     "catalog_removed",
     "catalog_removed_files",
     "catalog_watch_folders",
+    "catalog_artists",
     "catalog_name_tags",
     "catalog_names",
     "catalog_name_rules",
@@ -2895,3 +2897,68 @@ def test_rename_files_with_a_preview_and_take_it_back(app: Page, media_root: Pat
         history.get_by_role("button", name="Schließen").click()
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+async def _tag_artists(db: DatabaseSettings, tags: dict[str, list[str]]) -> None:
+    """Give the images (by file name) these tags."""
+    engine = create_engine(db)
+    try:
+        async with create_session_factory(engine)() as session, session.begin():
+            for filename, paths in tags.items():
+                image = await session.scalar(
+                    select(CatalogImage.id).where(CatalogImage.filename == filename)
+                )
+                assert image is not None, filename
+                await assign_tags(session, [image], paths)
+    finally:
+        await engine.dispose()
+
+
+def test_artist_overview(app: Page, e2e_database: DatabaseSettings) -> None:
+    run_async(
+        _tag_artists(
+            e2e_database,
+            {
+                "beach1.png": ["artist|Ann"],
+                "beach2.png": ["artist|Ann|sketches"],
+                "city.png": ["artist|the Bob"],
+            },
+        )
+    )
+    app.get_by_role("tab", name="Artists").click()
+    expect(app.get_by_text("2 Artists · 3 Bilder")).to_be_visible()
+    letters = app.get_by_role("navigation", name="Buchstaben")
+    # "the Bob" is sorted under B
+    expect(letters.get_by_role("button", name="B", exact=True)).to_be_enabled()
+    expect(letters.get_by_role("button", name="T", exact=True)).to_be_disabled()
+    ann = app.get_by_role("listitem").filter(has=app.get_by_role("button", name="Menü zu Ann"))
+
+    # the search leaves out spaces and signs
+    app.get_by_label("Artist suchen").fill("thebo")
+    expect(app.get_by_text("1 von 2 Artists")).to_be_visible()
+    expect(ann).to_have_count(0)
+    app.get_by_label("Artist suchen").fill("")
+
+    # pinned artists stand on top as well
+    app.get_by_role("button", name="the Bob anheften").click()
+    pinned = app.get_by_role("region", name="Angeheftet")
+    expect(pinned.get_by_role("button", name="Menü zu the Bob")).to_be_visible()
+
+    # a cover chosen by hand, then back to the best rated image
+    ann.get_by_role("button", name="Menü zu Ann").click()
+    app.get_by_role("menuitem", name="Titelbild wählen …").click()
+    dialog = app.get_by_role("dialog", name="Titelbild von Ann wählen")
+    expect(dialog.get_by_role("button")).to_have_count(3)  # two images and "Schließen"
+    dialog.get_by_role("button").nth(1).click()
+    expect(dialog).to_have_count(0)
+    ann.get_by_role("button", name="Menü zu Ann").click()
+    expect(app.get_by_role("menuitem", name="Titelbild zurücksetzen")).to_be_enabled()
+    app.get_by_role("menuitem", name="Titelbild zurücksetzen").click()
+    ann.get_by_role("button", name="Menü zu Ann").click()
+    expect(app.get_by_role("menuitem", name="Titelbild zurücksetzen")).to_be_disabled()
+    app.keyboard.press("Escape")
+
+    # a click opens the catalog with the artist, its sub-tags included
+    ann.get_by_role("button", name=re.compile("^Ann")).first.click()
+    expect(app.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))

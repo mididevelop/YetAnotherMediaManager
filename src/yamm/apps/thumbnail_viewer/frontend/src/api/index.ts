@@ -7,3 +7,4 @@ export * from "./prompts.ts";
 export * from "./names.ts";
 export * from "./media.ts";
 export * from "./admin.ts";
+export * from "./artists.ts";

@@ -48,6 +48,8 @@ class Artist:
     label: str
     #: other spellings of the names on the tag (without ``label``)
     spellings: list[str] = field(default_factory=list)
+    #: a name of the list (tab "Namen") gives the tag
+    named: bool = False
     #: images and videos that are not rejected, with sub-tags, each once
     images: int = 0
     videos: int = 0
@@ -168,6 +170,7 @@ async def _add_spellings(session: AsyncSession, by_id: dict[int, Artist]) -> Non
     for tag_id, label, spellings in rows:
         if (artist := by_id.get(tag_id or 0)) is None:
             continue
+        artist.named = True
         seen = {artist.label.casefold(), *(s.casefold() for s in artist.spellings)}
         for word in (label, *spellings):
             if word.casefold() not in seen:

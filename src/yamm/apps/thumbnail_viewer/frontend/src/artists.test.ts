@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { artistTagsOf, groupByLetter, letterOf, matchesArtist, pinnedArtists, selectArtists, type ArtistQuery } from "./artists.ts";
+import type { Artist } from "./types/index.ts";
+
+const artist = (label: string, more: Partial<Artist> = {}): Artist => ({
+  tag_id: label.length,
+  tag_path: `artist|${label}`,
+  label,
+  spellings: [],
+  named: false,
+  images: 10,
+  videos: 0,
+  rated: 10,
+  rejected: 0,
+  avg_rating: 3,
+  last_imported: "2026-01-01T00:00:00",
+  cover_id: 1,
+  cover_chosen: false,
+  pinned_at: null,
+  folder: null,
+  ...more,
+});
+
+const query = (patch: Partial<ArtistQuery> = {}): ArtistQuery => ({
+  text: "",
+  sort: "name",
+  descending: false,
+  only: "",
+  ...patch,
+});
+
+const labels = (artists: Artist[]) => artists.map((a) => a.label);
+
+test("the letter goes by the first letter without accents and a leading 'the'", () => {
+  assert.equal(letterOf("Émile"), "E");
+  assert.equal(letterOf("the Rabbit"), "R");
+  assert.equal(letterOf("Theodor"), "T");
+  assert.equal(letterOf("3D Works"), "#");
+  assert.equal(letterOf("_hidden"), "#");
+  assert.equal(letterOf("zorn"), "Z");
+});
+
+test("the search ignores case, accents, spaces and signs and knows the spellings", () => {
+  const kuma = artist("Studio Kuma", { spellings: ["kumasfm"] });
+  assert.ok(matchesArtist(kuma, "studiokuma"));
+  assert.ok(matchesArtist(kuma, "STUDIO_KU"));
+  assert.ok(matchesArtist(kuma, "sfm"));
+  assert.ok(matchesArtist(artist("Émile"), "emi"));
+  assert.ok(!matchesArtist(kuma, "bear"));
+  assert.ok(matchesArtist(kuma, "  "));
+});
+
+test("by name without 'the', numbers naturally", () => {
+  const list = [artist("b"), artist("the A"), artist("a10"), artist("a9"), artist("C")];
+  assert.deepEqual(labels(selectArtists(list, query())), ["the A", "a9", "a10", "b", "C"]);
+  assert.deepEqual(labels(selectArtists(list, query({ descending: true }))), ["C", "b", "a10", "a9", "the A"]);
+});
+
+test("artists without a rating come last either way, ties go by name", () => {
+  const list = [artist("x", { avg_rating: null }), artist("b", { avg_rating: 4 }), artist("a", { avg_rating: 4 }), artist("c", { avg_rating: 2 })];
+  assert.deepEqual(labels(selectArtists(list, query({ sort: "rating", descending: true }))), ["a", "b", "c", "x"]);
+  assert.deepEqual(labels(selectArtists(list, query({ sort: "rating" }))), ["c", "a", "b", "x"]);
+  const imported = [artist("old", { last_imported: "2025-01-01T00:00:00" }), artist("never", { last_imported: null }), artist("new", { last_imported: "2026-06-01T00:00:00" })];
+  assert.deepEqual(labels(selectArtists(imported, query({ sort: "imported", descending: true }))), ["new", "old", "never"]);
+});
+
+test("only artists with unrated images or without a chosen cover", () => {
+  const list = [artist("done"), artist("open", { rated: 3 }), artist("chosen", { cover_chosen: true })];
+  assert.deepEqual(labels(selectArtists(list, query({ only: "unrated" }))), ["open"]);
+  assert.deepEqual(labels(selectArtists(list, query({ only: "uncovered" }))), ["done", "open"]);
+});
+
+test("runs of one letter and the pinned ones by name", () => {
+  const list = selectArtists([artist("Bob"), artist("anna"), artist("Ada"), artist("7th"), artist("Ben", { pinned_at: "2026-01-01" })], query());
+  assert.deepEqual(
+    groupByLetter(list).map(([letter, group]) => [letter, labels(group)]),
+    [["#", ["7th"]], ["A", ["Ada", "anna"]], ["B", ["Ben", "Bob"]]],
+  );
+  assert.deepEqual(labels(pinnedArtists(list)), ["Ben"]);
+});
+
+test("the artist tags of an image, sub-tags counting for their artist", () => {
+  assert.deepEqual(artistTagsOf(["artist|Kuma|sketches", "artist|Kuma", "Artist|Bo", "car", "series|artist"]), ["artist|Kuma", "Artist|Bo"]);
+});

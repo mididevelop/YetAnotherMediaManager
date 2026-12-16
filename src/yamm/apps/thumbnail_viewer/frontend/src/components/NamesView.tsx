@@ -12,15 +12,17 @@ interface Props {
   onTagged: () => void;
   /** Show the images of a tag in the catalog. */
   onShowTag: (tag: string) => void;
+  /** the list shown first (e.g. from the tab "Artists") */
+  initialQuery?: Partial<NameQuery>;
 }
 
 const fmt = (n: number) => n.toLocaleString("de-DE");
 const button = "rounded-md border px-3 py-1.5 text-sm disabled:opacity-50";
 
 /** Names of artists, series and characters in paths: approve them to give their tags. */
-export function NamesView({ onTagged, onShowTag }: Props) {
+export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
   const [data, setData] = useState<CatalogNames | null>(null);
-  const [query, setQuery] = useState<NameQuery>({ state: "proposed", kind: "", text: "", check: false });
+  const [query, setQuery] = useState<NameQuery>(() => ({ state: "proposed", kind: "", text: "", check: false, ...initialQuery }));
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [open, setOpen] = useState<number | null>(null);
   const [rulesOpen, setRulesOpen] = useState<boolean | null>(null);

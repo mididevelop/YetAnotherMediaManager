@@ -1,3 +1,4 @@
+import { artistTagsOf } from "../artists";
 import { ID_CHUNK } from "../api";
 import type {
   CatalogImage,
@@ -63,6 +64,8 @@ interface Props {
   onLeaveSeries: () => void;
   /** Make the one selected image the cover of its series (only while a series is open). */
   onSetCover?: () => void;
+  /** Make the one selected image the cover of one of its artists (spec: artists; absent: no artists). */
+  onArtistCover?: (tagPath: string) => void;
   /** Put the other selected images (and whole stacks) into the series of the first (absent: nothing to join). */
   join?: { name: string; merged: number; onJoin: () => void };
   /** Split the opened series before the one selected image. */
@@ -149,6 +152,7 @@ export function SelectionBar({
   onMakeSeries,
   onLeaveSeries,
   onSetCover,
+  onArtistCover,
   join,
   onSplit,
   order,
@@ -177,11 +181,13 @@ export function SelectionBar({
   const inSeries = selected.filter((img) => img.series).length;
   const single = ids.length === 1 && selected.length === 1 ? selected[0] : null;
   const canBeCover = onSetCover && single?.series && single.series.cover_id !== single.id;
+  // a rejected image is never an artist's cover
+  const artistCovers = onArtistCover && single && !single.rejected ? artistTagsOf(single.tags).slice(0, 3) : [];
   const isPsd = selected.some((img) => /\.psd$/i.test(img.filename));
   const truncated = selected.filter((img) => img.file_damage === "truncated").length;
   const gifs =
     onJoinGifs && ids.length > 1 && selected.length === ids.length && selected.every((img) => /\.gif$/i.test(img.filename));
-  const context = wholeStacks || join || (onSplit && single && (single.series?.position ?? 0) > 0) || order || canBeCover || onTakeFromAlbum;
+  const context = wholeStacks || join || (onSplit && single && (single.series?.position ?? 0) > 0) || order || canBeCover || artistCovers.length > 0 || onTakeFromAlbum;
   return (
     <TagEditor
       selected={selected}
@@ -570,6 +576,18 @@ export function SelectionBar({
                 ★ Als Titelbild
               </button>
             )}
+            {artistCovers.map((path) => (
+              <button
+                key={path}
+                type="button"
+                disabled={busy}
+                onClick={() => onArtistCover?.(path)}
+                title="Dieses Bild zeigt künftig die Karte des Artists im Tab „Artists“"
+                className={SERIES_BUTTON}
+              >
+                ★ Titelbild: {path.split("|")[1]}
+              </button>
+            ))}
             {onTakeFromAlbum && (
               <button
                 type="button"

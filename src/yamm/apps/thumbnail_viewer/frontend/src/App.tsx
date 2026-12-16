@@ -36,6 +36,7 @@ import {
   type SeriesQuery,
   type UpscaleOptions,
 } from "./types";
+import type { NameQuery } from "./names";
 import { lazyNamed } from "./lazyNamed";
 import { SlideshowProvider } from "./slideshow/useSlideshow";
 
@@ -46,6 +47,7 @@ const FolderView = lazyNamed(() => import("./components/FolderView"), "FolderVie
 const PromptSidebar = lazyNamed(() => import("./components/PromptSidebar"), "PromptSidebar");
 const PromptView = lazyNamed(() => import("./components/PromptView"), "PromptView");
 const NamesView = lazyNamed(() => import("./components/NamesView"), "NamesView");
+const ArtistsView = lazyNamed(() => import("./components/ArtistsView"), "ArtistsView");
 const TopicsView = lazyNamed(() => import("./components/TopicsView"), "TopicsView");
 const SeriesDetectDialog = lazyNamed(() => import("./components/SeriesDetectDialog"), "SeriesDetectDialog");
 const SeriesSidebar = lazyNamed(() => import("./components/SeriesSidebar"), "SeriesSidebar");
@@ -86,6 +88,8 @@ export default function App() {
   // the opened topic was entered from the topics overview
   const [backToTopics, setBackToTopics] = useState(false);
   const [detectOpen, setDetectOpen] = useState(false);
+  // the list the tab "Namen" shows first when opened from the artists (forgotten on leaving it)
+  const [namesQuery, setNamesQuery] = useState<Partial<NameQuery> | undefined>(undefined);
   const meta = useCatalogMeta(setError);
   const collections = useCollections();
   // catalog images per folder: marks imported folders in the folder view
@@ -211,9 +215,12 @@ export default function App() {
   const namesOffered = hasFeature(catalogs?.active, "name_tags");
   const namesHidden = catalogs !== null && !namesOffered;
   useEffect(() => {
-    if (namesHidden && mode === "names") changeMode("catalog");
+    if (namesHidden && (mode === "names" || mode === "artists")) changeMode("catalog");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [namesHidden, mode]);
+  useEffect(() => {
+    if (mode !== "names") setNamesQuery(undefined);
+  }, [mode]);
 
   // folders hidden in the folder view of the catalog in use (spec: ordner-ausblenden)
   const hiddenDirs = catalogs?.active.hidden_dirs;
@@ -391,7 +398,7 @@ export default function App() {
             onCloseAlbum={catalog.closeAlbum}
             onFiltersChange={updateFilters}
           />
-        ) : mode === "topics" || mode === "names" ? null : (
+        ) : mode === "topics" || mode === "names" || mode === "artists" ? null : (
           <DirectoryPicker
             selected={folder}
             onSelect={chooseFolder}
@@ -561,8 +568,22 @@ export default function App() {
               />
             ) : mode === "topics" ? (
               <TopicsView filters={filters} onOpen={openTopicImages} onTagged={meta.reload} />
+            ) : mode === "artists" ? (
+              <ArtistsView
+                reloadKey={reloadKey}
+                onOpen={(paths) => {
+                  updateFilters({ ...DEFAULT_FILTERS, ...ANY_RATING, tags: paths, match: "any", children: true });
+                  changeMode("catalog");
+                }}
+                onShowNames={(query) => {
+                  setNamesQuery({ ...query, kind: "artist" });
+                  changeMode("names");
+                }}
+                onShowFolder={openFolder}
+              />
             ) : mode === "names" ? (
               <NamesView
+                initialQuery={namesQuery}
                 onTagged={() => {
                   meta.reload();
                   reloadImages();

@@ -186,6 +186,8 @@ async def test_spellings_folder_and_proposed(session: AsyncSession, catalog) -> 
     found = await lib.overview(session)
     artist = next(a for a in found.artists if a.label == "Alpha")
     assert artist.spellings == ["alphasfm", "Alpha Art"]  # the label itself left out
+    assert artist.named
+    assert not next(a for a in found.artists if a.label == "gamma").named
     # the artist level of the rule, not the sub-folder ``sketches``
     assert artist.folder == "/m/artists/alpha"
     assert next(a for a in found.artists if a.label == "gamma").folder == "/m/artists/gamma"

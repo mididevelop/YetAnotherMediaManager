@@ -68,6 +68,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
 
 8. `name_tagger`:
    - Tags from file and folder names (`specs/namen.md`; feature `name_tags` of the catalog types "Digital Art" and "Gemischt", tab "Namen", `/api/names`): folder rules say which level names artists, series or characters; names are proposed from these folders and the existing tags, and only approved names give tags (source `name`, after every import; a tag removed by hand is not given again, `catalog_name_tags`). `matching.py` holds the rules without database, `names.py` the list and the tagging; hosted by the `thumbnail_viewer`.
+   - The tab "Artists" (`specs/artists.md`, `artists.py`, `/api/artists`) shows every tag right below `artist` as a card (cover, figures, search, letter bar, sorting, pinning); only the cover chosen by hand and pinning are stored (`catalog_artists`, they follow renamed and merged tags); a rejected image is never a cover.
 
 ### 3. CODING CONVENTIONS & GUIDELINES
 - Always write type-hinted, clean Python 3.15 code.

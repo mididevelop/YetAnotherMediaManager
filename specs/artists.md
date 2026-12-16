@@ -1,6 +1,6 @@
 # Artist-Übersicht
 
-Stand 2026-12-16 (nach YAMM 0.91.0), entschieden, noch nicht umgesetzt. Wunsch: Ein Katalog
+Stand 2026-12-16 (nach YAMM 0.91.0), umgesetzt. Wunsch: Ein Katalog
 vom Typ „Digital Art“ hat beinahe 800 Artist-Ordner. Als Liste im Katalog (Ordnerbaum und
 Tag-Baum) wird das lang und unübersichtlich. Gesucht ist eine bessere Darstellung.
 
@@ -94,6 +94,7 @@ Je Artist:
 |---|---|
 | `tag_id`, `tag_path`, `label` | Tag; `label` ist der letzte Teil des Pfads |
 | `spellings` | Schreibweisen aller Namen auf dem Tag (ohne `label`) |
+| `named` | ein Name der Liste (Tab „Namen“) gibt den Tag |
 | `images` | Bilder und Videos, nicht verworfen, mit Unter-Tags, jedes Bild einmal |
 | `videos` | davon Videos |
 | `rated`, `rejected` | bewertet (≥ 1 Stern), verworfen |
@@ -107,8 +108,8 @@ Ein `GROUP BY` über `catalog_image_tags` ⋈ Unter-Tags von `artist` ⋈ `catal
 Das Titelbild der Vorgabe kommt aus `DISTINCT ON (tag_id)`, sortiert nach Bewertung und
 Importzeit. Die Bilder werden nur einmal verbunden (`members AS MATERIALIZED`). Ziel: **unter
 300 ms** bei 100.000 Bildern und 1000 Artists. Gemessen am 2026-12-16 im Katalog „computer
-graphics“ (82.303 Bilder, 88 Artists, 28.143 Artist-Bilder): rund 90 ms. Reicht das nicht,
-erledigt ein Index auf `catalog_image_tags(tag_id, image_id)` den Rest. Einen Cache gibt es
+graphics“ (82.303 Bilder, 88 Artists, 28.143 Artist-Bilder): rund 90 ms. Der Index
+`ix_catalog_image_tags_tag_image` (`tag_id, image_id`) trägt die Abfrage. Einen Cache gibt es
 nicht.
 
 Zusätzlich im Ergebnis: `proposed` (Zahl der vorgeschlagenen Artists, Abschnitt 3) und
@@ -202,32 +203,32 @@ Zusätzlich im Ergebnis: `proposed` (Zahl der vorgeschlagenen Artists, Abschnitt
 
 - Ein Dialog zeigt bis zu 60 Kandidaten (`/covers`) als kleines Raster. Ein Klick wählt das
   Bild und schließt den Dialog.
-- Zusätzlich gibt es im Katalog (Lightbox und Kontextmenü eines Bildes) den Punkt
-  **„Als Titelbild des Artists“**. Er erscheint nur, wenn das Bild einen Artist-Tag trägt
-  und nicht verworfen ist. Bei mehreren Artist-Tags öffnet er eine Auswahl der Artists.
+- Zusätzlich bietet die Auswahlleiste im Katalog (untere Zeile, wie „★ Als Titelbild“ der
+  Serien) bei genau einem ausgewählten Bild **„★ Titelbild: <Artist>“** an, für jeden Artist-Tag des Bildes einen
+  Knopf (höchstens drei). Ein verworfenes Bild bekommt keinen.
 
 ### 7.6 Leerer Zustand
 
 - Ohne Tag `artist`: „Noch keine Artists. Artists entstehen aus Ordnerregeln und Namen im
   Tab ‚Namen‘.“ Dazu ein Knopf, der dorthin führt.
-- Mit Suche ohne Treffer: „Kein Artist passt zu ‚…‘.“ Passt ein vorgeschlagener Name, steht
-  darunter: „‚…‘ ist vorgeschlagen, aber nicht freigegeben“, mit einem Link in den Tab
-  „Namen“.
+- Mit Suche ohne Treffer: „Kein Artist passt zu ‚…‘.“ Vorgeschlagene Namen nennt der
+  Hinweis über dem Raster (Abschnitt 3).
 
 ### 7.7 Aktualität
 
 Die Liste wird beim Öffnen des Tabs und beim Fokus des Fensters neu geladen, außerdem wenn
-ein Namen-Job (`names`) oder ein Import endet (Job-Ereignisse wie in den anderen Tabs). Ein
+die App die Bilder neu lädt (Import, Namen-Job aus dem Tab „Namen“, `reloadKey`). Ein
 `PATCH` ändert die Karte sofort, ohne die ganze Liste neu zu laden.
 
 ## 8. Leistung im Browser
 
-- Bei 1000 Karten ist das Raster **virtualisiert**: Nur die sichtbaren Zeilen und ein
-  Puffer sind im DOM. Die Zeilenhöhe folgt aus der Kartengröße. Die Buchstabenleiste
-  springt über einen berechneten Zeilenindex, nicht über `scrollIntoView` auf ein Element,
-  das noch nicht existiert.
-- Thumbnails kommen aus dem vorhandenen Cache (`/api/catalog/images/{id}/thumbnail`). Es wird
-  nichts neu berechnet.
+- Statt einer Virtualisierung steht das Raster in Abschnitten (ein Buchstabe, bei anderen
+  Sortierungen je 60 Karten) mit `content-visibility: auto`: Der Browser zeichnet nur, was
+  auf dem Schirm ist, die Karten bleiben aber im DOM. So springt die Buchstabenleiste mit
+  `scrollIntoView`, und die Suche des Browsers (Strg+F) findet jeden Artist. Die
+  Titelbilder laden erst beim Scrollen (`loading="lazy"`).
+- Thumbnails kommen aus dem vorhandenen Cache (`/api/catalog/images/{id}/thumbnail`, Größe
+  512 wie im Katalograster). Es wird nichts neu berechnet.
 - Suche und Sortierung laufen im Client über die geladene Liste (unter 5 ms bei 1000
   Einträgen). Die Suche wartet 100 ms nach dem letzten Tastendruck.
 

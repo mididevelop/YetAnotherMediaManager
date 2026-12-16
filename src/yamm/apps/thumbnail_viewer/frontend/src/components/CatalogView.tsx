@@ -1,6 +1,6 @@
 import { Lightbox, type LightboxItem } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { catalogApi, duplicatesApi, gifJoinApi, seriesApi } from "../api";
+import { artistsApi, catalogApi, duplicatesApi, gifJoinApi, seriesApi } from "../api";
 import { useFeature } from "../catalog";
 import { gridColumns } from "../grid";
 import { useAlbumActions } from "../hooks/useAlbumActions";
@@ -139,6 +139,20 @@ export function CatalogView({
   // size of the selection made with "alle gefilterten" (export then uses the filter)
   const [filterSelection, setFilterSelection] = useState<number | null>(null);
   const { busy, error, setError, run } = useBusy();
+  const nameTags = useFeature("name_tags");
+
+  /** Make the one selected image the cover of an artist (tab "Artists"). */
+  async function setArtistCover(path: string) {
+    const image = [...selected][0];
+    const tag = tags.find((t) => t.path.toLowerCase() === path.toLowerCase());
+    if (image === undefined || !tag) return;
+    try {
+      await artistsApi.change(tag.id, { cover_id: image });
+      setNotice(`Titelbild von „${tag.name}“ gesetzt.`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   const { images, setImages, total, setTotal, folderAll, loading, similar, content, series, load, clear } =
     useCatalogPages({ filters, setError });
   // taken back (notice, Strg+Z or the history): load anew
@@ -763,6 +777,7 @@ export function CatalogView({
           onMakeSeries={() => void seriesActions.makeSeries()}
           onLeaveSeries={() => void seriesActions.leaveSeries()}
           onSetCover={filters.series ? () => void seriesActions.setCover() : undefined}
+          onArtistCover={nameTags ? (path) => void setArtistCover(path) : undefined}
           join={joinPlan ? { name: joinPlan.target.name, merged: joinPlan.mergeIds.length, onJoin: () => void seriesActions.joinSeries() } : undefined}
           onSplit={filters.series && series ? () => void seriesActions.splitSeries() : undefined}
           order={
