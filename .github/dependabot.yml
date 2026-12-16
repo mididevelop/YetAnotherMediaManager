@@ -1,6 +1,8 @@
 # Weekly update pull requests for all dependency ecosystems of YAMM. Minor and patch
 # updates arrive grouped (one PR per ecosystem), major ones one by one, since they may
 # need code changes; CI checks every PR.
+# cooldown: a new version must be 7 days old before it is proposed, so that compromised
+# releases can be noticed first; security updates are not delayed.
 version: 2
 updates:
   - package-ecosystem: uv  # pyproject.toml / uv.lock (torch comes from the CPU index)
@@ -8,6 +10,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     # only update uv.lock; the lower bounds in pyproject.toml stay loose on purpose
     # (no upper bounds, so every new version still arrives through the lock)
     versioning-strategy: lockfile-only
@@ -21,6 +25,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     groups:
       frontend:
         update-types: [minor, patch]
@@ -33,6 +39,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     ignore:
       # YAMM targets Python 3.15; a new Python version is a deliberate decision
       - dependency-name: python
@@ -43,6 +51,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     groups:
       actions:
         update-types: [minor, patch]

@@ -26,9 +26,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0  # history and tags: the previous release is looked up below
 
       - name: Release notes from CHANGELOG.md
         run: |
@@ -42,7 +43,7 @@ jobs:
             echo "::error file=CHANGELOG.md::no section '## [$version]' for tag $TAG"
             exit 1
           fi
-          previous="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1)"
+          previous="$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)"
           if [ -n "$previous" ]; then
             {
               echo

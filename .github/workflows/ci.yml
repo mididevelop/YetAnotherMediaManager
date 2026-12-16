@@ -12,12 +12,15 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2  # publishes no major-version tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
       # the pre-commit hooks (ruff, whitespace, YAML/TOML, large files); tsc runs in the
@@ -29,8 +32,8 @@ jobs:
   typecheck:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2  # publishes no major-version tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
       # every extra: the checker resolves the imports of all modules (CPU-only torch)
@@ -41,7 +44,7 @@ jobs:
     # the YAMM image must keep building (not pushed anywhere)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - run: docker build -f docker/yamm/Dockerfile -t yamm:ci .
 
   test:
@@ -67,11 +70,11 @@ jobs:
       # A skipped test (database, Chromium or frontend missing) fails the build.
       YAMM_NO_SKIP: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0  # tags: hatch-vcs derives the version from them
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -82,7 +85,7 @@ jobs:
       - name: Test frontend modules (node --test)
         run: npm test
 
-      - uses: astral-sh/setup-uv@v10.4.2  # publishes no major-version tag
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
       - name: Install Python dependencies (CPU-only torch)
@@ -95,7 +98,7 @@ jobs:
 
       - name: Upload screenshots of failed browser tests
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: e2e-screenshots
           path: var/e2e/
