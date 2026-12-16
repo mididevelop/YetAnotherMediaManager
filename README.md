@@ -1813,3 +1813,7 @@ stopped are resumed at the next start: an upscale batch and a captioning run con
 the images that were not finished yet, imports, checks, exports, scans and analyses start over (existing thumbnails and
 embeddings are reused, so that is cheap). An interrupted backup is marked failed; the
 schedule makes a new one.
+
+## License
+
+YAMM is licensed under the [Apache License 2.0](LICENSE).

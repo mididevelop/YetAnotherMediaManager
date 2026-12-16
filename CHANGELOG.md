@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- YAMM is licensed under the Apache License 2.0 (`LICENSE`, `license` in
+  `pyproject.toml`, OCI label of the image).
+
 ### Changed
 
 - The selection bar groups its actions in three menus instead of the row behind

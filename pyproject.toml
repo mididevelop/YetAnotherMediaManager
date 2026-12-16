@@ -3,6 +3,8 @@ name = "yamm"
 dynamic = ["version"]
 description = "YetAnotherMediaManager – prompt, Darktable, thumbnail, upscaling and duplicate management."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.15"
 dependencies = [
     "alembic>=1.20.1",
