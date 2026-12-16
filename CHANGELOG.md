@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.90.1] – 2026-12-16
+
+Filter bar starts with prompt, file type and rejected
+
 ### Changed
 
 - The expanded filter bar starts with the prompt search, the file type and the rejected
@@ -1979,7 +1983,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.90.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.90.1...HEAD
+[0.90.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.90.0...v0.90.1
 [0.90.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.89.0...v0.90.0
 [0.89.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.88.0...v0.89.0
 [0.88.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.87.0...v0.88.0
