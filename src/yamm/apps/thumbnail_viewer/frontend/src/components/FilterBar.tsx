@@ -26,6 +26,7 @@ import {
 } from "./filterBar/options.ts";
 import { KIND_SIGN, NameInput } from "./filterBar/NameInput";
 import { SearchInput } from "./filterBar/SearchInput";
+import { SortButtons } from "./filterBar/SortButtons";
 import { ViewControls } from "./filterBar/ViewControls";
 import { ShotGroup } from "./filterBar/ShotGroup";
 import { COLOR_LABELS } from "./labels";
@@ -41,6 +42,8 @@ interface Props {
   defaults?: Filters;
   /** Show the series toggle and the sort order here (the catalog view has them above its grid). */
   viewControls?: boolean;
+  /** Show the sort order as buttons at the end of the first row (the catalog). */
+  sortButtons?: boolean;
   /** Tooltip of the series toggle (what stacking means here). */
   stackTitle?: string;
   /** Offer the search by content (the server can encode texts). */
@@ -56,6 +59,7 @@ export function FilterBar({
   defaults = DEFAULT_FILTERS,
   cameras = null,
   viewControls = true,
+  sortButtons = false,
   stackTitle,
   contentSearch = false,
 }: Props) {
@@ -235,6 +239,12 @@ export function FilterBar({
           )}
           {viewControls && <ViewControls filters={filters} onChange={onChange} stackTitle={stackTitle} />}
         </span>
+
+        {sortButtons && (
+          <span className="ml-auto">
+            <SortButtons filters={filters} onChange={onChange} />
+          </span>
+        )}
       </div>
 
       {more && (

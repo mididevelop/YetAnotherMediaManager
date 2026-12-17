@@ -1,5 +1,6 @@
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
 import { useFolderDelete } from "../hooks/useFolderActions";
+import { useRequest } from "../hooks/useRequest";
 import type { CatalogJob } from "../types";
 
 interface Props {
@@ -9,12 +10,17 @@ interface Props {
   onDeleted: (job: CatalogJob) => void;
   disabled?: boolean;
   className?: string;
+  /** Ask as if the button was pressed whenever this changes (context menu; 0: never). */
+  request?: number;
 }
 
 /** "🗑 Ordner löschen …" as a button with its status (see `useFolderDelete`). */
-export function FolderDelete({ folder, onDeleted, disabled, className = "" }: Props) {
+export function FolderDelete({ folder, onDeleted, disabled, className = "", request = 0 }: Props) {
   const protectedFiles = useProtectedFiles();
   const deletion = useFolderDelete(onDeleted);
+  useRequest(request, () => {
+    if (folder && !protectedFiles && !deletion.busy) void deletion.ask(folder);
+  });
   const status = deletion.progress ?? deletion.error ?? deletion.outcome;
   if (!folder && !status) return null;
   return (

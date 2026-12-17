@@ -148,7 +148,7 @@ export function CatalogHeader({
       </p>
       <div className="ml-auto flex flex-wrap items-start gap-2">
         <span className="self-center">{tileSlider}</span>
-        <ViewControls filters={filters} onChange={onFiltersChange} />
+        <ViewControls filters={filters} onChange={onFiltersChange} order={false} />
         <button
           type="button"
           disabled={!total || rejectedOnly || !slideshowReady}

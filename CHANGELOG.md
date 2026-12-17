@@ -6,6 +6,23 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Context menus in the folder view: a right click on a folder of the tree opens it with
+  its actions (new folder, rename, move, import, folder as series, remove from the catalog,
+  delete), as does a right click on the free space of the view; a right click on images
+  offers open, move and the selection (`specs/kontextmenue.md`).
+
+### Changed
+
+- The sort order of the catalog sits in the filter bar as a row of buttons ("Neueste |
+  Älteste | ★ Beste | Name"); the select above the grid is gone.
+
+### Fixed
+
+- After "Videos hochskalieren …" from the context menu, every new selection opened the
+  selection bar's "Dateien" menu by itself.
+
 ## [0.96.0] – 2026-12-17
 
 Context menu in the catalog

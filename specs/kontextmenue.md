@@ -1,6 +1,6 @@
 # Kontextmenü im Katalog
 
-Stand 2026-12-17 (nach YAMM 0.95.0), umgesetzt. Wunsch: Häufige Aktionen für ausgewählte
+Stand 2026-12-17 (nach YAMM 0.95.0), umgesetzt; Ordneransicht nach 0.96.0 (Abschnitt 5). Wunsch: Häufige Aktionen für ausgewählte
 Bilder direkt am Bild über die rechte Maustaste, ohne den Weg zur Auswahlleiste und in deren
 Menüs.
 
@@ -12,7 +12,8 @@ Browsers.
 
 ## 2. Umfang
 
-Zuerst nur im **Katalog**. Die Ordneransicht folgt vielleicht später. Das Menü enthält:
+Im **Katalog** (dieser Abschnitt) und in der **Ordneransicht** (Abschnitt 5). Das Menü
+des Katalogs enthält:
 
 | Abschnitt | Einträge |
 |---|---|
@@ -49,3 +50,37 @@ Nur Frontend, nichts Neues in der Datenbank oder der API.
 - `components/SelectionMenu.tsx`: der Inhalt für die ausgewählten Bilder.
 - `CatalogTile`: `onContextMenu` an der Kachel; `CatalogView` wählt aus und öffnet das Menü.
 - `ActionMenu` lässt sich von außen öffnen (`openRequest`), für das Video-Hochskalieren.
+  Eine Anforderung, mit der eine Komponente neu aufgebaut wird, läuft nie (`useRequest`):
+  sonst öffnete die Auswahlleiste nach dem Leeren der Auswahl „Dateien“ von selbst
+  (Fehler in 0.96.0).
+
+## 5. Ordneransicht
+
+Zwei Menüs, nur Frontend:
+
+| Rechtsklick auf | Menü | Einträge |
+|---|---|---|
+| einen Ordner im Ordnerbaum | **des Ordners**; der Ordner wird dabei geöffnet | + Neuer Ordner …, ✎ Umbenennen …, ➜ Verschieben …, In Katalog aufnehmen, ▤ Ordner als Serie (mit Katalogbildern), ⊖ Aus Katalog entfernen …, 🗑 Ordner löschen … |
+| die freie Fläche der Ordneransicht | **des Ordners** (des geöffneten) | wie oben |
+| ein Bild | **der Auswahl**; ein Bild außerhalb wird zuerst allein ausgewählt | ⤢ Öffnen (ein Bild), ➜ Verschieben …, Alle auswählen, Auswahl aufheben |
+
+- Medienordner (`<Media> Root`) werden weder umbenannt, verschoben, entfernt noch gelöscht:
+  diese Einträge fehlen dort, wie die Knöpfe gesperrt sind. Mit Dateischutz ist „Ordner
+  löschen“ gesperrt.
+- Die Einträge des Ordners drücken die Knöpfe der Leiste der Ordneransicht (`request`
+  an `FolderImport`, `FolderSeries`, `FolderRemove`, `FolderDelete`): Rückfragen,
+  Fortschritt und Meldung sind dieselben, „Unterordner“ und „je Unterordner eine Serie“
+  gelten wie dort eingestellt.
+- Einzelne Bilddateien umbenennen oder löschen bietet die Ordneransicht nicht (das Backend
+  kann nur ganze Ordner umbenennen; Bilder löscht der Katalog).
+- Felder und Dialoge behalten das Menü des Browsers; Shift+Rechtsklick ebenso.
+- `components/folderView/FolderMenus.tsx` (`FolderMenu`, `FilesMenu`); der Ordnerbaum
+  (`DirectoryPicker`, `@yamm/ui`) meldet den Rechtsklick über `onContextMenu`.
+
+## 6. Sortierung in der Filterleiste
+
+Die Sortierung des Katalogs steht als Knopfreihe am Ende der ersten Zeile der Filterleiste
+(„Neueste | Älteste | ★ Beste | Name“, im Album zuerst „Album“): ein Klick statt Auswahlfeld
+über dem Raster, das dort entfällt. Während der Inhaltssuche ist sie gesperrt (die
+passendsten Bilder zuerst). `filterBar/SortButtons.tsx`; der Duplikat-Tab behält das
+Auswahlfeld.

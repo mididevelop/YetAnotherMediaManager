@@ -2,6 +2,7 @@ import { useState } from "react";
 import { catalogApi, jobsApi } from "../api";
 import { useFeature } from "../catalog";
 import { useJob } from "../hooks/useJob";
+import { useRequest } from "../hooks/useRequest";
 import { useWatch, watchOf } from "../hooks/useWatch";
 import type { CatalogJob } from "../types";
 import { confirmDialog } from "./Dialogs";
@@ -104,12 +105,17 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
 interface FolderProps {
   folder: string;
   onImported: (job: CatalogJob) => void;
+  /** Start the import as if the button was pressed whenever this changes (context menu; 0: never). */
+  request?: number;
 }
 
 /** Adds the images of a folder to the catalog (with XMP sidecar metadata, if present). */
-export function FolderImport({ folder, onImported }: FolderProps) {
+export function FolderImport({ folder, onImported, request = 0 }: FolderProps) {
   const [recursive, setRecursive] = useState(true);
   const { job, error, start, running } = useJob("folder-import", onImported);
+  useRequest(request, () => {
+    if (!running) start(() => catalogApi.importFolder(folder, recursive));
+  });
   const watch = useWatch(onImported);
   const watched = watchOf(watch.state, folder);
   const progress = job?.progress;

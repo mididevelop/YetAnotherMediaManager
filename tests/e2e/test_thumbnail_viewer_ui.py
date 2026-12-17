@@ -98,6 +98,16 @@ def _menu(app: Page, name: str) -> None:
         toggle.click()
 
 
+#: the buttons of the sort order in the filter bar
+SORT_BUTTONS = {"taken_desc": "Neueste", "taken": "Älteste", "rating": "★ Beste", "name": "Name"}
+
+
+def _sort_button(app: Page, order: str) -> Locator:
+    """The button of ``order`` in the filter bar's sort order."""
+    group = app.get_by_role("group", name="Sortierung")
+    return group.get_by_role("button", name=SORT_BUTTONS[order], exact=True)
+
+
 def _admin(app: Page, entry: str) -> None:
     """Click the entry of the ⚙ menu whose name starts with ``entry``."""
     app.get_by_role("button", name="Verwaltung").click()
@@ -775,6 +785,12 @@ def test_small_videos_are_upscaled_in_a_digital_art_catalog(
         expect(bar.get_by_role("status")).to_have_text("1 hochskaliert", timeout=60_000)
         expect(app.get_by_role("img", name="tiny_x4.mp4")).to_be_visible()
         assert (clips / "tiny_x4.mp4").is_file()
+
+        # the request of the context menu is not repeated by the next selection
+        bar.get_by_role("button", name="Auswahl aufheben").first.click()
+        app.get_by_role("checkbox", name="tiny_x4.mp4 auswählen").click()
+        files = bar.locator("button[aria-haspopup]").filter(has_text=re.compile("^Dateien"))
+        expect(files).to_have_attribute("aria-expanded", "false")
     finally:
         _set_kind(app, server, CatalogKind.MIXED)
         shutil.rmtree(clips)
@@ -1085,6 +1101,57 @@ def test_file_manager_renames_creates_and_moves(app: Page, media_root: Path) -> 
         shutil.rmtree(renamed, ignore_errors=True)
 
 
+def test_folder_view_context_menus(app: Page, media_root: Path) -> None:
+    folder = media_root / "kontext"
+    folder.mkdir(exist_ok=True)
+    for name, color in (("k1.png", "olive"), ("k2.png", "navy")):
+        Image.new("RGB", (30, 20), color).save(folder / name)
+    renamed = media_root / "kontext2"
+    folder_menu = app.get_by_role("group", name="Aktionen für den Ordner")
+    files_menu = app.get_by_role("group", name="Aktionen für die Auswahl")
+    try:
+        app.get_by_role("tab", name="Ordner").click()
+        picker = app.get_by_role("navigation", name="Ordner")
+        picker.get_by_role("button", name="Aufklappen").first.click()
+
+        # a right click on a folder of the tree opens it and its menu
+        picker.get_by_title(str(folder), exact=True).first.click(button="right")
+        expect(folder_menu).to_contain_text("kontext")
+        expect(folder_menu.get_by_role("button", name="▤ Ordner als Serie")).to_have_count(0)
+        folder_menu.get_by_role("button", name="In Katalog aufnehmen").click()
+        expect(app.get_by_text("2 neu · 0 schon im Katalog")).to_be_visible()
+
+        picker.get_by_title(str(folder), exact=True).first.click(button="right")
+        folder_menu.get_by_role("button", name="▤ Ordner als Serie").click()
+        assert "als Serie „kontext“ zusammenfassen" in answer(app)
+        expect(app.get_by_text("1 Serie(n) angelegt.")).to_be_visible()
+
+        # files: a right click outside the selection selects that file alone
+        main = app.get_by_role("main")
+        main.get_by_role("img", name="k2.png").click(button="right")
+        expect(files_menu).to_contain_text("k2.png")
+        expect(app.get_by_role("checkbox", name="k2.png auswählen")).to_be_checked()
+        files_menu.get_by_role("button", name="⤢ Öffnen").click()
+        expect(app.get_by_role("dialog")).to_be_visible()
+        app.keyboard.press("Escape")
+        main.get_by_role("img", name="k2.png").click(button="right")
+        files_menu.get_by_role("button", name="Alle auswählen").click()
+        main.get_by_role("img", name="k1.png").click(button="right")
+        expect(files_menu).to_contain_text("2 Bilder")
+        files_menu.get_by_role("button", name="Auswahl aufheben").click()
+        expect(app.get_by_role("checkbox", name="k1.png auswählen")).not_to_be_checked()
+
+        # the free space of the view: the menu of the folder
+        main.get_by_title(str(folder), exact=True).first.click(button="right")
+        folder_menu.get_by_role("button", name="✎ Umbenennen …").click()
+        answer(app, "kontext2")
+        expect(main.get_by_title(str(renamed), exact=True).first).to_be_visible()
+        assert (renamed / "k1.png").is_file() and not folder.exists()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(renamed, ignore_errors=True)
+
+
 def test_split_numbered_folders(app: Page, media_root: Path) -> None:
     pile = media_root / "stapel"
     for rel in ("01_x/a.png", "01_x/b.png", "01_x/c.png", "02_x/d.png", "03_x/e.png"):
@@ -1356,7 +1423,7 @@ def test_search_by_content_ranks_the_filtered_images(
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
     tiles = app.locator("main ul > li")
     expect(tiles.first.get_by_role("img", name="city.png")).to_be_visible()  # nearest first
-    expect(app.get_by_label("Sortierung")).to_be_disabled()
+    expect(_sort_button(app, "taken_desc")).to_be_disabled()
 
     # the other filters still apply
     _tag_checkbox(app, "Beach").check()
@@ -1364,7 +1431,7 @@ def test_search_by_content_ranks_the_filtered_images(
     expect(app.get_by_role("img", name="city.png")).to_have_count(0)
 
     content.fill("")
-    expect(app.get_by_label("Sortierung")).to_be_enabled()
+    expect(_sort_button(app, "taken_desc")).to_be_enabled()
     expect(app.get_by_role("status")).to_have_count(0)
 
 
@@ -1396,11 +1463,11 @@ def test_analyse_from_the_search_by_content_and_search_by_an_image(
     tiles = app.locator("main ul > li")
     expect(tiles.first.get_by_role("img", name="beach2.png")).to_be_visible()
     expect(app.get_by_role("img", name="city.png")).to_have_count(0)
-    expect(app.get_by_label("Sortierung")).to_be_disabled()
+    expect(_sort_button(app, "taken_desc")).to_be_disabled()
 
     app.get_by_role("button", name="◈ Inhalt wie city.png ✕").click()
     expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
-    expect(app.get_by_label("Sortierung")).to_be_enabled()
+    expect(_sort_button(app, "taken_desc")).to_be_enabled()
 
 
 def test_tag_suggestions_from_similar_images(
@@ -2599,10 +2666,17 @@ def _grid_names(page: Page, tiles: Locator, count: int) -> list[str]:
 
 def test_slideshow_follows_the_order_of_the_grid(app: Page) -> None:
     tiles = app.locator("main li figure").get_by_role("img")
-    for order in ("taken", "name", "rating", "taken_desc"):
-        _more_filters(app)
-        app.get_by_label("Sortierung").select_option(order)
+    orders = {
+        "taken": ["beach1.png", "beach2.png", "city.png"],
+        "name": ["beach1.png", "beach2.png", "city.png"],
+        "rating": ["city.png", "beach1.png", "beach2.png"],
+        "taken_desc": ["city.png", "beach2.png", "beach1.png"],
+    }
+    for order, expected in orders.items():
+        _sort_button(app, order).click()
         expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+        for i, name in enumerate(expected):  # the grid in the new order
+            expect(tiles.nth(i)).to_have_attribute("alt", name)
         grid = _grid_names(app, tiles, 3)
         show = _start_filter_slideshow(app)
         app.keyboard.press(" ")
@@ -2694,7 +2768,7 @@ def test_an_album_keeps_the_order_made_by_hand(app: Page, server: LiveServer) ->
     _expect_order(app, "beach2.png", "city.png", "beach1.png")
 
     # another order only shows it differently
-    app.get_by_label("Sortierung").select_option("name")
+    _sort_button(app, "name").click()
     _expect_order(app, "beach1.png", "beach2.png", "city.png")
     app.get_by_role("button", name="Reihenfolge des Albums zeigen").click()
     _expect_order(app, "beach2.png", "city.png", "beach1.png")

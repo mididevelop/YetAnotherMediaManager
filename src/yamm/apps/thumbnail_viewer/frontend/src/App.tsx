@@ -347,6 +347,9 @@ export default function App() {
     save("yamm.thumbnails.folder", path);
   }
 
+  // right click on a folder of the tree (folder view): open it and its menu
+  const [folderMenu, setFolderMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+
   function openFolder(path: string) {
     chooseFolder(path);
     changeMode("folders");
@@ -408,6 +411,14 @@ export default function App() {
             catalog={catalogFolders}
             hidden={hiddenDirs}
             onHide={catalogs?.manageable ? hideFolder : undefined}
+            onContextMenu={
+              mode === "folders"
+                ? (path, event) => {
+                    chooseFolder(path);
+                    setFolderMenu({ path, x: event.clientX, y: event.clientY });
+                  }
+                : undefined
+            }
           />
         )}
       </Suspense>
@@ -482,6 +493,7 @@ export default function App() {
               onChange={changeFilters}
               onReset={() => updateFilters(DEFAULT_FILTERS)}
               viewControls={false}
+              sortButtons
             />
           )}
           {mode === "duplicates" && (
@@ -608,6 +620,7 @@ export default function App() {
                 onFolderDeleted={onFolderDeleted}
                 onFolderRemoved={onFolderRemoved}
                 onUnhide={catalogs?.manageable ? (path) => hideFolder(path, false) : undefined}
+                menuRequest={folderMenu}
               />
             )}
             {view.promptsOpened && (

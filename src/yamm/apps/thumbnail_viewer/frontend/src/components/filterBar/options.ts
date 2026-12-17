@@ -2,14 +2,18 @@
 
 import type { Filters, MissingMode, PromptPresence, RatingOp, SortOrder } from "../../types";
 
-export const ORDERS: { value: SortOrder; label: string }[] = [
-  { value: "taken_desc", label: "Neueste zuerst" },
-  { value: "taken", label: "Älteste zuerst" },
-  { value: "rating", label: "Beste Bewertung" },
-  { value: "name", label: "Ordner / Name" },
+export const ORDERS: { value: SortOrder; label: string; short: string }[] = [
+  { value: "taken_desc", label: "Neueste zuerst", short: "Neueste" },
+  { value: "taken", label: "Älteste zuerst", short: "Älteste" },
+  { value: "rating", label: "Beste Bewertung", short: "★ Beste" },
+  { value: "name", label: "Ordner / Name", short: "Name" },
 ];
 /** Offered first while an album is shown. */
-export const ALBUM_ORDER: { value: SortOrder; label: string } = { value: "album", label: "Reihenfolge des Albums" };
+export const ALBUM_ORDER: { value: SortOrder; label: string; short: string } = {
+  value: "album",
+  label: "Reihenfolge des Albums",
+  short: "Album",
+};
 
 /** File name extensions offered by the extension filter: videos, PDF and PSD. */
 export const EXTENSIONS = ["avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "pdf", "psd", "webm", "wmv"];

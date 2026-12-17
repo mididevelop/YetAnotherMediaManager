@@ -19,6 +19,7 @@ import type { CatalogJob, MoveTarget, RenameRequest, SplitRequest } from "../typ
 import { promptDialog } from "./Dialogs";
 import { ExifOverlay } from "./ExifOverlay";
 import { FolderDelete } from "./FolderDelete";
+import { FilesMenu, type FolderCommand, FolderMenu } from "./folderView/FolderMenus";
 import { FolderRemove } from "./FolderRemove";
 import { FolderSeries } from "./FolderSeries";
 import { FolderImport } from "./ImportControls";
@@ -60,6 +61,8 @@ interface Props {
   onFolderDeleted?: (folder: string, gone: boolean) => void;
   /** a folder's catalog images left the catalog (files untouched) */
   onFolderRemoved?: (folder: string) => void;
+  /** Open the folder menu at a point once `path` is shown (right click in the tree; a new object each time). */
+  menuRequest?: { path: string; x: number; y: number } | null;
 }
 
 /**
@@ -78,6 +81,7 @@ export function FolderView({
   onSeriesMade,
   onFolderDeleted,
   onFolderRemoved,
+  menuRequest = null,
 }: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +95,12 @@ export function FolderView({
   const [splitting, setSplitting] = useState(false);
   // the tile under the mouse shows the file's EXIF data
   const [hovered, setHovered] = useState<string | null>(null);
+  // the context menu of the folder or of the selected files (spec: kontextmenue)
+  const [menu, setMenu] = useState<{ of: "folder" | "files"; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // a button of the folder pressed from the menu (`n` counts up: every press runs)
+  const [request, setRequest] = useState<{ command: FolderCommand | null; n: number }>({ command: null, n: 0 });
+  const requested = (command: FolderCommand) => (request.command === command ? request.n : 0);
 
   const onMoveDone = useCallback(
     (job: CatalogJob) => {
@@ -152,6 +162,11 @@ export function FolderView({
 
   useEffect(() => setSelected(new Set()), [folder]);
 
+  // right click on a folder of the tree: its menu once it is the one shown
+  useEffect(() => {
+    if (menuRequest && menuRequest.path === folder) setMenu({ of: "folder", x: menuRequest.x, y: menuRequest.y });
+  }, [menuRequest, folder]);
+
   if (!folder) return <p className="py-16 text-center text-neutral-500">← Links einen Ordner auswählen.</p>;
   const current = folder;
   const totalBytes = images?.reduce((sum, f) => sum + f.size, 0) ?? 0;
@@ -193,6 +208,31 @@ export function FolderView({
     if (name && name !== baseName(current)) start([current], { name });
   }
 
+  function command(which: FolderCommand) {
+    if (which === "new") void newFolder();
+    else if (which === "rename") void rename();
+    else if (which === "move") setMoving([current]);
+    else setRequest((r) => ({ command: which, n: r.n + 1 }));
+  }
+
+  /** Right click on a file: the menu of the selection (a file outside it is selected alone first). */
+  function fileMenu(event: MouseEvent, path: string) {
+    if (event.shiftKey) return;
+    event.preventDefault();
+    if (!selected.has(path)) setSelected(new Set([path]));
+    setMenu({ of: "files", x: event.clientX, y: event.clientY });
+  }
+
+  /** Right click on the free space of the view: the menu of the folder. */
+  function folderMenu(event: MouseEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement;
+    // a file handled it; dialogs (portals) and fields keep the browser's menu
+    if (event.defaultPrevented || event.shiftKey || !event.currentTarget.contains(target)) return;
+    if (target.closest("input, textarea, select")) return;
+    event.preventDefault();
+    setMenu({ of: "folder", x: event.clientX, y: event.clientY });
+  }
+
   function toggle(path: string) {
     setSelected((s) => {
       const next = new Set(s);
@@ -210,8 +250,9 @@ export function FolderView({
   const action =
     "rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-50";
   const progress = move.job?.progress;
+  const chosenNames = images?.filter((f) => selected.has(f.path)).map((f) => f.name) ?? [];
   return (
-    <>
+    <div onContextMenu={folderMenu}>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="min-w-0 truncate text-sm text-neutral-400" title={current}>
           <span className="font-mono">{current}</span>
@@ -261,7 +302,7 @@ export function FolderView({
           </span>
         )}
         <span className="ml-auto flex items-center gap-3">
-          <FolderImport folder={current} onImported={onImported} />
+          <FolderImport folder={current} onImported={onImported} request={requested("import")} />
         </span>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Dateien verwalten">
@@ -287,12 +328,18 @@ export function FolderView({
           ➜ Ordner verschieben …
         </button>
         {!isRoot && (
-          <FolderRemove folder={current} onRemoved={(path) => onFolderRemoved?.(path)} disabled={busy} />
+          <FolderRemove
+            folder={current}
+            onRemoved={(path) => onFolderRemoved?.(path)}
+            disabled={busy}
+            request={requested("remove")}
+          />
         )}
         <FolderDelete
           folder={isRoot ? null : current}
           onDeleted={(job) => onFolderDeleted?.(String(job.params.folder), job.status === "done")}
           disabled={busy}
+          request={requested("delete")}
         />
         <button
           type="button"
@@ -325,7 +372,13 @@ export function FolderView({
           </button>
         )}
         {inCatalog > 0 && (
-          <FolderSeries folder={current} onMade={() => onSeriesMade?.()} disabled={busy} className="border-l border-neutral-800 pl-2" />
+          <FolderSeries
+            folder={current}
+            onMade={() => onSeriesMade?.()}
+            disabled={busy}
+            className="border-l border-neutral-800 pl-2"
+            request={requested("series")}
+          />
         )}
         {images && images.length > 0 && (
           <span className="flex items-center gap-2 border-l border-neutral-800 pl-2 text-xs text-neutral-400">
@@ -413,6 +466,7 @@ export function FolderView({
                 className="group relative"
                 onMouseEnter={() => setHovered(file.path)}
                 onMouseLeave={() => setHovered((h) => (h === file.path ? null : h))}
+                onContextMenu={(e) => fileMenu(e, file.path)}
               >
                 <button
                   type="button"
@@ -472,6 +526,34 @@ export function FolderView({
       )}
       {splitting && <SplitDialog parent={current} onStart={startSplit} onClose={() => setSplitting(false)} />}
       {renaming && <RenameDialog target={{ dir: current }} onStart={startRename} onClose={() => setRenaming(false)} />}
-    </>
+      {menu?.of === "folder" && (
+        <FolderMenu
+          x={menu.x}
+          y={menu.y}
+          folder={current}
+          isRoot={isRoot}
+          inCatalog={inCatalog}
+          busy={busy}
+          onCommand={command}
+          onClose={closeMenu}
+        />
+      )}
+      {menu?.of === "files" && images && selected.size > 0 && (
+        <FilesMenu
+          x={menu.x}
+          y={menu.y}
+          names={chosenNames}
+          total={images.length}
+          busy={busy}
+          onOpen={
+            selected.size === 1 ? () => setLightbox(images.findIndex((f) => selected.has(f.path))) : undefined
+          }
+          onMove={() => setMoving([...selected])}
+          onSelectAll={() => setSelected(new Set(images.map((f) => f.path)))}
+          onClear={() => setSelected(new Set())}
+          onClose={closeMenu}
+        />
+      )}
+    </div>
   );
 }

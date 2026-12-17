@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mediaApi } from "./api";
 import type { DirEntry } from "./types";
 
@@ -18,6 +18,8 @@ interface Props {
   hidden?: readonly string[];
   /** Hide or show a folder again (button on hover); absent: the list is not changed here. */
   onHide?: (path: string, hide: boolean) => void;
+  /** Right click on a folder (Shift+right click keeps the browser's menu); absent: the browser's menu. */
+  onContextMenu?: (path: string, event: MouseEvent) => void;
 }
 
 /** Whether `path` is `folder` or lies below it (whole path components). */
@@ -87,6 +89,7 @@ export function DirectoryPicker({
   catalog,
   hidden,
   onHide,
+  onContextMenu,
 }: Props) {
   const [roots, setRoots] = useState<DirEntry[] | null>(null);
   const [children, setChildren] = useState<Record<string, DirEntry[]>>({});
@@ -176,6 +179,15 @@ export function DirectoryPicker({
             active ? "bg-sky-600/30 text-white" : "text-neutral-300 hover:bg-neutral-800"
           } ${dimmed ? "opacity-50" : ""}`}
           style={{ paddingLeft: `${depth * 14 + 4}px` }}
+          onContextMenu={
+            onContextMenu
+              ? (e) => {
+                  if (e.shiftKey) return;
+                  e.preventDefault();
+                  onContextMenu(entry.path, e);
+                }
+              : undefined
+          }
         >
           <button
             type="button"

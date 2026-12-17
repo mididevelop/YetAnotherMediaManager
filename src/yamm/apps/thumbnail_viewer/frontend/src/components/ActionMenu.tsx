@@ -1,4 +1,5 @@
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { useRequest } from "../hooks/useRequest";
 
 /** A plain entry of an {@link ActionMenu}: closes the menu when clicked. */
 export const MENU_ENTRY =
@@ -25,9 +26,7 @@ export function ActionMenu({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (openRequest > 0) setOpen(true);
-  }, [openRequest]);
+  useRequest(openRequest, () => setOpen(true));
 
   useEffect(() => {
     if (!open) return;
