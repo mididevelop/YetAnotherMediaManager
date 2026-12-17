@@ -51,6 +51,21 @@ Config values may name environment variables: `${HOME}/Bilder`,
 `WSLENV=USERPROFILE/p`), `${NAME:-default}`; an unset one without default is an error
 naming the key.
 
+### Shell completion
+
+`scripts/yamm-completion.bash` completes the `yamm-*` commands (options, catalogs,
+folders, backup archives), called directly or as `uv run yamm-…`, and adds the shortcut
+`yamm` for the usual Docker commands, run in the project folder from anywhere:
+`yamm up|db|down|stop|restart|ps|logs [-f]|pull|update|build|version|status`,
+`yamm exec yamm-…` (running container), `yamm run yamm-…` (own container, server
+stopped), `yamm psql [catalog]`, `yamm shell`, `yamm cd`; `yamm help` lists them.
+`yamm update` is `git pull --ff-only`, pulling the image and restarting. Load it in
+`~/.bashrc` after bash-completion (`YAMM_DIR` names another project folder):
+
+```bash
+source ~/projects/YetAnotherMediaManager/scripts/yamm-completion.bash
+```
+
 ## Versioning
 
 YAMM follows [Semantic Versioning](https://semver.org) (`MAJOR.MINOR.PATCH`); the git

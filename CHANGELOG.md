@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Bash completion for the `yamm-*` commands (also after `uv run`) and the shortcut `yamm`
+  for the usual Docker commands (`up`, `logs`, `update`, `exec yamm-…`, `psql`, …):
+  `scripts/yamm-completion.bash`, see README "Shell completion".
+
 ## [0.97.0] – 2026-12-17
 
 Context menus in the folder view, sort buttons in the filter bar

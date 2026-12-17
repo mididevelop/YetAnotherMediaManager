@@ -217,6 +217,17 @@ curl -s http://127.0.0.1:8001/api/health
 Dann im Browser auf diesem Rechner **http://127.0.0.1:8001** öffnen. Neben „YAMM“
 steht die Version.
 
+Bequemer geht es mit der Bash-Ergänzung: einmal in `~/.bashrc` eintragen
+
+```bash
+echo 'source ~/projects/YetAnotherMediaManager/scripts/yamm-completion.bash' >> ~/.bashrc
+```
+
+Danach ergänzt die Tab-Taste die `yamm-*`-Befehle, und `yamm` kürzt die Docker-Befehle
+ab, von jedem Ordner aus: `yamm update` (git pull, Image holen, neu starten),
+`yamm logs -f`, `yamm status`, `yamm exec yamm-backup --all`, `yamm psql`;
+`yamm help` zeigt alle.
+
 ### Erste Schritte in der Oberfläche
 
 1. Tab **Ordner**: einen Bilderordner wählen, **„In Katalog aufnehmen“**.
