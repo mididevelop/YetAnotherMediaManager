@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { catalogApi } from "../api";
+import { isArtistPath } from "../artists";
 import { confirmDialog } from "../components/Dialogs";
 import type { CatalogFolder, CatalogStats, Cameras, Tag } from "../types";
 
@@ -32,7 +33,9 @@ interface TagActionsOptions {
   /** the wanted and excluded tag paths of the catalog filter, kept consistent with renames and deletions */
   filterTags: string[];
   excludedTags: string[];
-  onFilterTags: (patch: { tags: string[]; excludeTags: string[] }) => void;
+  /** the artists of the filter (spec: artist-filter): they follow too, while they stay artists */
+  filterArtists: string[];
+  onFilterTags: (patch: { tags: string[]; excludeTags: string[]; artists: string[] }) => void;
   /** tags of images changed (tile labels must be reloaded) */
   onImagesChanged: () => void;
   onError: (message: string | null) => void;
@@ -44,6 +47,7 @@ export function useTagActions({
   setTags,
   filterTags,
   excludedTags,
+  filterArtists,
   onFilterTags,
   onImagesChanged,
   onError,
@@ -57,8 +61,10 @@ export function useTagActions({
         const next = fixFilter(filterTags);
         // a tag merged into a wanted one is no longer excluded
         const nextExcluded = fixFilter(excludedTags).filter((p) => !next.includes(p));
-        if (next.join("\n") !== filterTags.join("\n") || nextExcluded.join("\n") !== excludedTags.join("\n")) {
-          onFilterTags({ tags: next, excludeTags: nextExcluded });
+        const nextArtists = fixFilter(filterArtists).filter(isArtistPath);
+        const same = (a: string[], b: string[]) => a.join("\n") === b.join("\n");
+        if (!same(next, filterTags) || !same(nextExcluded, excludedTags) || !same(nextArtists, filterArtists)) {
+          onFilterTags({ tags: next, excludeTags: nextExcluded, artists: nextArtists });
         }
       }
       return true;

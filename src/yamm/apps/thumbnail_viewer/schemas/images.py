@@ -3,7 +3,9 @@
 from datetime import datetime
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from yamm.apps.name_tagger.matching import is_artist_path
 
 
 class UpscaleOut(BaseModel):
@@ -403,6 +405,8 @@ class FilterIn(BaseModel):
     children: bool = True
     #: leave out images carrying any of these tags (with sub-tags if ``children``)
     exclude_tags: list[str] = Field(default_factory=list)
+    #: images of any of these artists (``artist|<name>``, sub-tags included), ANDed with the rest
+    artists: list[str] = Field(default_factory=list, max_length=1000)
     #: only images without any tag (together with ``tags`` nothing matches)
     untagged: bool = False
     min_rating: int = Field(default=0, ge=0, le=5)
@@ -456,6 +460,13 @@ class FilterIn(BaseModel):
     cluster_id: int | None = None
     #: only the images of this variant group
     variant_group_id: int | None = None
+
+    @field_validator("artists")
+    @classmethod
+    def _only_artists(cls, paths: list[str]) -> list[str]:
+        if bad := [p for p in paths if not is_artist_path(p)]:
+            raise ValueError(f"not an artist tag (artist|<name>): {', '.join(bad)}")
+        return paths
 
 
 class ImageSearchRequest(BaseModel):

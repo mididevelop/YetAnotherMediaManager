@@ -2962,6 +2962,8 @@ def test_artist_overview(app: Page, e2e_database: DatabaseSettings) -> None:
     ann.get_by_role("button", name=re.compile("^Ann")).first.click()
     expect(app.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
     expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    # through the artist field of the filter (specs/artist-filter.md), not as tags
+    expect(app.get_by_role("button", name="Artist Ann entfernen")).to_be_visible()
 
 
 def _many_names(count: int) -> list[str]:
@@ -3039,3 +3041,50 @@ def test_folder_tree_letter_groups(
     folders.get_by_label("Ordner filtern").fill("eve")
     expect(folders.get_by_role("button", name=re.compile("^Gruppe "))).to_have_count(0)
     expect(folders.get_by_title(str(media_root / "many" / "Eve04"), exact=True)).to_be_visible()
+
+
+def test_artist_field_of_the_filter(
+    app: Page, server: LiveServer, e2e_database: DatabaseSettings
+) -> None:
+    run_async(
+        _tag_artists(
+            e2e_database,
+            {
+                "beach1.png": ["artist|Ann"],
+                "beach2.png": ["artist|Ann|sketches", "sunny"],
+                "city.png": ["artist|the Bob", "sunny"],
+            },
+        )
+    )
+    app.reload()
+    field = app.get_by_role("combobox", name="Artist suchen")
+    field.fill("bo")
+    expect(app.get_by_role("option", name=re.compile("^the Bob"))).to_be_visible()
+    field.press("Enter")
+    expect(app.get_by_role("button", name="Artist the Bob entfernen")).to_be_visible()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bild"))
+    expect(field).to_have_value("")
+
+    # a second artist: any of them (Ann with her sub-tag)
+    field.fill("an")
+    app.get_by_role("option", name=re.compile("^Ann")).click()
+    expect(_count(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+    # a tag narrows the artists down (AND), whatever the tags' own match
+    _tag_checkbox(app, "sunny").check()
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    _tag_checkbox(app, "sunny").uncheck()
+
+    # Backspace in the empty field takes the last artist out
+    field.focus()
+    field.press("Backspace")
+    expect(app.get_by_role("button", name="Artist Ann entfernen")).to_have_count(0)
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bild"))
+
+    # catalogs without names have no field
+    try:
+        _set_kind(app, server, CatalogKind.PHOTO)
+        expect(_count(app)).to_have_text(re.compile(r"^\d+ Bild"))
+        expect(app.get_by_role("combobox", name="Artist suchen")).to_have_count(0)
+    finally:
+        _set_kind(app, server, CatalogKind.MIXED)

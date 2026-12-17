@@ -6,6 +6,21 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Artist field in the filter bar of catalogs with names ("Digital Art", "Gemischt"):
+  proposals while typing (names first, then names containing the text, then spellings;
+  cover, number of images), Enter or a click takes one over, Backspace in the empty field
+  takes the last one out. The artists are a filter field of their own (`artists`): any of
+  them (sub-tags included), ANDed with the tags and the rest, so "Ann or Bob, on the beach"
+  works. Violet chips; saved filters and exports carry the field; unknown artists of a
+  saved filter are skipped (`specs/artist-filter.md`).
+
+### Changed
+
+- The tab "Artists" opens the catalog through the artist field instead of tags with ODER,
+  so tags can be added with UND.
+
 ## [0.93.0] – 2026-12-17
 
 Letter groups in the folder and tag trees

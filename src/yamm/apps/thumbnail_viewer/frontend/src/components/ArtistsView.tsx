@@ -3,6 +3,7 @@ import { artistsApi, catalogThumbnailUrl } from "../api";
 import {
   groupByLetter,
   LETTERS,
+  initials,
   letterOf,
   ONLY_LABELS,
   pinnedArtists,
@@ -34,13 +35,6 @@ const BLOCK = 60;
 
 const fmt = (n: number) => n.toLocaleString("de-DE");
 const select = "rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-100";
-const initials = (label: string) =>
-  label
-    .split(/[\s_-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w.charAt(0).toUpperCase())
-    .join("");
 
 /**
  * The artists of the catalog as cards (spec: artists): search, letter bar, sorting and the

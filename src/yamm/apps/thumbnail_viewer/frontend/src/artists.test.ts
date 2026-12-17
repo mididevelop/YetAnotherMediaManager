@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { artistTagsOf, groupByLetter, letterOf, matchesArtist, pinnedArtists, selectArtists, type ArtistQuery } from "./artists.ts";
+import { artistTagsOf, groupByLetter, isArtistPath, letterOf, matchesArtist, pinnedArtists, selectArtists, suggestArtists, type ArtistQuery } from "./artists.ts";
 import type { Artist } from "./types/index.ts";
 
 const artist = (label: string, more: Partial<Artist> = {}): Artist => ({
@@ -82,4 +82,34 @@ test("runs of one letter and the pinned ones by name", () => {
 
 test("the artist tags of an image, sub-tags counting for their artist", () => {
   assert.deepEqual(artistTagsOf(["artist|Kuma|sketches", "artist|Kuma", "Artist|Bo", "car", "series|artist"]), ["artist|Kuma", "Artist|Bo"]);
+});
+
+test("the artist field proposes names first, then contained text, then spellings", () => {
+  const all = [
+    artist("Bobby Tables", { images: 5 }),
+    artist("the Bob", { images: 1 }),
+    artist("Bob Ross", { images: 9 }),
+    artist("Kebob", { images: 50 }),
+    artist("Studio Kuma", { spellings: ["bob_kuma"], images: 99 }),
+    artist("Ann"),
+  ];
+  const got = suggestArtists(all, "bo b");
+  assert.deepEqual(
+    got.map((s) => s.artist.label),
+    ["Bob Ross", "Bobby Tables", "the Bob", "Kebob", "Studio Kuma"],
+  );
+  assert.equal(got.at(-1)?.spelling, "bob_kuma");
+  assert.equal(got[0].spelling, null);
+  // chosen ones are left out, at most `limit`, nothing without text
+  assert.deepEqual(
+    suggestArtists(all, "bob", ["ARTIST|Bob Ross"], 2).map((s) => s.artist.label),
+    ["Bobby Tables", "the Bob"],
+  );
+  assert.deepEqual(suggestArtists(all, " - "), []);
+});
+
+test("only tags right below 'artist' are artists", () => {
+  assert.ok(isArtistPath("artist|Ann") && isArtistPath("Artist|the Bob"));
+  assert.ok(!isArtistPath("artist") && !isArtistPath("artist| ") && !isArtistPath("artist|Ann|sketches"));
+  assert.ok(!isArtistPath("artists|Ann"));
 });

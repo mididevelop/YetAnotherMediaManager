@@ -1,6 +1,6 @@
 # Artist-Feld in der Filterleiste
 
-Stand 2026-12-17 (nach YAMM 0.93.0), entschieden, noch nicht umgesetzt. Wunsch: Im Katalog direkt nach einem Artist
+Stand 2026-12-17 (nach YAMM 0.93.0), umgesetzt. Wunsch: Im Katalog direkt nach einem Artist
 filtern, ohne im Tag-Baum zu klappen oder den Umweg über den Tab „Artists“
 (`specs/artists.md`) zu nehmen.
 
@@ -108,11 +108,11 @@ im leeren Feld nimmt den zuletzt gewählten Artist wieder heraus. Ein Klick übe
 ebenfalls. Nach dem Übernehmen ist das Feld leer und behält den Fokus, damit ein zweiter
 Artist folgen kann.
 
-**Daten:** `GET /api/artists`, dieselbe Liste wie im Tab „Artists“. Geladen wird beim
-ersten Fokus, danach liegt sie im Speicher der Seite. Neu geladen wird, wenn das Fenster
-wieder den Fokus bekommt (wie im Tab „Artists“) und wenn Tags geändert wurden (der
-`reloadKey` der Tags). Bei 800 Artists sind das rund 90 ms auf dem Server und gut 100 KB
-JSON. Eine eigene, schmalere API ist nicht nötig.
+**Daten:** `GET /api/artists`, dieselbe Liste wie im Tab „Artists“. Geladen wird **bei
+jedem Fokus des Feldes**. Das ist einfacher als Neuladen nach Fenster-Fokus und
+Tag-Änderungen und immer aktuell. Bei 800 Artists sind das rund 90 ms auf dem Server und
+gut 100 KB JSON. Eine eigene, schmalere API ist nicht nötig. Bis die Liste da ist, zeigt
+sie „Lädt …“.
 
 ## 5. Chips
 
@@ -148,13 +148,13 @@ die Verknüpfung sichtbar ist.
   - `types/filters.ts`: `artists` mit Standard `[]`.
   - Die Abfrageparameter und `api/body.ts`: Feld weitergeben.
   - `filters.ts`: `filterKey`, `describe`.
-  - `artists.ts`: `suggestArtists`.
+  - `artists.ts`: `suggestArtists`, `isArtistPath` (dieselbe Prüfung wie
+    `matching.is_artist_path` auf dem Server), `initials` (aus `ArtistsView.tsx`).
   - `components/filterBar/ArtistInput.tsx` (neu): Feld, Liste, Tastatur.
   - `FilterBar.tsx`: Feld und Chips.
   - `TagMatch.tsx`: „ohne“ leert `artists`.
   - `App.tsx`: der Tab „Artists“ öffnet mit `artists`.
   - `hooks/useCatalogMeta.ts`: `fixFilter` auch auf `artists` anwenden.
-  - `hooks/useArtists.ts` (neu): Liste laden und neu laden; der Tab „Artists“ nutzt ihn mit.
 
 ## 8. Tests
 

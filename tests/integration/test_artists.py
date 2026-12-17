@@ -12,10 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.db import recreate_database, with_database
 from yamm.apps.name_tagger import artists as lib
 from yamm.apps.name_tagger import names
-from yamm.apps.name_tagger.matching import NameKind, Rule
+from yamm.apps.name_tagger.matching import NameKind, Rule, is_artist_path
 from yamm.apps.name_tagger.models import CatalogArtist, CatalogName
 from yamm.apps.thumbnail_viewer import api as tv_api
+from yamm.apps.thumbnail_viewer.catalog import ImageFilter, search_images
+from yamm.apps.thumbnail_viewer.filters import describe_filter
 from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage, CatalogTag
+from yamm.apps.thumbnail_viewer.schemas import FilterIn
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.tagging import assign_tags, delete_tag, merge_tag, rename_tag
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
@@ -261,3 +264,71 @@ async def test_the_api(factory) -> None:
         assert unknown.status_code == 404
         assert (await client.get(f"/api/artists/{artist}/covers")).json() == [good]
         assert (await client.get(f"/api/artists/{other}/covers")).status_code == 404
+
+
+# --- the artist field of the catalog filter (specs/artist-filter.md) ---
+
+
+async def found(session: AsyncSession, **criteria: object) -> set[str]:
+    """File names of the images matching an :class:`ImageFilter` with ``criteria``."""
+    result = await search_images(session, ImageFilter(include_rejected=True, **criteria))  # pyright: ignore[reportArgumentType]
+    return {image.filename for image in result.images}
+
+
+async def test_artists_are_any_of_them_and_with_the_rest(session: AsyncSession, catalog) -> None:
+    alpha_and_gamma = {"a.png", "b.png", "c.png", "d.png", "e.mp4", "g.png"}
+    assert await found(session, artists=("artist|Alpha", "artist|gamma")) == alpha_and_gamma
+    # sub-tags count for their artist even without ``include_children``
+    assert await found(session, artists=("artist|alpha",), include_children=False) == {
+        "a.png", "b.png", "c.png", "d.png", "e.mp4",
+    }  # fmt: skip
+    # ANDed with the tags, whatever their own match
+    both = await found(
+        session, artists=("artist|Alpha", "artist|gamma"), tags=("artist|Alpha|sketches",),
+        match_all=False,
+    )  # fmt: skip
+    assert both == {"b.png", "c.png"}
+    # excluded tags still leave images out
+    assert await found(
+        session, artists=("artist|Alpha",), exclude_tags=("artist|Alpha|sketches",)
+    ) == {"a.png", "d.png", "e.mp4"}
+
+
+async def test_unknown_artists_are_skipped(session: AsyncSession, catalog) -> None:
+    assert await found(session, artists=("artist|Alpha", "artist|gone")) == {
+        "a.png", "b.png", "c.png", "d.png", "e.mp4",
+    }  # fmt: skip
+    assert await found(session, artists=("artist|gone",)) == set()
+
+
+def test_artist_paths() -> None:
+    assert is_artist_path("artist|Ann") and is_artist_path("Artist|the Bob")
+    assert not is_artist_path("artist") and not is_artist_path("artist|")
+    assert not is_artist_path("artist|Ann|sketches") and not is_artist_path("landscape|Ann")
+
+
+async def test_the_api_filters_by_artist(factory) -> None:
+    async with factory() as session:
+        one = await add_image(session, "/m/artists/x/one.png", rating=3)
+        two = await add_image(session, "/m/artists/y/two.png", rating=3)
+        three = await add_image(session, "/m/other/three.png", rating=3)
+        await assign_tags(session, [one], ["artist|x"])
+        await assign_tags(session, [two], ["artist|y"])
+        await assign_tags(session, [one, three], ["beach"])
+        await session.commit()
+    async with _client(factory, "digital_art") as client:
+        got = await client.get("/api/catalog/images", params={"artist": ["artist|x", "artist|y"]})
+        assert got.status_code == 200, got.text
+        assert {i["id"] for i in got.json()["images"]} == {one, two}
+        body = {"filter": {"artists": ["artist|x", "artist|y"], "tags": ["beach"]}}
+        posted = await client.post("/api/catalog/images", json=body)
+        assert posted.status_code == 200, posted.text
+        assert [i["id"] for i in posted.json()["images"]] == [one]
+        assert (
+            await client.get("/api/catalog/images", params={"artist": "beach"})
+        ).status_code == 422
+        wrong = await client.post(
+            "/api/catalog/images", json={"filter": {"artists": ["artist|x|y"]}}
+        )
+        assert wrong.status_code == 422
+    assert describe_filter(FilterIn(artists=["artist|x", "artist|y"])).endswith("Artist: x | y")

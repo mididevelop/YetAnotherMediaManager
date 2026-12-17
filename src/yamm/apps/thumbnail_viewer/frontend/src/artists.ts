@@ -32,6 +32,12 @@ export const ONLY_LABELS: Record<ArtistOnly, string> = {
 /** The top-level tag the artists are below. */
 const ARTIST_ROOT = "artist";
 
+/** Whether `path` names a tag right below the top-level `artist` (`artist|Ann`). */
+export function isArtistPath(path: string): boolean {
+  const [root, name, ...rest] = path.split("|");
+  return root.toLowerCase() === ARTIST_ROOT && (name ?? "").trim() !== "" && rest.length === 0;
+}
+
 /** Whether the label or a spelling contains the text (spaces and signs left out). */
 export function matchesArtist(artist: Artist, text: string): boolean {
   const needle = searchKey(text);
@@ -97,3 +103,57 @@ export function artistTagsOf(paths: readonly string[]): string[] {
   }
   return [...found];
 }
+
+/** A proposal of the artist field: the artist and the spelling that matched (if not the name). */
+export interface ArtistSuggestion {
+  artist: Artist;
+  spelling: string | null;
+}
+
+/** most proposals the artist field lists */
+export const SUGGESTION_LIMIT = 8;
+
+/**
+ * Proposals of the filter bar's artist field (spec: artist-filter): names starting with the
+ * text (also after "the "), then names containing it, then spellings containing it; more
+ * images first, then by name. Artists in `chosen` (tag paths) are left out.
+ */
+export function suggestArtists(
+  artists: readonly Artist[],
+  text: string,
+  chosen: readonly string[] = [],
+  limit = SUGGESTION_LIMIT,
+): ArtistSuggestion[] {
+  const needle = searchKey(text);
+  if (!needle) return [];
+  const taken = new Set(chosen.map((p) => p.toLowerCase()));
+  const ranked: { rank: number; suggestion: ArtistSuggestion }[] = [];
+  for (const artist of artists) {
+    if (taken.has(artist.tag_path.toLowerCase())) continue;
+    const name = searchKey(artist.label);
+    if (name.startsWith(needle) || searchKey(sortable(artist.label)).startsWith(needle)) {
+      ranked.push({ rank: 0, suggestion: { artist, spelling: null } });
+    } else if (name.includes(needle)) {
+      ranked.push({ rank: 1, suggestion: { artist, spelling: null } });
+    } else {
+      const spelling = artist.spellings.find((w) => searchKey(w).includes(needle));
+      if (spelling !== undefined) ranked.push({ rank: 2, suggestion: { artist, spelling } });
+    }
+  }
+  return ranked
+    .sort(
+      (a, b) =>
+        a.rank - b.rank || b.suggestion.artist.images - a.suggestion.artist.images || byName(a.suggestion.artist, b.suggestion.artist),
+    )
+    .slice(0, limit)
+    .map((r) => r.suggestion);
+}
+
+/** Up to two initials of a name, for a card or proposal without cover. */
+export const initials = (label: string) =>
+  label
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join("");

@@ -9,6 +9,7 @@ import {
   type PromptPresence,
   type RatingOp,
 } from "../types";
+import { artistName } from "../filters";
 import { loadValue, save } from "../storage";
 import { moreChips } from "./filterBar/chips.ts";
 import {
@@ -22,6 +23,7 @@ import {
   selectClass,
   SUGGESTION_PRESENCE,
 } from "./filterBar/options.ts";
+import { ArtistInput } from "./filterBar/ArtistInput";
 import { SearchInput } from "./filterBar/SearchInput";
 import { ViewControls } from "./filterBar/ViewControls";
 import { ShotGroup } from "./filterBar/ShotGroup";
@@ -63,8 +65,10 @@ export function FilterBar({
   const captioner = useFeature("captioner");
   const exifFilters = useFeature("exif_filters");
   const raw = useFeature("raw");
+  const nameTags = useFeature("name_tags");
   const chips = moreChips(filters);
   const active =
+    filters.artists.length > 0 ||
     filters.tags.length > 0 ||
     filters.excludeTags.length > 0 ||
     filters.untagged ||
@@ -89,7 +93,15 @@ export function FilterBar({
     save(MORE_KEY, !more);
   }
 
+  /** An artist from the field: a tag of the same path is dropped (it would stand twice). */
+  function addArtist(path: string) {
+    const same = (p: string) => p.toLowerCase() === path.toLowerCase();
+    if (filters.artists.some(same)) return;
+    onChange({ artists: [...filters.artists, path], tags: filters.tags.filter((t) => !same(t)), untagged: false });
+  }
+
   const showChips =
+    filters.artists.length > 0 ||
     filters.tags.length > 0 ||
     filters.excludeTags.length > 0 ||
     filters.untagged ||
@@ -177,6 +189,14 @@ export function FilterBar({
             label="Bildinhalt"
             title="Inhaltssuche: findet Bilder nach einer Beschreibung ihres Inhalts (auch auf Englisch), passendste zuerst; die übrigen Filter gelten weiter"
             className="w-full sm:w-56"
+          />
+        )}
+
+        {nameTags && (
+          <ArtistInput
+            chosen={filters.artists}
+            onAdd={addArtist}
+            onRemoveLast={() => onChange({ artists: filters.artists.slice(0, -1) })}
           />
         )}
 
@@ -486,6 +506,21 @@ export function FilterBar({
               ohne Tags ✕
             </button>
           )}
+          {filters.artists.map((path, i) => (
+            <span key={`artist-${path}`} className="flex items-center gap-1.5">
+              {i > 0 && <span className="text-neutral-500">ODER</span>}
+              <button
+                type="button"
+                onClick={() => onChange({ artists: filters.artists.filter((a) => a !== path) })}
+                className="rounded-full bg-violet-700/60 px-2 py-0.5 text-violet-50 hover:bg-violet-600"
+                title="Artist mit Unter-Tags – entfernen"
+                aria-label={`Artist ${artistName(path)} entfernen`}
+              >
+                🎨 {artistName(path)} ✕
+              </button>
+            </span>
+          ))}
+          {filters.artists.length > 0 && filters.tags.length > 0 && <span className="text-neutral-500">UND</span>}
           {filters.tags.map((tag, i) => (
             <span key={tag} className="flex items-center gap-1.5">
               {i > 0 && <span className="text-neutral-500">{filters.match === "all" ? "UND" : "ODER"}</span>}

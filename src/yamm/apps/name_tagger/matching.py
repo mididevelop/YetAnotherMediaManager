@@ -39,6 +39,14 @@ type Level = NameKind | Literal["known"] | None
 
 #: parent tag of the artists
 ARTIST_ROOT = "artist"
+
+
+def is_artist_path(path: str) -> bool:
+    """Whether ``path`` names a tag right below the top-level ``artist`` (``artist|Ann``)."""
+    root, sep, name = path.partition("|")
+    return bool(sep) and root.casefold() == ARTIST_ROOT and bool(name.strip()) and "|" not in name
+
+
 #: single words up to this length count as too common to be matched anywhere
 SHORT_WORD = 5
 #: images a folder on the character level needs to be proposed as a character

@@ -100,6 +100,7 @@ export default function App() {
     setTags: meta.setTags,
     filterTags: filters.tags,
     excludedTags: filters.excludeTags,
+    filterArtists: filters.artists,
     onFilterTags: (patch) => updateFilters(patch),
     onImagesChanged: reloadImages,
     onError: setError,
@@ -572,7 +573,7 @@ export default function App() {
               <ArtistsView
                 reloadKey={reloadKey}
                 onOpen={(paths) => {
-                  updateFilters({ ...DEFAULT_FILTERS, ...ANY_RATING, tags: paths, match: "any", children: true });
+                  updateFilters({ ...DEFAULT_FILTERS, ...ANY_RATING, artists: paths });
                   changeMode("catalog");
                 }}
                 onShowNames={(query) => {

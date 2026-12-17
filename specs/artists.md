@@ -184,7 +184,8 @@ Zusätzlich im Ergebnis: `proposed` (Zahl der vorgeschlagenen Artists, Abschnitt
 └──────────────────────┘
 ```
 
-- **Klick** öffnet den Tab „Katalog“ mit dem Tag-Filter `artist|<Name>` samt Unter-Tags.
+- **Klick** öffnet den Tab „Katalog“ mit dem Artist `artist|<Name>` samt Unter-Tags im
+  Artist-Feld des Filters (seit dem Artist-Feld, `specs/artist-filter.md`; vorher Tags mit ODER).
   Die übrigen Filter werden zurückgesetzt, wie bei „im Katalog öffnen“ im Tab „Serien“.
 - **Strg+Klick auf mehrere Karten** markiert sie. Eine Leiste unten bietet dann
   „Im Katalog öffnen (ODER)“ und „Anheften“ bzw. „Lösen“ für alle. Esc hebt die Markierung

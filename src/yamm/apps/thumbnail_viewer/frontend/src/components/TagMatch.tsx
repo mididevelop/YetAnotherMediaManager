@@ -41,8 +41,8 @@ export function TagMatch({ filters, onChange }: Props) {
         type="button"
         className={toggle(filters.untagged)}
         aria-pressed={filters.untagged}
-        onClick={() => onChange(filters.untagged ? { untagged: false } : { untagged: true, tags: [], excludeTags: [] })}
-        title="Nur Bilder ohne Tags (hebt die Tag-Auswahl auf)"
+        onClick={() => onChange(filters.untagged ? { untagged: false } : { untagged: true, tags: [], excludeTags: [], artists: [] })}
+        title="Nur Bilder ohne Tags (hebt die Tag- und Artist-Auswahl auf)"
       >
         ohne
       </button>

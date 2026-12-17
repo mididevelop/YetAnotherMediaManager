@@ -22,6 +22,7 @@ def to_filter(f: FilterIn) -> ImageFilter:
         match_all=f.match == "all",
         include_children=f.children,
         exclude_tags=tuple(f.exclude_tags),
+        artists=tuple(f.artists),
         untagged_only=f.untagged,
         min_rating=f.min_rating,
         rating_op=RatingOp(f.rating_op),
@@ -106,6 +107,8 @@ def describe_filter(f: FilterIn) -> str:
     if (f.folder or f.folders) and not f.recursive:
         folder += " (ohne Unterordner)"
     parts = [f"Katalog: {folder}"]
+    if f.artists:
+        parts.append(f"Artist: {' | '.join(p.partition('|')[2] for p in f.artists)}")
     if f.untagged:
         parts.append("ohne Tags")
     elif f.tags:

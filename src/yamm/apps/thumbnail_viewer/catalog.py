@@ -100,6 +100,9 @@ class ImageFilter:
     include_children: bool = True
     #: leave out images carrying any of these tags (with sub-tags if ``include_children``)
     exclude_tags: tuple[str, ...] = ()
+    #: images of one of these artists (``artist|<name>``, sub-tags always included), ANDed
+    #: with the rest; unknown ones are skipped, if none is known nothing matches
+    artists: tuple[str, ...] = ()
     #: only images without any tag (together with ``tags`` nothing matches)
     untagged_only: bool = False
     #: star value compared with ``rating_op``
@@ -208,6 +211,8 @@ class _TagIds:
 
     include: list[int] = field(default_factory=list)
     exclude: list[int] = field(default_factory=list)
+    #: the known artists of the filter (any of them)
+    artists: list[int] = field(default_factory=list)
 
 
 async def _known_tags(session: AsyncSession, paths: Iterable[str]) -> dict[str, int]:
@@ -223,7 +228,7 @@ async def _tag_ids(session: AsyncSession, f: ImageFilter) -> _TagIds | None:
     """Resolve the filter's tag paths (case-insensitive).
 
     ``None`` if a wanted tag is unknown (nothing can match); an unknown excluded tag
-    excludes nothing and is skipped.
+    excludes nothing and is skipped, an unknown artist too (unless all are unknown).
     """
     include: list[int] = []
     if f.tags:
@@ -232,7 +237,13 @@ async def _tag_ids(session: AsyncSession, f: ImageFilter) -> _TagIds | None:
             return None
         include = list(found.values())
     exclude = list((await _known_tags(session, f.exclude_tags)).values()) if f.exclude_tags else []
-    return _TagIds(include, exclude)
+    artists: list[int] = []
+    if f.artists:
+        # a renamed or deleted artist in a saved filter must not hide the others
+        artists = list((await _known_tags(session, f.artists)).values())
+        if not artists:
+            return None
+    return _TagIds(include, exclude, artists)
 
 
 def in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
@@ -283,6 +294,9 @@ def _apply_filters(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySele
     groups = [[t] for t in wanted] if f.match_all else [wanted] if wanted else []
     for ids in groups:
         stmt = stmt.where(CatalogImage.id.in_(_tagged_with(ids, f.include_children)))
+    if tag_ids.artists:
+        # any of the artists, their sub-tags always included (specs/artist-filter.md)
+        stmt = stmt.where(CatalogImage.id.in_(_tagged_with(tag_ids.artists, True)))
     if tag_ids.exclude:
         # correlated NOT EXISTS: PostgreSQL plans it as an anti-join (NOT IN it cannot)
         hit = _tagged_with(tag_ids.exclude, f.include_children).where(

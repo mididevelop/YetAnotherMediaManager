@@ -30,6 +30,7 @@ export function filterBody(filters: Filters) {
     match: filters.match,
     children: filters.children,
     exclude_tags: filters.excludeTags,
+    artists: filters.artists,
     untagged: filters.untagged,
     min_rating: filters.minRating,
     rating_op: filters.ratingOp,

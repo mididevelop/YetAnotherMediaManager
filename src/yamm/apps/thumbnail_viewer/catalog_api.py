@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.similar import DEFAULT_SIMILAR_DISTANCE, similar_catalog_images
 from yamm.apps.duplicate_finder.variants import VariantGroup, variant_groups_of_images
+from yamm.apps.name_tagger.matching import is_artist_path
 from yamm.apps.prompt_manager.queries import (
     prompt_ids_of_images,
     suggestion_targets_of_images,
@@ -194,6 +195,7 @@ def image_filter_query(
     match: Annotated[str, Query(pattern="^(all|any)$")] = "all",
     children: bool = True,
     exclude: Annotated[list[str], Query()] = [],  # noqa: B006
+    artist: Annotated[list[str], Query()] = [],  # noqa: B006
     untagged: bool = False,
     min_rating: Annotated[int, Query(ge=0, le=5)] = 0,
     rating_op: RatingOp = RatingOp.GE,
@@ -233,11 +235,17 @@ def image_filter_query(
     variant_group: int | None = None,
 ) -> ImageFilter:
     """Build the catalog filter from the query parameters (shared by the image lists)."""
+    if bad := [p for p in artist if not is_artist_path(p)]:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Kein Artist-Tag (artist|<Name>): {', '.join(bad)}",
+        )
     return ImageFilter(
         tags=tuple(tags),
         match_all=match == "all",
         include_children=children,
         exclude_tags=tuple(exclude),
+        artists=tuple(artist),
         untagged_only=untagged,
         min_rating=min_rating,
         rating_op=rating_op,
