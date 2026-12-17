@@ -92,3 +92,36 @@ def test_siglip_finds_the_described_colour() -> None:
 
     assert score("ein rotes Bild", red) > score("ein rotes Bild", blue)
     assert score("a blue picture", blue) > score("a blue picture", red)
+
+
+def test_file_words_split_camel_case_and_cut_glued_numbers() -> None:
+    from yamm.apps.semantic_search.tag_suggestions import file_words
+
+    assert file_words("TifaLockhart01_beach-2024.final.jpg") == (
+        "tifa",
+        "lockhart",
+        "beach",
+        "final",
+    )
+    assert file_words("quinn6f42387d9a_001.png") == ("quinn",)
+    assert file_words("no_extension") == ("no", "extension")
+
+
+def test_tags_in_file_names_longest_name_first() -> None:
+    from yamm.apps.semantic_search.tag_suggestions import file_name_keys, in_file_name
+
+    keys = file_name_keys(
+        {
+            1: ["Rachel Amber"],
+            2: ["Rachel"],
+            3: ["Strand", "beach"],  # a synonym bridges a German tag
+            4: ["sw"],  # too short to look for
+            5: ["2024"],  # numbers are no names
+        }
+    )
+    assert in_file_name("rachel_amber_beach_sw_2024.jpg", keys) == {
+        1: "rachel amber",
+        3: "beach",
+    }
+    assert in_file_name("rachel-on-the-beach.png", keys) == {2: "rachel", 3: "beach"}
+    assert in_file_name("beachball.jpg", keys) == {}  # whole words only

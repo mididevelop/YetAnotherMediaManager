@@ -17,6 +17,10 @@ Two sources, both relative to the catalog's own tags:
   (PostgreSQL full-text search over the prompt, English stems, phrases for several
   words); synonyms bridge a German tag and an English prompt (``Terrasse``: ``veranda``).
   Works for images not analysed for the search, too.
+* **file name**: the tag's name or one of its synonyms is written in the image's file
+  name (``tifa_lockhart_beach_012.jpg``: ``Tifa Lockhart``, ``beach``), as whole words,
+  the longest name first; for catalog types with names in their paths (``name_tags``:
+  Digital Art, Gemischt). Works for images not analysed for the search, too.
 
 Darktable's automatic ``darktable|…`` tags are never suggested; tags the images already
 have (or a sub-tag of) are left out, as is a tag whose sub-tag is suggested too.
@@ -25,6 +29,7 @@ have (or a sub-tag of) are left out, as is a tag whose sub-tag is suggested too.
 :func:`suggest_tags_per_image` one list per image (tagging many images at once).
 """
 
+import re
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -37,6 +42,7 @@ from sqlalchemy.types import Integer
 
 from yamm.apps.captioner.models import TagProposal
 from yamm.apps.darktable_manager.tags import INTERNAL_PREFIX
+from yamm.apps.name_tagger.matching import Key, key_of
 from yamm.apps.prompt_manager.models import SEARCH_CONFIG
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.models import (
@@ -90,6 +96,8 @@ class TagSuggestion:
     vlm: bool = False
     #: the word of the tag (its name or a synonym) found in the image's prompt
     prompt: str | None = None
+    #: the words of the tag (its name or a synonym) found in the image's file name
+    file: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,22 +411,105 @@ async def _in_prompts(
     return found
 
 
+#: a lower-case letter followed by an upper-case one (``TifaLockhart``)
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+#: a number or hash glued to a word of at least three letters (``tifa01``, ``quinn6f42…``)
+_GLUED_END = re.compile(r"(?<=[^\W\d_]{3})(?:\d+|(?=[0-9a-f]*\d)[0-9a-f]{8,})$")
+#: single words shorter than this are no name to look for in file names
+MIN_FILE_WORD = 3
+
+
+def file_words(filename: str) -> Key:
+    """Return the words of a file name without its extension, case-folded.
+
+    Words glued together in camel case are split, a number or hash glued to a word is cut
+    off (``TifaLockhart01`` → ``tifa lockhart``).
+    """
+    stem = filename.rsplit(".", 1)[0] if "." in filename else filename
+    words = key_of(_CAMEL.sub(" ", stem))
+    return tuple(w for word in words if (w := _GLUED_END.sub("", word)) and not w.isdigit())
+
+
+def file_name_keys(names: Mapping[int, Sequence[str]]) -> dict[Key, set[int]]:
+    """Return the words to look for in file names -> tag ids, from tag id -> its names."""
+    keys: dict[Key, set[int]] = {}
+    for tag_id, words in names.items():
+        for word in words:
+            key = key_of(word)
+            if not key or (len(key) == 1 and (len(key[0]) < MIN_FILE_WORD or key[0].isdigit())):
+                continue
+            keys.setdefault(key, set()).add(tag_id)
+    return keys
+
+
+def in_file_name(filename: str, keys: Mapping[Key, set[int]]) -> dict[int, str]:
+    """Return tag id -> the words of it found in ``filename``.
+
+    Read from left to right, the longest name at each place wins (``rachel amber`` is
+    not also ``rachel``).
+    """
+    words = file_words(filename)
+    longest = max((len(k) for k in keys), default=0)
+    found: dict[int, str] = {}
+    i = 0
+    while i < len(words):
+        for n in range(min(longest, len(words) - i), 0, -1):
+            tag_ids = keys.get(words[i : i + n])
+            if tag_ids:
+                for tag_id in tag_ids:
+                    found.setdefault(tag_id, " ".join(words[i : i + n]))
+                i += n
+                break
+        else:
+            i += 1
+    return found
+
+
+async def _in_file_names(
+    session: AsyncSession, image_ids: Sequence[int], tag_ids: Collection[int]
+) -> dict[int, dict[int, str]]:
+    """Image id -> tag id -> the words of the tag found in the image's file name."""
+    if not image_ids or not tag_ids:
+        return {}
+    rows = await session.execute(
+        select(CatalogTag.id, CatalogTag.name, CatalogTag.synonyms).where(
+            CatalogTag.id.in_(list(tag_ids))
+        )
+    )
+    keys = file_name_keys({t: [name, *(synonyms or ())] for t, name, synonyms in rows})
+    if not keys:
+        return {}
+    files = await session.execute(
+        select(CatalogImage.id, CatalogImage.filename).where(CatalogImage.id.in_(image_ids))
+    )
+    found: dict[int, dict[int, str]] = {}
+    for image_id, filename in files:
+        if matches := in_file_name(filename, keys):
+            found[image_id] = matches
+    return found
+
+
 def _ranked(
     tags: Mapping[int, str],
     similar: Mapping[int, float],
     content: Mapping[int, float],
     vlm: Collection[int] = (),
     prompt: Mapping[int, str] | None = None,
+    file: Mapping[int, str] | None = None,
 ) -> list[TagSuggestion]:
-    """Merge the sources: own tagging first, then the prompt, the model, the content."""
+    """Merge the sources: own tagging, the file name, the prompt, the model, the content."""
     prompt = prompt or {}
+    file = file or {}
     found = [
-        TagSuggestion(t, tags[t], similar.get(t), content.get(t), t in vlm, prompt.get(t))
-        for t in similar.keys() | content.keys() | set(vlm) | prompt.keys()
+        TagSuggestion(
+            t, tags[t], similar.get(t), content.get(t), t in vlm, prompt.get(t), file.get(t)
+        )
+        for t in similar.keys() | content.keys() | set(vlm) | prompt.keys() | file.keys()
     ]
     found.sort(
         key=lambda s: (
             -(s.similar or 0.0),
+            s.file is None,
             s.prompt is None,
             not s.vlm,
             -(s.content or 0.0),
@@ -435,12 +526,14 @@ async def suggest_tags(
     encode_texts: TextEncoder | None = None,
     *,
     proposals: bool = True,
+    file_names: bool = False,
 ) -> Suggestions:
     """Suggest tags for ``image_ids`` (the first :data:`MAX_SOURCES`), best first.
 
     ``encode_texts`` encodes tag names (``None``: no content suggestions, e.g. without
     the ``clip`` extra); ``proposals=False`` leaves out the vision-language model's tags
-    (a catalog type without the captioner).
+    (a catalog type without the captioner); ``file_names=True`` looks for the tags in
+    the file names (a catalog type with names in its paths).
     """
     image_ids = list(dict.fromkeys(image_ids))[:MAX_SOURCES]
     sources = await _sources(session, image_ids, model_name)
@@ -468,8 +561,14 @@ async def suggest_tags(
         for tag_id, word in matches.items():
             words.setdefault(tag_id, []).append(word)
     prompt = {t: found[0] for t, found in words.items() if len(found) / len(image_ids) >= MIN_SHARE}
+    named: dict[int, list[str]] = {}
+    if file_names:
+        for matches in (await _in_file_names(session, image_ids, tags)).values():
+            for tag_id, word in matches.items():
+                named.setdefault(tag_id, []).append(word)
+    file = {t: found[0] for t, found in named.items() if len(found) / len(image_ids) >= MIN_SHARE}
     return Suggestions(
-        _ranked(tags, similar, content, vlm, prompt),
+        _ranked(tags, similar, content, vlm, prompt, file),
         len(image_ids),
         len(sources),
         compared is not None,
@@ -483,6 +582,7 @@ async def suggest_tags_per_image(
     encode_texts: TextEncoder | None = None,
     *,
     proposals: bool = True,
+    file_names: bool = False,
 ) -> ImageSuggestions:
     """Suggest tags for each of ``image_ids`` (at most :data:`MAX_PER_IMAGE`) on its own.
 
@@ -499,16 +599,22 @@ async def suggest_tags_per_image(
     compared = await _content(session, sources, tags, model_name, encode_texts)
     proposed = await _proposed(session, image_ids) if proposals else {}
     in_prompts = await _in_prompts(session, image_ids, tags)
+    in_files = await _in_file_names(session, image_ids, tags) if file_names else {}
     analysed = {s.id for s in sources}
-    unanalysed = [i for i in image_ids if (i in proposed or i in in_prompts) and i not in analysed]
+    unanalysed = [
+        i
+        for i in image_ids
+        if (i in proposed or i in in_prompts or i in in_files) and i not in analysed
+    ]
     owned |= await _owned(session, unanalysed)
     result: dict[int, list[TagSuggestion]] = {}
     for image_id in unanalysed:
         allowed = set(tags) - owned[image_id]
         vlm = proposed.get(image_id, set()) & allowed
         prompt = {t: w for t, w in in_prompts.get(image_id, {}).items() if t in allowed}
-        if vlm or prompt:
-            result[image_id] = _ranked(tags, {}, {}, vlm, prompt)
+        file = {t: w for t, w in in_files.get(image_id, {}).items() if t in allowed}
+        if vlm or prompt or file:
+            result[image_id] = _ranked(tags, {}, {}, vlm, prompt, file)
     for row, source in enumerate(sources):
         allowed = set(tags) - owned[source.id]
         shares = {
@@ -521,7 +627,8 @@ async def suggest_tags_per_image(
             ids, matrix = compared
             content = _best_content(ids, matrix[row].tolist(), allowed)
         prompt = {t: w for t, w in in_prompts.get(source.id, {}).items() if t in allowed}
+        file = {t: w for t, w in in_files.get(source.id, {}).items() if t in allowed}
         result[source.id] = _ranked(
-            tags, shares, content, proposed.get(source.id, set()) & allowed, prompt
+            tags, shares, content, proposed.get(source.id, set()) & allowed, prompt, file
         )
     return ImageSuggestions(result, compared is not None)

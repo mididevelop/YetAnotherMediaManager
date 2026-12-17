@@ -39,6 +39,8 @@ class TagSuggestionOut(BaseModel):
     vlm: bool = False
     #: the word of the tag (its name or a synonym) found in the image's prompt
     prompt: str | None = None
+    #: the words of the tag (its name or a synonym) found in the image's file name
+    file: str | None = None
 
 
 class TagSuggestionsOut(BaseModel):

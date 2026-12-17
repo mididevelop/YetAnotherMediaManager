@@ -73,20 +73,27 @@ def _always() -> bool:
     return True
 
 
+def _never() -> bool:
+    return False
+
+
 def create_router(
     get_session: SessionGetter,
     get_search: Callable[..., SemanticSearch],
     model_offered: Callable[..., bool] = _always,
+    names_offered: Callable[..., bool] = _never,
 ) -> APIRouter:
     """Build the ``/api/search`` router on the host app's dependencies.
 
     ``model_offered`` tells whether the catalog in use offers the vision-language model:
-    without it neither its tag proposals nor its topic names are shown.
+    without it neither its tag proposals nor its topic names are shown. ``names_offered``
+    tells whether its file names hold names: then tags are suggested from them too.
     """
     router = APIRouter(prefix="/api/search", tags=["search"])
     session_dep = Annotated[AsyncSession, Depends(get_session, scope="function")]
     search_dep = Annotated[SemanticSearch, Depends(get_search)]
     model_dep = Annotated[bool, Depends(model_offered)]
+    names_dep = Annotated[bool, Depends(names_offered)]
 
     def analysis(search: SemanticSearch, job_id: str) -> Job:
         """Return an analysis job of the semantic search or raise 404."""
@@ -267,7 +274,11 @@ def create_router(
 
     @router.post("/tag-suggestions")
     async def tag_suggestions(
-        body: TagSuggestionsIn, session: session_dep, search: search_dep, model: model_dep
+        body: TagSuggestionsIn,
+        session: session_dep,
+        search: search_dep,
+        model: model_dep,
+        names: names_dep,
     ) -> TagSuggestionsOut:
         """Suggest tags for catalog images: from similar tagged images and the content.
 
@@ -279,6 +290,7 @@ def create_router(
             search.settings.model,
             _tag_encoder(search),
             proposals=model,
+            file_names=names,
         )
         return TagSuggestionsOut(
             suggestions=[_suggestion_out(t) for t in found.tags],
@@ -293,6 +305,7 @@ def create_router(
         session: session_dep,
         search: search_dep,
         model: model_dep,
+        names: names_dep,
     ) -> ImageTagSuggestionsOut:
         """Suggest tags for each image on its own (tagging many images at once).
 
@@ -304,6 +317,7 @@ def create_router(
             search.settings.model,
             _tag_encoder(search),
             proposals=model,
+            file_names=names,
         )
         return ImageTagSuggestionsOut(
             images={i: [_suggestion_out(t) for t in tags] for i, tags in found.images.items()},
@@ -321,6 +335,7 @@ def _suggestion_out(suggestion: TagSuggestion) -> TagSuggestionOut:
         content=suggestion.content,
         vlm=suggestion.vlm,
         prompt=suggestion.prompt,
+        file=suggestion.file,
     )
 
 

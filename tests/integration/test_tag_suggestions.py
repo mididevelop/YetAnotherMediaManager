@@ -7,6 +7,7 @@ onto channels 0 and 2, every other name onto channel 3 (matching nothing).
 
 import math
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from pathlib import Path
 
 import httpx2
@@ -26,6 +27,7 @@ from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogTag
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.upscaler import UpscalerSettings
+from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings
 
 from .catalog_data import load_catalog
@@ -77,8 +79,10 @@ async def ids(session: AsyncSession) -> dict[int, int]:
 @pytest.fixture
 def client_for(
     session: AsyncSession, tmp_path: Path, test_database: DatabaseSettings
-) -> Callable[[Callable[[SearchSettings], ImageTextEncoder]], httpx2.AsyncClient]:
-    def make(factory: Callable[[SearchSettings], ImageTextEncoder]) -> httpx2.AsyncClient:
+) -> Callable[..., httpx2.AsyncClient]:
+    def make(
+        factory: Callable[[SearchSettings], ImageTextEncoder], kind: CatalogKind | None = None
+    ) -> httpx2.AsyncClient:
         app = tv_api.create_app(
             ThumbnailViewerSettings(
                 database=test_database,
@@ -92,6 +96,9 @@ def client_for(
             yield session
 
         app.dependency_overrides[tv_api.get_session] = same_session
+        if kind is not None:
+            state = app.state.yamm
+            state.context.catalog = replace(state.catalog, kind=kind)
         return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://t")
 
     return make
@@ -244,3 +251,26 @@ async def test_suggestions_from_the_prompt(ids, client_for, session: AsyncSessio
         per_image = (await _per_image(client, ids[8], ids[1]))["images"]
         assert {s["path"] for s in per_image[str(ids[8])]} == {"Urlaub", "blue"}
         assert "Urlaub" in {s["path"] for s in per_image[str(ids[1])]}
+
+
+async def test_suggestions_from_the_file_name(ids, client_for, session: AsyncSession) -> None:
+    urlaub = await session.scalar(select(CatalogTag).where(CatalogTag.path == "Urlaub"))
+    assert urlaub is not None
+    urlaub.synonyms = ["vacation"]
+    image = await session.get(CatalogImage, ids[8])
+    assert image is not None
+    image.filename = "BlueCar_on_vacation_042.jpg"
+    await session.flush()
+
+    async with client_for(FakeEncoder, CatalogKind.DIGITAL_ART) as client:
+        # image 8 is not analysed: the file name alone suggests (synonyms, camel case)
+        result = await _suggest(client, ids[8])
+        found = {s["path"]: s["file"] for s in result["suggestions"]}
+        assert found == {"Urlaub": "vacation", "blue": "blue"}
+
+        per_image = (await _per_image(client, ids[8]))["images"]
+        assert {s["path"]: s["file"] for s in per_image[str(ids[8])]} == found
+
+    # a catalog type without names in its paths does not look at file names
+    async with client_for(FakeEncoder, CatalogKind.PHOTO) as client:
+        assert (await _suggest(client, ids[8]))["suggestions"] == []

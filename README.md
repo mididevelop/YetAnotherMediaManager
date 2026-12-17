@@ -1482,7 +1482,8 @@ crop or edit) it finds the same motif in other pictures; the filters stay, the c
 "◈ Inhalt wie …" ends it.
 
 **Tag suggestions:** with images selected, the selection bar offers tags ("+ Strand",
-a click adds it) from two sources, both based on the stored vectors:
+a click adds it) from these sources (the first two based on the stored vectors; the prompt ❝
+and the image model ◆ are described under Prompts and the captioner):
 
 * *similar images* – the tags of the 24 nearest analysed images that carry tags (other
   files only), weighted by their closeness; a tag is offered when it carries at least
@@ -1493,6 +1494,13 @@ a click adds it) from two sources, both based on the stored vectors:
   each tag counts by how much better the image matches it than a sample of 1000 catalog
   images does (z-score ≥ 2, at most five tags; needs 50 analysed images). The tag
   vectors are cached while the server runs.
+* *file name* (#) – in catalogs of type "Digital Art" and "Gemischt" (feature
+  `name_tags`): the tag's name or a synonym is written in the file name as whole words
+  (`final_fantasy_vii_tifa_lockhart_ff7.jpg`: `Final Fantasy`, `Final Fantasy|tifa
+  lockhart`). Camel case is split, a number or hash glued to a word cut off
+  (`TifaLockhart01`), the longest name wins at each place (`rachel amber`, not also
+  `rachel`); single words need three letters. Works for images not analysed too; a
+  selection needs it in 30 % of its file names. Ranked right after similar images.
 
 Darktable's `darktable|…` tags are never offered, nor tags all selected images have
 (also through a sub-tag) or a parent next to its offered sub-tag. A selection counts with
@@ -1517,7 +1525,8 @@ without the extra or when the model cannot be loaded (only for `q`). `/api/searc
 (analysed, still to analyse, model), `POST /api/search/analyse`, `/api/search/jobs[/{id}]`
 and `POST /api/search/jobs/{id}/cancel` follow the analysis. `POST
 /api/search/tag-suggestions` (`{"image_ids": [...]}`) returns the suggestions with
-`similar` (share) and `content` (z-score); without the model only similar images count.
+`similar` (share), `content` (z-score), `vlm`, `prompt` and `file` (the words found in the
+file name); without the model only similar images count.
 `POST /api/search/tag-suggestions/per-image` (at most 200 ids) returns them per analysed
 image (`{"images": {"<id>": [...]}, "content": …}`); one query asks the neighbours of all
 images (a lateral index scan each), the tag names are encoded once.

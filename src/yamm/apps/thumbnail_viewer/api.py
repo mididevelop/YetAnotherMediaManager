@@ -204,7 +204,12 @@ def create_app(
     )
     app.include_router(create_duplicate_router(get_session, get_duplicates))
     app.include_router(
-        create_search_router(get_session, get_search, offers_feature(Feature.CAPTIONER))
+        create_search_router(
+            get_session,
+            get_search,
+            offers_feature(Feature.CAPTIONER),
+            offers_feature(Feature.NAME_TAGS),
+        )
     )
     app.include_router(
         create_caption_router(

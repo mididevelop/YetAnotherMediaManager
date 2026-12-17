@@ -24,6 +24,7 @@ function why(s: TagSuggestion): string {
   if (s.similar !== null) parts.push(`${Math.round(s.similar * 100)} % der ähnlichen getaggten Bilder haben diesen Tag`);
   if (s.content !== null) parts.push("der Bildinhalt passt zum Tag-Namen (SigLIP)");
   if (s.vlm) parts.push("das Bildmodell hat den Tag gewählt");
+  if (s.file) parts.push(`der Dateiname enthält „${s.file}“`);
   if (s.prompt) parts.push(`der Prompt enthält „${s.prompt}“`);
   return `${parts.join("; ")} – klicken zum Vergeben, Strg/Umschalt+Klick zum Markieren mehrerer`;
 }
@@ -102,6 +103,7 @@ export function TagSuggestionChips({ selected, busy, onAdd }: Props) {
           {shown.includes(s.path) ? "✓" : "+"} {s.path.replaceAll("|", " › ")}
           {s.content !== null && <span className="ml-1 opacity-60">◈</span>}
           {s.vlm && <span className="ml-1 opacity-60">◆</span>}
+          {s.file && <span className="ml-1 opacity-60">#</span>}
           {s.prompt && <span className="ml-1 opacity-60">❝</span>}
         </button>
       ))}

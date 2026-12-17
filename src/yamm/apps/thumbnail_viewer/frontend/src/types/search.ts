@@ -91,6 +91,8 @@ export interface TagSuggestion {
   vlm: boolean;
   /** the word of the tag (its name or a synonym) found in the image's prompt */
   prompt: string | null;
+  /** the words of the tag (its name or a synonym) found in the image's file name */
+  file?: string | null;
 }
 
 export interface TagSuggestions {

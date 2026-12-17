@@ -11,6 +11,9 @@ All notable changes to YAMM. The format follows
 - Bash completion for the `yamm-*` commands (also after `uv run`) and the shortcut `yamm`
   for the usual Docker commands (`up`, `logs`, `update`, `exec yamm-…`, `psql`, …):
   `scripts/yamm-completion.bash`, see README "Shell completion".
+- Tag suggestions from file names in catalogs of type "Digital Art" and "Gemischt": a tag
+  whose name or synonym is written in the file name (`tifa_lockhart_beach_01.jpg`) is
+  suggested (marked #), also for images not analysed for the search by content.
 
 ## [0.97.0] – 2026-12-17
 

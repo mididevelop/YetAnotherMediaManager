@@ -16,6 +16,7 @@ interface Entry {
   content: number | null;
   vlm: boolean;
   prompt: string | null;
+  file: string | null;
 }
 
 /** A suggested tag with the images it is suggested for (most certain first). */
@@ -34,6 +35,7 @@ function why(entry: Entry): string {
   if (entry.similar !== null) parts.push(`${Math.round(entry.similar * 100)} % der ähnlichen getaggten Bilder haben den Tag`);
   if (entry.content !== null) parts.push("der Bildinhalt passt zum Tag-Namen");
   if (entry.vlm) parts.push("das Bildmodell hat den Tag gewählt");
+  if (entry.file) parts.push(`der Dateiname enthält „${entry.file}“`);
   if (entry.prompt) parts.push(`der Prompt enthält „${entry.prompt}“`);
   return parts.join("; ");
 }
@@ -50,6 +52,7 @@ function groupByTag(images: Record<string, TagSuggestion[]>): Group[] {
         content: s.content,
         vlm: s.vlm,
         prompt: s.prompt,
+        file: s.file ?? null,
       });
       groups.set(s.id, group);
     }
@@ -260,6 +263,9 @@ export function TagReviewDialog({ ids, onClose }: Props) {
                             <img src={catalogThumbnailUrl(entry.imageId, 256)} alt="" loading="lazy" className="size-full object-cover" />
                             {entry.content !== null && (
                               <span className="absolute right-0.5 bottom-0 text-xs text-violet-200 drop-shadow">◈</span>
+                            )}
+                            {entry.file && (
+                              <span className="absolute top-0 left-0.5 text-xs text-violet-200 drop-shadow">#</span>
                             )}
                             {entry.prompt && (
                               <span className="absolute bottom-0 left-0.5 text-xs text-violet-200 drop-shadow">❝</span>
