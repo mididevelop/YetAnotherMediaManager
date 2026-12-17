@@ -1,20 +1,24 @@
-"""The artist overview: every tag right below ``artist`` with figures and a cover.
+"""The overviews of names as cards: artists, works (series) and characters.
 
-``specs/artists.md``. An artist is a tag ``artist|<name>``; its images are those with the
-tag or one of its sub-tags, each once. Rejected images are counted apart and are never a
-cover, not even one chosen by hand. Only the cover chosen by hand and pinning are stored
+``specs/artists.md`` and ``specs/serien-figuren.md``. An artist is a tag ``artist|<name>``,
+a work the tag of an approved series name, a character the tag of an approved character
+name (below its work). The images of a card are those with the tag or one of its sub-tags,
+each once. Rejected images are counted apart and are never a cover, not even one chosen by
+hand. Only the cover chosen by hand and pinning are stored, for every kind of card
 (:class:`~yamm.apps.name_tagger.models.CatalogArtist`).
 """
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 
 from sqlalchemy import Select, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.name_tagger.matching import ARTIST_ROOT, NameKind, rule_for
+from yamm.apps.name_tagger.matching import ARTIST_ROOT, KNOWN, Level, NameKind, rule_for
 from yamm.apps.name_tagger.models import CatalogArtist, CatalogName
 from yamm.apps.name_tagger.names import load_rules
 from yamm.apps.thumbnail_viewer.models import (
@@ -31,12 +35,32 @@ ARTIST_TAG = ARTIST_ROOT.casefold()
 MAX_COVERS = 200
 
 
+#: state of the names that give cards
+APPROVED = "approved"
+
+
+class CardKind(StrEnum):
+    """What a card stands for."""
+
+    ARTIST = "artist"
+    SERIES = "series"
+    CHARACTER = "character"
+
+
+#: the folder levels of the name rules that hold a kind of card
+_LEVELS: dict[CardKind, tuple[Level, ...]] = {
+    CardKind.ARTIST: (NameKind.ARTIST,),
+    CardKind.SERIES: (NameKind.SERIES, KNOWN),
+    CardKind.CHARACTER: (NameKind.CHARACTER, KNOWN),
+}
+
+
 class ArtistError(Exception):
-    """An artist change that cannot be made."""
+    """A change of a card that cannot be made."""
 
 
 class UnknownArtist(ArtistError):
-    """The tag is not an artist (not right below ``artist``)."""
+    """The tag is no card (no artist, no approved series or character name)."""
 
 
 @dataclass(slots=True)
@@ -64,11 +88,18 @@ class Artist:
     pinned_at: datetime | None = None
     #: the artist's folder by the name rules (the one with most of its images)
     folder: str | None = None
+    kind: CardKind = CardKind.ARTIST
+    #: characters of a work (its approved character names below it)
+    characters: int = 0
+    #: the work of a character (name of its parent tag), else ``None``
+    work: str | None = None
+    #: a character's parent tag is a work
+    in_work: bool = False
 
 
 @dataclass(slots=True)
 class ArtistOverview:
-    """All artists and the number of artist names waiting for approval."""
+    """All cards of a list and the number of names of that kind waiting for approval."""
 
     artists: list[Artist]
     proposed: int
@@ -76,20 +107,46 @@ class ArtistOverview:
 
 # One row per artist: figures, the valid chosen cover and the cover by default (best
 # rating, then newest; images before videos). ``:only`` limits it to one tag.
-_OVERVIEW = text(f"""
-WITH artists AS (
-    SELECT t.id, t.path, t.name
+_APPROVED_TAGS = f"""
+    SELECT tag_id FROM catalog_names
+    WHERE kind = :name_kind AND state = '{APPROVED}' AND tag_id IS NOT NULL"""
+
+#: the tags of each kind of card; ``:only`` (ids) and ``:parent`` (a work) narrow them
+_CARDS = {
+    CardKind.ARTIST: """
+    SELECT t.id, t.path, t.name, t.parent_id
     FROM catalog_tags t
     JOIN catalog_tags top ON top.id = t.parent_id
-    WHERE top.parent_id IS NULL AND lower(top.path) = :top
-      AND (CAST(:only AS integer) IS NULL OR t.id = :only)
+    WHERE top.parent_id IS NULL AND lower(top.path) = :top""",
+    CardKind.SERIES: f"""
+    SELECT t.id, t.path, t.name, t.parent_id
+    FROM catalog_tags t
+    WHERE t.id IN ({_APPROVED_TAGS})""",
+    CardKind.CHARACTER: f"""
+    SELECT t.id, t.path, t.name, t.parent_id
+    FROM catalog_tags t
+    WHERE t.id IN ({_APPROVED_TAGS})
+      AND (CAST(:parent AS integer) IS NULL OR t.parent_id = :parent)""",
+}
+
+
+def _overview_sql(kind: CardKind) -> str:
+    """Return the query giving one row per card of ``kind``.
+
+    A row holds the figures, the valid chosen cover and the cover by default (best rating,
+    then newest; images before videos), the characters of a work and a character's work.
+    """
+    return f"""
+WITH cards AS (
+    SELECT * FROM ({_CARDS[kind]}) c
+    WHERE CAST(:only AS integer[]) IS NULL OR c.id = ANY(:only)
 ),
 members AS MATERIALIZED (
     SELECT m.tag_id, i.id, i.rejected, i.media_type = '{MEDIA_VIDEO}' AS video, i.rating,
         i.imported_at
     FROM (
         SELECT DISTINCT a.id AS tag_id, it.image_id
-        FROM artists a
+        FROM cards a
         JOIN catalog_tag_closure c ON c.ancestor_id = a.id
         JOIN catalog_image_tags it ON it.tag_id = c.descendant_id
     ) m
@@ -111,24 +168,57 @@ best AS (
     FROM members
     WHERE NOT rejected
     ORDER BY tag_id, video, rating DESC, imported_at DESC NULLS LAST, id DESC
+),
+characters AS (
+    SELECT t.parent_id, count(*) AS n
+    FROM catalog_tags t
+    WHERE t.id IN (
+        SELECT tag_id FROM catalog_names
+        WHERE kind = '{NameKind.CHARACTER.value}' AND state = '{APPROVED}'
+    )
+    GROUP BY t.parent_id
+),
+works AS (
+    SELECT tag_id FROM catalog_names
+    WHERE kind = '{NameKind.SERIES.value}' AND state = '{APPROVED}' AND tag_id IS NOT NULL
 )
 SELECT a.id, a.path, a.name,
     coalesce(f.images, 0) AS images, coalesce(f.videos, 0) AS videos,
     coalesce(f.rated, 0) AS rated, coalesce(f.rejected, 0) AS rejected,
     f.avg_rating, f.last_imported,
-    chosen.id AS chosen_id, b.image_id AS best_id, ca.pinned_at
-FROM artists a
+    chosen.id AS chosen_id, b.image_id AS best_id, ca.pinned_at,
+    coalesce(ch.n, 0) AS characters, parent.name AS work,
+    a.parent_id IN (SELECT tag_id FROM works) AS in_work
+FROM cards a
 LEFT JOIN figures f ON f.tag_id = a.id
 LEFT JOIN best b ON b.tag_id = a.id
 LEFT JOIN catalog_artists ca ON ca.tag_id = a.id
 LEFT JOIN members chosen ON chosen.tag_id = a.id AND chosen.id = ca.cover_id
     AND NOT chosen.rejected
-""")
+LEFT JOIN characters ch ON ch.parent_id = a.id
+LEFT JOIN catalog_tags parent ON parent.id = a.parent_id
+"""
 
 
-async def overview(session: AsyncSession, only: int | None = None) -> ArtistOverview:
-    """Return all artists (or only the one of tag ``only``), sorted by name."""
-    rows = (await session.execute(_OVERVIEW, {"top": ARTIST_TAG, "only": only})).all()
+async def overview(
+    session: AsyncSession,
+    only: int | Sequence[int] | None = None,
+    *,
+    kind: CardKind = CardKind.ARTIST,
+    parent: int | None = None,
+) -> ArtistOverview:
+    """Return the cards of ``kind``, sorted by name.
+
+    ``only`` keeps the cards of these tags, ``parent`` the characters of that work.
+    """
+    ids = [only] if isinstance(only, int) else None if only is None else list(only)
+    params = {
+        "top": ARTIST_TAG,
+        "only": ids,
+        "parent": parent,
+        "name_kind": NameKind(kind.value).value,
+    }
+    rows = (await session.execute(text(_overview_sql(kind)), params)).all()
     artists = [
         Artist(
             tag_id=row.id,
@@ -143,19 +233,38 @@ async def overview(session: AsyncSession, only: int | None = None) -> ArtistOver
             cover_id=row.chosen_id or row.best_id,
             cover_chosen=row.chosen_id is not None,
             pinned_at=row.pinned_at,
+            kind=kind,
+            characters=row.characters if kind is CardKind.SERIES else 0,
+            work=row.work if kind is CardKind.CHARACTER else None,
+            in_work=bool(row.in_work) if kind is CardKind.CHARACTER else False,
         )
         for row in rows
     ]
     artists.sort(key=lambda a: a.label.casefold())
     by_id = {a.tag_id: a for a in artists}
     await _add_spellings(session, by_id)
-    await _add_folders(session, by_id)
+    await _add_folders(session, by_id, kind)
     proposed = await session.scalar(
         select(func.count())
         .select_from(CatalogName)
-        .where(CatalogName.kind == NameKind.ARTIST.value, CatalogName.state == "proposed")
+        .where(CatalogName.kind == kind.value, CatalogName.state == "proposed")
     )
     return ArtistOverview(artists, proposed or 0)
+
+
+async def works(session: AsyncSession) -> tuple[ArtistOverview, list[Artist]]:
+    """Return the works and the characters whose parent tag is no work ("Ohne Werk")."""
+    found = await overview(session, kind=CardKind.SERIES)
+    loose = [c for c in (await overview(session, kind=CardKind.CHARACTER)).artists if not c.in_work]
+    return found, loose
+
+
+async def characters_of(session: AsyncSession, work: int) -> tuple[Artist, list[Artist]]:
+    """Return the work ``work`` and its characters."""
+    if await card_kind(session, work) is not CardKind.SERIES:
+        raise UnknownArtist(f"tag {work} is no work")
+    head = (await overview(session, work, kind=CardKind.SERIES)).artists[0]
+    return head, (await overview(session, kind=CardKind.CHARACTER, parent=work)).artists
 
 
 async def _add_spellings(session: AsyncSession, by_id: dict[int, Artist]) -> None:
@@ -178,9 +287,16 @@ async def _add_spellings(session: AsyncSession, by_id: dict[int, Artist]) -> Non
                 artist.spellings.append(word)
 
 
-async def _add_folders(session: AsyncSession, by_id: dict[int, Artist]) -> None:
-    """Give each artist the artist folder (by the rules) that holds most of its images."""
-    rules = [r for r in await load_rules(session) if NameKind.ARTIST in r.levels]
+async def _add_folders(
+    session: AsyncSession, by_id: dict[int, Artist], kind: CardKind = CardKind.ARTIST
+) -> None:
+    """Give each card the folder (by the rules) of its kind that holds most of its images.
+
+    Artists and works take the first level of their kind, characters the deepest (in
+    ``artists/<artist>/overwatch/mercy`` mercy, not overwatch).
+    """
+    wanted = _LEVELS[kind]
+    rules = [r for r in await load_rules(session) if any(w in r.levels for w in wanted)]
     if not by_id or not rules:
         return
     rows = await session.execute(
@@ -199,26 +315,35 @@ async def _add_folders(session: AsyncSession, by_id: dict[int, Artist]) -> None:
         if hit is None:
             continue
         rule, below = hit
-        level = rule.levels.index(NameKind.ARTIST)
-        if len(below) > level:
-            own = "/".join([rule.dir, *below[: level + 1]])
-            counts.setdefault(tag_id, Counter())[own] += count
+        levels = [i for i, lv in enumerate(rule.levels) if lv in wanted and i < len(below)]
+        if not levels:
+            continue
+        level = levels[-1] if kind is CardKind.CHARACTER else levels[0]
+        own = "/".join([rule.dir, *below[: level + 1]])
+        counts.setdefault(tag_id, Counter())[own] += count
     for tag_id, folders in counts.items():
         by_id[tag_id].folder = folders.most_common(1)[0][0]
 
 
-async def _artist_tag(session: AsyncSession, tag_id: int) -> CatalogTag:
-    """Return the tag ``tag_id`` if it is an artist."""
+async def card_kind(session: AsyncSession, tag_id: int) -> CardKind:
+    """Return what the tag ``tag_id`` is a card of (artist, work or character)."""
     tag = await session.get(CatalogTag, tag_id)
-    parent = await session.get(CatalogTag, tag.parent_id) if tag and tag.parent_id else None
-    if (
-        tag is None
-        or parent is None
-        or parent.parent_id is not None
-        or parent.path.casefold() != ARTIST_TAG
-    ):
-        raise UnknownArtist(f"tag {tag_id} is not an artist")
-    return tag
+    if tag is None:
+        raise UnknownArtist(f"tag {tag_id} does not exist")
+    parent = await session.get(CatalogTag, tag.parent_id) if tag.parent_id else None
+    if parent is not None and parent.parent_id is None and parent.path.casefold() == ARTIST_TAG:
+        return CardKind.ARTIST
+    kinds = set(
+        await session.scalars(
+            select(CatalogName.kind).where(
+                CatalogName.tag_id == tag_id, CatalogName.state == APPROVED
+            )
+        )
+    )
+    for kind in (CardKind.SERIES, CardKind.CHARACTER):
+        if kind.value in kinds:
+            return kind
+    raise UnknownArtist(f"tag {tag_id} is no artist, work or character")
 
 
 def _members(tag_id: int) -> Select[int]:
@@ -238,11 +363,11 @@ async def change(
     reset_cover: bool = False,
     pinned: bool | None = None,
 ) -> Artist:
-    """Choose (or reset) the cover of an artist and/or pin or unpin it.
+    """Choose (or reset) the cover of a card and/or pin or unpin it.
 
     The cover must carry the tag (or a sub-tag) and must not be rejected.
     """
-    await _artist_tag(session, tag_id)
+    kind = await card_kind(session, tag_id)
     if cover_id is not None:
         ok = await session.scalar(
             select(func.count())
@@ -254,7 +379,7 @@ async def change(
             )
         )
         if not ok:
-            raise ArtistError(f"image {cover_id} is no image of this artist or rejected")
+            raise ArtistError(f"image {cover_id} is no image of this card or rejected")
     row = await session.get(CatalogArtist, tag_id)
     if row is None:
         await session.execute(insert(CatalogArtist).values(tag_id=tag_id).on_conflict_do_nothing())
@@ -273,12 +398,12 @@ async def change(
         await session.execute(delete(CatalogArtist).where(CatalogArtist.tag_id == tag_id))
         await session.flush()
     session.expire_all()
-    return (await overview(session, only=tag_id)).artists[0]
+    return (await overview(session, only=tag_id, kind=kind)).artists[0]
 
 
 async def covers(session: AsyncSession, tag_id: int, limit: int = 60) -> list[int]:
-    """Return images an artist's cover can be chosen from: best rated, then newest."""
-    await _artist_tag(session, tag_id)
+    """Return images a card's cover can be chosen from: best rated, then newest."""
+    await card_kind(session, tag_id)
     ids = await session.scalars(
         select(CatalogImage.id)
         .where(CatalogImage.rejected.is_(False), CatalogImage.id.in_(_members(tag_id)))

@@ -5,7 +5,7 @@ import type { Artist } from "./types/index.ts";
 
 export { LETTERS, letterOf, searchKey } from "./letters.ts";
 
-export type ArtistSort = "name" | "images" | "imported" | "rating";
+export type ArtistSort = "name" | "images" | "imported" | "rating" | "characters";
 /** narrow the list: artists with unrated images, or without a cover chosen by hand */
 export type ArtistOnly = "" | "unrated" | "uncovered";
 
@@ -21,6 +21,7 @@ export const SORT_LABELS: Record<ArtistSort, string> = {
   images: "Bilder",
   imported: "Zuletzt importiert",
   rating: "Bewertung",
+  characters: "Figuren",
 };
 
 export const ONLY_LABELS: Record<ArtistOnly, string> = {
@@ -56,16 +57,25 @@ function valueOf(artist: Artist, sort: ArtistSort): number | null {
       return artist.last_imported === null ? null : Date.parse(artist.last_imported);
     case "rating":
       return artist.avg_rating;
+    case "characters":
+      return artist.characters;
     case "name":
       return 0;
   }
 }
 
-/** The artists the query selects, in its order; ties and the name order go by name. */
-export function selectArtists(artists: readonly Artist[], query: ArtistQuery): Artist[] {
+/**
+ * The artists the query selects, in its order; ties and the name order go by name.
+ * `alsoMatches` lets a card match the text another way (a work by one of its characters).
+ */
+export function selectArtists(
+  artists: readonly Artist[],
+  query: ArtistQuery,
+  alsoMatches: (artist: Artist) => boolean = () => false,
+): Artist[] {
   const shown = artists.filter(
     (a) =>
-      matchesArtist(a, query.text) &&
+      (matchesArtist(a, query.text) || (query.text.trim() !== "" && alsoMatches(a))) &&
       (query.only !== "unrated" || a.images > a.rated) &&
       (query.only !== "uncovered" || !a.cover_chosen),
   );
@@ -157,3 +167,21 @@ export const initials = (label: string) =>
     .slice(0, 2)
     .map((w) => w.charAt(0).toUpperCase())
     .join("");
+
+/** The path of a character's work: `Final Fantasy|Tifa` → `Final Fantasy`. */
+export const workPathOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("|")));
+
+/**
+ * Characters matching the text, by the path of their work (spec: serien-figuren 7): the
+ * works' search finds a work by its characters too.
+ */
+export function charactersByWork(characters: readonly Artist[], text: string): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  if (!searchKey(text)) return found;
+  for (const character of characters) {
+    if (!matchesArtist(character, text)) continue;
+    const work = workPathOf(character.tag_path).toLowerCase();
+    found.set(work, [...(found.get(work) ?? []), character.label]);
+  }
+  return found;
+}

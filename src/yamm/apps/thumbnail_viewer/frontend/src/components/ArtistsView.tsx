@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { artistsApi, catalogThumbnailUrl } from "../api";
 import {
+  charactersByWork,
   groupByLetter,
   LETTERS,
   initials,
@@ -14,22 +15,36 @@ import {
   type ArtistSort,
 } from "../artists";
 import { loadValue, save } from "../storage";
-import type { Artist, Artists } from "../types";
+import { GROUP_FROM } from "../treeGroups";
+import type { Artist, Artists, CardKind } from "../types";
 import { TileSizeSlider } from "./TileSizeSlider";
 
+/** Which overview: the artists (tab "Artists") or the works with their characters (tab "Figuren"). */
+export type CardsView = "artists" | "works";
+
 interface Props {
+  view?: CardsView;
   /** Changes when images or tags may have changed (import, names job): load anew. */
   reloadKey: number;
-  /** Open the catalog with the images of these artist tags (several: any of them). */
+  /** Open the catalog with the images of these tags (several: any of them). */
   onOpen: (tagPaths: string[]) => void;
-  /** Show the names in the tab "Namen" (proposed artists, or the names of one artist). */
-  onShowNames: (query: { state: "proposed" | "approved"; text: string }) => void;
+  /** Show the names in the tab "Namen" (proposed ones of a kind, or the names of one card). */
+  onShowNames: (query: { state: "proposed" | "approved"; text: string; kind: CardKind }) => void;
   /** Show a folder in the folder view. */
   onShowFolder: (path: string) => void;
 }
 
-const QUERY_KEY = "yamm.thumbnails.artists";
-const SIZE_KEY = "yamm.thumbnails.artists.size";
+const KEYS: Record<CardsView, { query: string; size: string; work: string }> = {
+  artists: { query: "yamm.thumbnails.artists", size: "yamm.thumbnails.artists.size", work: "" },
+  works: { query: "yamm.thumbnails.works", size: "yamm.thumbnails.works.size", work: "yamm.thumbnails.works.open" },
+};
+
+/** One and many of a kind of card. */
+const NOUN: Record<CardKind, [string, string]> = {
+  artist: ["Artist", "Artists"],
+  series: ["Werk", "Werke"],
+  character: ["Figur", "Figuren"],
+};
 /** cards per block outside the name order (blocks are skipped by the browser while off screen) */
 const BLOCK = 60;
 
@@ -37,15 +52,26 @@ const fmt = (n: number) => n.toLocaleString("de-DE");
 const select = "rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-100";
 
 /**
- * The artists of the catalog as cards (spec: artists): search, letter bar, sorting and the
- * pinned ones on top; a click opens the catalog filtered by the artist.
+ * Names of the catalog as cards (specs: artists, serien-figuren): search, letter bar,
+ * sorting and the pinned ones on top; a click opens the catalog filtered by the card.
+ * The view "works" shows the works; "n Figuren ›" opens the characters of one.
  */
-export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Props) {
+export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, onShowFolder }: Props) {
+  const keys = KEYS[view];
+  const QUERY_KEY = keys.query;
+  const SIZE_KEY = keys.size;
   const [data, setData] = useState<Artists | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** the work whose characters are shown (view "works"), by tag id */
+  const [workId, setWorkId] = useState<number | null>(() => (keys.work ? loadValue<number | null>(keys.work, null) : null));
+  const [head, setHead] = useState<Artist | null>(null);
+  /** every character, for the works' search */
+  const [characters, setCharacters] = useState<Artist[]>([]);
   const [stored, setStored] = useState(() =>
     loadValue<Omit<ArtistQuery, "text">>(QUERY_KEY, { sort: "name", descending: false, only: "" }),
   );
+  const listKind: CardKind = view === "artists" ? "artist" : workId !== null ? "character" : "series";
+  const [one, many] = NOUN[listKind];
   const [text, setText] = useState("");
   const [needle, setNeedle] = useState("");
   const [size, setSize] = useState(() => loadValue(SIZE_KEY, 180));
@@ -57,17 +83,46 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
   const sections = useRef(new Map<string, HTMLElement>());
   const pinnedSection = useRef<HTMLElement>(null);
 
-  const load = useCallback(
-    () =>
-      artistsApi
-        .list()
-        .then((next) => {
-          setData(next);
-          setError(null);
-        })
-        .catch((e: Error) => setError(e.message)),
-    [],
-  );
+  const load = useCallback(async () => {
+    try {
+      if (view === "artists") {
+        setData(await artistsApi.list());
+      } else if (workId !== null) {
+        const found = await artistsApi.work(workId).catch(() => null);
+        if (found === null) {
+          // the work is gone (renamed into another, deleted): back to the works
+          openWork(null);
+          return;
+        }
+        setHead(found.work);
+        setData({ artists: found.characters, proposed: 0 });
+      } else {
+        const [works, all] = await Promise.all([artistsApi.works(), artistsApi.characters()]);
+        setData(works);
+        setCharacters(all.artists);
+      }
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    // biome-ignore lint/correctness/useExhaustiveDependencies: openWork only sets state
+  }, [view, workId]);
+
+  /** Show the characters of a work (`null`: back to the works). */
+  function openWork(id: number | null) {
+    setData(null);
+    setHead(null);
+    setMarked(new Set());
+    setText("");
+    setWorkId(id);
+    if (keys.work) save(keys.work, id);
+  }
+  const back = useRef(() => {});
+  /** marks or an open menu: Esc closes them before it goes back */
+  const busyRef = useRef(false);
+  back.current = () => {
+    if (workId !== null) openWork(null);
+  };
   useEffect(() => void load(), [load, reloadKey]);
   useEffect(() => {
     const onFocus = () => void load();
@@ -89,8 +144,11 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
         event.preventDefault();
         search.current?.focus();
       } else if (event.key === "Escape" && !typing) {
+        if (!busyRef.current) back.current();
         setMarked(new Set());
         setMenu(null);
+      } else if (event.key === "ArrowLeft" && event.altKey) {
+        back.current();
       }
     }
     window.addEventListener("keydown", onKey);
@@ -99,10 +157,24 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
 
   const query: ArtistQuery = { ...stored, text: needle };
   const artists = useMemo(() => data?.artists ?? [], [data]);
+  // works found by one of their characters (view "works")
+  const viaCharacters = useMemo(
+    () => (listKind === "series" ? charactersByWork(characters, needle) : new Map<string, string[]>()),
+    [listKind, characters, needle],
+  );
+  const loose = useMemo(
+    () => (listKind === "series" ? selectArtists(data?.loose ?? [], { ...stored, text: needle }) : []),
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the query's parts are the deps
+    [listKind, data, needle, stored],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: the query's parts are the deps
-  const shown = useMemo(() => selectArtists(artists, query), [artists, needle, stored]);
+  const shown = useMemo(
+    () => selectArtists(artists, query, (a) => viaCharacters.has(a.tag_path.toLowerCase())),
+    [artists, needle, stored, viaCharacters],
+  );
   const pinned = useMemo(() => pinnedArtists(shown), [shown]);
-  const byName = stored.sort === "name";
+  // a few characters need no letters
+  const byName = stored.sort === "name" && (listKind !== "character" || artists.length >= GROUP_FROM);
   const groups = useMemo<[string, Artist[]][]>(() => {
     if (byName) return groupByLetter(shown);
     const blocks: [string, Artist[]][] = [];
@@ -145,7 +217,15 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
   /** Put changed artists into the list. */
   function replace(changed: Artist[]) {
     const byId = new Map(changed.map((a) => [a.tag_id, a]));
-    setData((now) => now && { ...now, artists: now.artists.map((a) => byId.get(a.tag_id) ?? a) });
+    setData(
+      (now) =>
+        now && {
+          ...now,
+          artists: now.artists.map((a) => byId.get(a.tag_id) ?? a),
+          loose: now.loose?.map((a) => byId.get(a.tag_id) ?? a),
+        },
+    );
+    setHead((now) => (now && byId.get(now.tag_id)) ?? now);
   }
 
   async function change(targets: Artist[], patch: { cover_id?: number | null; pinned?: boolean }) {
@@ -168,7 +248,8 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
     } else onOpen([artist.tag_path]);
   }
 
-  const chosen = artists.filter((a) => marked.has(a.tag_id));
+  busyRef.current = marked.size > 0 || menu !== null;
+  const chosen = [...artists, ...loose].filter((a) => marked.has(a.tag_id));
   const allPinned = chosen.length > 0 && chosen.every((a) => a.pinned_at !== null);
 
   function card(artist: Artist) {
@@ -226,6 +307,21 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
             </span>
           </span>
         </button>
+        {listKind === "series" && artist.kind === "series" && (artist.characters > 0 || viaCharacters.has(artist.tag_path.toLowerCase())) && (
+          <button
+            type="button"
+            onClick={() => openWork(artist.tag_id)}
+            className="mt-1 flex w-full items-center gap-1 rounded-md border border-neutral-800 px-2 py-1 text-left text-xs text-teal-200 hover:border-teal-700 hover:bg-neutral-800"
+            title={`Die Figuren von ${artist.label} zeigen`}
+          >
+            <span className="min-w-0 flex-1 truncate">
+              {viaCharacters.has(artist.tag_path.toLowerCase())
+                ? `Figur: ${viaCharacters.get(artist.tag_path.toLowerCase())?.join(", ")}`
+                : `${fmt(artist.characters)} ${artist.characters === 1 ? "Figur" : "Figuren"}`}
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void change([artist], { pinned: artist.pinned_at === null })}
@@ -270,7 +366,7 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
           <button type="button" role="menuitem" className={item} disabled={!artist.cover_chosen} onClick={close(() => void change([artist], { cover_id: null }))}>
             Titelbild zurücksetzen
           </button>
-          <button type="button" role="menuitem" className={item} disabled={!artist.named} onClick={close(() => onShowNames({ state: "approved", text: artist.label }))}>
+          <button type="button" role="menuitem" className={item} disabled={!artist.named} onClick={close(() => onShowNames({ state: "approved", text: artist.label, kind: artist.kind }))}>
             Im Tab „Namen“ zeigen
           </button>
           <button type="button" role="menuitem" className={item} disabled={artist.folder === null} title={artist.folder ?? undefined} onClick={close(() => artist.folder && onShowFolder(artist.folder))}>
@@ -290,10 +386,20 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
   return (
     <div className="flex flex-col gap-4 pb-16">
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <h2 className="text-base font-semibold text-neutral-100">Artists</h2>
+        {listKind === "character" ? (
+          <nav aria-label="Brotkrumen" className="flex items-center gap-1.5 text-base font-semibold">
+            <button type="button" onClick={() => openWork(null)} className="text-sky-300 hover:underline" title="Zurück zu den Werken (Esc, Alt+←)">
+              Werke
+            </button>
+            <span className="text-neutral-500">›</span>
+            <span className="text-neutral-100">{head?.label ?? "…"}</span>
+          </nav>
+        ) : (
+          <h2 className="text-base font-semibold text-neutral-100">{many}</h2>
+        )}
         {data && (
           <span className="text-neutral-400">
-            {needle || stored.only ? `${fmt(shown.length)} von ${fmt(artists.length)}` : fmt(artists.length)} Artists · {fmt(images)} Bilder
+            {needle || stored.only ? `${fmt(shown.length)} von ${fmt(artists.length)}` : fmt(artists.length)} {many} · {fmt(images)} Bilder
           </span>
         )}
         <input
@@ -302,14 +408,16 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && setText("")}
-          placeholder="Artist suchen … ( / )"
-          aria-label="Artist suchen"
+          placeholder={`${one} suchen … ( / )`}
+          aria-label={`${one} suchen`}
           className="w-56 rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 outline-none focus:border-sky-500"
         />
         <label className="flex items-center gap-2 text-xs text-neutral-400">
           Sortierung
           <select value={stored.sort} onChange={(e) => ask({ sort: e.target.value as ArtistSort })} className={select}>
-            {Object.entries(SORT_LABELS).map(([value, label]) => (
+            {Object.entries(SORT_LABELS)
+              .filter(([value]) => value !== "characters" || listKind === "series")
+              .map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -348,8 +456,8 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
 
       {data !== null && data.proposed > 0 && (
         <p className="text-sm text-neutral-400">
-          <button type="button" onClick={() => onShowNames({ state: "proposed", text: "" })} className="text-sky-300 hover:underline">
-            {fmt(data.proposed)} {data.proposed === 1 ? "Artist wartet" : "Artists warten"} auf Freigabe
+          <button type="button" onClick={() => onShowNames({ state: "proposed", text: "", kind: listKind })} className="text-sky-300 hover:underline">
+            {fmt(data.proposed)} {data.proposed === 1 ? `${one} wartet` : `${many} warten`} auf Freigabe
           </button>{" "}
           im Tab „Namen“.
         </p>
@@ -358,18 +466,30 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
       {data === null && !error && <p className="text-sm text-neutral-500">Lädt …</p>}
       {data !== null && artists.length === 0 && (
         <p className="text-sm text-neutral-400">
-          Noch keine Artists. Artists entstehen aus Ordnerregeln und Namen im Tab „Namen“.{" "}
-          <button type="button" onClick={() => onShowNames({ state: "proposed", text: "" })} className="text-sky-300 hover:underline">
+          {listKind === "artist"
+            ? "Noch keine Artists. Artists entstehen aus Ordnerregeln und Namen im Tab „Namen“."
+            : listKind === "series"
+              ? "Noch keine Werke. Werke entstehen aus freigegebenen Serien im Tab „Namen“."
+              : "Dieses Werk hat noch keine Figuren."}{" "}
+          <button type="button" onClick={() => onShowNames({ state: "proposed", text: "", kind: listKind })} className="text-sky-300 hover:underline">
             Zum Tab „Namen“
           </button>
         </p>
       )}
       {artists.length > 0 && shown.length === 0 && (
-        <p className="text-sm text-neutral-400">{needle ? `Kein Artist passt zu „${needle.trim()}“.` : "Kein Artist passt zur Auswahl."}</p>
+        <p className="text-sm text-neutral-400">
+          {needle ? `Kein${listKind === "artist" ? "" : listKind === "series" ? "" : "e"} ${one} passt zu „${needle.trim()}“.` : `Kein${listKind === "character" ? "e" : ""} ${one} passt zur Auswahl.`}
+        </p>
       )}
 
       <div className="flex gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
+          {listKind === "character" && head && (
+            <section aria-label="Werk" className="flex flex-col gap-2">
+              <h3 className="text-xs font-semibold tracking-wide text-neutral-400 uppercase">Alle Bilder von {head.label}</h3>
+              {grid([head])}
+            </section>
+          )}
           {pinned.length > 0 && (
             <section ref={pinnedSection} aria-label="Angeheftet" className="flex scroll-mt-4 flex-col gap-2">
               <h3 className="text-xs font-semibold tracking-wide text-amber-300/90 uppercase">★ Angeheftet</h3>
@@ -392,6 +512,12 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
               {grid(list)}
             </section>
           ))}
+          {loose.length > 0 && (
+            <section aria-label="Ohne Werk" className="flex flex-col gap-2">
+              <h3 className="border-b border-neutral-800 pb-1 text-sm font-semibold text-neutral-300">Figuren ohne Werk</h3>
+              {grid(loose)}
+            </section>
+          )}
         </div>
         {byName && shown.length > 0 && (
           <nav aria-label="Buchstaben" className="sticky top-2 flex max-h-[calc(100vh-6rem)] shrink-0 flex-col self-start overflow-y-auto text-xs">
@@ -413,7 +539,7 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
                   type="button"
                   disabled={count === 0}
                   onClick={() => jump(letter)}
-                  title={count ? `${letter} · ${count} ${count === 1 ? "Artist" : "Artists"}` : undefined}
+                  title={count ? `${letter} · ${count} ${count === 1 ? one : many}` : undefined}
                   className={`rounded px-1.5 py-0.5 font-mono disabled:text-neutral-700 ${
                     current === letter ? "bg-sky-600/30 text-white" : "text-neutral-400 enabled:hover:bg-neutral-800 enabled:hover:text-neutral-100"
                   }`}
@@ -429,7 +555,7 @@ export function ArtistsView({ reloadKey, onOpen, onShowNames, onShowFolder }: Pr
       {chosen.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center justify-center gap-3 border-t border-neutral-700 bg-neutral-900/95 px-4 py-3 text-sm shadow-2xl">
           <span className="text-neutral-300">
-            {chosen.length} {chosen.length === 1 ? "Artist" : "Artists"} markiert
+            {chosen.length} markiert
           </span>
           <button
             type="button"

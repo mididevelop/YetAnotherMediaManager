@@ -36,6 +36,7 @@ export function filterKey(filters: Partial<Filters>): string {
     tags: [...f.tags].sort(),
     excludeTags: [...f.excludeTags].sort(),
     artists: [...f.artists].sort(),
+    works: [...f.works].sort(),
     colors: [...f.colors].sort(),
     prompt: f.prompt.trim(),
     filename: f.filename.trim(),
@@ -73,6 +74,9 @@ export function wholeFolder(filters: Filters): Filters | null {
 /** The name of an artist tag: `artist|Ann` → `Ann`. */
 export const artistName = (path: string) => path.slice(path.indexOf("|") + 1);
 
+/** The name of a work or character tag: `Final Fantasy|Tifa` → `Tifa`. */
+export const workName = (path: string) => path.slice(path.lastIndexOf("|") + 1);
+
 const formatDay = (day: string) => day.split("-").reverse().join(".");
 
 /** Short human description, e.g. "Beach + Caribbean · ★≥3 · 2025 · „fox“". */
@@ -81,6 +85,7 @@ export function describe(filters: Partial<Filters>): string {
   const parts: string[] = [];
   if (f.folder) parts.push(`📁 ${f.folder.split("/").filter(Boolean).slice(-1)[0]}`);
   if (f.artists.length) parts.push(`🎨 ${f.artists.map(artistName).join(" | ")}`);
+  if (f.works.length) parts.push(`📚 ${f.works.map(workName).join(" | ")}`);
   if (f.untagged) parts.push("ohne Tags");
   if (f.tags.length) parts.push(f.tags.map((t) => t.split("|").pop()).join(f.match === "all" ? " + " : " | "));
   if (f.excludeTags.length && !f.untagged) parts.push(f.excludeTags.map((t) => `−${t.split("|").pop()}`).join(" "));

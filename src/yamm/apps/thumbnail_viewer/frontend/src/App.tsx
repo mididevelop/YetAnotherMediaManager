@@ -101,6 +101,7 @@ export default function App() {
     filterTags: filters.tags,
     excludedTags: filters.excludeTags,
     filterArtists: filters.artists,
+    filterWorks: filters.works,
     onFilterTags: (patch) => updateFilters(patch),
     onImagesChanged: reloadImages,
     onError: setError,
@@ -216,7 +217,7 @@ export default function App() {
   const namesOffered = hasFeature(catalogs?.active, "name_tags");
   const namesHidden = catalogs !== null && !namesOffered;
   useEffect(() => {
-    if (namesHidden && (mode === "names" || mode === "artists")) changeMode("catalog");
+    if (namesHidden && (mode === "names" || mode === "artists" || mode === "works")) changeMode("catalog");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [namesHidden, mode]);
   useEffect(() => {
@@ -399,7 +400,7 @@ export default function App() {
             onCloseAlbum={catalog.closeAlbum}
             onFiltersChange={updateFilters}
           />
-        ) : mode === "topics" || mode === "names" || mode === "artists" ? null : (
+        ) : mode === "topics" || mode === "names" || mode === "artists" || mode === "works" ? null : (
           <DirectoryPicker
             selected={folder}
             onSelect={chooseFolder}
@@ -569,15 +570,17 @@ export default function App() {
               />
             ) : mode === "topics" ? (
               <TopicsView filters={filters} onOpen={openTopicImages} onTagged={meta.reload} />
-            ) : mode === "artists" ? (
+            ) : mode === "artists" || mode === "works" ? (
               <ArtistsView
+                key={mode}
+                view={mode}
                 reloadKey={reloadKey}
                 onOpen={(paths) => {
-                  updateFilters({ ...DEFAULT_FILTERS, ...ANY_RATING, artists: paths });
+                  updateFilters({ ...DEFAULT_FILTERS, ...ANY_RATING, [mode === "artists" ? "artists" : "works"]: paths });
                   changeMode("catalog");
                 }}
                 onShowNames={(query) => {
-                  setNamesQuery({ ...query, kind: "artist" });
+                  setNamesQuery(query);
                   changeMode("names");
                 }}
                 onShowFolder={openFolder}

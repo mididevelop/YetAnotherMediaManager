@@ -19,6 +19,8 @@ export interface Filters {
   excludeTags: string[];
   /** Images of any of these artists (`artist|<name>`, sub-tags included), ANDed with the rest. */
   artists: string[];
+  /** Images of any of these works or characters (sub-tags included), ANDed with the rest. */
+  works: string[];
   /** Only images without any tag (excludes `tags`). */
   untagged: boolean;
   /** Star value compared with `ratingOp` (`eq` with 0: unrated only). */
@@ -107,6 +109,7 @@ export const DEFAULT_FILTERS: Filters = {
   children: true,
   excludeTags: [],
   artists: [],
+  works: [],
   untagged: false,
   minRating: 0,
   ratingOp: "eq",

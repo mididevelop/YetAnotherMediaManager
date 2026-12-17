@@ -1,6 +1,9 @@
-/** The artist overview (the tab "Artists", spec: artists). */
+/** The overviews of artists, works and characters (tabs "Artists" and "Figuren", specs: artists, serien-figuren). */
 
-/** One card: an artist tag right below `artist` with its figures and cover. */
+/** What a card stands for: an artist, a work (series name) or a character. */
+export type CardKind = "artist" | "series" | "character";
+
+/** One card: an artist, work or character tag with its figures and cover. */
 export interface Artist {
   tag_id: number;
   tag_path: string;
@@ -21,14 +24,27 @@ export interface Artist {
   cover_id: number | null;
   cover_chosen: boolean;
   pinned_at: string | null;
-  /** the artist's folder by the name rules */
+  /** the card's folder by the name rules */
   folder: string | null;
+  kind: CardKind;
+  /** characters of a work */
+  characters: number;
+  /** the work of a character */
+  work: string | null;
 }
 
 export interface Artists {
   artists: Artist[];
-  /** artist names waiting for approval in the tab "Namen" */
+  /** names of this kind waiting for approval in the tab "Namen" */
   proposed: number;
+  /** works only: characters whose parent tag is no work ("Ohne Werk") */
+  loose?: Artist[];
+}
+
+/** A work and its characters. */
+export interface Work {
+  work: Artist;
+  characters: Artist[];
 }
 
 /** A new cover (`null`: back to the one by default) and/or pinning; left out: unchanged. */

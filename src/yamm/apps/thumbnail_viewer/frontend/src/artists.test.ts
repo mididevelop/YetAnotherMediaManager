@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { artistTagsOf, groupByLetter, isArtistPath, letterOf, matchesArtist, pinnedArtists, selectArtists, suggestArtists, type ArtistQuery } from "./artists.ts";
+import { artistTagsOf, charactersByWork, groupByLetter, isArtistPath, letterOf, workPathOf, matchesArtist, pinnedArtists, selectArtists, suggestArtists, type ArtistQuery } from "./artists.ts";
 import type { Artist } from "./types/index.ts";
 
 const artist = (label: string, more: Partial<Artist> = {}): Artist => ({
@@ -19,6 +19,9 @@ const artist = (label: string, more: Partial<Artist> = {}): Artist => ({
   cover_chosen: false,
   pinned_at: null,
   folder: null,
+  kind: "artist",
+  characters: 0,
+  work: null,
   ...more,
 });
 
@@ -112,4 +115,31 @@ test("only tags right below 'artist' are artists", () => {
   assert.ok(isArtistPath("artist|Ann") && isArtistPath("Artist|the Bob"));
   assert.ok(!isArtistPath("artist") && !isArtistPath("artist| ") && !isArtistPath("artist|Ann|sketches"));
   assert.ok(!isArtistPath("artists|Ann"));
+});
+
+test("works are found by their characters; characters carry their work", () => {
+  const tifa = artist("Tifa Lockhart", { kind: "character", tag_path: "Final Fantasy|Tifa Lockhart", work: "Final Fantasy" });
+  const kasumi = artist("Kasumi", { kind: "character", tag_path: "Dead or Alive|Kasumi", work: "Dead or Alive" });
+  const hits = charactersByWork([tifa, kasumi], "tifa");
+  assert.deepEqual([...hits], [["final fantasy", ["Tifa Lockhart"]]]);
+  const works = [
+    artist("Final Fantasy", { kind: "series", tag_path: "Final Fantasy", characters: 2 }),
+    artist("Dead or Alive", { kind: "series", tag_path: "Dead or Alive", characters: 1 }),
+  ];
+  const shown = selectArtists(works, query({ text: "tifa" }), (w) => hits.has(w.tag_path.toLowerCase()));
+  assert.deepEqual(
+    shown.map((w) => w.label),
+    ["Final Fantasy"],
+  );
+  assert.deepEqual(
+    selectArtists(works, query({ sort: "characters", descending: true })).map((w) => w.label),
+    ["Final Fantasy", "Dead or Alive"],
+  );
+  // the field proposes characters with their work, two of a name stay apart
+  const other = artist("Kasumi", { kind: "character", tag_path: "Ninja Gaiden|Kasumi", work: "Ninja Gaiden" });
+  assert.deepEqual(
+    suggestArtists([kasumi, other], "kas").map((s) => s.artist.work),
+    ["Dead or Alive", "Ninja Gaiden"],
+  );
+  assert.equal(workPathOf("Final Fantasy|Tifa"), "Final Fantasy");
 });

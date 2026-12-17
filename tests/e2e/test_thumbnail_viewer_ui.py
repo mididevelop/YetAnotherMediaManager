@@ -29,10 +29,11 @@ from yamm.apps.darktable_manager.models import CameraData, DtImage, DtTag, Image
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
+from yamm.apps.name_tagger.models import CatalogName
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData, import_darktable
-from yamm.apps.thumbnail_viewer.models import CatalogImage
+from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogTag
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.tagging import assign_tags
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
@@ -3057,7 +3058,7 @@ def test_artist_field_of_the_filter(
         )
     )
     app.reload()
-    field = app.get_by_role("combobox", name="Artist suchen")
+    field = app.get_by_role("combobox", name="Name suchen")
     field.fill("bo")
     expect(app.get_by_role("option", name=re.compile("^the Bob"))).to_be_visible()
     field.press("Enter")
@@ -3085,6 +3086,80 @@ def test_artist_field_of_the_filter(
     try:
         _set_kind(app, server, CatalogKind.PHOTO)
         expect(_count(app)).to_have_text(re.compile(r"^\d+ Bild"))
-        expect(app.get_by_role("combobox", name="Artist suchen")).to_have_count(0)
+        expect(app.get_by_role("combobox", name="Name suchen")).to_have_count(0)
     finally:
         _set_kind(app, server, CatalogKind.MIXED)
+
+
+async def _name(db: DatabaseSettings, names: list[tuple[str, str]]) -> None:
+    """Approved names of ``(kind, tag path)`` on existing tags."""
+    engine = create_engine(db)
+    try:
+        async with create_session_factory(engine)() as session, session.begin():
+            for kind, path in names:
+                tag = await session.scalar(select(CatalogTag.id).where(CatalogTag.path == path))
+                assert tag is not None, path
+                session.add(
+                    CatalogName(
+                        kind=kind, label=path.rpartition("|")[2], state="approved", tag_id=tag
+                    )
+                )
+    finally:
+        await engine.dispose()
+
+
+def test_works_and_characters(app: Page, e2e_database: DatabaseSettings) -> None:
+    run_async(
+        _tag_artists(
+            e2e_database,
+            {
+                "beach1.png": ["Final Fantasy|Tifa", "artist|Ann"],
+                "beach2.png": ["Final Fantasy|Aerith"],
+                "city.png": ["Witcher"],
+            },
+        )
+    )
+    run_async(
+        _name(
+            e2e_database,
+            [
+                ("series", "Final Fantasy"),
+                ("series", "Witcher"),
+                ("character", "Final Fantasy|Tifa"),
+                ("character", "Final Fantasy|Aerith"),
+            ],
+        )
+    )
+    app.get_by_role("tab", name="Figuren").click()
+    expect(app.get_by_role("heading", name="Werke")).to_be_visible()
+    expect(app.get_by_text("2 Werke · 3 Bilder")).to_be_visible()
+
+    # the works' search finds a work by its characters
+    app.get_by_label("Werk suchen").fill("tifa")
+    app.get_by_role("button", name="Figur: Tifa").click()
+    crumbs = app.get_by_role("navigation", name="Brotkrumen")
+    expect(crumbs).to_contain_text("Final Fantasy")
+    expect(app.get_by_role("button", name="Menü zu Aerith")).to_be_visible()
+    # Esc goes back to the works
+    app.keyboard.press("Escape")
+    expect(app.get_by_role("heading", name="Werke")).to_be_visible()
+    app.get_by_role("button", name="2 Figuren").click()
+
+    # a click on a character opens the catalog with it in the name field
+    tifa = app.get_by_role("listitem").filter(has=app.get_by_role("button", name="Menü zu Tifa"))
+    tifa.get_by_role("button", name=re.compile("^Tifa")).first.click()
+    expect(app.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
+    expect(app.get_by_role("button", name="Tifa entfernen")).to_be_visible()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bild"))
+
+    # the field proposes characters with their work: any of them ...
+    field = app.get_by_role("combobox", name="Name suchen")
+    field.fill("aer")
+    expect(app.get_by_role("option", name=re.compile("Aerith · Final Fantasy"))).to_be_visible()
+    field.press("Enter")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+    # ... and with an artist only those of both
+    field.fill("ann")
+    field.press("Enter")
+    expect(app.get_by_role("button", name="Artist Ann entfernen")).to_be_visible()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bild"))

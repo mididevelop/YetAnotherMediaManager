@@ -1,22 +1,26 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { artistsApi, catalogThumbnailUrl } from "../../api";
 import { initials, suggestArtists } from "../../artists";
-import type { Artist } from "../../types";
+import type { Artist, CardKind } from "../../types";
 
 interface Props {
-  /** the chosen artists (tag paths) */
+  /** the chosen artists, works and characters (tag paths) */
   chosen: string[];
-  onAdd: (path: string) => void;
-  /** takes the last chosen artist out again (Backspace in the empty field) */
+  onAdd: (card: Artist) => void;
+  /** takes the last chosen name out again (Backspace in the empty field) */
   onRemoveLast: () => void;
 }
 
+/** The sign of each kind of name in the proposals and chips. */
+export const KIND_SIGN: Record<CardKind, string> = { artist: "🎨", series: "📚", character: "👤" };
+const KIND_NAME: Record<CardKind, string> = { artist: "Artist", series: "Werk", character: "Figur" };
+
 /**
- * The filter bar's artist field (spec: artist-filter): proposals while typing, taken over
- * with Enter or a click; the field then is empty again for the next artist. The artists
- * are loaded whenever the field gets the focus (about 100 KB with 800 artists).
+ * The filter bar's name field (specs: artist-filter, serien-figuren): artists, works and
+ * characters proposed while typing, taken over with Enter or a click; the field then is
+ * empty again for the next one. The names are loaded whenever the field gets the focus.
  */
-export function ArtistInput({ chosen, onAdd, onRemoveLast }: Props) {
+export function NameInput({ chosen, onAdd, onRemoveLast }: Props) {
   const [artists, setArtists] = useState<Artist[] | null>(null);
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
@@ -29,14 +33,13 @@ export function ArtistInput({ chosen, onAdd, onRemoveLast }: Props) {
   useEffect(() => setActive(-1), [text]);
 
   function load() {
-    artistsApi
-      .list()
-      .then((data) => setArtists(data.artists))
+    Promise.all([artistsApi.list(), artistsApi.works(), artistsApi.characters()])
+      .then((lists) => setArtists(lists.flatMap((l) => l.artists)))
       .catch(() => setArtists((known) => known ?? []));
   }
 
   function take(artist: Artist) {
-    onAdd(artist.tag_path);
+    onAdd(artist);
     setText("");
     setOpen(false);
     field.current?.focus();
@@ -75,30 +78,31 @@ export function ArtistInput({ chosen, onAdd, onRemoveLast }: Props) {
         onFocus={load}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
-        placeholder="Artist …"
-        aria-label="Artist suchen"
+        placeholder="Artist, Werk, Figur …"
+        aria-label="Name suchen"
         role="combobox"
         aria-expanded={shown}
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={shown && active >= 0 ? `${listId}-${active}` : undefined}
-        title="Bilder dieser Artists (mit Unter-Tags); mehrere: ODER, zum übrigen Filter: UND"
+        title="Bilder dieser Artists, Werke oder Figuren (mit Unter-Tags). Artists untereinander ODER, Werke und Figuren untereinander ODER, beide Gruppen und der übrige Filter: UND"
         className={`w-full rounded-md border bg-neutral-950 px-2 py-1 text-xs outline-none focus:border-violet-500 ${chosen.length ? "border-violet-600" : "border-neutral-700"}`}
       />
       {shown && (
         <ul
           id={listId}
           role="listbox"
-          aria-label="Passende Artists"
+          aria-label="Passende Namen"
           className="absolute left-0 top-full z-30 mt-1 w-72 overflow-hidden rounded-md border border-neutral-700 bg-neutral-900 py-1 text-sm shadow-xl"
         >
           {artists === null && <li className="px-3 py-1.5 text-neutral-500">Lädt …</li>}
           {artists !== null && proposals.length === 0 && (
-            <li className="px-3 py-1.5 text-neutral-500">Kein Artist passt</li>
+            <li className="px-3 py-1.5 text-neutral-500">Kein Name passt</li>
           )}
           {proposals.map(({ artist, spelling }, i) => (
             <li
               key={artist.tag_id}
+              title={`${KIND_NAME[artist.kind]}: ${artist.tag_path.replaceAll("|", " › ")}`}
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === active}
@@ -120,7 +124,11 @@ export function ArtistInput({ chosen, onAdd, onRemoveLast }: Props) {
                 </span>
               )}
               <span className="min-w-0 flex-1 truncate">
+                <span className="mr-1" aria-hidden="true">
+                  {KIND_SIGN[artist.kind]}
+                </span>
                 {artist.label}
+                {artist.work && <span className="ml-1 text-neutral-500">{` · ${artist.work}`}</span>}
                 {spelling && <span className="ml-1.5 text-neutral-500">≈ {spelling}</span>}
               </span>
               <span className="shrink-0 font-mono text-xs text-neutral-500">{artist.images}</span>

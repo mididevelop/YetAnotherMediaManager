@@ -1,6 +1,6 @@
 # Übersicht der Serien und Figuren
 
-Stand 2026-12-17 (nach YAMM 0.94.0), entschieden, noch nicht umgesetzt. Wunsch: Für Serien und Figuren dasselbe wie für
+Stand 2026-12-17 (nach YAMM 0.94.0), umgesetzt. Wunsch: Für Serien und Figuren dasselbe wie für
 die Artists. Gemeint sind Karten mit Titelbild statt langer Listen und ein schneller Filter
 in der Filterleiste. Grundlage sind `specs/artists.md`, `specs/artist-filter.md` und
 `specs/namen.md`.
@@ -74,8 +74,8 @@ Artist-Tag oder der Tag eines freigegebenen Namens der Art `series` oder `charac
 
 ## 5. Abfrage
 
-`name_tagger/artists.py` wird allgemeiner (Modul `cards.py`, `artists.py` bleibt als dünne
-Hülle). Die CTE `artists` der bisherigen Abfrage wird zu `cards` mit drei Varianten:
+`name_tagger/artists.py` wird allgemeiner (`CardKind`, `card_kind`, `works`,
+`characters_of`). Ein eigenes Modul `cards.py` war nicht nötig. Die CTE `artists` der bisherigen Abfrage wird zu `cards` mit drei Varianten:
 
 | Liste | Karten |
 |---|---|
@@ -88,8 +88,9 @@ Kennzahlen, Titelbild-Wahl, Schreibweisen und Ordner bleiben gleich. Neu für We
 Ordner-Ebene „Serie“ der Regeln, der einer Figur aus „Figur“ oder „bekannt“, jeweils der
 häufigste.
 
-Aufwand: 160 Werke mit 50.822 Bildern gegenüber 99 Artists mit 35.308. Erwartet sind wie
-bei den Artists unter 100 ms. Gemessen wird nach der Umsetzung.
+Aufwand, gemessen nur lesend am 2026-12-17 in „computer graphics“: die Werke rund 135 ms
+(160 Werke, 50.822 Bilder), alle Figuren rund 90 ms. Das ist etwas über den 100 ms der
+Artists, aber unkritisch.
 
 ## 6. API
 
@@ -99,11 +100,13 @@ Unter `/api/artists`, um das bisherige Muster beizubehalten:
 |---|---|---|
 | GET | `/api/artists/works` | alle Werke, mit `characters` und `proposed` (vorgeschlagene Serien) |
 | GET | `/api/artists/works/{tag_id}` | die Figuren eines Werks, dazu das Werk selbst |
+| GET | `/api/artists/characters` | alle Figuren (Suche der Werke, Feld der Filterleiste) |
 | PATCH | `/api/artists/{tag_id}` | Titelbild, Anheften; gilt jetzt für jede Karte |
 | GET | `/api/artists/{tag_id}/covers` | wie bisher, für jede Karte |
 
 Eine Karte hat dieselben Felder wie ein Artist. Neu sind `kind` (`artist` | `series` |
-`character`) und `characters` (nur bei Werken).
+`character`), `characters` (nur bei Werken) und `work` (der Name des Werks einer Figur).
+Die Liste der Werke trägt dazu `loose`, die Figuren ohne Werk.
 
 ## 7. Tab „Figuren“
 

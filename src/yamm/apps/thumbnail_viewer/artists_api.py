@@ -1,7 +1,9 @@
-"""The artist overview (``/api/artists``, ``specs/artists.md``).
+"""The overviews of artists, works and characters (``/api/artists``).
 
-Every tag right below ``artist`` is a card with figures and a cover; the cover chosen by
-hand and pinning are the only things stored. Catalogs without ``name_tags`` refuse it.
+``specs/artists.md`` and ``specs/serien-figuren.md``: every tag right below ``artist``,
+every approved series and character name's tag is a card with figures and a cover; the
+cover chosen by hand and pinning are the only things stored. Catalogs without
+``name_tags`` refuse it.
 """
 
 from collections.abc import Generator
@@ -42,13 +44,33 @@ class ArtistOut(BaseModel):
     cover_chosen: bool
     pinned_at: datetime | None
     folder: str | None
+    kind: lib.CardKind
+    #: characters of a work
+    characters: int
+    #: the work of a character
+    work: str | None
 
 
 class ArtistsOut(BaseModel):
-    """All artists and the number of artist names waiting for approval."""
+    """All cards of a list and the number of names of that kind waiting for approval."""
 
     artists: list[ArtistOut]
     proposed: int
+    #: works only: characters whose parent tag is no work ("Ohne Werk")
+    loose: list[ArtistOut] = []
+
+
+class WorkOut(BaseModel):
+    """A work and its characters."""
+
+    work: ArtistOut
+    characters: list[ArtistOut]
+
+
+def _out(card: lib.Artist) -> ArtistOut:
+    found = asdict(card)
+    found.pop("in_work")
+    return ArtistOut(**found)
 
 
 class ArtistChange(BaseModel):
@@ -75,14 +97,38 @@ def _artist_errors() -> Generator[None]:
 async def artists(session: SessionDep) -> ArtistsOut:
     """List every artist with its figures, cover and pinning (sorted by name)."""
     found = await lib.overview(session)
+    return ArtistsOut(artists=[_out(a) for a in found.artists], proposed=found.proposed)
+
+
+@router.get("/works")
+async def works(session: SessionDep) -> ArtistsOut:
+    """List every work (approved series name) with its figures and number of characters."""
+    found, loose = await lib.works(session)
     return ArtistsOut(
-        artists=[ArtistOut(**asdict(a)) for a in found.artists], proposed=found.proposed
+        artists=[_out(a) for a in found.artists],
+        proposed=found.proposed,
+        loose=[_out(c) for c in loose],
     )
+
+
+@router.get("/works/{tag_id}")
+async def work(tag_id: int, session: SessionDep) -> WorkOut:
+    """Return a work and its characters."""
+    with _artist_errors():
+        head, characters = await lib.characters_of(session, tag_id)
+    return WorkOut(work=_out(head), characters=[_out(c) for c in characters])
+
+
+@router.get("/characters")
+async def characters(session: SessionDep) -> ArtistsOut:
+    """List every character (for the search of the works and the filter's name field)."""
+    found = await lib.overview(session, kind=lib.CardKind.CHARACTER)
+    return ArtistsOut(artists=[_out(a) for a in found.artists], proposed=found.proposed)
 
 
 @router.patch("/{tag_id}")
 async def change(tag_id: int, body: ArtistChange, session: SessionDep) -> ArtistOut:
-    """Choose or reset the cover of an artist and/or pin or unpin it."""
+    """Choose or reset the cover of a card and/or pin or unpin it."""
     given = body.model_fields_set
     with _artist_errors():
         artist = await lib.change(
@@ -92,7 +138,7 @@ async def change(tag_id: int, body: ArtistChange, session: SessionDep) -> Artist
             reset_cover="cover_id" in given and body.cover_id is None,
             pinned=body.pinned,
         )
-    return ArtistOut(**asdict(artist))
+    return _out(artist)
 
 
 @router.get("/{tag_id}/covers")

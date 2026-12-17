@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useFeature } from "../catalog";
 import {
+  type Artist,
   type Cameras,
   DEFAULT_FILTERS,
   type Filters,
@@ -9,7 +10,7 @@ import {
   type PromptPresence,
   type RatingOp,
 } from "../types";
-import { artistName } from "../filters";
+import { artistName, workName } from "../filters";
 import { loadValue, save } from "../storage";
 import { moreChips } from "./filterBar/chips.ts";
 import {
@@ -23,7 +24,7 @@ import {
   selectClass,
   SUGGESTION_PRESENCE,
 } from "./filterBar/options.ts";
-import { ArtistInput } from "./filterBar/ArtistInput";
+import { KIND_SIGN, NameInput } from "./filterBar/NameInput";
 import { SearchInput } from "./filterBar/SearchInput";
 import { ViewControls } from "./filterBar/ViewControls";
 import { ShotGroup } from "./filterBar/ShotGroup";
@@ -69,6 +70,7 @@ export function FilterBar({
   const chips = moreChips(filters);
   const active =
     filters.artists.length > 0 ||
+    filters.works.length > 0 ||
     filters.tags.length > 0 ||
     filters.excludeTags.length > 0 ||
     filters.untagged ||
@@ -93,15 +95,24 @@ export function FilterBar({
     save(MORE_KEY, !more);
   }
 
-  /** An artist from the field: a tag of the same path is dropped (it would stand twice). */
-  function addArtist(path: string) {
+  /**
+   * A name from the field: artists into `artists`, works and characters into `works`; a
+   * tag of the same path is dropped (it would stand twice).
+   */
+  function addName(card: Artist) {
+    const path = card.tag_path;
     const same = (p: string) => p.toLowerCase() === path.toLowerCase();
-    if (filters.artists.some(same)) return;
-    onChange({ artists: [...filters.artists, path], tags: filters.tags.filter((t) => !same(t)), untagged: false });
+    const field = card.kind === "artist" ? "artists" : "works";
+    if (filters[field].some(same)) return;
+    onChange({ [field]: [...filters[field], path], tags: filters.tags.filter((t) => !same(t)), untagged: false });
   }
+
+  /** The chosen names in the order they were added per group: artists, then works. */
+  const names = [...filters.artists, ...filters.works];
 
   const showChips =
     filters.artists.length > 0 ||
+    filters.works.length > 0 ||
     filters.tags.length > 0 ||
     filters.excludeTags.length > 0 ||
     filters.untagged ||
@@ -193,10 +204,12 @@ export function FilterBar({
         )}
 
         {nameTags && (
-          <ArtistInput
-            chosen={filters.artists}
-            onAdd={addArtist}
-            onRemoveLast={() => onChange({ artists: filters.artists.slice(0, -1) })}
+          <NameInput
+            chosen={names}
+            onAdd={addName}
+            onRemoveLast={() =>
+              onChange(filters.works.length > 0 ? { works: filters.works.slice(0, -1) } : { artists: filters.artists.slice(0, -1) })
+            }
           />
         )}
 
@@ -520,7 +533,22 @@ export function FilterBar({
               </button>
             </span>
           ))}
-          {filters.artists.length > 0 && filters.tags.length > 0 && <span className="text-neutral-500">UND</span>}
+          {filters.artists.length > 0 && filters.works.length > 0 && <span className="text-neutral-500">UND</span>}
+          {filters.works.map((path, i) => (
+            <span key={`work-${path}`} className="flex items-center gap-1.5">
+              {i > 0 && <span className="text-neutral-500">ODER</span>}
+              <button
+                type="button"
+                onClick={() => onChange({ works: filters.works.filter((w) => w !== path) })}
+                className="rounded-full bg-teal-700/60 px-2 py-0.5 text-teal-50 hover:bg-teal-600"
+                title={`${path.replaceAll("|", " › ")} (mit Unter-Tags) – entfernen`}
+                aria-label={`${workName(path)} entfernen`}
+              >
+                {path.includes("|") ? KIND_SIGN.character : KIND_SIGN.series} {workName(path)} ✕
+              </button>
+            </span>
+          ))}
+          {names.length > 0 && filters.tags.length > 0 && <span className="text-neutral-500">UND</span>}
           {filters.tags.map((tag, i) => (
             <span key={tag} className="flex items-center gap-1.5">
               {i > 0 && <span className="text-neutral-500">{filters.match === "all" ? "UND" : "ODER"}</span>}

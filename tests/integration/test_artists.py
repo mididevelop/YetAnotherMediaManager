@@ -20,7 +20,13 @@ from yamm.apps.thumbnail_viewer.filters import describe_filter
 from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage, CatalogTag
 from yamm.apps.thumbnail_viewer.schemas import FilterIn
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
-from yamm.apps.thumbnail_viewer.tagging import assign_tags, delete_tag, merge_tag, rename_tag
+from yamm.apps.thumbnail_viewer.tagging import (
+    assign_tags,
+    delete_tag,
+    ensure_tags,
+    merge_tag,
+    rename_tag,
+)
 from yamm.shared.database import DatabaseSettings, create_engine, create_session_factory
 
 START = datetime(2026, 1, 1)
@@ -332,3 +338,111 @@ async def test_the_api_filters_by_artist(factory) -> None:
         )
         assert wrong.status_code == 422
     assert describe_filter(FilterIn(artists=["artist|x", "artist|y"])).endswith("Artist: x | y")
+
+
+# --- works and characters (specs/serien-figuren.md) ---
+
+
+async def name(session: AsyncSession, kind: str, path: str, state: str = "approved") -> int:
+    """An approved name of ``kind`` on the tag ``path`` (created if missing)."""
+    found = await session.scalar(select(CatalogTag.id).where(CatalogTag.path == path))
+    if found is None:
+        found = (await ensure_tags(session, [path]))[0].id
+    session.add(CatalogName(kind=kind, label=path.rpartition("|")[2], state=state, tag_id=found))
+    await session.flush()
+    return found
+
+
+@pytest.fixture
+async def works(session: AsyncSession) -> dict[str, int]:
+    """Final Fantasy with Tifa and Aerith; Witcher without characters; a loose character."""
+    ids = {
+        "t1": await add_image(session, "/m/anime/ff/tifa/1.png", rating=4),
+        "t2": await add_image(session, "/m/anime/ff/tifa/2.png", rating=2),
+        "a1": await add_image(session, "/m/anime/ff/aerith/1.png", rating=5),
+        "f1": await add_image(session, "/m/anime/ff/3.png"),
+        "w1": await add_image(session, "/m/anime/witcher/1.png", rejected=True),
+        "x1": await add_image(session, "/m/other/x.png"),
+    }
+    await assign_tags(session, [ids["t1"], ids["t2"]], ["Final Fantasy|Tifa"])
+    await assign_tags(session, [ids["a1"]], ["Final Fantasy|Aerith"])
+    await assign_tags(session, [ids["f1"]], ["Final Fantasy"])
+    await assign_tags(session, [ids["w1"]], ["Witcher"])
+    await assign_tags(session, [ids["x1"]], ["misc|Loose"])
+    for path in ("Final Fantasy", "Witcher"):
+        await name(session, "series", path)
+    for path in ("Final Fantasy|Tifa", "Final Fantasy|Aerith", "misc|Loose"):
+        await name(session, "character", path)
+    await name(session, "character", "Final Fantasy|Yuffie", state="proposed")
+    return ids
+
+
+async def test_works_and_their_characters(session: AsyncSession, works) -> None:
+    await names.set_rules(session, [Rule("/m/anime", (NameKind.SERIES, NameKind.CHARACTER))])
+    found, loose = await lib.works(session)
+    by = {w.label: w for w in found.artists}
+    assert list(by) == ["Final Fantasy", "Witcher"]
+    ff = by["Final Fantasy"]
+    # the work counts the images of its characters
+    assert (ff.kind, ff.images, ff.characters, ff.folder) == ("series", 4, 2, "/m/anime/ff")
+    assert (by["Witcher"].images, by["Witcher"].rejected, by["Witcher"].cover_id) == (0, 1, None)
+    assert found.proposed == 0
+    assert [c.label for c in loose] == ["Loose"]
+
+    head, characters = await lib.characters_of(session, ff.tag_id)
+    assert head.tag_id == ff.tag_id
+    assert [(c.label, c.images, c.work) for c in characters] == [
+        ("Aerith", 1, "Final Fantasy"), ("Tifa", 2, "Final Fantasy"),
+    ]  # fmt: skip
+    tifa = characters[1]
+    assert (tifa.cover_id, tifa.folder) == (works["t1"], "/m/anime/ff/tifa")
+    all_characters = await lib.overview(session, kind=lib.CardKind.CHARACTER)
+    assert all_characters.proposed == 1
+
+    # covers and pinning hold for works and characters too
+    changed = await lib.change(session, tifa.tag_id, cover_id=works["t2"], pinned=True)
+    assert (changed.kind, changed.cover_id, changed.pinned_at is not None) == (
+        "character", works["t2"], True,
+    )  # fmt: skip
+    assert (await lib.change(session, ff.tag_id, pinned=True)).kind == "series"
+    with pytest.raises(lib.UnknownArtist):
+        await lib.characters_of(session, tifa.tag_id)
+    with pytest.raises(lib.UnknownArtist):  # a tag without a name is no card
+        await lib.change(session, await tag_id(session, "misc"), pinned=True)
+
+
+async def test_works_filter(session: AsyncSession, works, catalog) -> None:
+    ff = {"1.png", "2.png", "3.png"}  # tifa 1, 2, aerith 1 (same name), ff 3
+    assert await found(session, works=("Final Fantasy",)) == ff
+    assert await found(session, works=("Final Fantasy|Tifa", "Witcher")) == {"1.png", "2.png"}
+    await assign_tags(session, [works["t1"]], ["artist|Alpha"])
+    # artists and works are ANDed
+    assert await found(session, artists=("artist|Alpha",), works=("final fantasy|tifa",)) == {
+        "1.png"
+    }
+    assert await found(session, works=("gone",)) == set()
+
+
+async def test_the_works_api(factory) -> None:
+    async with factory() as session:
+        one = await add_image(session, "/m/anime/ff/tifa/1.png", rating=3)
+        await assign_tags(session, [one], ["Final Fantasy|Tifa"])
+        ff = await name(session, "series", "Final Fantasy")
+        await name(session, "character", "Final Fantasy|Tifa")
+        await session.commit()
+    async with _client(factory, "digital_art") as client:
+        listed = (await client.get("/api/artists/works")).json()
+        assert [(w["label"], w["characters"], w["kind"]) for w in listed["artists"]] == [
+            ("Final Fantasy", 1, "series")
+        ]
+        work = (await client.get(f"/api/artists/works/{ff}")).json()
+        assert [c["label"] for c in work["characters"]] == ["Tifa"]
+        assert work["characters"][0]["work"] == "Final Fantasy"
+        everyone = (await client.get("/api/artists/characters")).json()
+        assert [c["label"] for c in everyone["artists"]] == ["Tifa"]
+        url = "/api/catalog/images"
+        got = await client.get(url, params={"work": "Final Fantasy|Tifa"})
+        assert [i["id"] for i in got.json()["images"]] == [one]
+        assert (await client.get(url, params={"work": "artist|x"})).status_code == 422
+        wrong = await client.post(url, json={"filter": {"works": ["artist|x"]}})
+        assert wrong.status_code == 422

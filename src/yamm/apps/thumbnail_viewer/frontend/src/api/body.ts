@@ -31,6 +31,7 @@ export function filterBody(filters: Filters) {
     children: filters.children,
     exclude_tags: filters.excludeTags,
     artists: filters.artists,
+    works: filters.works,
     untagged: filters.untagged,
     min_rating: filters.minRating,
     rating_op: filters.ratingOp,

@@ -35,7 +35,9 @@ interface TagActionsOptions {
   excludedTags: string[];
   /** the artists of the filter (spec: artist-filter): they follow too, while they stay artists */
   filterArtists: string[];
-  onFilterTags: (patch: { tags: string[]; excludeTags: string[]; artists: string[] }) => void;
+  /** the works and characters of the filter (spec: serien-figuren) */
+  filterWorks: string[];
+  onFilterTags: (patch: { tags: string[]; excludeTags: string[]; artists: string[]; works: string[] }) => void;
   /** tags of images changed (tile labels must be reloaded) */
   onImagesChanged: () => void;
   onError: (message: string | null) => void;
@@ -48,6 +50,7 @@ export function useTagActions({
   filterTags,
   excludedTags,
   filterArtists,
+  filterWorks,
   onFilterTags,
   onImagesChanged,
   onError,
@@ -62,9 +65,15 @@ export function useTagActions({
         // a tag merged into a wanted one is no longer excluded
         const nextExcluded = fixFilter(excludedTags).filter((p) => !next.includes(p));
         const nextArtists = fixFilter(filterArtists).filter(isArtistPath);
+        const nextWorks = fixFilter(filterWorks).filter((p) => !isArtistPath(p));
         const same = (a: string[], b: string[]) => a.join("\n") === b.join("\n");
-        if (!same(next, filterTags) || !same(nextExcluded, excludedTags) || !same(nextArtists, filterArtists)) {
-          onFilterTags({ tags: next, excludeTags: nextExcluded, artists: nextArtists });
+        if (
+          !same(next, filterTags) ||
+          !same(nextExcluded, excludedTags) ||
+          !same(nextArtists, filterArtists) ||
+          !same(nextWorks, filterWorks)
+        ) {
+          onFilterTags({ tags: next, excludeTags: nextExcluded, artists: nextArtists, works: nextWorks });
         }
       }
       return true;

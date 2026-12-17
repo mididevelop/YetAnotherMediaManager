@@ -196,6 +196,7 @@ def image_filter_query(
     children: bool = True,
     exclude: Annotated[list[str], Query()] = [],  # noqa: B006
     artist: Annotated[list[str], Query()] = [],  # noqa: B006
+    work: Annotated[list[str], Query()] = [],  # noqa: B006
     untagged: bool = False,
     min_rating: Annotated[int, Query(ge=0, le=5)] = 0,
     rating_op: RatingOp = RatingOp.GE,
@@ -240,12 +241,18 @@ def image_filter_query(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"Kein Artist-Tag (artist|<Name>): {', '.join(bad)}",
         )
+    if bad := [p for p in work if is_artist_path(p)]:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Artists gehören ins Feld artist: {', '.join(bad)}",
+        )
     return ImageFilter(
         tags=tuple(tags),
         match_all=match == "all",
         include_children=children,
         exclude_tags=tuple(exclude),
         artists=tuple(artist),
+        works=tuple(work),
         untagged_only=untagged,
         min_rating=min_rating,
         rating_op=rating_op,

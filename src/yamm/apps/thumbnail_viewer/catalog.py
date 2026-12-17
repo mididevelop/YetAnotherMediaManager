@@ -103,6 +103,9 @@ class ImageFilter:
     #: images of one of these artists (``artist|<name>``, sub-tags always included), ANDed
     #: with the rest; unknown ones are skipped, if none is known nothing matches
     artists: tuple[str, ...] = ()
+    #: images of one of these works or characters (sub-tags always included), ANDed with
+    #: the artists and the rest; unknown ones are skipped, if none is known nothing matches
+    works: tuple[str, ...] = ()
     #: only images without any tag (together with ``tags`` nothing matches)
     untagged_only: bool = False
     #: star value compared with ``rating_op``
@@ -213,6 +216,8 @@ class _TagIds:
     exclude: list[int] = field(default_factory=list)
     #: the known artists of the filter (any of them)
     artists: list[int] = field(default_factory=list)
+    #: the known works and characters of the filter (any of them)
+    works: list[int] = field(default_factory=list)
 
 
 async def _known_tags(session: AsyncSession, paths: Iterable[str]) -> dict[str, int]:
@@ -237,13 +242,16 @@ async def _tag_ids(session: AsyncSession, f: ImageFilter) -> _TagIds | None:
             return None
         include = list(found.values())
     exclude = list((await _known_tags(session, f.exclude_tags)).values()) if f.exclude_tags else []
-    artists: list[int] = []
-    if f.artists:
-        # a renamed or deleted artist in a saved filter must not hide the others
-        artists = list((await _known_tags(session, f.artists)).values())
-        if not artists:
-            return None
-    return _TagIds(include, exclude, artists)
+    groups: list[list[int]] = []
+    for paths in (f.artists, f.works):
+        known: list[int] = []
+        if paths:
+            # a renamed or deleted name in a saved filter must not hide the others
+            known = list((await _known_tags(session, paths)).values())
+            if not known:
+                return None
+        groups.append(known)
+    return _TagIds(include, exclude, *groups)
 
 
 def in_folder(folder: str, recursive: bool) -> ColumnElement[bool]:
@@ -294,9 +302,11 @@ def _apply_filters(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySele
     groups = [[t] for t in wanted] if f.match_all else [wanted] if wanted else []
     for ids in groups:
         stmt = stmt.where(CatalogImage.id.in_(_tagged_with(ids, f.include_children)))
-    if tag_ids.artists:
-        # any of the artists, their sub-tags always included (specs/artist-filter.md)
-        stmt = stmt.where(CatalogImage.id.in_(_tagged_with(tag_ids.artists, True)))
+    # any of the artists, any of the works and characters, sub-tags always included
+    # (specs/artist-filter.md, specs/serien-figuren.md); the two groups ANDed
+    for names in (tag_ids.artists, tag_ids.works):
+        if names:
+            stmt = stmt.where(CatalogImage.id.in_(_tagged_with(names, True)))
     if tag_ids.exclude:
         # correlated NOT EXISTS: PostgreSQL plans it as an anti-join (NOT IN it cannot)
         hit = _tagged_with(tag_ids.exclude, f.include_children).where(

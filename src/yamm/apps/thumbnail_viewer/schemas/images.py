@@ -407,6 +407,8 @@ class FilterIn(BaseModel):
     exclude_tags: list[str] = Field(default_factory=list)
     #: images of any of these artists (``artist|<name>``, sub-tags included), ANDed with the rest
     artists: list[str] = Field(default_factory=list, max_length=1000)
+    #: images of any of these works or characters (sub-tags included), ANDed with the rest
+    works: list[str] = Field(default_factory=list, max_length=1000)
     #: only images without any tag (together with ``tags`` nothing matches)
     untagged: bool = False
     min_rating: int = Field(default=0, ge=0, le=5)
@@ -466,6 +468,13 @@ class FilterIn(BaseModel):
     def _only_artists(cls, paths: list[str]) -> list[str]:
         if bad := [p for p in paths if not is_artist_path(p)]:
             raise ValueError(f"not an artist tag (artist|<name>): {', '.join(bad)}")
+        return paths
+
+    @field_validator("works")
+    @classmethod
+    def _no_artists(cls, paths: list[str]) -> list[str]:
+        if bad := [p for p in paths if is_artist_path(p)]:
+            raise ValueError(f"artists belong into 'artists': {', '.join(bad)}")
         return paths
 
 

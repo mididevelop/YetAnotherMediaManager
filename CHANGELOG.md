@@ -6,6 +6,22 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tab "Figuren" in catalogs with names: the works (approved series names) as cards like
+  the artists (cover, figures, search, letter bar, sorting also by number of characters,
+  pinning, cover choice); "n Figuren ›" opens the characters of a work with a breadcrumb
+  back (Esc, Alt+←), the search finds a work by its characters too, characters without a
+  work stand apart (`specs/serien-figuren.md`).
+- The filter bar's name field ("Artist, Werk, Figur …") proposes works and characters too
+  (a character with its work). They go into the new filter field `works`: any of them,
+  sub-tags included, ANDed with the artists and the rest ("Tifa by Ann"). Teal chips.
+
+### Changed
+
+- Covers and pinning (`catalog_artists`) hold for every card: artists, works and
+  characters.
+
 ## [0.94.0] – 2026-12-17
 
 Artist field in the filter bar
