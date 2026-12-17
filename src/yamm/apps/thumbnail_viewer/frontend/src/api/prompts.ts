@@ -7,7 +7,9 @@ import type {
   CaptionStatus,
   ConversionJob,
   OrphanTrashResult,
+  GeneratorStats,
   PromptDetail,
+  PromptPhrases,
   PromptPage,
   PromptQuery,
   PromptStats,
@@ -26,6 +28,10 @@ export const promptApi = {
   },
   get: (id: number) => request<PromptDetail>(`/api/prompts/${id}`),
   stats: () => request<PromptStats>("/api/prompts/stats"),
+  /** Per model, sampler, steps and CFG: images, ratings, rejects. */
+  generators: () => request<GeneratorStats>("/api/prompts/generators"),
+  /** Prompt phrases leaning to good or to rejected images. */
+  phrases: () => request<PromptPhrases>("/api/prompts/phrases"),
   unlinked: (offset: number, limit: number) =>
     request<UnlinkedPage>(`/api/prompts/unlinked?offset=${offset}&limit=${limit}`),
   /** Move the sidecars without any image into the trash (`dryRun`: only count them). */

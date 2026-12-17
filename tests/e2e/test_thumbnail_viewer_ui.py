@@ -1331,6 +1331,58 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
             sidecar.unlink(missing_ok=True)
 
 
+def test_generator_filters_and_prompt_insights(app: Page, media_root: Path) -> None:
+    sidecars = {
+        media_root / "a" / "beach1.json": '{"filename": "beach1.png", "prompt": "a sunny beach",'
+        ' "model": "sdxl", "sampler": "euler", "cfgScale": 7}',
+        media_root / "a" / "beach2.json": '{"filename": "beach2.png", "prompt": "a rainy beach",'
+        ' "model": "flux", "cfgScale": 3.5}',
+    }
+    for sidecar, content in sidecars.items():
+        sidecar.write_text(content)
+    try:
+        app.get_by_role("tab", name="Prompts").click()
+        app.get_by_role("button", name="⟳ Prompts einlesen").click()
+        expect(app.get_by_text("2 Bilder verknüpft")).to_be_visible()
+
+        # the evaluation: statistics per model; a click shows its images in the catalog
+        app.get_by_role("button", name="📊 Auswertung …").click()
+        dialog = app.get_by_role("dialog", name="Prompt-Auswertung")
+        models = dialog.get_by_role("table", name="Modell")
+        expect(models).to_contain_text("sdxl")
+        dialog.get_by_role("tab", name="Phrasen").click()
+        expect(dialog).to_contain_text("Zu wenige Beispiele")
+        dialog.get_by_role("tab", name="Generator").click()
+        models.get_by_role("button", name="flux").click()
+        expect(dialog).to_be_hidden()
+        expect(app.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
+        expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+        expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
+        chip = app.get_by_role("button", name=re.compile(r"🎛 flux"))
+        expect(chip).to_be_visible()
+        chip.click()
+
+        # the group "Generator" of the filter: model and CFG range
+        _more_filters(app)
+        group = app.get_by_role("group", name="Generator")
+        group.get_by_role("button", name="🎛 Generator").click()
+        group.get_by_label("Modell").select_option("sdxl")
+        expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+        expect(app.get_by_role("img", name="beach1.png")).to_be_visible()
+        group.get_by_label("Modell").select_option("")
+        group.get_by_label("CFG bis").fill("4")
+        group.get_by_label("CFG bis").press("Enter")
+        expect(_count(app)).to_have_text(re.compile(r"^1 Bilder"))
+        expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
+        # folded, the set range is a chip
+        fold = app.locator("button[aria-expanded]").filter(has_text=re.compile(r"^Filter"))
+        fold.click()
+        expect(app.get_by_role("button", name=re.compile(r"CFG ≤ 4"))).to_be_visible()
+    finally:
+        for sidecar in sidecars:
+            sidecar.unlink(missing_ok=True)
+
+
 async def _set_embeddings(db: DatabaseSettings, vectors: dict[Path, list[float] | None]) -> None:
     engine = create_engine(db)
     try:

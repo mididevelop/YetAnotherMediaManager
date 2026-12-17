@@ -46,6 +46,12 @@ def to_filter(f: FilterIn) -> ImageFilter:
         prompt_hash=f.prompt_hash,
         has_prompt=f.has_prompt,
         has_suggestion=f.has_suggestion,
+        prompt_model=f.prompt_model,
+        prompt_sampler=f.prompt_sampler,
+        steps_from=f.steps_from,
+        steps_to=f.steps_to,
+        cfg_from=f.cfg_from,
+        cfg_to=f.cfg_to,
         paths=tuple(f.paths),
         camera=f.camera,
         lens=f.lens,
@@ -147,6 +153,14 @@ def describe_filter(f: FilterIn) -> str:
         parts.append("mit Prompt" if f.has_prompt else "ohne Prompt")
     if f.has_suggestion is not None:
         parts.append("mit alternativem Prompt" if f.has_suggestion else "ohne alternativen Prompt")
+    if f.prompt_model:
+        parts.append(f"Modell: {f.prompt_model}")
+    if f.prompt_sampler:
+        parts.append(f"Sampler: {f.prompt_sampler}")
+    if f.steps_from is not None or f.steps_to is not None:
+        parts.append(f"Steps: {_range(f.steps_from, f.steps_to, _number)}")
+    if f.cfg_from is not None or f.cfg_to is not None:
+        parts.append(f"CFG: {_range(f.cfg_from, f.cfg_to, _number)}")
     if f.paths:
         parts.append(f"{len(f.paths)} bestimmte Dateien")
     if f.missing == "only":

@@ -25,6 +25,7 @@ from yamm.apps.semantic_search.analysis import (
     thumbnail_source,
 )
 from yamm.apps.semantic_search.encoder import ImageTextEncoder, clip_installed
+from yamm.apps.semantic_search.prompt_fit import encode_prompts
 from yamm.apps.semantic_search.settings import SearchSettings
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.backup import database_of
@@ -108,6 +109,12 @@ async def _analyse_clip(
             )
             await _report_until_done(progress, task)
             await task
+            await session.commit()
+            prompts = await encode_prompts(
+                session, load_encoder, search.model, checkpoint=session.commit
+            )
+            if prompts:
+                print(f"{prompts} Prompt-Texte für die Prompt-Passung kodiert", flush=True)
             await session.commit()
         await analyze_changed(engine)
         return progress

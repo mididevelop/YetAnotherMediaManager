@@ -55,8 +55,8 @@ ARCHIVE_RE = re.compile(r"(?P<database>[a-z0-9_]+)-\d{4}-\d{2}-\d{2}_\d{6}\.dump
 #: table of the duplicate finder's CNN embeddings (kept by ``yamm-reset``)
 EMBEDDINGS_TABLE = "image_embeddings"
 #: tables whose data ``--no-embeddings`` leaves out (recomputable, but slow on a CPU):
-#: the CNN embeddings and the semantic search's SigLIP embeddings
-EMBEDDING_TABLES = (EMBEDDINGS_TABLE, "image_clip_embeddings")
+#: the CNN embeddings and the semantic search's SigLIP embeddings of images and prompts
+EMBEDDING_TABLES = (EMBEDDINGS_TABLE, "image_clip_embeddings", "prompt_clip_embeddings")
 #: appended to the catalog's database for the scratch database of :func:`verify_restore`
 #: (``_test`` keeps it out of the list of catalogs)
 VERIFY_SUFFIX = "_verify_test"

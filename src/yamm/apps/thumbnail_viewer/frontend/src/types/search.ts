@@ -79,6 +79,27 @@ export interface DuplicateStats {
   available: boolean;
 }
 
+/** An image that fits its prompt clearly worse than usual. */
+export interface PoorFit {
+  id: number;
+  path: string;
+  /** cosine similarity of image and prompt */
+  fit: number;
+  /** robust z-score against the images of its prompt (or all), negative */
+  z: number;
+  /** analysed images of its prompt text */
+  group: number;
+}
+
+/** How well the catalog's images fit their prompts. */
+export interface PromptFit {
+  images: number;
+  /** images with a prompt still to analyse */
+  missing: number;
+  poor: PoorFit[];
+  poor_total: number;
+}
+
 /** How much of the catalog the search by content knows. */
 export interface TagSuggestion {
   id: number;
@@ -126,7 +147,7 @@ export interface SearchStats {
 
 /** Live state of a duplicate scan or an analysis. */
 export interface ScanProgress {
-  phase: "queued" | "loading" | "checking" | "encoding" | "comparing" | "done";
+  phase: "queued" | "loading" | "checking" | "encoding" | "comparing" | "prompts" | "done";
   total: number;
   /** files whose stored analysis is still current */
   reused: number;

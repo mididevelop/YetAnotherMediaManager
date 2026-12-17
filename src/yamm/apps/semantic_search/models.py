@@ -48,6 +48,22 @@ class ImageClipEmbedding(Base):
     )
 
 
+class PromptClipEmbedding(Base):
+    """SigLIP embedding of a prompt text (its main part), for how well images fit it.
+
+    Keyed by the prompt's ``effective_hash``: every sidecar with the same text shares it.
+    """
+
+    __tablename__ = "prompt_clip_embeddings"
+
+    effective_hash: Mapped[str] = mapped_column(String(40), primary_key=True)
+    embedding: Mapped[list[float]] = mapped_column(HALFVEC(CLIP_EMBEDDING_DIM))
+    model_name: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class ImageCluster(Base):
     """A topic: images whose content is alike, found by clustering the SigLIP vectors."""
 

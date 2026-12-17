@@ -28,6 +28,7 @@ import { KIND_SIGN, NameInput } from "./filterBar/NameInput";
 import { SearchInput } from "./filterBar/SearchInput";
 import { SortButtons } from "./filterBar/SortButtons";
 import { ViewControls } from "./filterBar/ViewControls";
+import { GeneratorGroup } from "./filterBar/GeneratorGroup";
 import { ShotGroup } from "./filterBar/ShotGroup";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
@@ -394,6 +395,7 @@ export function FilterBar({
             />
           </span>
 
+          {prompts && <GeneratorGroup filters={filters} onChange={onChange} />}
           {exifFilters && cameras && <ShotGroup filters={filters} cameras={cameras} onChange={onChange} />}
         </div>
       )}

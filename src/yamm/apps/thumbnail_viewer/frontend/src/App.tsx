@@ -372,7 +372,18 @@ export default function App() {
         {mode === "duplicates" ? (
           <DuplicateSidebar folders={meta.folders} tags={tags} scope={duplicates.scope} onChange={duplicates.change} />
         ) : mode === "prompts" ? (
-          <PromptSidebar onImported={onPromptsImported} />
+          <PromptSidebar
+            onImported={onPromptsImported}
+            semantic={stats?.semantic_search ?? false}
+            onShowFilter={(patch) => {
+              setBackToPrompts(true);
+              catalog.showFilter(patch);
+            }}
+            onShowFiles={(paths) => {
+              setBackToPrompts(true);
+              catalog.showFiles(paths);
+            }}
+          />
         ) : mode === "series" ? (
           <SeriesSidebar query={seriesQuery} onChange={updateSeriesQuery} total={seriesTotal}
             issues={seriesIssues}

@@ -73,6 +73,12 @@ export function useCatalogFilters(showCatalog: () => void) {
     showCatalog();
   }
 
+  /** Show the images this filter selects (any rating, rejected ones included), other filters reset. */
+  function showFilter(patch: Partial<Filters>) {
+    update({ ...DEFAULT_FILTERS, ...ANY_RATING, order: filters.order, rejected: true, stackSeries: false, ...patch });
+    showCatalog();
+  }
+
   /** Show all images of a series (rejected and missing ones included); "Zurück" restores the filter. */
   function openSeries(series: { id: number; name: string }) {
     if (!filters.series) seriesReturn.current = filters;
@@ -180,6 +186,7 @@ export function useCatalogFilters(showCatalog: () => void) {
     toggleTag,
     toggleExcludedTag,
     showFiles,
+    showFilter,
     openSeries,
     closeSeries,
     openAlbum,

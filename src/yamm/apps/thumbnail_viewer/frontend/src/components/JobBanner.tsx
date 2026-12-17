@@ -82,6 +82,7 @@ export function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () =
           checking: `Prüft ${fmt(p.total)} ${analysis ? "Katalogbilder" : "Bilder"}`,
           encoding: `Analysiert ${fmt(done)} / ${fmt(p.to_encode)} Bilder`,
           comparing: `Vergleicht ${fmt(p.total)} Bilder`,
+          prompts: "Analysiert die Prompt-Texte",
           done: "Fertig",
         }[p.phase];
   return (

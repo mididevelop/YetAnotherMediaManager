@@ -30,6 +30,7 @@ from yamm.apps.semantic_search.clusters import (
     tag_cluster,
 )
 from yamm.apps.semantic_search.outliers import series_outliers
+from yamm.apps.semantic_search.prompt_fit import prompt_fit
 from yamm.apps.semantic_search.schemas import (
     ClusterOut,
     ClusterRenameRequest,
@@ -40,6 +41,8 @@ from yamm.apps.semantic_search.schemas import (
     ImageTagSuggestionsIn,
     ImageTagSuggestionsOut,
     OutlierOut,
+    PoorFitOut,
+    PromptFitOut,
     SearchStatsOut,
     SeriesOutliersOut,
     TagSuggestionOut,
@@ -241,6 +244,25 @@ def create_router(
             outliers=[
                 OutlierOut(id=o.image_id, path=o.path, distance=o.distance) for o in found.outliers
             ],
+        )
+
+    @router.get("/prompt-fit")
+    async def fit(session: session_dep, search: search_dep) -> PromptFitOut:
+        """Name the images that fit their prompt clearly worse than usual (nothing changed).
+
+        Needs the analysis (images and prompt texts); without the ``clip`` extra: 503.
+        """
+        if not search.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
+        found = await prompt_fit(session, search.settings.model)
+        return PromptFitOut(
+            images=found.images,
+            missing=found.missing,
+            poor=[
+                PoorFitOut(id=p.image_id, path=p.path, fit=p.fit, z=p.z, group=p.group)
+                for p in found.poor
+            ],
+            poor_total=found.poor_total,
         )
 
     @router.get("/taste")

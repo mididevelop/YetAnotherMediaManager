@@ -11,6 +11,7 @@ import type {
   SearchStats,
   SeriesOutliers,
   TagSuggestions,
+  PromptFit,
   Taste,
   Topic,
   Topics,
@@ -76,6 +77,8 @@ export const searchApi = {
     }),
   /** Learn the taste profile from ratings and rejects; probable rejects and favourites. */
   taste: () => request<Taste>("/api/search/taste"),
+  /** Images fitting their prompt clearly worse than usual. */
+  promptFit: () => request<PromptFit>("/api/search/prompt-fit"),
   /** Tags worth adding to these images: from similar tagged images and the content. */
   tagSuggestions: (imageIds: number[]) =>
     request<TagSuggestions>("/api/search/tag-suggestions", {

@@ -1,6 +1,7 @@
 /** The filters behind "Filter ▾" as removable chips, free of React and the DOM. */
 
 import { describeShotRange, SHOT_SETTINGS } from "../../camera.ts";
+import { generatorParts } from "../../generator.ts";
 import type { Filters } from "../../types";
 import { MISSING, PRESENCE, REJECT_MODES, rejectMode, SUGGESTION_PRESENCE } from "./options.ts";
 
@@ -60,6 +61,7 @@ export function moreChips(filters: Filters): Chip[] {
   if (filters.prompt.trim()) {
     chips.push({ key: "prompt", label: `Prompt enthält „${filters.prompt.trim()}“`, clear: { prompt: "" } });
   }
+  chips.push(...generatorParts(filters));
   if (filters.hasPrompt !== "any") {
     chips.push({
       key: "hasPrompt",

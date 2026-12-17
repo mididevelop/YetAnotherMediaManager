@@ -158,6 +158,14 @@ class ImageFilter:
     has_prompt: bool | None = None
     #: only images with (``True``) or without (``False``) an alternative (converted) prompt
     has_suggestion: bool | None = None
+    #: generator settings of the image's prompt: exact model / sampler, steps and CFG
+    #: scale ranges (both bounds inclusive, ``None``: open)
+    prompt_model: str | None = None
+    prompt_sampler: str | None = None
+    steps_from: int | None = None
+    steps_to: int | None = None
+    cfg_from: float | None = None
+    cfg_to: float | None = None
     #: only these files (e.g. a duplicate group shown in the catalog)
     paths: tuple[str, ...] = ()
     #: one image per series (a stack): the cover or the first matching member
@@ -465,12 +473,27 @@ def _restrict(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySelect:
 def _apply_prompt_filters(stmt: AnySelect, f: ImageFilter) -> AnySelect:
     """Restrict ``stmt`` to images whose prompt matches ``f``."""
     text = f.prompt_text.strip() if f.prompt_text else ""
-    if text or f.prompt_hash or f.has_prompt:
+    generator: list[ColumnElement[bool]] = []
+    if f.prompt_model:
+        generator.append(Prompt.model == f.prompt_model)
+    if f.prompt_sampler:
+        generator.append(Prompt.sampler == f.prompt_sampler)
+    if f.steps_from is not None:
+        generator.append(Prompt.steps >= f.steps_from)
+    if f.steps_to is not None:
+        generator.append(Prompt.steps <= f.steps_to)
+    if f.cfg_from is not None:
+        generator.append(Prompt.cfg_scale >= f.cfg_from)
+    if f.cfg_to is not None:
+        generator.append(Prompt.cfg_scale <= f.cfg_to)
+    if text or f.prompt_hash or f.has_prompt or generator:
         with_prompt = select(PromptImage.image_id).join(Prompt, Prompt.id == PromptImage.prompt_id)
         if text:
             with_prompt = with_prompt.where(matches_text(text))
         if f.prompt_hash:
             with_prompt = with_prompt.where(Prompt.effective_hash == f.prompt_hash)
+        if generator:
+            with_prompt = with_prompt.where(*generator)
         stmt = stmt.where(CatalogImage.id.in_(with_prompt))
     elif f.has_prompt is False:
         stmt = stmt.where(CatalogImage.id.not_in(select(PromptImage.image_id)))

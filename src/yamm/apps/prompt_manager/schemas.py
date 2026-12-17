@@ -128,3 +128,48 @@ class SuggestionOut(BaseModel):
     notes: str | None
     model: str | None
     created_at: datetime
+
+
+class SettingStatsOut(BaseModel):
+    """The images made with one value of a generator setting."""
+
+    value: str | float
+    images: int
+    #: rated and not rejected
+    rated: int
+    mean_rating: float | None
+    #: from 4 stars, not rejected
+    good: int
+    rejected: int
+
+
+class GeneratorStatsOut(BaseModel):
+    """Per generator setting its values, most images first."""
+
+    images: int
+    model: list[SettingStatsOut]
+    sampler: list[SettingStatsOut]
+    steps: list[SettingStatsOut]
+    cfg: list[SettingStatsOut]
+
+
+class PhraseOut(BaseModel):
+    """A prompt phrase and how it occurs with good and rejected images."""
+
+    phrase: str
+    good: int
+    rejected: int
+    #: above 0 it leans to the good images (log of the ratio of the shares)
+    lean: float
+
+
+class PhrasesOut(BaseModel):
+    """Prompt phrases leaning to good or to rejected images."""
+
+    good: int
+    rejected: int
+    ready: bool
+    #: images each side needs
+    needed: int
+    favoured: list[PhraseOut]
+    avoided: list[PhraseOut]

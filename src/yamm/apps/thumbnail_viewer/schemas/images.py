@@ -439,6 +439,13 @@ class FilterIn(BaseModel):
     has_prompt: bool | None = None
     #: with (``True``) or without (``False``) an alternative (converted) prompt
     has_suggestion: bool | None = None
+    #: generator settings of the prompt: model, sampler, steps and CFG ranges
+    prompt_model: str | None = None
+    prompt_sampler: str | None = None
+    steps_from: int | None = Field(default=None, ge=0)
+    steps_to: int | None = Field(default=None, ge=0)
+    cfg_from: float | None = Field(default=None, ge=0)
+    cfg_to: float | None = Field(default=None, ge=0)
     paths: list[str] = Field(default_factory=list)
     camera: str | None = None
     lens: str | None = None

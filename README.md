@@ -886,8 +886,30 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
   filtered to exactly these images.
 * **Catalog**: the filter bar has "Prompt enthält …" and "mit/ohne Prompt"; the full-size
   view shows prompt, negative prompt and parameters with copy buttons.
+* **Generator filter** (`specs/prompt-auswertung.md`): the group "🎛 Generator" behind
+  "Filter ▾" narrows the catalog to a model, a sampler and ranges of steps and CFG scale
+  of the images' prompts (filter fields `prompt_model`, `prompt_sampler`, `steps_from/to`,
+  `cfg_from/to`); its choices with their image counts come from `GET
+  /api/prompts/generators`.
+* **📊 Auswertung** (*Prompts* tab), nothing is changed, every entry opens its images:
+  * *Generator*: per model, sampler, steps and CFG the images, mean stars of the rated
+    ones, the share of good ones (from 4 stars) and of rejected ones
+    (`GET /api/prompts/generators`).
+  * *Phrasen*: phrases of the prompts (comma-separated parts, weights and brackets
+    removed, LoRAs as `lora:<name>`; parts of more than four words give their words) that
+    occur clearly more often with good images than with rejected ones and the other way
+    round (smoothed log ratio of the shares, at least 1.5×, five images; needs ten good and
+    ten rejected images with a prompt; `GET /api/prompts/phrases`).
+  * *Passung* (needs the search by content): how well each image fits its prompt, the
+    cosine similarity of its SigLIP vector and the prompt text's (its main part, cleaned;
+    SigLIP reads 64 tokens). Judged against the other images of the same prompt text
+    (robust z-score, from four images) or else against all; from z ≤ −2.5 an image fits
+    poorly (rejected ones are left out). The analysis of the search by content also
+    encodes the prompt texts (`prompt_clip_embeddings`, one vector per text, also
+    `yamm-analyse --clip`); "Fehlende analysieren" starts it (`GET /api/search/prompt-fit`).
 * Tables: `prompts` (one row per sidecar, raw JSON kept, generated `tsvector` with a GIN
-  index), `prompt_images` (image → prompt), `prompt_favorites`.
+  index), `prompt_images` (image → prompt), `prompt_favorites`, `prompt_clip_embeddings`
+  (SigLIP vectors of the prompt texts, left out by `yamm-backup --no-embeddings`).
 
 **Dates.** Every image gets a date, best source first: the capture date from EXIF or
 Darktable, else the creation date of its prompt (converted to local time), else the

@@ -6,6 +6,18 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Generator filter: the group "🎛 Generator" of the catalog filter narrows to the model,
+  sampler, steps and CFG scale of the images' prompts.
+- "📊 Auswertung" in the Prompts tab: images, mean rating, good and rejected shares per
+  model, sampler, steps and CFG; prompt phrases occurring clearly more often with good or
+  with rejected images; images that fit their prompt clearly worse than the other images
+  of the same prompt (SigLIP, needs the search by content). Every entry opens its images
+  in the catalog (`specs/prompt-auswertung.md`).
+- The analysis of the search by content also encodes the prompt texts (new table
+  `prompt_clip_embeddings`, migration).
+
 ## [0.98.0] – 2026-12-17
 
 Tag suggestions from file names, bash completion

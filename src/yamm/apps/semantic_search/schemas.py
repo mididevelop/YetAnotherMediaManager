@@ -116,6 +116,30 @@ class SeriesOutliersOut(BaseModel):
     outliers: list[OutlierOut]
 
 
+class PoorFitOut(BaseModel):
+    """An image that fits its prompt clearly worse than usual."""
+
+    id: int
+    path: str
+    #: cosine similarity of image and prompt
+    fit: float
+    #: robust z-score against the images of its prompt (or all), negative
+    z: float
+    #: analysed images of its prompt text
+    group: int
+
+
+class PromptFitOut(BaseModel):
+    """How well the catalog's images fit their prompts."""
+
+    #: images with a prompt whose image and prompt text are both analysed
+    images: int
+    #: images with a prompt still to analyse
+    missing: int
+    poor: list[PoorFitOut]
+    poor_total: int
+
+
 class ClusterOut(BaseModel):
     """A topic: images with alike content."""
 

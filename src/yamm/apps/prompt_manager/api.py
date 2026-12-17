@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.prompt_manager.cleanup import trash_orphans
 from yamm.apps.prompt_manager.importer import explain_unlinked
+from yamm.apps.prompt_manager.insights import MIN_SIDE, Dimension, generator_stats, phrase_stats
 from yamm.apps.prompt_manager.models import Prompt, PromptSuggestion
 from yamm.apps.prompt_manager.queries import (
     PromptGroup,
@@ -32,12 +33,16 @@ from yamm.apps.prompt_manager.queries import (
 )
 from yamm.apps.prompt_manager.schemas import (
     FavoriteOut,
+    GeneratorStatsOut,
     OrphanTrashIn,
     OrphanTrashOut,
+    PhraseOut,
+    PhrasesOut,
     PromptGroupOut,
     PromptOut,
     PromptPageOut,
     PromptStatsOut,
+    SettingStatsOut,
     SuggestionOut,
     UnlinkedPageOut,
     UnlinkedPromptOut,
@@ -135,6 +140,38 @@ def create_router(
         """Return the number of sidecars, distinct texts and images with a prompt."""
         files, texts, images, unlinked = await prompt_stats(session)
         return PromptStatsOut(files=files, texts=texts, images=images, unlinked=unlinked)
+
+    @router.get("/generators")
+    async def generators(session: session_dep) -> GeneratorStatsOut:
+        """Per model, sampler, steps and CFG scale: images, ratings and rejects."""
+        found = await generator_stats(session)
+
+        def out(dimension: Dimension) -> list[SettingStatsOut]:
+            return [
+                SettingStatsOut.model_validate(s, from_attributes=True)
+                for s in found.settings[dimension]
+            ]
+
+        return GeneratorStatsOut(
+            images=found.images,
+            model=out(Dimension.MODEL),
+            sampler=out(Dimension.SAMPLER),
+            steps=out(Dimension.STEPS),
+            cfg=out(Dimension.CFG),
+        )
+
+    @router.get("/phrases")
+    async def phrases(session: session_dep) -> PhrasesOut:
+        """Prompt phrases occurring clearly more often with good or with rejected images."""
+        found = await phrase_stats(session)
+        return PhrasesOut(
+            good=found.good,
+            rejected=found.rejected,
+            ready=found.ready,
+            needed=MIN_SIDE,
+            favoured=[PhraseOut.model_validate(p, from_attributes=True) for p in found.favoured],
+            avoided=[PhraseOut.model_validate(p, from_attributes=True) for p in found.avoided],
+        )
 
     @router.get("/unlinked")
     async def unlinked(

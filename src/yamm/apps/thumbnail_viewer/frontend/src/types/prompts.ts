@@ -115,6 +115,45 @@ export interface PromptDetail extends PromptParams {
   images: number;
 }
 
+/** The images made with one value of a generator setting. */
+export interface SettingStats {
+  value: string | number;
+  images: number;
+  /** rated and not rejected */
+  rated: number;
+  mean_rating: number | null;
+  /** from 4 stars, not rejected */
+  good: number;
+  rejected: number;
+}
+
+/** Per generator setting its values, most images first. */
+export interface GeneratorStats {
+  images: number;
+  model: SettingStats[];
+  sampler: SettingStats[];
+  steps: SettingStats[];
+  cfg: SettingStats[];
+}
+
+export interface PromptPhrase {
+  phrase: string;
+  good: number;
+  rejected: number;
+  /** above 0 it leans to the good images */
+  lean: number;
+}
+
+/** Prompt phrases leaning to good or to rejected images. */
+export interface PromptPhrases {
+  good: number;
+  rejected: number;
+  ready: boolean;
+  needed: number;
+  favoured: PromptPhrase[];
+  avoided: PromptPhrase[];
+}
+
 export interface PromptStats {
   files: number;
   texts: number;

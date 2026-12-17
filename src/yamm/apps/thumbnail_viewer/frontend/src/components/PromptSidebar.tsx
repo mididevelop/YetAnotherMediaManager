@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { catalogApi, promptApi } from "../api";
 import { useJob } from "../hooks/useJob";
-import type { CatalogJob, PromptStats } from "../types";
+import type { CatalogJob, Filters, PromptStats } from "../types";
+import { PromptInsights } from "./PromptInsights";
 import { UnlinkedPrompts } from "./UnlinkedPrompts";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
@@ -16,11 +17,17 @@ function splitError(message: string): { path: string; reason: string } {
 interface Props {
   /** Called after an import finished (prompts and links changed). */
   onImported: () => void;
+  /** The search by content is available (how images fit their prompt). */
+  semantic?: boolean;
+  /** Show the images of a filter / these files in the catalog (from the evaluation). */
+  onShowFilter?: (patch: Partial<Filters>) => void;
+  onShowFiles?: (paths: string[]) => void;
 }
 
 /** Prompt numbers plus the button that reads the sidecars of all catalog folders. */
-export function PromptSidebar({ onImported }: Props) {
+export function PromptSidebar({ onImported, semantic = false, onShowFilter, onShowFiles }: Props) {
   const [stats, setStats] = useState<PromptStats | null>(null);
+  const [insights, setInsights] = useState(false);
   const [showUnlinked, setShowUnlinked] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const loadStats = useCallback(() => {
@@ -125,6 +132,25 @@ export function PromptSidebar({ onImported }: Props) {
               </li>
             )}
           </ul>
+        )}
+        {onShowFilter && onShowFiles && (
+          <button
+            type="button"
+            disabled={!stats?.images}
+            onClick={() => setInsights(true)}
+            className="rounded-md border border-neutral-700 px-3 py-1.5 text-left hover:bg-neutral-800 disabled:opacity-60"
+            title="Generator-Einstellungen und Prompt-Phrasen gegen die Bewertung; Bilder, die schlecht zu ihrem Prompt passen"
+          >
+            📊 Auswertung …
+          </button>
+        )}
+        {insights && onShowFilter && onShowFiles && (
+          <PromptInsights
+            semantic={semantic}
+            onShowFilter={onShowFilter}
+            onShowFiles={onShowFiles}
+            onClose={() => setInsights(false)}
+          />
         )}
         {showUnlinked && <UnlinkedPrompts onClose={() => setShowUnlinked(false)} onChanged={loadStats} />}
         {job.error && <p className="text-xs text-red-300">{job.error}</p>}

@@ -24,6 +24,7 @@ Follow all architectural guidelines, technical stacks, and implementation instru
    - Parse, store, and manage prompts from diverse sources (e.g., SDXL/VLM prompt examples in `json_prompt_examples/`).
    - Prompt sidecars (`*.json`) lie next to the generated images; they are only read, stored in PostgreSQL (full-text search) and linked to the catalog image of the same name.
    - Integrated into the `thumbnail_viewer` (Prompts tab, catalog filter, lightbox, JSON/XMP export); the module provides the router, the app hosts it.
+   - Evaluation (`specs/prompt-auswertung.md`, `insights.py`, `semantic_search/prompt_fit.py`): generator settings (model, sampler, steps, CFG) as catalog filter and statistics against ratings, prompt phrases leaning to good or rejected images, images fitting their prompt poorly (SigLIP vectors of the prompt texts in `prompt_clip_embeddings`, encoded by the analysis of the search by content); read-only.
 2. `darktable_manager`:
    - Strictly read-only access to Darktable's `library.db` / `data.db` for a one-time import of the existing data into the YAMM catalog. Never write to Darktable (neither its databases nor its XMP files on its behalf); there is no ongoing synchronisation.
 3. `thumbnail_viewer`:

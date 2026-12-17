@@ -1,5 +1,6 @@
 import { describeShotRange, SHOT_SETTINGS } from "./camera";
 import { COLOR_LABELS } from "./components/labels";
+import { generatorParts } from "./generator";
 import { ANY_RATING, DEFAULT_FILTERS, type Filters } from "./types";
 
 /** Filter fields that only make sense for the moment (not saved, not remembered). */
@@ -107,6 +108,7 @@ export function describe(filters: Partial<Filters>): string {
   if (f.prompt.trim()) parts.push(`„${f.prompt.trim()}“`);
   if (f.promptHash) parts.push(`Prompt: ${f.promptLabel ?? "…"}…`);
   if (f.hasPrompt !== "any") parts.push(f.hasPrompt === "yes" ? "mit Prompt" : "ohne Prompt");
+  parts.push(...generatorParts(f).map((p) => p.label));
   if (f.hasSuggestion !== "any") {
     parts.push(f.hasSuggestion === "yes" ? "mit alternativem Prompt" : "ohne alternativen Prompt");
   }

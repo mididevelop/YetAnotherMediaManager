@@ -59,6 +59,13 @@ export interface Filters {
   hasPrompt: PromptPresence;
   /** With or without an alternative prompt (converted for SDXL, Midjourney, Flux). */
   hasSuggestion: PromptPresence;
+  /** Generator settings of the prompt: exact model / sampler, steps and CFG ranges (null: open). */
+  promptModel: string | null;
+  promptSampler: string | null;
+  stepsFrom: number | null;
+  stepsTo: number | null;
+  cfgFrom: number | null;
+  cfgTo: number | null;
   /** Only these files (a duplicate group shown in the catalog). */
   paths: string[];
   /** Date range (`YYYY-MM-DD`, both days included); empty: open end. */
@@ -132,6 +139,12 @@ export const DEFAULT_FILTERS: Filters = {
   promptLabel: null,
   hasPrompt: "any",
   hasSuggestion: "any",
+  promptModel: null,
+  promptSampler: null,
+  stepsFrom: null,
+  stepsTo: null,
+  cfgFrom: null,
+  cfgTo: null,
   paths: [],
   takenFrom: "",
   takenTo: "",

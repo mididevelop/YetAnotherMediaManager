@@ -125,3 +125,38 @@ def test_tags_in_file_names_longest_name_first() -> None:
     }
     assert in_file_name("rachel-on-the-beach.png", keys) == {2: "rachel", 3: "beach"}
     assert in_file_name("beachball.jpg", keys) == {}  # whole words only
+
+
+def test_prompt_phrases() -> None:
+    from yamm.apps.prompt_manager.insights import clean_prompt, prompt_phrases
+
+    text = (
+        "masterpiece, (red hair:1.3), [blue eyes], <lora:detail_v2:0.8>, a woman walking"
+        " slowly through the misty forest at dawn\nBREAK cat"
+    )
+    assert prompt_phrases(text) == {
+        "masterpiece",
+        "red hair",
+        "blue eyes",
+        "lora:detail_v2",
+        "woman",
+        "walking",
+        "slowly",
+        "through",
+        "misty",
+        "forest",
+        "dawn",
+        "cat",
+    }
+    assert clean_prompt("(red hair:1.3), <lora:x:0.5> cat") == "red hair , cat"
+
+
+def test_phrases_leaning_to_good_or_rejected_prompts() -> None:
+    from yamm.apps.prompt_manager.insights import lean_phrases
+
+    good = [{"sharp", "portrait"}] * 10 + [{"portrait"}] * 10
+    rejected = [{"blurry", "portrait"}] * 10 + [{"portrait"}] * 10
+    favoured, avoided = lean_phrases(good, rejected)
+    assert [p.phrase for p in favoured] == ["sharp"]  # "portrait" leans nowhere
+    assert [p.phrase for p in avoided] == ["blurry"]
+    assert favoured[0].good == 10 and favoured[0].rejected == 0
