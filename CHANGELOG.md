@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.96.0] – 2026-12-17
+
+Context menu in the catalog
+
 ### Added
 
 - Context menu in the catalog: a right click on an image opens "Ordnen" (album, series,
@@ -2078,7 +2082,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.95.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.96.0...HEAD
+[0.96.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.95.0...v0.96.0
 [0.95.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.94.0...v0.95.0
 [0.94.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.93.0...v0.94.0
 [0.93.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.92.0...v0.93.0
