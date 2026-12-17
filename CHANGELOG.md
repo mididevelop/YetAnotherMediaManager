@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Letter groups in the folder and tag trees: a level with 40 or more children shows closed
+  groups A–Z ("#" first, a leading "the" and accents left out); a group of more than 60
+  entries is split into blocks named like a dictionary ("Co – Cz", "S01_0 – S01_4"). While
+  the quick filter is used the matches stand flat (all groups open from 40 matches). A
+  chosen tag or folder opens its group; a closed group with chosen entries shows a dot
+  (`specs/baum-gruppen.md`).
+
+### Changed
+
+- The tag tree remembers per catalog which tags are closed and which groups are open.
+
 ## [0.92.0] – 2026-12-16
 
 Artist overview for Digital Art catalogs

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { ancestorPaths, buildFolderTree, type FolderNode } from "../folderTree";
 import { loadValue, save } from "../storage";
+import { cachedGroups, GROUP_FROM, groupEntries, groupId, groupOf, type TreeGroup as Group } from "../treeGroups";
 import type { CatalogFolder } from "../types";
+import { TreeGroup } from "./TreeGroup";
 
 /** Several folders at once (duplicate scan): a box per folder adds it to the choice. */
 export interface FolderChoice {
@@ -30,6 +32,11 @@ const OPEN_KEY = "yamm.thumbnails.openFolders";
 
 const lower = (text: string) => text.toLocaleLowerCase("de");
 
+const labelOf = (node: FolderNode) => node.label;
+
+/** Whether `path` is `node` or lies below it. */
+const holds = (node: FolderNode, path: string) => node.path === path || path.startsWith(`${node.path}/`);
+
 /** Whether `node` or one below it matches `needle` (a match shows its sub-folders too). */
 function hasMatch(node: FolderNode, needle: string): boolean {
   return lower(node.label).includes(needle) || node.children.some((child) => hasMatch(child, needle));
@@ -45,9 +52,13 @@ function hasMatch(node: FolderNode, needle: string): boolean {
  *
  * With `filterable` a quick filter shows only the folders whose name contains the text,
  * with their parents (opened) and sub-folders.
+ *
+ * A level with many sub-folders shows letter groups instead (spec: baum-gruppen); their
+ * open state is kept with the open folders (`<level>#<group>`).
  */
 export function FolderTree({ folders, selected, onSelect, choice, label, hidden, className = "", filterable }: Props) {
   const tree = useMemo(() => buildFolderTree(folders), [folders]);
+  const groupCache = useMemo(() => new WeakMap<readonly FolderNode[], Group<FolderNode>[] | null>(), [tree]);
   const [open, setOpen] = useState<Set<string>>(() => new Set(loadValue<string[]>(OPEN_KEY, [])));
   const [query, setQuery] = useState("");
   const needle = lower(query.trim());
@@ -67,9 +78,28 @@ export function FolderTree({ folders, selected, onSelect, choice, label, hidden,
     update(next);
   }
 
-  // the chosen folders (e.g. from a saved filter) are shown: their parents open
+  /** The groups to open so that `path` shows: one per grouped level on the way down. */
+  function groupsTo(path: string): string[] {
+    const found: string[] = [];
+    let nodes = tree;
+    let level = "";
+    for (;;) {
+      const node = nodes.find((n) => holds(n, path));
+      if (!node) return found;
+      const groups = cachedGroups(groupCache, nodes, labelOf);
+      const group = groups && groupOf(groups, (n) => n === node);
+      if (group) found.push(groupId(level, group.key));
+      if (node.path === path) return found;
+      nodes = node.children;
+      level = node.path;
+    }
+  }
+
+  // the chosen folders (e.g. from a saved filter) are shown: their parents and groups open
   useEffect(() => {
-    const parents = [...chosen].flatMap((path) => ancestorPaths(tree, path)).filter((p) => !open.has(p));
+    const parents = [...chosen]
+      .flatMap((path) => [...ancestorPaths(tree, path), ...groupsTo(path)])
+      .filter((p) => !open.has(p));
     if (parents.length > 0) update(new Set([...open, ...parents]));
     // biome-ignore lint/correctness/useExhaustiveDependencies: only a new choice or tree opens parents
   }, [tree, chosen]);
@@ -128,14 +158,45 @@ export function FolderTree({ folders, selected, onSelect, choice, label, hidden,
             </span>
           </button>
         </div>
-        {expandable && isOpen && (
-          <ul>{node.children.map((child) => row(child, depth + 1, matched && needle !== ""))}</ul>
-        )}
+        {expandable && isOpen && <ul>{level(node.children, depth + 1, node.path, node.label, matched && needle !== "")}</ul>}
       </li>
     );
   }
 
-  const rows = tree.map((node) => row(node, 0));
+  /**
+   * The rows of one level: flat, or in letter groups when it is long. While filtering the
+   * matches stand flat, unless there are still many of them; then all groups are open.
+   */
+  function level(nodes: FolderNode[], depth: number, path: string, name: string, shown = false) {
+    const filtering = needle !== "";
+    const hits = filtering && !shown ? nodes.filter((n) => hasMatch(n, needle)) : nodes;
+    const groups = !filtering
+      ? cachedGroups(groupCache, nodes, labelOf)
+      : hits.length >= GROUP_FROM
+        ? groupEntries(hits, labelOf)
+        : null;
+    if (!groups) return hits.map((node) => row(node, depth, shown));
+    return groups.map((group) => {
+      const id = groupId(path, group.key);
+      return (
+        <TreeGroup
+          key={id}
+          label={group.label}
+          parent={name}
+          count={group.entries.length}
+          total={group.entries.reduce((sum, n) => sum + n.total, 0)}
+          open={filtering || open.has(id)}
+          onToggle={() => toggle(id)}
+          indent={depth * 12}
+          chosen={group.entries.filter((n) => [...chosen].some((c) => holds(n, c))).length}
+        >
+          {group.entries.map((node) => row(node, depth + 1, shown))}
+        </TreeGroup>
+      );
+    });
+  }
+
+  const rows = level(tree, 0, "", "");
   const list = (
     <ul className={`text-sm ${filterable ? "" : className}`} aria-label={label} hidden={filterable ? undefined : hidden}>
       <li>
@@ -150,7 +211,7 @@ export function FolderTree({ folders, selected, onSelect, choice, label, hidden,
         </button>
       </li>
       {rows}
-      {needle && rows.every((r) => r === null) && (
+      {needle && rows.length === 0 && (
         <li className="px-2 py-1 text-neutral-500">Kein Ordner passt zu „{query.trim()}“.</li>
       )}
     </ul>

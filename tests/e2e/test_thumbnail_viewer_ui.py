@@ -2962,3 +2962,80 @@ def test_artist_overview(app: Page, e2e_database: DatabaseSettings) -> None:
     ann.get_by_role("button", name=re.compile("^Ann")).first.click()
     expect(app.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
     expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+
+
+def _many_names(count: int) -> list[str]:
+    """``count`` names spread over the letters A–E (Ann00, Bob01, Cid02, …)."""
+    stems = ["Ann", "Bob", "Cid", "Dan", "Eve"]
+    return [f"{stems[i % len(stems)]}{i:02d}" for i in range(count)]
+
+
+async def _add_folders(db: DatabaseSettings, root: Path, names: list[str]) -> None:
+    """Catalog entries in sub-folders ``names`` of ``root``/many (no files needed for the tree)."""
+    engine = create_engine(db)
+    try:
+        async with create_session_factory(engine)() as session, session.begin():
+            for name in names:
+                folder = str(root / "many" / name)
+                path = f"{folder}/x.png"
+                session.add(
+                    CatalogImage(path=path, source_path=path, folder=folder, filename="x.png")
+                )
+    finally:
+        await engine.dispose()
+
+
+def test_tag_tree_letter_groups(app: Page, e2e_database: DatabaseSettings) -> None:
+    names = _many_names(45)
+    run_async(_tag_artists(e2e_database, {"beach1.png": [f"artist|{name}" for name in names]}))
+    app.reload()
+    group_b = app.get_by_role("button", name="Gruppe B unter artist, 9 Einträge")
+    # a long level shows closed groups instead of its tags
+    expect(group_b).to_have_attribute("aria-expanded", "false")
+    expect(app.get_by_title("artist|Bob01", exact=True)).to_have_count(0)
+    group_b.click()
+    _tag_checkbox(app, "artist|Bob01").check()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bild"))
+
+    # the quick filter shows the matches flat
+    app.get_by_placeholder("Tags filtern …").fill("cid0")
+    expect(app.get_by_title("artist|Cid02", exact=True)).to_be_visible()
+    expect(app.get_by_role("button", name=re.compile("^Gruppe "))).to_have_count(0)
+    app.get_by_placeholder("Tags filtern …").fill("")
+
+    # closing a tag and the open group are remembered per catalog
+    app.get_by_title("Places", exact=True).locator("..").get_by_role(
+        "button", name="Zuklappen"
+    ).click()
+    expect(app.get_by_title("Places|City", exact=True)).to_have_count(0)
+    keys = app.evaluate(
+        "Object.keys(localStorage).filter(k => k.startsWith('yamm.thumbnails.tagTree.'))"
+    )
+    assert len(keys) == 1, keys  # the key ends with the catalog's database
+    app.reload()
+    expect(group_b).to_have_attribute("aria-expanded", "true")
+    expect(app.get_by_title("Places|City", exact=True)).to_have_count(0)
+
+    # a group closed by hand shows that a chosen tag is in it
+    group_b.click()
+    expect(group_b.get_by_title("1 gewählt")).to_be_visible()
+
+
+def test_folder_tree_letter_groups(
+    app: Page, e2e_database: DatabaseSettings, media_root: Path
+) -> None:
+    run_async(_add_folders(e2e_database, media_root, _many_names(45)))
+    app.reload()
+    folders = app.get_by_role("region", name="Katalog-Ordner")
+    folders.get_by_role("button", name="many aufklappen").click()
+    group_c = folders.get_by_role("button", name="Gruppe C unter many, 9 Einträge")
+    expect(group_c).to_have_attribute("aria-expanded", "false")
+    group_c.click()
+    expect(folders.get_by_title(str(media_root / "many" / "Cid02"), exact=True)).to_be_visible()
+    app.reload()
+    expect(group_c).to_have_attribute("aria-expanded", "true")
+
+    # filtering shows the matches flat
+    folders.get_by_label("Ordner filtern").fill("eve")
+    expect(folders.get_by_role("button", name=re.compile("^Gruppe "))).to_have_count(0)
+    expect(folders.get_by_title(str(media_root / "many" / "Eve04"), exact=True)).to_be_visible()

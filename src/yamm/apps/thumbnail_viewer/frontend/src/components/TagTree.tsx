@@ -1,5 +1,9 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ActiveCatalog } from "../catalog";
+import { loadValue, save } from "../storage";
+import { cachedGroups, GROUP_FROM, groupEntries, groupId, groupOf, type TreeGroup as Group } from "../treeGroups";
 import type { Tag } from "../types";
+import { TreeGroup } from "./TreeGroup";
 
 interface Props {
   tags: Tag[];
@@ -29,11 +33,30 @@ const EDIT_LABEL: Record<EditMode, string> = {
 
 const lower = (text: string) => text.toLocaleLowerCase("de");
 
+const nameOf = (tag: Tag) => tag.name;
+
+/** Whether `path` is `tag` or lies below it. */
+const holds = (tag: Tag, path: string) => tag.path === path || path.startsWith(`${tag.path}|`);
+
+/** What the tree remembers per catalog: the closed tags and the open letter groups (by path). */
+interface TreeState {
+  closed: string[];
+  groups: string[];
+}
+
+const EMPTY: TreeState = { closed: [], groups: [] };
+
+/** Storage key of the tree's state in a catalog (tag paths mean something else in each). */
+export const tagTreeKey = (database: string) => `yamm.thumbnails.tagTree.${database}`;
+
 /**
  * Hierarchical tag list with checkboxes, hierarchical counts and a quick filter.
  * Every tag can be renamed, deleted, given synonyms (≈) and merged into another tag (⤵)
  * if the handlers are given; tags created in YAMM are marked (●). The quick filter finds
  * tags by their synonyms too. With `onExclude` a tag can be excluded instead (⊘, red).
+ *
+ * A tag with many sub-tags shows letter groups (spec: baum-gruppen). Which tags are closed
+ * and which groups are open is remembered per catalog.
  */
 export function TagTree({
   tags,
@@ -48,7 +71,15 @@ export function TagTree({
   onMerge,
 }: Props) {
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
+  const database = useContext(ActiveCatalog)?.database ?? null;
+  const storageKey = database ? tagTreeKey(database) : null;
+  const [state, setState] = useState<{ key: string | null; closed: Set<string>; groups: Set<string> }>(() =>
+    restore(storageKey),
+  );
+  // another catalog (or the catalog only now known): its own state
+  const current = state.key === storageKey ? state : restore(storageKey);
+  if (current !== state) setState(current);
+  const { closed, groups: openGroups } = current;
   const [creating, setCreating] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: number; mode: EditMode; value: string } | null>(null);
 
@@ -90,19 +121,90 @@ export function TagTree({
   const visible = (tag: Tag): boolean =>
     matches(tag) || (children.get(tag.id) ?? []).some(visible);
 
-  function toggleCollapse(id: number) {
-    setCollapsed((s) => {
-      const next = new Set(s);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+  const groupCache = useMemo(() => new WeakMap<readonly Tag[], Group<Tag>[] | null>(), [children]);
+
+  function store(nextClosed: Set<string>, nextGroups: Set<string>) {
+    setState({ key: storageKey, closed: nextClosed, groups: nextGroups });
+    if (storageKey) save(storageKey, { closed: [...nextClosed], groups: [...nextGroups] } satisfies TreeState);
+  }
+
+  const flip = (set: Set<string>, item: string, to = !set.has(item)) => {
+    const next = new Set(set);
+    if (to) next.add(item);
+    else next.delete(item);
+    return next;
+  };
+
+  const toggleCollapse = (path: string) => store(flip(closed, path), openGroups);
+  const toggleGroup = (id: string) => store(closed, flip(openGroups, id));
+
+  // a newly chosen or excluded tag is shown: its parents and groups open (once per choice)
+  const marked = [...selected, ...excluded];
+  const markedKey = `${storageKey}\n${tags.length > 0}\n${marked.join("\n")}`;
+  const shownFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (tags.length === 0 || shownFor.current === markedKey) return;
+    shownFor.current = markedKey;
+    const nextClosed = new Set(closed);
+    const nextGroups = new Set(openGroups);
+    for (const path of marked) {
+      let parent: Tag | null = null;
+      for (;;) {
+        const kids: Tag[] = children.get(parent?.id ?? null) ?? [];
+        const tag = kids.find((t) => holds(t, path));
+        if (!tag) break;
+        const groups = cachedGroups(groupCache, kids, nameOf);
+        const group = groups && groupOf(groups, (t) => t === tag);
+        if (group) nextGroups.add(groupId(parent?.path ?? "", group.key));
+        if (tag.path === path) break;
+        nextClosed.delete(tag.path);
+        parent = tag;
+      }
+    }
+    if (nextClosed.size !== closed.size || nextGroups.size !== openGroups.size) store(nextClosed, nextGroups);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: only a new choice opens groups
+  }, [markedKey]);
+
+  /**
+   * The rows of one level: flat, or in letter groups when it is long. While filtering the
+   * matches stand flat, unless there are still many of them; then all groups are open.
+   */
+  function level(kids: Tag[], parent: Tag | null, shift = 0) {
+    const filtering = needle !== "";
+    const hits = filtering ? kids.filter(visible) : kids;
+    const groups = !filtering
+      ? cachedGroups(groupCache, kids, nameOf)
+      : hits.length >= GROUP_FROM
+        ? groupEntries(hits, nameOf)
+        : null;
+    if (!groups) return hits.map((tag) => render(tag, shift));
+    const depth = parent ? parent.depth + 1 : 0;
+    return groups.map((group) => {
+      const id = groupId(parent?.path ?? "", group.key);
+      return (
+        <TreeGroup
+          key={id}
+          label={group.label}
+          parent={parent?.name ?? ""}
+          count={group.entries.length}
+          total={group.entries.reduce((sum, t) => sum + t.total, 0)}
+          open={filtering || openGroups.has(id)}
+          onToggle={() => toggleGroup(id)}
+          indent={(depth + shift) * 14 + 4}
+          chosen={group.entries.filter((t) => selected.some((p) => holds(t, p))).length}
+          excluded={group.entries.filter((t) => excluded.some((p) => holds(t, p))).length}
+        >
+          {group.entries.map((tag) => render(tag, shift + 1))}
+        </TreeGroup>
+      );
     });
   }
 
-  function render(tag: Tag) {
+  /** `shift`: levels the row is pushed in further (inside a group) */
+  function render(tag: Tag, shift = 0) {
     if (!visible(tag)) return null;
     const kids = children.get(tag.id) ?? [];
-    const open = needle !== "" || !collapsed.has(tag.id);
+    const open = needle !== "" || !closed.has(tag.path);
     const checked = selected.includes(tag.path);
     const left = excluded.includes(tag.path);
     const rowStyle = checked
@@ -114,11 +216,11 @@ export function TagTree({
       <li key={tag.id}>
         <div
           className={`group/tag flex items-center gap-1 rounded-md pr-2 text-sm ${rowStyle}`}
-          style={{ paddingLeft: `${tag.depth * 14 + 4}px` }}
+          style={{ paddingLeft: `${(tag.depth + shift) * 14 + 4}px` }}
         >
           <button
             type="button"
-            onClick={() => toggleCollapse(tag.id)}
+            onClick={() => toggleCollapse(tag.path)}
             disabled={!kids.length}
             className="flex size-5 shrink-0 items-center justify-center text-neutral-500 hover:text-neutral-200 disabled:invisible"
             aria-label={open ? "Zuklappen" : "Aufklappen"}
@@ -227,7 +329,7 @@ export function TagTree({
             </>
           )}
         </div>
-        {open && kids.length > 0 && <ul>{kids.map(render)}</ul>}
+        {open && kids.length > 0 && <ul>{level(kids, tag, shift)}</ul>}
       </li>
     );
   }
@@ -267,7 +369,7 @@ export function TagTree({
         </form>
       )}
       <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {(children.get(null) ?? []).map(render)}
+        {level(children.get(null) ?? [], null)}
         {tags.length === 0 && (
           <li className="p-2 text-sm text-neutral-500">
             {onCreate ? "Keine Tags – Katalog mit Darktable abgleichen." : "Keine Tags im Katalog."}
@@ -276,4 +378,9 @@ export function TagTree({
       </ul>
     </div>
   );
+}
+
+function restore(key: string | null): { key: string | null; closed: Set<string>; groups: Set<string> } {
+  const saved = key ? loadValue<TreeState>(key, EMPTY) : EMPTY;
+  return { key, closed: new Set(saved.closed ?? []), groups: new Set(saved.groups ?? []) };
 }

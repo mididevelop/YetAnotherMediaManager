@@ -1,6 +1,9 @@
 /** Pure helpers of the tab "Artists" (spec: artists). */
 
+import { compareSortable, letterOf, searchKey, sortable } from "./letters.ts";
 import type { Artist } from "./types/index.ts";
+
+export { LETTERS, letterOf, searchKey } from "./letters.ts";
 
 export type ArtistSort = "name" | "images" | "imported" | "rating";
 /** narrow the list: artists with unrated images, or without a cover chosen by hand */
@@ -26,25 +29,8 @@ export const ONLY_LABELS: Record<ArtistOnly, string> = {
   uncovered: "ohne gewähltes Titelbild",
 };
 
-/** the bar's groups: digits and other signs, then A to Z */
-export const LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
-
 /** The top-level tag the artists are below. */
 const ARTIST_ROOT = "artist";
-
-const bare = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-
-/** `text` without a leading "the " (sorting and letters go by the rest). */
-const sortable = (label: string) => bare(label.trim()).replace(/^the\s+/, "");
-
-/** `text` lower case, without accents, spaces and signs: "Studio Kuma" → "studiokuma". */
-export const searchKey = (text: string) => bare(text).replace(/[^\p{L}\p{N}]/gu, "");
-
-/** The group of an artist in the letter bar: A–Z by the first letter (without "the "), else "#". */
-export function letterOf(label: string): string {
-  const first = sortable(label).charAt(0).toUpperCase();
-  return first >= "A" && first <= "Z" ? first : "#";
-}
 
 /** Whether the label or a spelling contains the text (spaces and signs left out). */
 export function matchesArtist(artist: Artist, text: string): boolean {
@@ -53,7 +39,7 @@ export function matchesArtist(artist: Artist, text: string): boolean {
 }
 
 const byName = (a: Artist, b: Artist) =>
-  sortable(a.label).localeCompare(sortable(b.label), "de", { sensitivity: "base", numeric: true });
+  compareSortable(sortable(a.label), sortable(b.label));
 
 /** The value an order compares (`null`: always last). */
 function valueOf(artist: Artist, sort: ArtistSort): number | null {

@@ -1,6 +1,6 @@
 # Buchstabengruppen in Ordner- und Tag-Baum
 
-Stand 2026-12-17 (nach YAMM 0.92.0), entschieden, noch nicht umgesetzt. Wunsch: Der Tab „Artists“ (`specs/artists.md`)
+Stand 2026-12-17 (nach YAMM 0.92.0), umgesetzt. Wunsch: Der Tab „Artists“ (`specs/artists.md`)
 löst das Stöbern. In der Seitenleiste des Katalogs bleiben die Artists aber lange flache
 Listen. Das betrifft den Ordnerbaum unter `artists/` und den Tag-Baum unter `artist`, beide
 mit bald rund 800 Einträgen. Gesucht ist eine Darstellung, in der man darin wieder
@@ -69,9 +69,10 @@ zurück (nicht gruppieren) oder eine Liste von Gruppen `{ key, label, entries }`
 4. **Nur eine Gruppe:** Landen alle Einträge in einem Buchstaben, entfällt die
    Buchstabenstufe. Die Ebene zeigt direkt die Blöcke aus Schritt 3. Beispiel `Serien_I`:
    zwei Blöcke „S01_0 – S01_4“ und „S01_5 – S01_9“ statt einer Gruppe „S“ mit 100 Einträgen.
-5. **Kleine Gruppen:** Hätte eine Ebene nach den Schritten 2–4 weniger als 3 Gruppen, wird
-   nicht gruppiert. Das soll nicht vorkommen, aber zwei Klicks für zwei Gruppen helfen
-   niemandem.
+5. **Kleine Gruppen:** Hätte eine Ebene nur aus Buchstaben weniger als 3 Gruppen, wird nicht
+   gruppiert: Zwei Klicks für zwei Buchstaben helfen niemandem. Sind Blöcke entstanden (eine
+   Gruppe war zu groß), bleibt es bei den Gruppen, auch bei nur zwei Blöcken wie unter
+   `Serien_I`.
 
 Es gibt nur **eine Stufe** von Gruppen. Unter einem Buchstaben stehen entweder die Einträge
 oder die Blöcke dieses Buchstabens, nie Gruppen in Gruppen. Beispiel `temon`: Das „C“ wird
