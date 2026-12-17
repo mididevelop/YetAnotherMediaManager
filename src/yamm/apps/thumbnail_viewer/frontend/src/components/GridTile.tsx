@@ -15,6 +15,8 @@ export interface TileActions {
   openVariants: (image: CatalogImage) => void;
   dragStart: (image: CatalogImage) => void;
   dropOn: (image: CatalogImage) => void;
+  /** Right click on the tile: the context menu of the selection. */
+  menu: (index: number, event: MouseEvent) => void;
 }
 
 interface Props {
@@ -50,6 +52,7 @@ export const GridTile = memo(function GridTile({ image, index, actions, ...props
       onOpenVariants={() => actions.openVariants(image)}
       onDragStart={() => actions.dragStart(image)}
       onDropOn={() => actions.dropOn(image)}
+      onContextMenu={(e) => actions.menu(index, e)}
     />
   );
 });

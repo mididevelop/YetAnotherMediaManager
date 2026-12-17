@@ -373,6 +373,44 @@ def test_series_stack_cover_and_dissolve(app: Page) -> None:
     expect(app.get_by_role("button", name=re.compile("^Serie .* öffnen$"))).to_have_count(0)
 
 
+def test_context_menu_arranges_upscales_and_removes_the_selection(app: Page) -> None:
+    menu = app.get_by_role("group", name="Aktionen für die Auswahl")
+
+    # a right click outside the selection selects only that image
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_role("img", name="beach2.png").click(button="right")
+    expect(menu).to_contain_text("beach2.png")
+    expect(app.get_by_role("checkbox", name="beach1.png auswählen")).not_to_be_checked()
+    expect(app.get_by_role("checkbox", name="beach2.png auswählen")).to_be_checked()
+    expect(menu.get_by_role("button", name="⤢ Hochskalieren")).to_be_visible()
+    app.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+
+    # on the selection it acts on all of it
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_role("img", name="beach1.png").click(button="right")
+    expect(menu).to_contain_text("2 Bilder")
+    menu.get_by_role("button", name="▤ Als Serie").click()
+    answer(app, "Strand")
+    expect(app.get_by_role("status")).to_contain_text("Serie „Strand“ mit 2 Bildern angelegt.")
+    expect(menu).to_have_count(0)
+
+    # an image joins the series of the stack selected with it
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    app.get_by_role("img", name="city.png").click(button="right")
+    menu.get_by_role("button", name="▤ Zur Serie „Strand“ hinzufügen").click()
+    expect(app.get_by_role("status")).to_contain_text("Serie „Strand“ hat jetzt 3 Bilder.")
+
+    # removing from the catalog asks first, as in the selection bar
+    app.get_by_role("button", name="▤ Serien gestapelt").click()
+    app.get_by_role("img", name="city.png").click(button="right")
+    menu.get_by_role("button", name="Aus Katalog entfernen").click()
+    answer(app)
+    expect(app.get_by_role("status")).to_contain_text("1 Bild(er) aus dem Katalog entfernt")
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+
+
 def test_series_overview_opens_and_dissolves(app: Page) -> None:
     for name in ("beach1.png", "beach2.png"):
         app.get_by_role("checkbox", name=f"{name} auswählen").click()
@@ -718,10 +756,17 @@ def test_small_videos_are_upscaled_in_a_digital_art_catalog(
         bar = app.get_by_role("region", name="Auswahl")
         expect(bar.get_by_role("button", name=re.compile("hochskalieren"))).to_have_count(0)
         expect(bar.get_by_role("button", name="⤢ Hochskalieren")).to_have_count(0)
+        menu = app.get_by_role("group", name="Aktionen für die Auswahl")
+        app.get_by_role("img", name="tiny.mp4").click(button="right")
+        expect(menu).to_contain_text("tiny.mp4")
+        expect(menu.get_by_role("button", name=re.compile("hochskalieren", re.I))).to_have_count(0)
+        app.keyboard.press("Escape")
 
+        # the context menu leads to "Dateien", which shows the progress
         _set_kind(app, server, CatalogKind.DIGITAL_ART)
-        app.get_by_role("checkbox", name="tiny.mp4 auswählen").click()
-        _menu(app, "Dateien")
+        app.get_by_role("img", name="tiny.mp4").click(button="right")
+        menu.get_by_role("button", name="⤢ Videos hochskalieren …").click()
+        expect(menu).to_have_count(0)
         button = bar.get_by_role("button", name="⤢ Auf 1280 hochskalieren")
         expect(button).to_have_attribute(
             "title", re.compile(r"tiny\.mp4: 320 × 180 → 1280 × 720 \(KI ×4\)")

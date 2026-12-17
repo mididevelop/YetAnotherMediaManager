@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Context menu in the catalog: a right click on an image opens "Ordnen" (album, series,
+  "Zur Serie hinzufügen", variants, RAW pair), upscaling and "Aus Katalog entfernen" for
+  the selection; an image outside the selection is selected alone first, Shift+right click
+  keeps the browser's menu (`specs/kontextmenue.md`).
+
 ## [0.95.0] – 2026-12-17
 
 Tab Figuren: works and characters

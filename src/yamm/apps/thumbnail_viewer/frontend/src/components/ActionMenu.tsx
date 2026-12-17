@@ -13,14 +13,21 @@ export const MENU_ENTRY =
  */
 export function ActionMenu({
   label,
+  openRequest = 0,
   children,
 }: {
   label: string;
+  /** Open the menu whenever this changes (0: never), e.g. from the context menu. */
+  openRequest?: number;
   /** the entries; a function gets the close function (for entries that close themselves) */
   children: ReactNode | ((close: () => void) => ReactNode);
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (openRequest > 0) setOpen(true);
+  }, [openRequest]);
 
   useEffect(() => {
     if (!open) return;

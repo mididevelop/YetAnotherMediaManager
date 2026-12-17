@@ -32,6 +32,7 @@ import type {
   UpscaleOptions,
 } from "../types";
 import { AlbumBanner } from "./AlbumBanner";
+import type { ArrangeActions, SeriesJoin } from "./ArrangeEntries";
 import { CaptionBanner } from "./CaptionBanner";
 import { catalogLightboxItem } from "./catalogLightbox";
 import { CatalogHeader } from "./catalogView/CatalogHeader";
@@ -43,6 +44,7 @@ import { GridTile, type TileActions } from "./GridTile";
 import { ImageInfoPanel } from "./ImageInfoPanel";
 import { LoadMore } from "./LoadMore";
 import { SelectionBar } from "./SelectionBar";
+import { SelectionMenu } from "./SelectionMenu";
 import { SeriesBanner } from "./SeriesBanner";
 import { SimilarBanner } from "./SimilarBanner";
 
@@ -176,6 +178,11 @@ export function CatalogView({
   // an analysis for the search by content finished: search again
   const [analysedKey, setAnalysedKey] = useState(0);
   const lastClicked = useRef<number | null>(null);
+  // the context menu of the selection, at the point of the right click (spec: kontextmenue)
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenuAt(null), []);
+  // the context menu asks the selection bar to open "Dateien" (upscaling videos)
+  const [filesMenuRequest, setFilesMenuRequest] = useState(0);
   // actions on a stack (rating, tags, reject, remove, delete) reach all its images
   const [wholeStacks, setWholeStacks] = useState(true);
   // image being dragged to another place in the opened series
@@ -577,9 +584,44 @@ export function CatalogView({
       if (series) void moveInSeries(moved, image.id);
       else if (albumOrder) void albumActions.reorder.move(moved, image.id);
     },
+    menu: (index: number, event: MouseEvent) => {
+      // a right click outside the selection selects only that image first
+      const id = images[index].id;
+      if (!selected.has(id)) {
+        setFilterSelection(null);
+        setSelected(new Set([id]));
+        lastClicked.current = index;
+      }
+      setMenuAt({ x: event.clientX, y: event.clientY });
+    },
   });
   const selectedIds = useMemo(() => [...selected], [selected]);
   const allFiltered = filterSelection !== null && selected.size === filterSelection;
+
+  // "Ordnen": the same in the selection bar and the context menu
+  const arrange: ArrangeActions = {
+    onAddToAlbum: () => void run(async () => setAlbumIds(await selectionInOrder())),
+    onMakeSeries: () => void seriesActions.makeSeries(),
+    onLeaveSeries: () => void seriesActions.leaveSeries(),
+    onJoinPair: joinablePair(selectedImages) ? () => void joinPair(selectedImages) : undefined,
+    onMarkVariants: () =>
+      void onSelection(async (ids) => {
+        const group = await duplicatesApi.markVariants(ids);
+        refreshVariants(ids);
+        setNotice(
+          `${ids.length} Bilder als Varianten markiert (Gruppe mit ${group.images} Bildern): der Duplikat-Scan meldet sie nicht mehr untereinander.`,
+        );
+      }),
+    onUnmarkVariants: () =>
+      void onSelection(async (ids) => {
+        const { removed } = await duplicatesApi.unmarkVariants(ids);
+        refreshVariants(ids);
+        setNotice(removed ? `${removed} Bilder aus ihrer Variantengruppe genommen.` : "Keines der Bilder war als Variante markiert.");
+      }),
+  };
+  const join: SeriesJoin | undefined = joinPlan
+    ? { name: joinPlan.target.name, merged: joinPlan.mergeIds.length, onJoin: () => void seriesActions.joinSeries() }
+    : undefined;
 
   // a video replaced by a browser-playable version has a new name, size and file type
   const baseItems: LightboxItem[] = useMemo(
@@ -773,12 +815,10 @@ export function CatalogView({
           onRemove={() => void removeSelected()}
           onDelete={() => void deleteSelected()}
           onRestoreOriginal={() => void restoreOriginals([...selected])}
-          onJoinPair={joinablePair(selectedImages) ? () => void joinPair(selectedImages) : undefined}
-          onMakeSeries={() => void seriesActions.makeSeries()}
-          onLeaveSeries={() => void seriesActions.leaveSeries()}
+          arrange={arrange}
           onSetCover={filters.series ? () => void seriesActions.setCover() : undefined}
           onArtistCover={nameTags ? (path) => void setArtistCover(path) : undefined}
-          join={joinPlan ? { name: joinPlan.target.name, merged: joinPlan.mergeIds.length, onJoin: () => void seriesActions.joinSeries() } : undefined}
+          join={join}
           onSplit={filters.series && series ? () => void seriesActions.splitSeries() : undefined}
           order={
             filters.series && fullyLoaded
@@ -792,7 +832,6 @@ export function CatalogView({
                   }
                 : undefined
           }
-          onAddToAlbum={() => void run(async () => setAlbumIds(await selectionInOrder()))}
           onTakeFromAlbum={album ? () => void albumActions.takeOut() : undefined}
           wholeStacks={
             filters.stackSeries && !filters.similarTo && filters.series === null && filters.album === null && selectedImages.some((img) => img.series)
@@ -810,22 +849,23 @@ export function CatalogView({
           onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
           onRepair={() => setRepairImages(selectedImages.filter((img) => img.file_damage === "truncated"))}
           onRenameFiles={() => void onSelection(async (ids) => setRenameIds(ids))}
-          onMarkVariants={() =>
-            void onSelection(async (ids) => {
-              const group = await duplicatesApi.markVariants(ids);
-              refreshVariants(ids);
-              setNotice(
-                `${ids.length} Bilder als Varianten markiert (Gruppe mit ${group.images} Bildern): der Duplikat-Scan meldet sie nicht mehr untereinander.`,
-              );
-            })
-          }
-          onUnmarkVariants={() =>
-            void onSelection(async (ids) => {
-              const { removed } = await duplicatesApi.unmarkVariants(ids);
-              refreshVariants(ids);
-              setNotice(removed ? `${removed} Bilder aus ihrer Variantengruppe genommen.` : "Keines der Bilder war als Variante markiert.");
-            })
-          }
+          filesMenuRequest={filesMenuRequest}
+        />
+      )}
+      {menuAt && selected.size > 0 && (
+        <SelectionMenu
+          x={menuAt.x}
+          y={menuAt.y}
+          selected={selectedImages}
+          ids={selectedIds}
+          busy={busy}
+          arrange={arrange}
+          join={join}
+          upscaleOptions={upscaleOptions}
+          onUpscaleStarted={onUpscaleStarted}
+          onVideoUpscale={() => setFilesMenuRequest((n) => n + 1)}
+          onRemove={() => void removeSelected()}
+          onClose={closeMenu}
         />
       )}
       <Suspense fallback={null}>

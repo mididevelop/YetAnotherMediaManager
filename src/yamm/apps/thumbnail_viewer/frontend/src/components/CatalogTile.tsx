@@ -45,6 +45,8 @@ interface Props {
   onDragStart?: () => void;
   /** Another image is dropped on this tile: it is put before it. */
   onDropOn?: () => void;
+  /** Right click: the context menu (Shift+right click keeps the browser's menu). */
+  onContextMenu?: (event: MouseEvent) => void;
 }
 
 const rateTitle = (n: number, active: boolean) => (active ? "Bewertung entfernen" : `${n} Sterne vergeben`);
@@ -79,6 +81,7 @@ export function CatalogTile({
   stacked = false,
   onDragStart,
   onDropOn,
+  onContextMenu,
 }: Props) {
   // the thumbnail request failed (e.g. a damaged file not checked yet)
   const [broken, setBroken] = useState(false);
@@ -89,6 +92,15 @@ export function CatalogTile({
   return (
     <figure
       onMouseEnter={onHover}
+      onContextMenu={
+        onContextMenu
+          ? (e) => {
+              if (e.shiftKey) return;
+              e.preventDefault();
+              onContextMenu(e);
+            }
+          : undefined
+      }
       draggable={sortable || undefined}
       onDragStart={
         sortable

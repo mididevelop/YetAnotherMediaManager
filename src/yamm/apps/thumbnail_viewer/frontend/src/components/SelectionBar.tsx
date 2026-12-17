@@ -13,6 +13,7 @@ import type {
 import { PROTECTED_HINT, useFeature, useProtectedFiles } from "../catalog";
 import type { MoveWay } from "../hooks/useReorder";
 import { ActionMenu, MENU_ENTRY, MenuLine } from "./ActionMenu";
+import { type ArrangeActions, ArrangeEntries, type SeriesJoin } from "./ArrangeEntries";
 import { CopyPasteControls } from "./CopyPasteControls";
 import { ExportMenu } from "./ExportMenu";
 import { MetaControls } from "./MetaControls";
@@ -56,18 +57,14 @@ interface Props {
   onRemove: () => void;
   onDelete: () => void;
   onRestoreOriginal: () => void;
-  /** Join the selected RAW file and JPEG to one pair (absent: the selection is no such two). */
-  onJoinPair?: () => void;
-  /** Make one series of the selection. */
-  onMakeSeries: () => void;
-  /** Take the selected images out of their series. */
-  onLeaveSeries: () => void;
+  /** the entries of the menu "Ordnen" */
+  arrange: ArrangeActions;
   /** Make the one selected image the cover of its series (only while a series is open). */
   onSetCover?: () => void;
   /** Make the one selected image the cover of one of its artists (spec: artists; absent: no artists). */
   onArtistCover?: (tagPath: string) => void;
   /** Put the other selected images (and whole stacks) into the series of the first (absent: nothing to join). */
-  join?: { name: string; merged: number; onJoin: () => void };
+  join?: SeriesJoin;
   /** Split the opened series before the one selected image. */
   onSplit?: () => void;
   /**
@@ -75,8 +72,6 @@ interface Props {
    * move it (`blocked`: why not at all now).
    */
   order?: { of: "Serie" | "Album"; can: (way: MoveWay) => boolean; onMove: (way: MoveWay) => void; blocked?: string };
-  /** Put the selected images into an album (opens the choice). */
-  onAddToAlbum: () => void;
   /** Take the selected images out of the opened album. */
   onTakeFromAlbum?: () => void;
   /** Selected stacks stand for all their images (absent: no stack selected). */
@@ -95,10 +90,8 @@ interface Props {
   onRepair: () => void;
   /** Rename the files of the selection to one scheme (preview first). */
   onRenameFiles?: () => void;
-  /** Make the selection one variant group: the duplicate scan no longer pairs them (absent: not offered). */
-  onMarkVariants?: () => void;
-  /** Take the selected images out of their variant groups. */
-  onUnmarkVariants?: () => void;
+  /** Open the menu "Dateien" whenever this changes (from the context menu; 0: never). */
+  filesMenuRequest?: number;
 }
 
 const MOVES: [MoveWay, string, string][] = [
@@ -148,15 +141,12 @@ export function SelectionBar({
   onRemove,
   onDelete,
   onRestoreOriginal,
-  onJoinPair,
-  onMakeSeries,
-  onLeaveSeries,
+  arrange,
   onSetCover,
   onArtistCover,
   join,
   onSplit,
   order,
-  onAddToAlbum,
   onTakeFromAlbum,
   wholeStacks,
   onSuggestTags,
@@ -166,8 +156,7 @@ export function SelectionBar({
   onConvertPsd,
   onRepair,
   onRenameFiles,
-  onMarkVariants,
-  onUnmarkVariants,
+  filesMenuRequest = 0,
 }: Props) {
   const protectedFiles = useProtectedFiles();
   // deleting and upscaling go file by file: not for huge selections
@@ -309,79 +298,10 @@ export function SelectionBar({
           </ActionMenu>
 
           <ActionMenu label="Ordnen">
-            <button
-              type="button"
-              data-closes
-              disabled={busy}
-              onClick={onAddToAlbum}
-              title="Die ausgewählten Bilder an ein Album anhängen oder ein neues daraus machen (feste Reihenfolge, z. B. für eine Diashow)"
-              className={MENU_ENTRY}
-            >
-              ▦ Zu Album …
-            </button>
-            {ids.length > 1 && (
-              <button
-                type="button"
-                data-closes
-                disabled={busy || ids.length > 10_000}
-                onClick={onMakeSeries}
-                title="Die ausgewählten Bilder zu einer Serie zusammenfassen (Stapel mit Titelbild); sie verlassen ihre bisherige Serie"
-                className={MENU_ENTRY}
-              >
-                ▤ Als Serie
-              </button>
-            )}
-            {inSeries > 0 && (
-              <button
-                type="button"
-                data-closes
-                disabled={busy}
-                onClick={onLeaveSeries}
-                title="Die Bilder aus ihrer Serie nehmen; eine Serie mit nur einem Bild wird aufgelöst"
-                className={MENU_ENTRY}
-              >
-                Aus Serie lösen{inSeries > 1 ? ` (${inSeries})` : ""}
-              </button>
-            )}
-            {onMarkVariants && ids.length > 1 && (
-              <button
-                type="button"
-                data-closes
-                disabled={busy}
-                onClick={onMarkVariants}
-                title="Gewollte Varianten: der Duplikat-Scan meldet diese Bilder nicht mehr untereinander (eine Kopie anderswo weiterhin)"
-                className={MENU_ENTRY}
-              >
-                ≠ Varianten
-              </button>
-            )}
-            {onUnmarkVariants && (
-              <button
-                type="button"
-                data-closes
-                disabled={busy}
-                onClick={onUnmarkVariants}
-                title="Die Bilder aus ihrer Variantengruppe nehmen: der Duplikat-Scan vergleicht sie wieder untereinander"
-                className={MENU_ENTRY}
-              >
-                ≠ aufheben
-              </button>
-            )}
-            {onJoinPair && (
-              <button
-                type="button"
-                data-closes
-                disabled={busy}
-                onClick={onJoinPair}
-                title="Die Einträge der RAW-Datei und ihres JPEGs zu einem Paar verbinden"
-                className={MENU_ENTRY}
-              >
-                ⇄ Zu Paar verbinden
-              </button>
-            )}
+            <ArrangeEntries actions={arrange} count={ids.length} inSeries={inSeries} busy={busy} />
           </ActionMenu>
 
-          <ActionMenu label="Dateien">
+          <ActionMenu label="Dateien" openRequest={filesMenuRequest}>
             {(close) => (
               <>
                 {onlyVideos ? (
