@@ -35,6 +35,7 @@ from yamm.apps.prompt_manager.coverage import (
     PieceKind,
     coverage_pieces,
     coverage_text,
+    judged,
     judged_phrases,
 )
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
@@ -73,6 +74,8 @@ class Verdict(StrEnum):
     UNCLEAR = "unclear"
     #: camera, lens or quality words
     TECHNICAL = "technical"
+    #: a wildcard: its value is not known
+    WILDCARD = "wildcard"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +84,7 @@ class ScoredPiece:
 
     piece: Piece
     verdict: Verdict
-    #: z-score against the catalog (``None``: technical or not analysed)
+    #: z-score against the catalog (``None``: technical, wildcard or not analysed)
     z: float | None = None
     #: robust z-score among the images of the prompt text (from ``MIN_GROUP`` on)
     peer_z: float | None = None
@@ -177,6 +180,8 @@ def judge(
     for piece, score, peer in zip(pieces, z, peer_z, strict=True):
         if piece.kind == PieceKind.TECHNICAL:
             verdicts.append(Verdict.TECHNICAL)
+        elif piece.kind == PieceKind.WILDCARD:
+            verdicts.append(Verdict.WILDCARD)
         elif score is None:
             verdicts.append(Verdict.NEUTRAL)
         elif piece.kind == PieceKind.VARIANT:
@@ -218,8 +223,8 @@ async def prompt_coverage(session: AsyncSession, image_id: int, model_name: str)
         return None
     text = coverage_text(prompt.core, prompt.effective)
     pieces = coverage_pieces(text)
-    judged = [i for i, p in enumerate(pieces) if p.kind != PieceKind.TECHNICAL]
-    phrases = sorted({pieces[i].phrase for i in judged})
+    scored = [i for i, p in enumerate(pieces) if judged(p)]
+    phrases = sorted({pieces[i].phrase for i in scored})
     rows = await session.execute(
         select(PromptPhraseEmbedding.phrase, PromptPhraseEmbedding.embedding).where(
             PromptPhraseEmbedding.phrase.in_(phrases),
@@ -254,7 +259,7 @@ async def prompt_coverage(session: AsyncSession, image_id: int, model_name: str)
     peers = None
     if matrix is not None and len(group) >= MIN_GROUP:
         peers = [peer_score(matrix[:, c].tolist()) for c in range(len(phrases))]
-    for i in judged:
+    for i in scored:
         column = columns[pieces[i].phrase]
         z[i] = float(matrix[0, column]) if matrix is not None else None
         peer_z[i] = peers[column] if peers is not None else None

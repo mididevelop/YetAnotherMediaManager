@@ -148,7 +148,7 @@ function CoverageText({ coverage }: { coverage: PromptCoverage }) {
   );
 }
 
-const LEGEND: CoverageVerdict[] = ["clear", "chosen", "not_chosen", "weaker", "technical"];
+const LEGEND: CoverageVerdict[] = ["clear", "chosen", "not_chosen", "weaker", "technical", "wildcard"];
 
 interface NotesProps {
   coverage: PromptCoverage | null;

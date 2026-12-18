@@ -10,14 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import FakeEncoder
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
-from yamm.apps.semantic_search import coverage, coverage_report
+from yamm.apps.semantic_search import coverage, coverage_report, variant_fit
 from yamm.apps.semantic_search.coverage import encode_phrases
 from yamm.apps.semantic_search.models import (
     ImageClipEmbedding,
     PromptClipEmbedding,
     PromptPhraseEmbedding,
+    PromptVariantEmbedding,
 )
 from yamm.apps.semantic_search.prompt_fit import encode_prompts
+from yamm.apps.semantic_search.variant_fit import encode_variant_texts
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.models import CatalogImage
@@ -165,6 +167,47 @@ async def test_images_fitting_their_prompt_poorly(ids, client, session: AsyncSes
     # a rejected image is no longer listed
     await _rate(session, ids[6], 0, rejected=True)
     assert (await client.get("/api/search/prompt-fit")).json()["poor"] == []
+
+
+async def test_fit_of_images_with_variants(
+    ids, client, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # five images of "{green|blue}": four green, one blue; three red ones without a prompt
+    monkeypatch.setattr(variant_fit, "MIN_BASELINE", 3)
+    text = "{green|blue}"
+    await _prompt(session, text, [ids[n] for n in range(1, 6)])
+    channel = {1: 1, 2: 1, 3: 1, 4: 1, 5: 2, 6: 0, 7: 0, 8: 0}
+    for n, c in channel.items():
+        session.add(
+            ImageClipEmbedding(image_id=ids[n], embedding=FakeEncoder._vec(c), model_name=MODEL)
+        )
+    # the template's vector leans to green, as a long template leans to some alternatives
+    session.add(
+        PromptClipEmbedding(effective_hash=text, embedding=FakeEncoder._vec(1), model_name=MODEL)
+    )
+    await session.flush()
+
+    async def load() -> FakeEncoder:
+        return encoder
+
+    encoder = FakeEncoder()
+    # without the alternatives shown, the blue image fits its prompt poorly
+    assert [p["id"] for p in (await client.get("/api/search/prompt-fit")).json()["poor"]] == [
+        ids[5]
+    ]
+    assert await encode_variant_texts(session, load, MODEL) == 0  # alternatives not encoded
+    await encode_phrases(session, load, MODEL)
+    assert await encode_variant_texts(session, load, MODEL) == 2  # "green" and "blue"
+    assert await encode_variant_texts(session, load, MODEL) == 0  # stored, not encoded again
+    fit = (await client.get("/api/search/prompt-fit")).json()
+    assert fit["poor"] == [] and fit["images"] == 5
+
+    # a text no image shows any more is dropped
+    link = await session.scalar(select(PromptImage).where(PromptImage.image_id == ids[5]))
+    await session.delete(link)
+    await session.flush()
+    assert await encode_variant_texts(session, load, MODEL) == 0
+    assert len(list(await session.scalars(select(PromptVariantEmbedding.text_hash)))) == 1
 
 
 async def test_prompt_coverage(

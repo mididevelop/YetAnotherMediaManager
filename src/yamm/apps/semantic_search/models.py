@@ -80,6 +80,23 @@ class PromptPhraseEmbedding(Base):
     )
 
 
+class PromptVariantEmbedding(Base):
+    """SigLIP embedding of a prompt with the alternatives an image shows, for its fit.
+
+    Keyed by the SHA-256 of the text (``semantic_search.variant_fit``): images showing the
+    same alternatives of a prompt share one.
+    """
+
+    __tablename__ = "prompt_variant_embeddings"
+
+    text_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    embedding: Mapped[list[float]] = mapped_column(HALFVEC(CLIP_EMBEDDING_DIM))
+    model_name: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class ImageCluster(Base):
     """A topic: images whose content is alike, found by clustering the SigLIP vectors."""
 

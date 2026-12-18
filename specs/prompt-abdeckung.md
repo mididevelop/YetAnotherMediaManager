@@ -1,6 +1,6 @@
 # Prompt-Abdeckung
 
-Stand 2026-12-18 (YAMM 0.102.0). Alle drei Stufen umgesetzt: Lightbox (0.101.0), Varianten auf der Prompt-Karte (0.102.0), Abschnitt „Abdeckung“ der Auswertung. Wunsch: sehen, welche Teile eines Prompts ein
+Stand 2026-12-18 (YAMM 0.104.0). Alle drei Stufen umgesetzt: Lightbox (0.101.0), Varianten auf der Prompt-Karte (0.102.0), Abschnitt „Abdeckung“ der Auswertung (0.103.0); danach die offenen Punkte aus Abschnitt 10 (weitere Schreibweisen, Passung je Variante, deutsche Prompts). Wunsch: sehen, welche Teile eines Prompts ein
 Bild umsetzt und welche das Modell übergangen hat. Ergänzt die Passung
 (`specs/prompt-auswertung.md`), die nur eine Zahl je Bild liefert. Nur lesend: nichts am
 Bild, Prompt oder Sidecar wird geändert. Nur in Katalogtypen mit Prompts („KI-Bilder“,
@@ -63,17 +63,28 @@ die Lightbox den Prompt so einfärben kann, wie er geschrieben ist:
 
 1. Variantengruppen `{a|b|…}` (auch verschachtelt nur eine Ebene) werden zuerst
    herausgezogen: je Gruppe eine Liste ihrer Alternativen, im Text ein Platzhalter.
+   Weitere Schreibweisen (Abschnitt 10a):
+   - Dynamic Prompts: Gewichte einer Alternative (`{0.7::a|0.3::b}`) fallen weg. Eine
+     Gruppe, die mehr als eine Alternative zieht (`{2$$a|b|c}`, `{1-2$$ und $$a|b}`), hat
+     keine einzelne Wahl: ihre Alternativen sind gewöhnliche Phrasen.
+   - A1111 `[a|b]` (Wechsel je Schritt) und `[a:b:0.4]` (Prompt-Editing, `a` geht in `b`
+     über) mischen beide Teile ins Bild: jeder Teil ist eine gewöhnliche Phrase.
+   - Wildcards `__name__` stehen für einen Wert aus einer Datei, die YAMM nicht kennt:
+     Art `wildcard`, grau, nicht bewertet (auch als Alternative einer Gruppe).
 2. LoRAs, Gewichte und Klammern weg wie in `clean_prompt`; `::` (Midjourney-Teiler)
    und `BREAK` trennen.
 3. Trennen an Komma, Semikolon, Zeilenumbruch und Satzende.
 4. Teile über sechs Wörter weiter teilen vor Bindewörtern und Präpositionen, die ein
    neues Motiv anfangen (`with`, `while`, `wearing`, `holding`, `in`, `on`,
-   `against`, `beside`, `under`, `from`, `and`), so dass Stücke von zwei bis sechs
+   `against`, `beside`, `under`, `from`, `and`; deutsch `mit`, `während`, `trägt`,
+   `hält`, `vor`, `auf`, `im`, `am`, `und` …, nicht `an`, das im Englischen Artikel ist),
+   so dass Stücke von zwei bis sechs
    Wörtern bleiben; ein Stück über sechs Wörter ohne solches Wort wird gleichmäßig
    geteilt. Stücke ohne ein Wort von mindestens drei Buchstaben, das kein Füllwort ist,
    fallen weg (außer Technik-Angaben).
 5. Technik- und Qualitätsangaben (Kamera, Objektiv, Blende, Auflösung, „masterpiece“,
-   „best quality“, „highly detailed“ und Ähnliches; feste Liste, erweiterbar) werden
+   „best quality“, „highly detailed“, deutsch „Meisterwerk“, „beste Qualität“,
+   „fotorealistisch“ und Ähnliches; feste Liste, erweiterbar) werden
    als *nicht prüfbar* markiert und nicht bewertet.
 6. Die Alternativen einer Variantengruppe werden für sich kodiert
    (`leaning against {a vintage bicycle|a wrought-iron gate}` → „a vintage bicycle“,
@@ -234,12 +245,48 @@ Vorschlag für die Reihenfolge:
 3. Abschnitt „Abdeckung“ in der Auswertung (übergangene Phrasen, Varianten gegen
    Bewertung). Lohnt sich erst mit Bewertungen.
 
-## 10. Offene Punkte
+## 10. Ehemals offene Punkte (umgesetzt 2026-12-18)
 
-- Andere Varianten-Schreibweisen (Dynamic Prompts `{a|b}` ist gleich; `__wildcard__`
-  oder A1111 `[a|b]` mit Wechsel je Schritt) — nur `{…|…}` in Stufe 1.
-- Ob die Passung die Varianten berücksichtigen sollte (Prompt-Vektor je gezogener
-  Variante statt der Vorlage). Würde Fehlmeldungen wie Bild 70 vermeiden, ist aber
-  eine eigene Änderung.
-- Deutsche Prompts: SigLIP 2 ist mehrsprachig, die Bindewort-Liste in Schritt 3 aber
-  englisch.
+### 10a. Weitere Schreibweisen
+
+Siehe Abschnitt 3, Schritt 1. In den echten Katalogen kam am 2026-12-18 nur `{a|b}` vor
+(37 von 117 Prompts in `ki-test`); die übrigen Schreibweisen sind an Beispielen getestet.
+Midjourney-Permutationen `{a, b}` werden nicht erkannt: Midjourney löst sie vor dem
+Erzeugen auf, die Metadaten eines Bildes enthalten schon die gezogene Fassung, und mit
+Komma kollidiert die Schreibweise mit der Betonung `{…}` von NovelAI.
+
+### 10b. Passung je Variante
+
+Die Passung (`specs/prompt-auswertung.md`) vergleicht ein Bild, dessen Prompt
+Variantengruppen hat, nicht mehr mit der Vorlage, sondern mit dem Text, aus dem es am
+wahrscheinlichsten entstand: jede Gruppe durch die Alternative ersetzt, die das Bild zeigt
+(Wahl wie auf der Prompt-Karte, Vorsprung ≥ 1,0), eine Gruppe ohne klare Wahl weggelassen
+(`realise` in `prompt_manager/coverage.py`). Gruppen, die mehrere Alternativen ziehen,
+bleiben wie geschrieben.
+
+- `semantic_search/variant_fit.py`: `variant_images` bestimmt die Texte,
+  `encode_variant_texts` kodiert sie in der Analyse der Inhaltssuche nach den Phrasen
+  (die Wahl braucht deren Vektoren), `variant_fits` liefert der Passung je Bild die
+  Ähnlichkeit mit seinem Text. Ein noch nicht kodierter Text lässt die Passung der
+  Vorlage stehen.
+- Tabelle `prompt_variant_embeddings` (SHA-256 des Textes als Schlüssel, `model_name`,
+  `HALFVEC(768)`, ohne Index), Migration `e5a7c9d1f346`. Bilder mit derselben Wahl teilen
+  sich einen Vektor; Texte, die kein Bild mehr zeigt, verwirft die nächste Analyse. Die
+  Stichprobe des Katalogs ist stabil (`baseline_vectors`), die Wahl springt also nicht
+  zwischen zwei Läufen.
+- Probe `ki-test` (im Speicher, SigLIP 2): 37 Bilder mit Varianten, 31 verschiedene
+  Texte. Bild 70 fällt nicht mehr auf (z −4,7 → −0,7), es zeigt Gitter und Hemd wie
+  gezogen. Bilder mit vielen Gruppen passen deutlich besser (Bild 89, 14 Gruppen:
+  Ähnlichkeit 0,06 → 0,20), weil die Vorlage mit allen Alternativen weit über die 64
+  Token reicht, die SigLIP liest. Auffällig blieb danach ein Bild statt zwei.
+
+### 10c. Deutsche Prompts
+
+SigLIP 2 ist mehrsprachig. Bindewörter, Füllwörter und Technik-Angaben haben jetzt
+deutsche Einträge (Abschnitt 3, Schritte 4 und 5). In den Katalogen gab es am 2026-12-18
+keine deutschen Prompts; getestet an einem Beispiel.
+
+## 11. Offene Punkte
+
+- Die Bindewort-Listen kennen Englisch und Deutsch, keine weiteren Sprachen.
+- Verschachtelte Gruppen werden weiter nur in ihrer innersten Ebene erkannt.

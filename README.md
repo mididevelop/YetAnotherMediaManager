@@ -907,12 +907,18 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
     poorly (rejected ones and images alone with their prompt text are left out). The
     analysis of the search by content also encodes the prompt texts
     (`prompt_clip_embeddings`, one vector per text, also `yamm-analyse --clip`);
-    "Fehlende analysieren" starts it (`GET /api/search/prompt-fit`).
+    "Fehlende analysieren" starts it (`GET /api/search/prompt-fit`). An image whose
+    prompt has variant groups `{a|b}` is compared with the text it shows: each group
+    replaced by its alternative chosen as for the coverage, unclear groups left out
+    (`semantic_search/variant_fit.py`, `prompt_variant_embeddings`, encoded by the same
+    analysis); otherwise the template with all alternatives would make it look poor.
 * *Coverage* (`specs/prompt-abdeckung.md`, needs the search by content): "🔍 Abdeckung" in
   the prompt part of the lightbox colours the prompt by what the image shows of it. The
   prompt is cut into short pieces (`prompt_manager/coverage.py`: two to six words, cut
-  before motif words like `with` or `against`; camera, lens and quality words are grey,
-  not judged); each piece is scored like the content tag suggestions (z-score against a
+  before motif words like `with` or `against`, German ones too; camera, lens and quality
+  words are grey, not judged; Dynamic Prompts weights `{0.7::a|b}` are left out, groups
+  drawing several `{2$$a|b|c}`, A1111 alternation `[a|b]` and prompt editing `[a:b:0.4]`
+  give each part as a phrase; wildcards `__name__` are grey); each piece is scored like the content tag suggestions (z-score against a
   sample of the catalog). Green: clearly seen (z ≥ 2); amber: clearly weaker than in the
   other images of the prompt text (from four images); in variant groups `{a|b}` the
   alternative the image shows is marked and the others struck through (lead ≥ 1).
@@ -936,9 +942,10 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
   compared, above that MinHash signatures pick the candidates (pure Python,
   `prompt_manager/families.py`; `GET /api/prompts/families`, `POST /api/prompts/files`).
 * Tables: `prompts` (one row per sidecar, raw JSON kept, generated `tsvector` with a GIN
-  index), `prompt_images` (image → prompt), `prompt_favorites`, `prompt_clip_embeddings`
-  and `prompt_phrase_embeddings` (SigLIP vectors of the prompt texts and phrases, left
-  out by `yamm-backup --no-embeddings`).
+  index), `prompt_images` (image → prompt), `prompt_favorites`, `prompt_clip_embeddings`,
+  `prompt_phrase_embeddings` and `prompt_variant_embeddings` (SigLIP vectors of the
+  prompt texts, phrases and texts with the alternatives shown, left out by
+  `yamm-backup --no-embeddings`).
 
 **Dates.** Every image gets a date, best source first: the capture date from EXIF or
 Darktable, else the creation date of its prompt (converted to local time), else the

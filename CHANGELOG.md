@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Prompt fit with variants: an image whose prompt has variant groups `{a|b}` is compared
+  with the alternatives it shows instead of the whole template (groups without a clear
+  choice left out). The analysis of the search by content encodes these texts
+  (`prompt_variant_embeddings`, migration `e5a7c9d1f346`; run "Fehlende analysieren" or
+  `yamm-analyse --clip` once after the update).
+- Prompt coverage knows more notations: Dynamic Prompts weights (`{0.7::a|b}`) and counts
+  (`{2$$a|b|c}`: no single choice, each alternative a phrase), A1111 alternation `[a|b]`
+  and prompt editing `[a:b:0.4]` (both parts phrases), wildcards `__name__` (grey, not
+  judged), and German prompts (motif and filler words, `Meisterwerk` and other quality
+  words).
+
 ## [0.104.0] – 2026-12-18
 
 Prompt families

@@ -100,7 +100,7 @@ export interface PromptFit {
   poor_total: number;
 }
 
-export type CoverageVerdict = "clear" | "weaker" | "neutral" | "chosen" | "not_chosen" | "unclear" | "technical";
+export type CoverageVerdict = "clear" | "weaker" | "neutral" | "chosen" | "not_chosen" | "unclear" | "technical" | "wildcard";
 
 /** A piece of a prompt and what the image says about it. */
 export interface CoveragePiece {
@@ -108,7 +108,7 @@ export interface CoveragePiece {
   start: number;
   end: number;
   phrase: string;
-  kind: "phrase" | "variant" | "technical";
+  kind: "phrase" | "variant" | "technical" | "wildcard";
   /** variant group (variants only) */
   group: number | null;
   verdict: CoverageVerdict;

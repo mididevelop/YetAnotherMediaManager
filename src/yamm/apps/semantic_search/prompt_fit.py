@@ -11,11 +11,12 @@ median absolute deviation) when the text has :data:`MIN_GROUP` analysed images, 
 against all images with a prompt. An image fits poorly from :data:`MIN_Z` below; an image
 alone with its prompt text is never listed (a long prompt alone scores low, nothing to
 compare it with). Nothing is changed: the poor ones are only listed (to look at, rate
-or reject).
+or reject). An image whose prompt has variant groups ``{a|b}`` is compared with the
+alternatives it shows instead of the template (``variant_fit``).
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from itertools import batched
 from statistics import median
@@ -134,8 +135,16 @@ def robust_z(values: list[float]) -> list[float]:
     return [(v - middle) / spread for v in values]
 
 
-async def prompt_fit(session: AsyncSession, model_name: str) -> PromptFit:
-    """Return the images fitting their prompt poorly (see the module)."""
+async def prompt_fit(
+    session: AsyncSession, model_name: str, variant_fits: Mapping[int, float] | None = None
+) -> PromptFit:
+    """Return the images fitting their prompt poorly (see the module).
+
+    ``variant_fits``: per image the fit with the alternatives it shows
+    (:func:`~yamm.apps.semantic_search.variant_fit.variant_fits`), used in place of the
+    fit with the template.
+    """
+    variant_fits = variant_fits or {}
     distance = ImageClipEmbedding.embedding.cosine_distance(PromptClipEmbedding.embedding)
     with_prompt = (
         select(func.count())
@@ -167,7 +176,7 @@ async def prompt_fit(session: AsyncSession, model_name: str) -> PromptFit:
             )
         )
     ).all()
-    fits = [float(row[4]) for row in rows]
+    fits = [variant_fits.get(row[0], float(row[4])) for row in rows]
     overall = robust_z(fits)
     groups: dict[str, list[int]] = {}
     for index, row in enumerate(rows):

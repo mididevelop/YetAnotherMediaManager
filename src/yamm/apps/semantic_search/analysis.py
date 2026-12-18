@@ -25,6 +25,7 @@ from yamm.apps.semantic_search.service import (
     encode_outdated,
 )
 from yamm.apps.semantic_search.settings import SearchSettings
+from yamm.apps.semantic_search.variant_fit import encode_variant_texts
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, JobStatus, Resumer, Work
 
@@ -173,6 +174,14 @@ class SemanticSearch:
             )
             await session.commit()
             await encode_phrases(
+                session,
+                self.encoder,
+                self.settings.model,
+                cancel=token,
+                checkpoint=session.commit,
+            )
+            await session.commit()
+            await encode_variant_texts(
                 session,
                 self.encoder,
                 self.settings.model,

@@ -43,6 +43,9 @@ rot). Ein Klick auf den Wert zeigt seine Bilder (alle Bewertungen, mit abgelehnt
   `prompt_clip_embeddings`. Vektoren eines anderen Modells oder nicht mehr gelesener
   Texte werden dabei verworfen.
 - Passung eines Bildes: Kosinus-Ähnlichkeit seines Vektors mit dem seines Prompts.
+- Hat der Prompt Variantengruppen `{a|b}`, zählt statt der Vorlage der Text mit den
+  Alternativen, die das Bild zeigt (seit 2026-12-18, `specs/prompt-abdeckung.md`
+  Abschnitt 10b, Tabelle `prompt_variant_embeddings`).
 - Rohwerte langer Prompts sind klein und je Prompt verschieden, daher wird ein Bild mit
   den anderen Bildern desselben Prompt-Textes verglichen (robuster z-Wert aus Median und
   MAD, ab vier analysierten Bildern), sonst mit allen Bildern mit Prompt.

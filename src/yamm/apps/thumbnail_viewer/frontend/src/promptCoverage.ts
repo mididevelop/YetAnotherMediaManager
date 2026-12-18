@@ -30,6 +30,7 @@ export const VERDICT_LABELS: Record<CoverageVerdict, string> = {
   not_chosen: "andere Variante gezogen",
   unclear: "Variante nicht eindeutig",
   technical: "Technik- oder Qualitätsangabe, nicht prüfbar",
+  wildcard: "Wildcard, Wert unbekannt",
 };
 
 export const VERDICT_CLASSES: Record<CoverageVerdict, string> = {
@@ -40,6 +41,7 @@ export const VERDICT_CLASSES: Record<CoverageVerdict, string> = {
   not_chosen: "text-neutral-500 line-through",
   unclear: "underline decoration-dotted decoration-neutral-500",
   technical: "text-neutral-500",
+  wildcard: "italic text-neutral-500",
 };
 
 /** Tooltip of a piece: what it means and its scores. */

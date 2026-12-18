@@ -73,6 +73,7 @@ from yamm.apps.semantic_search.tag_suggestions import (
     suggest_tags_per_image,
 )
 from yamm.apps.semantic_search.taste import MIN_EXAMPLES, taste_report
+from yamm.apps.semantic_search.variant_fit import variant_fits
 from yamm.apps.thumbnail_viewer.filters import to_filter
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
 from yamm.shared.jobs import Job
@@ -268,7 +269,8 @@ def create_router(
         """
         if not search.available:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
-        found = await prompt_fit(session, search.settings.model)
+        model = search.settings.model
+        found = await prompt_fit(session, model, await variant_fits(session, model))
         return PromptFitOut(
             images=found.images,
             missing=found.missing,
