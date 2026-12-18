@@ -16,6 +16,7 @@ from sqlalchemy.exc import DBAPIError
 
 from yamm.apps.thumbnail_viewer import (
     backup_api,
+    exchange_api,
     files_api,
     manage_api,
     rename_api,
@@ -53,6 +54,7 @@ async def start_context(state: AppState) -> list[asyncio.Task[None]]:
         manage_api.resumers(state)
         | backup_api.resumers()
         | files_api.resumers()
+        | exchange_api.resumers(state)
         | rename_api.resumers()
         | watch_api.resumers()
     )

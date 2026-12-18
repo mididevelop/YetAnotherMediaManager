@@ -56,6 +56,7 @@ const TagReviewDialog = lazyNamed(() => import("./TagReviewDialog"), "TagReviewD
 const CaptionDialog = lazyNamed(() => import("./CaptionDialog"), "CaptionDialog");
 const GifJoinDialog = lazyNamed(() => import("./GifJoinDialog"), "GifJoinDialog");
 const ImageVideoDialog = lazyNamed(() => import("./ImageVideoDialog"), "ImageVideoDialog");
+const ZipExportDialog = lazyNamed(() => import("./ZipExportDialog"), "ZipExportDialog");
 const ConvertDialog = lazyNamed(() => import("./ConvertDialog"), "ConvertDialog");
 const RepairDialog = lazyNamed(() => import("./RepairDialog"), "RepairDialog");
 const RenameSelection = lazyNamed(() => import("./RenameDialog"), "RenameSelection");
@@ -205,6 +206,7 @@ export function CatalogView({
   const captioner = useFeature("captioner");
   // images of a video being made (`specs/bildvideo.md`), if the server can
   const [imageVideoIds, setImageVideoIds] = useState<number[] | null>(null);
+  const [zipExport, setZipExport] = useState<{ ids: number[]; upscaled: number } | null>(null);
   const [renameIds, setRenameIds] = useState<number[] | null>(null);
   const imageVideo = useImageVideoAvailable();
   // tiles rated or rejected in the show get their new state once it ends
@@ -361,7 +363,7 @@ export function CatalogView({
 
   useGridKeys({
     // a show starting gets no keys of the grid meant for it (e.g. Space to pause)
-    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && albumIds === null && reviewIds === null && captionIds === null && imageVideoIds === null && gifJoinIds === null,
+    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && albumIds === null && reviewIds === null && captionIds === null && imageVideoIds === null && gifJoinIds === null && zipExport === null,
     images,
     grid: gridRef,
     cursor,
@@ -846,6 +848,10 @@ export function CatalogView({
           onDescribe={captioner && captions?.available ? () => setCaptionIds([...selected]) : undefined}
           onJoinGifs={gifJoinEnabled && gifJoin ? () => setGifJoinIds([...selected]) : undefined}
           onImageVideo={imageVideo ? () => void onSelection(async (ids) => setImageVideoIds(ids)) : undefined}
+          onZipExport={() => {
+            const upscaled = selectedImages.filter((img) => img.original).length;
+            void onSelection(async (ids) => setZipExport({ ids, upscaled }));
+          }}
           onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
           onRepair={() => setRepairImages(selectedImages.filter((img) => img.file_damage === "truncated"))}
           onRenameFiles={() => void onSelection(async (ids) => setRenameIds(ids))}
@@ -926,6 +932,9 @@ export function CatalogView({
               void load(0);
             }}
           />
+        )}
+        {zipExport !== null && (
+          <ZipExportDialog ids={zipExport.ids} upscaled={zipExport.upscaled} onClose={() => setZipExport(null)} />
         )}
         {imageVideoIds !== null && (
           <ImageVideoDialog

@@ -101,6 +101,7 @@ def image_record(
         "width": image.width,
         "height": image.height,
         "taken_at": image.taken_at.isoformat() if image.taken_at else None,
+        "taken_source": image.taken_source,
         "imported_at": image.imported_at.isoformat() if image.imported_at else None,
         "rating": image.rating,
         "rejected": image.rejected,
@@ -116,11 +117,19 @@ def image_record(
     }
 
 
-async def export_json(
-    session: AsyncSession, f: ImageFilter | None = None, image_ids: Sequence[int] = ()
-) -> dict[str, Any]:
-    """Return the JSON export document of the matching images."""
-    images = await matching_images(session, f, image_ids)
+@dataclass(frozen=True, slots=True)
+class ExportedImage:
+    """A catalog image with its export record and linked prompt."""
+
+    image: CatalogImage
+    record: dict[str, Any]
+    prompt: Prompt | None
+
+
+async def exported_images(
+    session: AsyncSession, images: Sequence[CatalogImage]
+) -> list[ExportedImage]:
+    """Return the export records of ``images`` (in their order) with their prompts."""
     tags = await _tags(session, images)
     prompts = await prompts_of_images(session, [i.id for i in images])
     switched = [i.path for i in images if i.original_path]
@@ -130,15 +139,27 @@ async def export_json(
             select(UpscaleResult).where(UpscaleResult.output_path.in_(switched))
         )
     }
+    return [
+        ExportedImage(
+            i,
+            image_record(i, tags.get(i.id, []), prompts.get(i.id), upscales.get(i.path)),
+            prompts.get(i.id),
+        )
+        for i in images
+    ]
+
+
+async def export_json(
+    session: AsyncSession, f: ImageFilter | None = None, image_ids: Sequence[int] = ()
+) -> dict[str, Any]:
+    """Return the JSON export document of the matching images."""
+    images = await matching_images(session, f, image_ids)
     return {
         "format": "yamm-catalog-export",
         "version": FORMAT_VERSION,
         "exported_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "count": len(images),
-        "images": [
-            image_record(i, tags.get(i.id, []), prompts.get(i.id), upscales.get(i.path))
-            for i in images
-        ],
+        "images": [e.record for e in await exported_images(session, images)],
     }
 
 

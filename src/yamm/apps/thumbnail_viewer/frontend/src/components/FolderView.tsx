@@ -26,6 +26,7 @@ import { FolderImport } from "./ImportControls";
 import { MoveDialog } from "./MoveDialog";
 import { RenameDialog } from "./RenameDialog";
 import { SplitDialog } from "./SplitDialog";
+import { ZipImportDialog } from "./ZipImportDialog";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
@@ -93,6 +94,7 @@ export function FolderView({
   // the folder holds numbered folders (NN_name): it can be split
   const [numbered, setNumbered] = useState(false);
   const [splitting, setSplitting] = useState(false);
+  const [zipImport, setZipImport] = useState(false);
   // the tile under the mouse shows the file's EXIF data
   const [hovered, setHovered] = useState<string | null>(null);
   // the context menu of the folder or of the selected files (spec: kontextmenue)
@@ -311,6 +313,15 @@ export function FolderView({
         </button>
         <button
           type="button"
+          onClick={() => setZipImport(true)}
+          disabled={busy}
+          title="Ein Zip einer anderen YAMM-Installation (📦 Als Zip mit Dateien …) hier entpacken und mit Tags und Bewertungen in den Katalog aufnehmen"
+          className={action}
+        >
+          📦 Zip importieren …
+        </button>
+        <button
+          type="button"
           onClick={() => void rename()}
           disabled={busy || isRoot}
           className={action}
@@ -522,6 +533,16 @@ export function FolderView({
           start={moving.length === 1 && moving[0] === current ? parentOf(current) : current}
           onMove={(target) => start(moving, { target })}
           onClose={() => setMoving(null)}
+        />
+      )}
+      {zipImport && (
+        <ZipImportDialog
+          folder={current}
+          onDone={(job) => {
+            setReloadKey((k) => k + 1);
+            onImported(job);
+          }}
+          onClose={() => setZipImport(false)}
         />
       )}
       {splitting && <SplitDialog parent={current} onStart={startSplit} onClose={() => setSplitting(false)} />}

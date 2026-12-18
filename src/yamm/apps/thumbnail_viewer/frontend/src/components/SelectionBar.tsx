@@ -84,6 +84,8 @@ interface Props {
   onJoinGifs?: () => void;
   /** Make a video of the selected images (absent: no `video` extra). */
   onImageVideo?: () => void;
+  /** Pack the selection with its sidecars into a zip for another installation. */
+  onZipExport?: () => void;
   /** Convert the selected PSD images into JPEG files. */
   onConvertPsd: () => void;
   /** Repair the truncated files among the selected images. */
@@ -153,6 +155,7 @@ export function SelectionBar({
   onDescribe,
   onJoinGifs,
   onImageVideo,
+  onZipExport,
   onConvertPsd,
   onRepair,
   onRenameFiles,
@@ -395,6 +398,18 @@ export function SelectionBar({
                 )}
                 <hr className="my-1 border-neutral-800" />
                 <ExportMenu menu target={exportTarget} scope="die Auswahl" onChosen={close} />
+                {onZipExport && (
+                  <button
+                    type="button"
+                    data-closes
+                    disabled={busy}
+                    onClick={onZipExport}
+                    title="Bilder mit XMP-Dateien, Prompt-JSON, Tags und Bewertung in ein Zip packen, um sie in einer anderen YAMM-Installation einzuspielen"
+                    className={MENU_ENTRY}
+                  >
+                    📦 Als Zip mit Dateien …
+                  </button>
+                )}
                 <hr className="my-1 border-neutral-800" />
                 <button
                   type="button"

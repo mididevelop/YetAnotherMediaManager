@@ -141,3 +141,15 @@ export interface RenameRun {
   reverted_at: string | null;
   result: { restored?: number; skipped?: string[] } | null;
 }
+
+/** An uploaded exchange archive (`POST /api/exchange/uploads`) and what it holds. */
+export interface ExchangeUpload {
+  upload: string;
+  name: string;
+  images: number;
+  bytes: number;
+  /** the catalog it was exported from */
+  catalog: string | null;
+  exported_at: string | null;
+  yamm_version: string | null;
+}

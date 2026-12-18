@@ -21,6 +21,8 @@ const KINDS: Record<string, string> = {
   "video-check": "Videos auf Browser-Wiedergabe prüfen",
   "prompt-import": "Prompt-Import",
   "xmp-export": "XMP-Export",
+  "zip-export": "Zip-Export",
+  "zip-import": "Zip-Import",
   "file-move": "Dateien verschieben",
   "folder-split": "Ordner aufteilen",
   "folder-delete": "Ordner löschen",

@@ -6,6 +6,17 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Exchange images with another YAMM installation (`specs/austausch.md`): "📦 Als Zip mit
+  Dateien …" in the selection's "Dateien ▾" packs the images with their XMP sidecars,
+  prompt JSON, RAW+JPEG companions (optionally the originals of upscaled images) and
+  their catalog data into a zip; "📦 Zip importieren …" in the folder view uploads it,
+  unpacks it without overwriting anything (taken names get `-001`) and takes the images
+  into the catalog with their tags, ratings, labels and texts. Catalog jobs `zip-export`
+  and `zip-import`, API `/api/exchange`, command `yamm-exchange export|import`.
+- The JSON export names where the capture time came from (`taken_source`).
+
 ## [0.99.0] – 2026-12-17
 
 Prompt evaluation: generator filter and statistics, phrases against ratings, prompt fit

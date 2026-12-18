@@ -296,7 +296,7 @@ uv run yamm-catalog delete Test                  # asks for the name, safety bac
 
 The server and all tools (`yamm-backup`, `yamm-restore`, `yamm-reset`,
 `yamm-darktable-import`, `yamm-prompts-import`, `yamm-catalog-check`,
-`yamm-catalog-audit`, `yamm-catalog-export`, `yamm-analyse`, `yamm-upscale`, `yamm-db`) work on the catalog in use; `--catalog NAME`
+`yamm-catalog-audit`, `yamm-catalog-export`, `yamm-exchange`, `yamm-analyse`, `yamm-upscale`, `yamm-db`) work on the catalog in use; `--catalog NAME`
 picks another one. `yamm-initdb` migrates all catalogs. A catalog in use by a server
 cannot be deleted. "File protection" is meant for test catalogs whose images belong to
 other catalogs too: no XMP export and no deleting into the trash (removing images from
@@ -1190,6 +1190,37 @@ so a seam can be judged by eye.
   its files. It becomes a catalog image with the rating, colour labels, texts and tags of
   the first snippet. The snippets stay as they are. Frame durations and the loop count of
   the first snippet are kept. The queue is not stored: a restart drops a running join.
+
+### Exchanging images with another installation (`specs/austausch.md`)
+
+"Dateien ▾" → "📦 Als Zip mit Dateien …" packs the selected images (whole stacks with
+"Ganze Stapel") into a zip for another YAMM installation: the file the catalog shows,
+the JPEG of a RAW+JPEG pair, optionally the original of an upscaled image, their XMP
+sidecars and prompt JSON (below `files/`, relative to the folder they share), and the
+manifest `yamm-exchange.json` with the catalog data of every image (tags, rating, reject,
+colour labels, texts, camera data, prompt; the records of the JSON export). The export is
+a catalog job (`zip-export`); the browser downloads the zip when it is done
+(`GET /api/exchange/export/{job}/file`). Archives lie in `<CacheDir>/exchange` for a day.
+
+On the other installation, the folder view's "📦 Zip importieren …" uploads the zip
+(`POST /api/exchange/uploads`, the zip is the request body), shows what it holds and
+unpacks it into the folder shown, by default into a new sub-folder named after the zip
+(catalog job `zip-import`). Nothing is overwritten: a file that is already there unchanged
+is used as it is; if another file has the name, the image takes a free one with all its
+files (`a-001.jpg`, `a-001.jpg.xmp`, `a-001.json`). The files are imported like a
+folder (prompts, RAW+JPEG pairs; without RAW files in the catalog type the JPEG of a pair
+becomes the image), then the manifest's data is laid over them: new images get exactly
+its tags, rating, labels and texts (missing tags are created with their full path);
+images that were in the catalog already only get what they lack (tags and labels added,
+rating and texts where empty). A thumbnail run and the analysis follow. The import works
+with file protection too (it only adds files); cancelling while unpacking removes what
+was written. Series, albums and embeddings are not part of the archive.
+
+```bash
+uv run yamm-exchange export katzen.zip --folder /media/ki/07_katzen -r [--originals]
+uv run yamm-exchange export auswahl.zip --ids 12,13,14
+uv run yamm-exchange import katzen.zip /media/import/katzen --catalog privat
+```
 
 ### Videos from images (`specs/bildvideo.md`)
 

@@ -45,6 +45,7 @@ from yamm.apps.thumbnail_viewer import (
     catalog_api,
     catalogs_api,
     collections_api,
+    exchange_api,
     files_api,
     gifjoin_api,
     imagevideo_api,
@@ -196,6 +197,7 @@ def create_app(
     app.include_router(jobs_api.router)
     app.include_router(watch_api.router)
     app.include_router(files_api.router)
+    app.include_router(exchange_api.router)
     app.include_router(rename_api.router)
     app.include_router(
         create_prompt_router(

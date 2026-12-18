@@ -22,7 +22,7 @@ YAMM_DIR="${YAMM_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 _YAMM_TOOLS=(
     yamm-analyse yamm-backup yamm-catalog yamm-catalog-audit yamm-catalog-check
-    yamm-catalog-export yamm-darktable-import yamm-darktable-info yamm-db yamm-image-check
+    yamm-catalog-export yamm-darktable-import yamm-darktable-info yamm-db yamm-exchange yamm-image-check
     yamm-initdb yamm-prompts-import yamm-relocate yamm-rename yamm-reset yamm-restore
     yamm-setup yamm-thumbnails yamm-upscale yamm-upscale-agent yamm-version
 )
@@ -36,6 +36,7 @@ declare -gA _YAMM_OPTS=(
     [yamm-catalog-export]="--json --xmp --folder -r --recursive --tag --any --catalog|"
     [yamm-darktable-import]="--catalog|"
     [yamm-darktable-info]="--library --data --check-files|"
+    [yamm-exchange]="--ids --folder -r --recursive --tag --any --originals --catalog|exchange"
     [yamm-db]="-c --config --catalog --all --after-days --jobs-days --dry-run --no-backup --force --table|db"
     [yamm-image-check]="-n --no-recursive -w --workers --max-megapixels -l --list -v --verbose|paths"
     [yamm-initdb]="-c --config --catalog|"
@@ -139,6 +140,12 @@ _yamm_tool() {
         setup) COMPREPLY=($(compgen -W "linux windows-wsl" -- "$cur")) ;;
         catalog | catalogs) COMPREPLY=($(compgen -W "$(_yamm_catalogs)" -- "$cur")) ;;
         dump) _yamm_files "$cur" "*.dump" ;;
+        exchange)
+            if ((cword == start + 1)); then
+                COMPREPLY=($(compgen -W "export import" -- "$cur"))
+            else
+                _yamm_files "$cur"
+            fi ;;
         dirs) _yamm_dirs "$cur" ;;
         paths) _yamm_files "$cur" ;;
         *) COMPREPLY=($(compgen -W "$opts" -- "$cur")) ;;
