@@ -11,6 +11,7 @@ import type {
   SearchStats,
   SeriesOutliers,
   TagSuggestions,
+  PromptCoverage,
   PromptFit,
   Taste,
   Topic,
@@ -79,6 +80,8 @@ export const searchApi = {
   taste: () => request<Taste>("/api/search/taste"),
   /** Images fitting their prompt clearly worse than usual. */
   promptFit: () => request<PromptFit>("/api/search/prompt-fit"),
+  /** Which parts of its prompt an image shows. */
+  promptCoverage: (imageId: number) => request<PromptCoverage>(`/api/search/prompt-coverage/${imageId}`),
   /** Tags worth adding to these images: from similar tagged images and the content. */
   tagSuggestions: (imageIds: number[]) =>
     request<TagSuggestions>("/api/search/tag-suggestions", {

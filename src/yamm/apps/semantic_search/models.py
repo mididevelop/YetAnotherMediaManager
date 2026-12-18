@@ -64,6 +64,22 @@ class PromptClipEmbedding(Base):
     )
 
 
+class PromptPhraseEmbedding(Base):
+    """SigLIP embedding of a phrase of the prompts, for their coverage.
+
+    Keyed by the phrase (``prompt_manager.coverage``): prompts share their phrases.
+    """
+
+    __tablename__ = "prompt_phrase_embeddings"
+
+    phrase: Mapped[str] = mapped_column(Text, primary_key=True)
+    embedding: Mapped[list[float]] = mapped_column(HALFVEC(CLIP_EMBEDDING_DIM))
+    model_name: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class ImageCluster(Base):
     """A topic: images whose content is alike, found by clustering the SigLIP vectors."""
 

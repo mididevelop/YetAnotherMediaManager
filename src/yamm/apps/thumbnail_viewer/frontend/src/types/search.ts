@@ -100,6 +100,36 @@ export interface PromptFit {
   poor_total: number;
 }
 
+export type CoverageVerdict = "clear" | "weaker" | "neutral" | "chosen" | "not_chosen" | "unclear" | "technical";
+
+/** A piece of a prompt and what the image says about it. */
+export interface CoveragePiece {
+  /** characters `start`–`end` of the coverage's text */
+  start: number;
+  end: number;
+  phrase: string;
+  kind: "phrase" | "variant" | "technical";
+  /** variant group (variants only) */
+  group: number | null;
+  verdict: CoverageVerdict;
+  /** z-score against the catalog */
+  z: number | null;
+  /** robust z-score among the images of the prompt text */
+  peer_z: number | null;
+}
+
+/** Which parts of its prompt an image shows. */
+export interface PromptCoverage {
+  image_id: number;
+  /** the text the pieces point into (the prompt's main part, else all of it) */
+  text: string;
+  /** image and phrases are analysed (else every piece is neutral) */
+  analysed: boolean;
+  /** analysed images of the prompt text, the image included */
+  group: number;
+  pieces: CoveragePiece[];
+}
+
 /** How much of the catalog the search by content knows. */
 export interface TagSuggestion {
   id: number;

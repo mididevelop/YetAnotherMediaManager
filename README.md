@@ -904,12 +904,25 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
     cosine similarity of its SigLIP vector and the prompt text's (its main part, cleaned;
     SigLIP reads 64 tokens). Judged against the other images of the same prompt text
     (robust z-score, from four images) or else against all; from z ≤ −2.5 an image fits
-    poorly (rejected ones and images alone with their prompt text are left out). The analysis of the search by content also
-    encodes the prompt texts (`prompt_clip_embeddings`, one vector per text, also
-    `yamm-analyse --clip`); "Fehlende analysieren" starts it (`GET /api/search/prompt-fit`).
+    poorly (rejected ones and images alone with their prompt text are left out). The
+    analysis of the search by content also encodes the prompt texts
+    (`prompt_clip_embeddings`, one vector per text, also `yamm-analyse --clip`);
+    "Fehlende analysieren" starts it (`GET /api/search/prompt-fit`).
+* *Coverage* (`specs/prompt-abdeckung.md`, needs the search by content): "🔍 Abdeckung" in
+  the prompt part of the lightbox colours the prompt by what the image shows of it. The
+  prompt is cut into short pieces (`prompt_manager/coverage.py`: two to six words, cut
+  before motif words like `with` or `against`; camera, lens and quality words are grey,
+  not judged); each piece is scored like the content tag suggestions (z-score against a
+  sample of the catalog). Green: clearly seen (z ≥ 2); amber: clearly weaker than in the
+  other images of the prompt text (from four images); in variant groups `{a|b}` the
+  alternative the image shows is marked and the others struck through (lead ≥ 1).
+  Nothing is called missing: a phrase every image of the catalog shows stays neutral. The
+  analysis also encodes the phrases (`prompt_phrase_embeddings`, one vector per phrase);
+  `GET /api/search/prompt-coverage/{image_id}`.
 * Tables: `prompts` (one row per sidecar, raw JSON kept, generated `tsvector` with a GIN
   index), `prompt_images` (image → prompt), `prompt_favorites`, `prompt_clip_embeddings`
-  (SigLIP vectors of the prompt texts, left out by `yamm-backup --no-embeddings`).
+  and `prompt_phrase_embeddings` (SigLIP vectors of the prompt texts and phrases, left
+  out by `yamm-backup --no-embeddings`).
 
 **Dates.** Every image gets a date, best source first: the capture date from EXIF or
 Darktable, else the creation date of its prompt (converted to local time), else the

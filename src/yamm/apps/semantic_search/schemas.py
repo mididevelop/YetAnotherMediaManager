@@ -140,6 +140,39 @@ class PromptFitOut(BaseModel):
     poor_total: int
 
 
+class CoveragePieceOut(BaseModel):
+    """A piece of the prompt and what the image says about it."""
+
+    #: characters ``start:end`` of the coverage's ``text``
+    start: int
+    end: int
+    phrase: str
+    #: ``phrase``, ``variant`` or ``technical``
+    kind: str
+    #: number of the variant group (variants only)
+    group: int | None
+    #: ``clear``, ``weaker``, ``neutral``, ``chosen``, ``not_chosen``, ``unclear``,
+    #: ``technical``
+    verdict: str
+    #: z-score against the catalog
+    z: float | None
+    #: robust z-score among the images of the prompt text
+    peer_z: float | None
+
+
+class PromptCoverageOut(BaseModel):
+    """Which parts of its prompt an image shows."""
+
+    image_id: int
+    #: the text the pieces point into (the prompt's main part, else all of it)
+    text: str
+    #: image and phrases are analysed (else every piece is neutral)
+    analysed: bool
+    #: analysed images of the prompt text, the image included
+    group: int
+    pieces: list[CoveragePieceOut]
+
+
 class ClusterOut(BaseModel):
     """A topic: images with alike content."""
 

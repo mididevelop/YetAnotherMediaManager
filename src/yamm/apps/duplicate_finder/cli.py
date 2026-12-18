@@ -24,6 +24,7 @@ from yamm.apps.semantic_search.analysis import (
     default_encoder_factory,
     thumbnail_source,
 )
+from yamm.apps.semantic_search.coverage import encode_phrases
 from yamm.apps.semantic_search.encoder import ImageTextEncoder, clip_installed
 from yamm.apps.semantic_search.prompt_fit import encode_prompts
 from yamm.apps.semantic_search.settings import SearchSettings
@@ -115,6 +116,11 @@ async def _analyse_clip(
             )
             if prompts:
                 print(f"{prompts} Prompt-Texte für die Prompt-Passung kodiert", flush=True)
+            phrases = await encode_phrases(
+                session, load_encoder, search.model, checkpoint=session.commit
+            )
+            if phrases:
+                print(f"{phrases} Prompt-Phrasen für die Prompt-Abdeckung kodiert", flush=True)
             await session.commit()
         await analyze_changed(engine)
         return progress

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from yamm.apps.duplicate_finder.api import ThumbnailInput
 from yamm.apps.duplicate_finder.schemas import AnalysisResultOut
 from yamm.apps.duplicate_finder.service import ScanProgress
+from yamm.apps.semantic_search.coverage import encode_phrases
 from yamm.apps.semantic_search.encoder import ImageTextEncoder, SiglipEncoder, clip_installed
 from yamm.apps.semantic_search.prompt_fit import encode_prompts
 from yamm.apps.semantic_search.service import (
@@ -164,6 +165,14 @@ class SemanticSearch:
             await session.commit()
             progress.phase = "prompts"
             await encode_prompts(
+                session,
+                self.encoder,
+                self.settings.model,
+                cancel=token,
+                checkpoint=session.commit,
+            )
+            await session.commit()
+            await encode_phrases(
                 session,
                 self.encoder,
                 self.settings.model,

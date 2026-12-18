@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Prompt coverage (`specs/prompt-abdeckung.md`): "🔍 Abdeckung" in the lightbox colours
+  an image's prompt by what the image shows of it: clearly seen phrases, phrases weaker
+  than in the other images of the prompt, the alternative of each variant group `{a|b}`
+  the image shows; camera and quality words grey. The analysis of the search by content
+  encodes the prompt phrases (new table `prompt_phrase_embeddings`, migration).
+
 ## [0.100.2] – 2026-12-18
 
 Prompt fit ignores images alone with their prompt

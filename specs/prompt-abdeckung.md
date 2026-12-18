@@ -1,0 +1,221 @@
+# Prompt-Abdeckung
+
+Stand 2026-12-18 (YAMM 0.100.2). Stufe 1 (Lightbox) umgesetzt, Stufen 2 und 3 offen. Wunsch: sehen, welche Teile eines Prompts ein
+Bild umsetzt und welche das Modell übergangen hat. Ergänzt die Passung
+(`specs/prompt-auswertung.md`), die nur eine Zahl je Bild liefert. Nur lesend: nichts am
+Bild, Prompt oder Sidecar wird geändert. Nur in Katalogtypen mit Prompts („KI-Bilder“,
+„Gemischt“), braucht die Inhaltssuche (`clip`-Extra).
+
+## 1. Ausgangslage
+
+- Die Passung vergleicht das Bild mit dem Vektor des ganzen Prompts. SigLIP liest davon
+  nur die ersten 64 Token; die Prompts in `ki-test` sind im Median 93 Wörter lang. Was
+  hinten steht (Kleidung, Hintergrund, Schmuck), geht in die Passung gar nicht ein.
+- `prompt_phrases` (`insights.py`) zerlegt Prompts für die Phrasen-Auswertung: Komma-Teile
+  bis vier Wörter bleiben ganz, längere Teile zerfallen in Einzelwörter. Für die
+  Abdeckung taugen Einzelwörter nicht (siehe Probe).
+- `content_matrix` (`tag_suggestions.py`) bewertet schon Texte gegen Bilder als z-Wert
+  gegen eine Stichprobe des Katalogs (`baseline_vectors`, bis 1000 Bilder). Das lässt
+  sich wiederverwenden.
+- 23 von 93 Prompt-Texten in `ki-test` enthalten Varianten der Form `{a|b}`
+  (Midjourney-Permutationen). Das Sidecar speichert die Vorlage, nicht die gezogene
+  Variante. YAMM kennt diese Schreibweise bisher nicht; `_SPLIT` trennt am `|` sogar
+  mitten in der Klammer.
+
+## 2. Probe (2026-12-18, `ki-test`, SigLIP 2 des Containers)
+
+Bilder 35, 36, 45, 47, 70: derselbe Prompt mit drei Variantengruppen. z-Wert jeder
+Variante gegen den Katalog:
+
+| Bild | vintage bicycle | wrought-iron gate | lace camisole | chambray shirt |
+|---|---|---|---|---|
+| 35 | **3,89** | 0,82 | −0,32 | **1,83** |
+| 36 | 0,68 | **2,64** | 0,01 | **3,39** |
+| 45 | 0,72 | **2,21** | 0,30 | **2,22** |
+| 47 | 0,59 | **2,32** | 0,16 | **3,09** |
+| 70 | 0,30 | **3,33** | 0,44 | **1,94** |
+
+- **Varianten trennen sich klar.** Der Abstand zwischen den Alternativen einer Gruppe
+  liegt bei 1,5 bis 3,6 und deckt sich mit dem Bild: 35 zeigt das Fahrrad, die anderen
+  das Gitter. Das ist das verlässlichste Signal der Probe.
+- **Bild 70 passt inhaltlich.** Die Passung meldet es als auffällig; die Abdeckung zeigt,
+  dass es seine Varianten sauber umsetzt (Gitter, Hemd). Die niedrige Passung kommt eher
+  daher, dass der Prompt-Vektor beide Alternativen enthält.
+- **Einzelwörter sind Rauschen.** „making“, „every“, „against“ oder „full“ landen
+  zwischen −2 und +1, ohne etwas zu bedeuten.
+- **Häufige Motive liegen bei z ≈ 0.** „a woman“ liegt bei allen Bildern um 0, weil
+  jedes Bild im Katalog eine Frau zeigt. Ein z-Wert gegen den Katalog misst also, wie
+  *besonders* eine Phrase für das Bild ist, nicht ob sie zu sehen ist.
+- **Technik-Angaben sind nicht prüfbar.** „Hasselblad“, „85mm f/1.2“, „8k uhd“,
+  „masterpiece“ und „best quality“ geben beliebige Werte.
+- Bei Bild 96 (Split-Screen) bestätigen „split view composition“ (2,95) und
+  „two side-by-side panels“ (2,06) den Bildaufbau.
+
+Folgerung: Eine Aussage „fehlt“ ist nur im Vergleich belastbar, also zwischen Alternativen
+einer Gruppe oder zwischen Bildern desselben Prompts. Gegen den Katalog taugt ein
+z-Wert nur für „deutlich zu sehen“.
+
+## 3. Zerlegung in Abdeckungs-Phrasen
+
+`coverage_pieces(text)` in `prompt_manager/coverage.py`, ohne Datenbank, getrennt von
+`prompt_phrases` (das bleibt unverändert). Jedes Stück kennt seine Stelle im Text, damit
+die Lightbox den Prompt so einfärben kann, wie er geschrieben ist:
+
+1. Variantengruppen `{a|b|…}` (auch verschachtelt nur eine Ebene) werden zuerst
+   herausgezogen: je Gruppe eine Liste ihrer Alternativen, im Text ein Platzhalter.
+2. LoRAs, Gewichte und Klammern weg wie in `clean_prompt`; `::` (Midjourney-Teiler)
+   und `BREAK` trennen.
+3. Trennen an Komma, Semikolon, Zeilenumbruch und Satzende.
+4. Teile über sechs Wörter weiter teilen vor Bindewörtern und Präpositionen, die ein
+   neues Motiv anfangen (`with`, `while`, `wearing`, `holding`, `in`, `on`,
+   `against`, `beside`, `under`, `from`, `and`), so dass Stücke von zwei bis sechs
+   Wörtern bleiben; ein Stück über sechs Wörter ohne solches Wort wird gleichmäßig
+   geteilt. Stücke ohne ein Wort von mindestens drei Buchstaben, das kein Füllwort ist,
+   fallen weg (außer Technik-Angaben).
+5. Technik- und Qualitätsangaben (Kamera, Objektiv, Blende, Auflösung, „masterpiece“,
+   „best quality“, „highly detailed“ und Ähnliches; feste Liste, erweiterbar) werden
+   als *nicht prüfbar* markiert und nicht bewertet.
+6. Die Alternativen einer Variantengruppe werden für sich kodiert
+   (`leaning against {a vintage bicycle|a wrought-iron gate}` → „a vintage bicycle“,
+   „a wrought-iron gate“); die Probe zeigt, dass das reicht.
+
+Ergebnis je Prompt-Text: geordnete Liste von Stücken (Phrase, Stelle im Text, Art:
+`phrase`, `variant` mit Gruppen-Nummer, `technical`). Bewertet wird der Hauptteil des
+Prompts (`core`), ohne Hauptteil der ganze Text.
+
+## 4. Bewertung
+
+Für ein Bild mit Vektor *v* und eine Phrase mit Vektor *t*: z-Wert von *v·t* gegen die
+Katalog-Stichprobe (`content_matrix`). Daraus drei Aussagen, jeweils nur wo der Vergleich
+sie trägt:
+
+- **Variante gewählt:** In jeder Gruppe gilt die Alternative mit dem höchsten z als
+  gezogen, wenn sie die zweitbeste um mindestens 1,0 übertrifft; sonst „unklar“.
+- **Deutlich zu sehen:** z ≥ 2,0 gegen den Katalog.
+- **Schwächer als bei den Geschwistern:** nur wenn der Prompt-Text mindestens vier
+  analysierte Bilder hat (`MIN_GROUP` der Passung). Robuster z-Wert der Phrase unter
+  diesen Bildern ≤ −2,0, die Streuung dabei mindestens 0,5 (sonst lassen wenige,
+  einander ähnliche Bilder einen winzigen Unterschied groß aussehen; die erste Probe
+  ergab ohne diese Grenze Werte bis −6). Varianten zählen hier nicht (eine nicht
+  gezogene Alternative ist kein Mangel).
+
+Alle übrigen Phrasen sind *neutral*. Die Oberfläche schreibt nie „fehlt“, sondern
+„schwächer als bei N Bildern desselben Prompts“.
+
+Schwellen als Konstanten in `semantic_search/coverage.py` (`CLEAR_Z`, `WEAKER_Z`,
+`MIN_PEER_SPREAD`, `VARIANT_MARGIN`); an einem Katalog mit Tornado-Sidecars
+nachjustieren.
+
+Gegenprobe mit der Umsetzung (`ki-test`, im Speicher gerechnet): Bild 70 → Gitter und
+Hemd gewählt, „slipping off one shoulder“ deutlich, Hose unklar; Bild 35 → Fahrrad und
+Hemd gewählt; Bild 96 → „split view composition“, „two side-by-side panels“ und die
+Kleidung deutlich, neun Technik-Angaben grau.
+
+## 5. Speicherung und Rechenaufwand
+
+- Neue Tabelle `prompt_phrase_embeddings` (Phrasentext als Schlüssel, normalisiert,
+  `model_name`, `HALFVEC(768)`). Phrasen wiederholen sich stark zwischen Prompts, daher je
+  Phrase nur ein Vektor. Ohne HNSW-Index: es wird nie über die Phrasen gesucht.
+- Gefüllt von der Analyse der Inhaltssuche (wie `encode_prompts`, gleiche Regeln zum
+  Verwerfen fremder Modelle und nicht mehr gelesener Phrasen), also auch durch
+  „Fehlende analysieren“ und `yamm-analyse --clip`.
+- Grob 40 bis 70 Phrasen je Prompt; in `ki-test` etwa 4000, nach Entdoppeln weniger.
+  Der Text-Encoder schafft das auf der CPU in Sekunden bis wenigen Minuten.
+- Die z-Werte werden nicht gespeichert, sondern beim Abruf gerechnet: eine
+  Matrixmultiplikation über Stichprobe und Phrasen eines Prompts, Millisekunden.
+- Migration `d4f6b8c0e235` (neue Tabelle). Nicht vor dem Release in die echten Kataloge
+  einspielen. `--no-embeddings` der Sicherung lässt die Tabelle wie die anderen
+  Vektoren aus.
+
+## 6. Oberfläche
+
+### Lightbox (Prompt-Bereich, `PromptPanel`)
+
+- Schalter „🔍 Abdeckung“ neben „Kopieren“. Eingeschaltet wird der Prompt-Text
+  eingefärbt: deutlich zu sehen grün, schwächer als bei den Geschwistern bernsteinfarben,
+  nicht prüfbar grau, neutral unverändert. Der Schalter bleibt beim Blättern an.
+- Darunter eine Legende der vorkommenden Farben und womit verglichen wurde („mit N
+  anderen Bildern dieses Prompts und dem Katalog“ oder „mit dem Katalog; ohne
+  Hervorhebung heißt nicht, dass es fehlt“).
+- Variantengruppen zeigen die gezogene Alternative hervorgehoben, die übrigen
+  durchgestrichen; „unklar“ bleibt neutral.
+- Tooltip je Stück: z-Wert und, wo vorhanden, Vergleich mit den Geschwistern.
+- Fehlen Vektoren, steht dort ein Hinweis mit „Fehlende analysieren“ und „Neu laden“.
+  Ohne `clip`-Extra zeigt der Schalter die Meldung des Servers.
+
+### Prompts-Tab (Karte eines Prompt-Textes, `PromptView`)
+
+- Nur für Prompts mit Variantengruppen: „Varianten ▾“ klappt eine Tabelle auf, eine
+  Spalte je Gruppe, eine Zeile je Bild (Vorschau, gezogene Alternative, Sterne). Ein
+  Klick auf eine Alternative zeigt die Bilder mit ihr im Katalog.
+
+### Auswertung (Prompts-Tab, „📊 Auswertung …“, neuer Abschnitt „Abdeckung“)
+
+Katalogweit, in einer zweiten Ausbaustufe:
+
+- **Übergangene Phrasen:** Phrasen, die bei mindestens fünf Prompts vorkommen und
+  selten deutlich zu sehen sind (Anteil der Bilder mit z ≥ 2,0). Zeigt, was das Modell
+  regelmäßig ignoriert.
+- **Varianten und Bewertung:** je Alternative die Zahl der Bilder, mittlere Sterne und
+  Anteil abgelehnter, wie die Generator-Statistik. Braucht Bewertungen.
+
+## 7. API
+
+- `GET /api/search/prompt-coverage/{image_id}`: Stücke des Prompts in Reihenfolge, je
+  Stück Art, z-Wert, Aussage und gegebenenfalls Gruppe und gewählte Alternative;
+  `analysed: false`, solange Vektoren fehlen. 503 ohne `clip`-Extra, 404 ohne Prompt.
+- `GET /api/search/prompt-variants/{effective_hash}`: je Bild die gezogenen Alternativen.
+- `GET /api/search/prompt-coverage` (Stufe 2): katalogweite Auswertung.
+
+## 8. Tests
+
+- Unit (ohne Datenbank): `coverage_phrases` mit Variantengruppen, `::`, `BREAK`, LoRAs,
+  Gewichten, langen Sätzen, Technik-Angaben; die Auswahl der Variante und die Schwellen
+  mit festen Vektoren.
+- Integration: mit `FakeEncoder` (Farbkanäle) ein Prompt `{red|blue} …` mit roten und
+  blauen Bildern; gezogene Variante, „deutlich zu sehen“, der Vergleich mit Geschwistern
+  und `analysed: false`.
+
+## 9. Einordnung: in die Prompts-Seite integrieren?
+
+Ja, aber nicht als eigener Tab und nicht nur auf der Prompts-Seite.
+
+- **Pro Bild gehört es in die Lightbox.** Dort steht der Prompt schon (`PromptPanel`),
+  dort schaut man sich ein einzelnes Bild an. Ein eigener Tab müsste Bild und Prompt
+  noch einmal zeigen.
+- **Die Varianten gehören auf die Prompt-Karte im Prompts-Tab.** Sie betreffen alle
+  Bilder eines Prompt-Textes, und genau das zeigt die Karte schon. Das ist der Teil mit
+  dem meisten Nutzen: die Probe trennt die Varianten sicher, und bisher weiß YAMM nicht,
+  welches Bild welche Variante zeigt.
+- **Katalogweites gehört in die vorhandene Auswertung.** Ein vierter Abschnitt
+  „Abdeckung“ neben Generator, Phrasen und Passung, gleiche Bedienung.
+- **Die Passung bleibt.** Sie ist billig und findet grobe Ausreißer. Die Abdeckung
+  erklärt sie: aus der Passungsliste führt ein Klick in die Lightbox mit eingeschalteter
+  Abdeckung.
+
+Nutzen und Grenzen:
+
+- Großer Nutzen bei Prompts mit Varianten (Viertel der Texte in `ki-test`) und bei
+  langen Prompts, deren hinterer Teil der Passung entgeht.
+- Mäßig für Einzelphrasen: „deutlich zu sehen“ ist belastbar, „fehlt“ nur im Vergleich.
+  In einem Katalog mit gleichförmigen Motiven bleibt vieles neutral. Die Oberfläche muss
+  das ehrlich zeigen, sonst wirkt das Werkzeug falsch.
+- SigLIP erkennt Gegenstände, Kleidung, Orte und Bildaufbau gut, Zahlen, Alter,
+  Licht-Feinheiten und Stile schlechter. Das gehört in die Hilfe.
+
+Vorschlag für die Reihenfolge:
+
+1. `coverage_phrases`, Tabelle und Kodieren in der Analyse, API je Bild, Lightbox.
+2. Varianten auf der Prompt-Karte.
+3. Abschnitt „Abdeckung“ in der Auswertung (übergangene Phrasen, Varianten gegen
+   Bewertung). Lohnt sich erst mit Bewertungen.
+
+## 10. Offene Punkte
+
+- Andere Varianten-Schreibweisen (Dynamic Prompts `{a|b}` ist gleich; `__wildcard__`
+  oder A1111 `[a|b]` mit Wechsel je Schritt) — nur `{…|…}` in Stufe 1.
+- Ob die Passung die Varianten berücksichtigen sollte (Prompt-Vektor je gezogener
+  Variante statt der Vorlage). Würde Fehlmeldungen wie Bild 70 vermeiden, ist aber
+  eine eigene Änderung.
+- Deutsche Prompts: SigLIP 2 ist mehrsprachig, die Bindewort-Liste in Schritt 3 aber
+  englisch.

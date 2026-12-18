@@ -29,6 +29,7 @@ from yamm.apps.semantic_search.clusters import (
     rename_cluster,
     tag_cluster,
 )
+from yamm.apps.semantic_search.coverage import prompt_coverage
 from yamm.apps.semantic_search.outliers import series_outliers
 from yamm.apps.semantic_search.prompt_fit import prompt_fit
 from yamm.apps.semantic_search.schemas import (
@@ -38,10 +39,12 @@ from yamm.apps.semantic_search.schemas import (
     ClustersOut,
     ClusterTagOut,
     ClusterTagRequest,
+    CoveragePieceOut,
     ImageTagSuggestionsIn,
     ImageTagSuggestionsOut,
     OutlierOut,
     PoorFitOut,
+    PromptCoverageOut,
     PromptFitOut,
     SearchStatsOut,
     SeriesOutliersOut,
@@ -263,6 +266,40 @@ def create_router(
                 for p in found.poor
             ],
             poor_total=found.poor_total,
+        )
+
+    @router.get("/prompt-coverage/{image_id}")
+    async def coverage(
+        image_id: int, session: session_dep, search: search_dep
+    ) -> PromptCoverageOut:
+        """Tell which parts of its prompt an image shows (nothing changed).
+
+        Needs the analysis (image and prompt phrases); without the ``clip`` extra: 503,
+        an image without a prompt: 404.
+        """
+        if not search.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
+        found = await prompt_coverage(session, image_id, search.settings.model)
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "image has no prompt")
+        return PromptCoverageOut(
+            image_id=image_id,
+            text=found.text,
+            analysed=found.analysed,
+            group=found.group,
+            pieces=[
+                CoveragePieceOut(
+                    start=s.piece.start,
+                    end=s.piece.end,
+                    phrase=s.piece.phrase,
+                    kind=s.piece.kind,
+                    group=s.piece.group,
+                    verdict=s.verdict,
+                    z=s.z,
+                    peer_z=s.peer_z,
+                )
+                for s in found.pieces
+            ],
         )
 
     @router.get("/taste")
