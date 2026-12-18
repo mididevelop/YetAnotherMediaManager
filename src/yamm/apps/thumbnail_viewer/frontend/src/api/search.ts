@@ -11,6 +11,7 @@ import type {
   SearchStats,
   SeriesOutliers,
   TagSuggestions,
+  CoverageReport,
   PromptCoverage,
   PromptFit,
   PromptVariants,
@@ -81,6 +82,8 @@ export const searchApi = {
   taste: () => request<Taste>("/api/search/taste"),
   /** Images fitting their prompt clearly worse than usual. */
   promptFit: () => request<PromptFit>("/api/search/prompt-fit"),
+  /** Which phrases make a visible difference, how the variants fare (whole catalog). */
+  coverageReport: () => request<CoverageReport>("/api/search/prompt-coverage"),
   /** Which alternative of each `{a|b}` group the images of a prompt text show. */
   promptVariants: (hash: string) =>
     request<PromptVariants>(`/api/search/prompt-variants?hash=${encodeURIComponent(hash)}`),

@@ -921,7 +921,12 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
   `GET /api/search/prompt-coverage/{image_id}`. On the card of a prompt with variant groups
   "Varianten ▾" lists per group how many images show each alternative (mean stars,
   rejected ones; a click shows them in the catalog) and each image with its alternatives
-  (`GET /api/search/prompt-variants?hash=…`).
+  (`GET /api/search/prompt-variants?hash=…`). The section "Abdeckung" of the evaluation
+  lists the phrases without a visible effect and those of the clearest one: how much more
+  the images whose prompt has a phrase show it than the other images with a prompt (in
+  standard deviations; phrases of at least three prompt texts, five images on both sides;
+  a correlation, not a cause). Below, the alternatives of all variant groups with their
+  images, mean stars, good and rejected ones (`GET /api/search/prompt-coverage`).
 * Tables: `prompts` (one row per sidecar, raw JSON kept, generated `tsvector` with a GIN
   index), `prompt_images` (image → prompt), `prompt_favorites`, `prompt_clip_embeddings`
   and `prompt_phrase_embeddings` (SigLIP vectors of the prompt texts and phrases, left

@@ -194,6 +194,46 @@ class PromptVariantsOut(BaseModel):
     images: list[VariantImageOut]
 
 
+class PhraseEffectOut(BaseModel):
+    """How much more the images of a phrase's prompts show it than the others."""
+
+    phrase: str
+    #: difference of the mean similarities, in standard deviations
+    effect: float
+    images: int
+    texts: int
+
+
+class AlternativeOut(BaseModel):
+    """An alternative of the variant groups and the images showing it."""
+
+    phrase: str
+    images: int
+    rated: int
+    mean_rating: float | None
+    good: int
+    rejected: int
+    #: its files (at most 1000), to show them in the catalog
+    paths: list[str]
+
+
+class CoverageReportOut(BaseModel):
+    """The prompt coverage of the catalog."""
+
+    images: int
+    missing_images: int
+    missing_phrases: int
+    #: phrases whose effect was judged
+    judged: int
+    #: settings the lists depend on
+    min_texts: int
+    no_effect: float
+    weakest: list[PhraseEffectOut]
+    strongest: list[PhraseEffectOut]
+    alternatives: list[AlternativeOut]
+    unclear: int
+
+
 class ClusterOut(BaseModel):
     """A topic: images with alike content."""
 

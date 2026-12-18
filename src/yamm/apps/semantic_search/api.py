@@ -30,9 +30,16 @@ from yamm.apps.semantic_search.clusters import (
     tag_cluster,
 )
 from yamm.apps.semantic_search.coverage import prompt_coverage, prompt_variants
+from yamm.apps.semantic_search.coverage_report import (
+    MIN_TEXTS,
+    NO_EFFECT,
+    PhraseEffect,
+    coverage_report,
+)
 from yamm.apps.semantic_search.outliers import series_outliers
 from yamm.apps.semantic_search.prompt_fit import prompt_fit
 from yamm.apps.semantic_search.schemas import (
+    AlternativeOut,
     ClusterOut,
     ClusterRenameRequest,
     ClusterRequest,
@@ -40,9 +47,11 @@ from yamm.apps.semantic_search.schemas import (
     ClusterTagOut,
     ClusterTagRequest,
     CoveragePieceOut,
+    CoverageReportOut,
     ImageTagSuggestionsIn,
     ImageTagSuggestionsOut,
     OutlierOut,
+    PhraseEffectOut,
     PoorFitOut,
     PromptCoverageOut,
     PromptFitOut,
@@ -268,6 +277,43 @@ def create_router(
                 for p in found.poor
             ],
             poor_total=found.poor_total,
+        )
+
+    @router.get("/prompt-coverage")
+    async def catalog_coverage(session: session_dep, search: search_dep) -> CoverageReportOut:
+        """Tell which phrases make a visible difference and how variants fare (read-only).
+
+        Needs the analysis (images and prompt phrases); without the ``clip`` extra: 503.
+        """
+        if not search.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
+        found = await coverage_report(session, search.settings.model)
+
+        def effect(e: PhraseEffect) -> PhraseEffectOut:
+            return PhraseEffectOut(phrase=e.phrase, effect=e.effect, images=e.images, texts=e.texts)
+
+        return CoverageReportOut(
+            images=found.images,
+            missing_images=found.missing_images,
+            missing_phrases=found.missing_phrases,
+            judged=found.judged,
+            min_texts=MIN_TEXTS,
+            no_effect=NO_EFFECT,
+            weakest=[effect(e) for e in found.weakest],
+            strongest=[effect(e) for e in found.strongest],
+            alternatives=[
+                AlternativeOut(
+                    phrase=a.phrase,
+                    images=a.images,
+                    rated=a.rated,
+                    mean_rating=a.mean_rating,
+                    good=a.good,
+                    rejected=a.rejected,
+                    paths=a.paths,
+                )
+                for a in found.alternatives
+            ],
+            unclear=found.unclear,
         )
 
     @router.get("/prompt-coverage/{image_id}")

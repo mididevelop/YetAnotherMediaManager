@@ -291,6 +291,39 @@ class PromptVariants:
     images: list[ImageVariants]
 
 
+def choose_alternatives(
+    images: Sequence[Sequence[float]],
+    variants: Sequence[Piece],
+    vectors: dict[str, list[float]],
+    baseline: Sequence[Sequence[float]],
+) -> list[list[int | None]]:
+    """Return per image and variant group the index of the alternative it shows.
+
+    ``variants``: the variant pieces of one prompt text, ``vectors`` their phrase
+    vectors; ``None`` where no alternative leads by :data:`VARIANT_MARGIN`.
+    """
+    numbers = sorted({p.group for p in variants if p.group is not None})
+    phrases = sorted({p.phrase for p in variants})
+    columns = {phrase: n for n, phrase in enumerate(phrases)}
+    matrix = content_matrix(images, [vectors[p] for p in phrases], baseline)
+    none: list[float | None] = [None] * len(variants)
+    members = {g: [i for i, p in enumerate(variants) if p.group == g] for g in numbers}
+    chosen: list[list[int | None]] = []
+    for scores in matrix:
+        z: list[float | None] = [float(scores[columns[p.phrase]]) for p in variants]
+        verdicts = judge(variants, z, none)
+        chosen.append(
+            [
+                next(
+                    (n for n, i in enumerate(members[g]) if verdicts[i].verdict == Verdict.CHOSEN),
+                    None,
+                )
+                for g in numbers
+            ]
+        )
+    return chosen
+
+
 async def prompt_variants(
     session: AsyncSession, effective_hash: str, model_name: str
 ) -> PromptVariants | None:
@@ -343,27 +376,12 @@ async def prompt_variants(
     baseline = await baseline_vectors(session, model_name) if variants else []
     analysed = bool(variants) and len(vectors) == len(phrases) and len(baseline) >= MIN_BASELINE
     analysed_rows = [r for r in rows if r.embedding is not None] if analysed else []
-    chosen: dict[int, list[int | None]] = {}
-    if analysed_rows:
-        columns = {phrase: n for n, phrase in enumerate(phrases)}
-        matrix = content_matrix(
-            [list(r.embedding) for r in analysed_rows], [vectors[p] for p in phrases], baseline
-        )
-        none: list[float | None] = [None] * len(variants)
-        for row, scores in zip(analysed_rows, matrix, strict=True):
-            z: list[float | None] = [float(scores[columns[p.phrase]]) for p in variants]
-            verdicts = judge(variants, z, none)
-            chosen[row.id] = [
-                next(
-                    (
-                        n
-                        for n, piece in enumerate(members[g])
-                        if verdicts[variants.index(piece)].verdict == Verdict.CHOSEN
-                    ),
-                    None,
-                )
-                for g in numbers
-            ]
+    shown = (
+        choose_alternatives([list(r.embedding) for r in analysed_rows], variants, vectors, baseline)
+        if analysed_rows
+        else []
+    )
+    chosen = {row.id: c for row, c in zip(analysed_rows, shown, strict=True)}
     return PromptVariants(
         groups,
         analysed,

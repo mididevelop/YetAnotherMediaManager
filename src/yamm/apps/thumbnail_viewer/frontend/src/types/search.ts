@@ -149,6 +149,41 @@ export interface PromptVariants {
   images: VariantImage[];
 }
 
+/** How much more the images of a phrase's prompts show it than the others. */
+export interface PhraseEffect {
+  phrase: string;
+  /** difference of the mean similarities, in standard deviations */
+  effect: number;
+  images: number;
+  texts: number;
+}
+
+/** An alternative of the variant groups and the images showing it. */
+export interface AlternativeStats {
+  phrase: string;
+  images: number;
+  rated: number;
+  mean_rating: number | null;
+  good: number;
+  rejected: number;
+  /** its files (at most 1000) */
+  paths: string[];
+}
+
+/** The prompt coverage of the catalog. */
+export interface CoverageReport {
+  images: number;
+  missing_images: number;
+  missing_phrases: number;
+  judged: number;
+  min_texts: number;
+  no_effect: number;
+  weakest: PhraseEffect[];
+  strongest: PhraseEffect[];
+  alternatives: AlternativeStats[];
+  unclear: number;
+}
+
 /** How much of the catalog the search by content knows. */
 export interface TagSuggestion {
   id: number;

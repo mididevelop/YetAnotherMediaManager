@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import FakeEncoder
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
-from yamm.apps.semantic_search import coverage
+from yamm.apps.semantic_search import coverage, coverage_report
 from yamm.apps.semantic_search.coverage import encode_phrases
 from yamm.apps.semantic_search.models import (
     ImageClipEmbedding,
@@ -229,3 +229,45 @@ async def test_prompt_coverage(
     assert await encode_phrases(session, load, MODEL) == 0
     stored = set(await session.scalars(select(PromptPhraseEmbedding.phrase)))
     assert stored == {"green", "blue"}
+
+
+async def test_catalog_coverage(
+    ids, client, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # green images of a green prompt, blue ones of a blue prompt, both "wide sky" (seen by
+    # no image); two images of a variant prompt, one green (4 stars), one blue (rejected)
+    monkeypatch.setattr(coverage_report, "MIN_TEXTS", 1)
+    monkeypatch.setattr(coverage_report, "MIN_SIDE", 2)
+    monkeypatch.setattr(coverage_report, "MIN_BASELINE", 3)
+    await _prompt(session, "green, wide sky", [ids[1], ids[2], ids[3]])
+    await _prompt(session, "blue, wide sky", [ids[4], ids[5], ids[6]])
+    await _prompt(session, "{green|blue}", [ids[7], ids[8]])
+    channel = {1: 1, 2: 1, 3: 1, 4: 2, 5: 2, 6: 2, 7: 1, 8: 2}
+    for n, c in channel.items():
+        session.add(
+            ImageClipEmbedding(image_id=ids[n], embedding=FakeEncoder._vec(c), model_name=MODEL)
+        )
+    await _rate(session, ids[7], 4)
+    await _rate(session, ids[8], 0, rejected=True)
+    await session.flush()
+
+    before = (await client.get("/api/search/prompt-coverage")).json()
+    assert before["images"] == 8 and before["missing_phrases"] == 3 and before["judged"] == 0
+
+    async def load() -> FakeEncoder:
+        return FakeEncoder()
+
+    await encode_phrases(session, load, MODEL)
+    found = (await client.get("/api/search/prompt-coverage")).json()
+    assert found["missing_phrases"] == 0 and found["judged"] == 3
+    assert [e["phrase"] for e in found["weakest"]] == ["wide sky"]
+    assert {e["phrase"] for e in found["strongest"]} == {"green", "blue"}
+    green = next(e for e in found["strongest"] if e["phrase"] == "green")
+    assert green["images"] == 3 and green["texts"] == 1 and green["effect"] > 1
+    alternatives = {a["phrase"]: a for a in found["alternatives"]}
+    assert alternatives["green"]["images"] == 1 and alternatives["green"]["mean_rating"] == 4
+    assert alternatives["green"]["good"] == 1 and alternatives["blue"]["rejected"] == 1
+    assert alternatives["blue"]["paths"] == [
+        await session.scalar(select(CatalogImage.path).where(CatalogImage.id == ids[8]))
+    ]
+    assert found["unclear"] == 0

@@ -2,9 +2,18 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { catalogThumbnailUrl, promptApi, searchApi } from "../api";
 import { settingFilter } from "../generator";
-import type { Filters, GeneratorStats, PromptFit, PromptPhrase, PromptPhrases, SettingStats } from "../types";
+import type {
+  CoverageReport,
+  Filters,
+  GeneratorStats,
+  PhraseEffect,
+  PromptFit,
+  PromptPhrase,
+  PromptPhrases,
+  SettingStats,
+} from "../types";
 
-type Section = "generator" | "phrases" | "fit";
+type Section = "generator" | "phrases" | "fit" | "coverage";
 type Dimension = "model" | "sampler" | "steps" | "cfg";
 
 interface Props {
@@ -113,6 +122,36 @@ function PhraseList({ title, phrases, onShow }: { title: string; phrases: Prompt
   );
 }
 
+function EffectList({ title, effects, onShow }: { title: string; effects: PhraseEffect[]; onShow: (phrase: string) => void }) {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <h3 className="text-xs font-semibold text-neutral-300">{title}</h3>
+      {effects.length === 0 && <p className="text-xs text-neutral-500">keine</p>}
+      <ul className="flex flex-col gap-0.5 text-xs">
+        {effects.map((e) => (
+          <li key={e.phrase} className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onShow(e.phrase)}
+              className="min-w-0 flex-1 truncate text-left text-sky-200 hover:underline"
+              title="Bilder mit dieser Phrase im Prompt zeigen"
+            >
+              {e.phrase}
+            </button>
+            <span
+              className="font-mono text-neutral-400"
+              title={`Wirkung in Standardabweichungen · ${fmt(e.images)} Bilder, ${fmt(e.texts)} Prompts`}
+            >
+              {e.effect >= 0 ? "+" : "−"}
+              {Math.abs(e.effect).toFixed(1)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** The full-text query that finds a phrase (a LoRA by its name). */
 const phraseQuery = (phrase: string) => `"${phrase.replace(/^lora:/, "").replaceAll('"', "")}"`;
 
@@ -126,6 +165,7 @@ export function PromptInsights({ semantic, onShowFilter, onShowFiles, onClose }:
   const generators = useLoad<GeneratorStats>(promptApi.generators, section === "generator");
   const phrases = useLoad<PromptPhrases>(promptApi.phrases, section === "phrases");
   const fit = useLoad<PromptFit>(searchApi.promptFit, section === "fit" && semantic);
+  const coverage = useLoad<CoverageReport>(searchApi.coverageReport, section === "coverage" && semantic);
   const [analysing, setAnalysing] = useState<string | null>(null);
 
   useEffect(() => {
@@ -183,6 +223,7 @@ export function PromptInsights({ semantic, onShowFilter, onShowFiles, onClose }:
             {tab("generator", "Generator")}
             {tab("phrases", "Phrasen")}
             {tab("fit", "Passung", semantic)}
+            {tab("coverage", "Abdeckung", semantic)}
           </div>
         </div>
 
@@ -294,6 +335,85 @@ export function PromptInsights({ semantic, onShowFilter, onShowFiles, onClose }:
                         </button>
                       ))}
                     </div>
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        {section === "coverage" && (
+          <>
+            <p className="text-xs text-neutral-400">
+              Welche Phrasen sichtbar etwas bewirken: Zeigen Bilder mit der Phrase im Prompt sie deutlicher als Bilder ohne?
+              Ohne Wirkung sind oft Füll- und Qualitätswörter – oder Motive, die ohnehin jedes Bild zeigt. Ein Zusammenhang,
+              keine Ursache: Phrasen derselben Vorlage kommen meist zusammen vor.
+            </p>
+            {coverage.error && <p className="text-red-300">{coverage.error}</p>}
+            {!coverage.data && !coverage.error && <p className="text-neutral-400">vergleicht …</p>}
+            {coverage.data && (
+              <>
+                <p className="text-xs text-neutral-500">
+                  {fmt(coverage.data.images)} Bilder mit Prompt, {fmt(coverage.data.judged)} Phrasen aus mindestens{" "}
+                  {fmt(coverage.data.min_texts)} Prompts beurteilt
+                  {coverage.data.missing_images > 0 && <>, {fmt(coverage.data.missing_images)} Bilder noch nicht analysiert</>}
+                  {coverage.data.missing_phrases > 0 && <>, {fmt(coverage.data.missing_phrases)} Phrasen noch nicht kodiert</>}.
+                </p>
+                {(coverage.data.missing_images > 0 || coverage.data.missing_phrases > 0) && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={analyse}
+                      disabled={analysing !== null}
+                      className="rounded-md border border-violet-700 px-3 py-1 text-violet-100 hover:bg-violet-900/50 disabled:opacity-50"
+                    >
+                      Fehlende analysieren
+                    </button>
+                    {analysing && <span className="text-neutral-400">{analysing}</span>}
+                    {analysing && (
+                      <button type="button" onClick={coverage.reload} className="text-sky-300 hover:underline">
+                        neu laden
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-col gap-4 sm:flex-row">
+                  <EffectList
+                    title={`Ohne sichtbare Wirkung (unter +${coverage.data.no_effect.toFixed(1)})`}
+                    effects={coverage.data.weakest}
+                    onShow={(p) => show({ prompt: phraseQuery(p) })}
+                  />
+                  <EffectList
+                    title="Deutlichste Wirkung"
+                    effects={coverage.data.strongest}
+                    onShow={(p) => show({ prompt: phraseQuery(p) })}
+                  />
+                </div>
+                <h3 className="pt-2 text-xs font-semibold text-neutral-300">Varianten {"{a|b}"} und Bewertung</h3>
+                {coverage.data.alternatives.length === 0 ? (
+                  <p className="text-xs text-neutral-500">Keine Prompts mit Varianten (oder noch nicht analysiert).</p>
+                ) : (
+                  <>
+                    <SettingTable
+                      label="Variante"
+                      rows={coverage.data.alternatives.map((a) => ({
+                        value: a.phrase,
+                        images: a.images,
+                        rated: a.rated,
+                        mean_rating: a.mean_rating,
+                        good: a.good,
+                        rejected: a.rejected,
+                      }))}
+                      onShow={(value) => {
+                        const found = coverage.data!.alternatives.find((a) => a.phrase === value);
+                        if (found) showFiles(found.paths);
+                      }}
+                    />
+                    {coverage.data.unclear > 0 && (
+                      <p className="text-xs text-neutral-500">
+                        {fmt(coverage.data.unclear)}-mal ist nicht eindeutig, welche Variante ein Bild zeigt.
+                      </p>
+                    )}
                   </>
                 )}
               </>

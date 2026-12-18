@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Section "Abdeckung" in the prompt evaluation: the phrases without a visible effect
+  (images whose prompt has them do not show them more than others, often filler and
+  quality words) and those of the clearest effect, and the alternatives of all variant
+  groups `{a|b}` with their images, mean stars, good and rejected ones.
+
 ## [0.102.0] – 2026-12-18
 
 Variants on the prompt card

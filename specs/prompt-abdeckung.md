@@ -1,6 +1,6 @@
 # Prompt-Abdeckung
 
-Stand 2026-12-18 (YAMM 0.101.0). Stufen 1 (Lightbox, 0.101.0) und 2 (Varianten auf der Prompt-Karte) umgesetzt, Stufe 3 offen. Wunsch: sehen, welche Teile eines Prompts ein
+Stand 2026-12-18 (YAMM 0.102.0). Alle drei Stufen umgesetzt: Lightbox (0.101.0), Varianten auf der Prompt-Karte (0.102.0), Abschnitt „Abdeckung“ der Auswertung. Wunsch: sehen, welche Teile eines Prompts ein
 Bild umsetzt und welche das Modell übergangen hat. Ergänzt die Passung
 (`specs/prompt-auswertung.md`), die nur eine Zahl je Bild liefert. Nur lesend: nichts am
 Bild, Prompt oder Sidecar wird geändert. Nur in Katalogtypen mit Prompts („KI-Bilder“,
@@ -159,13 +159,26 @@ Kleidung deutlich, neun Technik-Angaben grau.
 
 ### Auswertung (Prompts-Tab, „📊 Auswertung …“, neuer Abschnitt „Abdeckung“)
 
-Katalogweit, in einer zweiten Ausbaustufe:
+Katalogweit (`semantic_search/coverage_report.py`):
 
-- **Übergangene Phrasen:** Phrasen, die bei mindestens fünf Prompts vorkommen und
-  selten deutlich zu sehen sind (Anteil der Bilder mit z ≥ 2,0). Zeigt, was das Modell
-  regelmäßig ignoriert.
-- **Varianten und Bewertung:** je Alternative die Zahl der Bilder, mittlere Sterne und
-  Anteil abgelehnter, wie die Generator-Statistik. Braucht Bewertungen.
+- **Wirkung einer Phrase** statt des ursprünglich geplanten Anteils „deutlich zu sehen“:
+  Der Anteil hätte Motive, die ohnehin jedes Bild zeigt („woman“), als übergangen
+  gemeldet. Wirkung = mittlere Ähnlichkeit der Bilder, deren Prompt die Phrase hat,
+  minus die der übrigen analysierten Bilder mit Prompt, geteilt durch die
+  Standardabweichung über alle. Beurteilt werden Phrasen (nicht Varianten, nicht
+  Technik) aus mindestens drei Prompt-Texten mit je mindestens fünf Bildern mit und ohne.
+- **Ohne sichtbare Wirkung** (unter +0,5, schwächste zuerst) und **Deutlichste
+  Wirkung** (stärkste zuerst), je bis 30. Ein Klick sucht die Phrase im Prompt.
+  Der Dialog sagt dazu: ein Zusammenhang, keine Ursache (Phrasen derselben Vorlage
+  kommen zusammen vor).
+- Probe `ki-test`: ohne Wirkung „fine details“, „depth of field“, „realism“, „cinematic
+  color grading“, „cinemascope“, „professional lighting“, „dslr“, „sharp focus“;
+  deutlich „in a sun-dappled meadow“ (+2,2), „emerald foliage into painterly bokeh“.
+- **Varianten und Bewertung:** die Alternativen aller Prompts (nach Phrase
+  zusammengefasst, gewählt wie auf der Prompt-Karte) mit Bildern, mittleren Sternen,
+  Anteil guter und abgelehnter, als Tabelle wie die Generator-Statistik (bis 100, die
+  häufigsten zuerst). Ein Klick zeigt ihre Bilder (bis 1000); darunter, wie oft die
+  Variante eines Bildes unklar ist. Braucht Bewertungen, um etwas zu sagen.
 
 ## 7. API
 
@@ -175,7 +188,8 @@ Katalogweit, in einer zweiten Ausbaustufe:
 - `GET /api/search/prompt-variants?hash=<effective_hash>`: die Gruppen mit ihren
   Alternativen und je vorhandenem Bild (Pfad, Sterne, abgelehnt) die gezeigte
   Alternative je Gruppe; 404 bei unbekanntem Text, 503 ohne `clip`-Extra.
-- `GET /api/search/prompt-coverage` (Stufe 2): katalogweite Auswertung.
+- `GET /api/search/prompt-coverage`: katalogweite Auswertung (Wirkung der Phrasen,
+  Varianten mit Bewertung; 503 ohne `clip`-Extra).
 
 ## 8. Tests
 
