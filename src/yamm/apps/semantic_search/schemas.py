@@ -173,6 +173,27 @@ class PromptCoverageOut(BaseModel):
     pieces: list[CoveragePieceOut]
 
 
+class VariantImageOut(BaseModel):
+    """The alternatives an image of a prompt text shows."""
+
+    id: int
+    path: str
+    rating: int
+    rejected: bool
+    #: per variant group the index of the alternative shown; ``None``: unclear
+    chosen: list[int | None]
+
+
+class PromptVariantsOut(BaseModel):
+    """Which alternative of each variant group ``{a|b}`` the images of a prompt show."""
+
+    #: per variant group its alternatives as written in the prompt
+    groups: list[list[str]]
+    #: every alternative is analysed (else nothing is chosen)
+    analysed: bool
+    images: list[VariantImageOut]
+
+
 class ClusterOut(BaseModel):
     """A topic: images with alike content."""
 

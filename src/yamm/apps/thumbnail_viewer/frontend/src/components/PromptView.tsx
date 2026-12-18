@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { catalogThumbnailUrl, promptApi } from "../api";
 import type { PromptGroup, PromptOrder, PromptQuery } from "../types";
 import { LoadMore } from "./LoadMore";
+import { hasVariants } from "../promptVariants";
 import { CopyButton, FavoriteButton, ParamChips } from "./PromptParts";
+import { PromptVariantsPanel } from "./PromptVariants";
 
 const PAGE_SIZE = 50;
 const SEARCH_DELAY_MS = 300;
@@ -14,19 +16,23 @@ interface Props {
   reloadKey: number;
   /** Switch to the catalog showing the images of one prompt text. */
   onShowImages: (hash: string, label: string) => void;
+  /** Show exactly these files in the catalog (images of one variant); absent: no variants. */
+  onShowFiles?: (paths: string[]) => void;
 }
 
 const toggleButton = (active: boolean) =>
   `rounded-md border px-2 py-1 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
 
 /** Search the prompts (grouped by text), mark favorites, copy, jump to the images. */
-export function PromptView({ query, onQuery, reloadKey, onShowImages }: Props) {
+export function PromptView({ query, onQuery, reloadKey, onShowImages, onShowFiles }: Props) {
   const [text, setText] = useState(query.q);
   const [items, setItems] = useState<PromptGroup[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
+  // prompt texts whose variants are open
+  const [openVariants, setOpenVariants] = useState<Set<string>>(() => new Set());
 
   // type-ahead: the query (and the stored preference) follows the input with a delay
   useEffect(() => {
@@ -56,6 +62,14 @@ export function PromptView({ query, onQuery, reloadKey, onShowImages }: Props) {
     // `load` reads the current query
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, reloadKey]);
+
+  function toggleVariants(hash: string) {
+    setOpenVariants((open) => {
+      const next = new Set(open);
+      if (!next.delete(hash)) next.add(hash);
+      return next;
+    });
+  }
 
   function setFavorite(hash: string, favorite: boolean) {
     setItems((current) => current.map((g) => (g.effective_hash === hash ? { ...g, favorite } : g)));
@@ -142,6 +156,17 @@ export function PromptView({ query, onQuery, reloadKey, onShowImages }: Props) {
                 >
                   {g.images === 1 ? "1 Bild zeigen" : `${g.images} Bilder zeigen`}
                 </button>
+                {onShowFiles && g.images > 0 && hasVariants(g.effective) && (
+                  <button
+                    type="button"
+                    aria-expanded={openVariants.has(g.effective_hash)}
+                    onClick={() => toggleVariants(g.effective_hash)}
+                    title="Welche Variante {a|b} jedes Bild zeigt (Inhaltssuche)"
+                    className="rounded-md border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:bg-neutral-800"
+                  >
+                    Varianten {openVariants.has(g.effective_hash) ? "▴" : "▾"}
+                  </button>
+                )}
                 {g.files > 1 && <span className="text-xs text-neutral-500">{g.files} JSON-Dateien</span>}
               </div>
               <p className="line-clamp-4 text-neutral-100" title={g.effective}>
@@ -154,6 +179,9 @@ export function PromptView({ query, onQuery, reloadKey, onShowImages }: Props) {
                 </p>
               )}
               <ParamChips params={g} />
+              {onShowFiles && openVariants.has(g.effective_hash) && (
+                <PromptVariantsPanel hash={g.effective_hash} onShowFiles={onShowFiles} />
+              )}
             </div>
           </li>
         ))}

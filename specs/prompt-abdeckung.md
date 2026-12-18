@@ -1,6 +1,6 @@
 # Prompt-Abdeckung
 
-Stand 2026-12-18 (YAMM 0.100.2). Stufe 1 (Lightbox) umgesetzt, Stufen 2 und 3 offen. Wunsch: sehen, welche Teile eines Prompts ein
+Stand 2026-12-18 (YAMM 0.101.0). Stufen 1 (Lightbox, 0.101.0) und 2 (Varianten auf der Prompt-Karte) umgesetzt, Stufe 3 offen. Wunsch: sehen, welche Teile eines Prompts ein
 Bild umsetzt und welche das Modell übergangen hat. Ergänzt die Passung
 (`specs/prompt-auswertung.md`), die nur eine Zahl je Bild liefert. Nur lesend: nichts am
 Bild, Prompt oder Sidecar wird geändert. Nur in Katalogtypen mit Prompts („KI-Bilder“,
@@ -145,9 +145,17 @@ Kleidung deutlich, neun Technik-Angaben grau.
 
 ### Prompts-Tab (Karte eines Prompt-Textes, `PromptView`)
 
-- Nur für Prompts mit Variantengruppen: „Varianten ▾“ klappt eine Tabelle auf, eine
-  Spalte je Gruppe, eine Zeile je Bild (Vorschau, gezogene Alternative, Sterne). Ein
-  Klick auf eine Alternative zeigt die Bilder mit ihr im Katalog.
+- Nur für Prompts mit Variantengruppen und Bildern, nur mit Inhaltssuche: „Varianten ▾“
+  klappt unter der Karte eine Übersicht auf.
+- Je Gruppe eine Zeile („Variante 1“, …): jede Alternative mit der Zahl ihrer Bilder,
+  den mittleren Sternen der bewerteten (nicht abgelehnten) und den abgelehnten; dazu
+  „N unklar“. Ein Klick auf eine Alternative zeigt ihre Bilder im Katalog („← Zurück zu
+  den Prompts“ führt zurück).
+- Darunter jedes Bild als Vorschau mit seiner Alternative je Gruppe („–“: unklar) und
+  seinen Sternen; abgelehnte blass. Ein Klick zeigt das Bild im Katalog.
+- Die Wahl je Bild ist dieselbe wie in der Lightbox (`judge`, Vorsprung ≥ 1,0).
+- Nicht analysiert: Hinweis mit „Fehlende analysieren“ und „Neu laden“.
+- Probe `ki-test`: Prompt mit 5 Bildern → Fahrrad 1, Gitter 4; Hemd 5; Hose 5 unklar.
 
 ### Auswertung (Prompts-Tab, „📊 Auswertung …“, neuer Abschnitt „Abdeckung“)
 
@@ -164,7 +172,9 @@ Katalogweit, in einer zweiten Ausbaustufe:
 - `GET /api/search/prompt-coverage/{image_id}`: Stücke des Prompts in Reihenfolge, je
   Stück Art, z-Wert, Aussage und gegebenenfalls Gruppe und gewählte Alternative;
   `analysed: false`, solange Vektoren fehlen. 503 ohne `clip`-Extra, 404 ohne Prompt.
-- `GET /api/search/prompt-variants/{effective_hash}`: je Bild die gezogenen Alternativen.
+- `GET /api/search/prompt-variants?hash=<effective_hash>`: die Gruppen mit ihren
+  Alternativen und je vorhandenem Bild (Pfad, Sterne, abgelehnt) die gezeigte
+  Alternative je Gruppe; 404 bei unbekanntem Text, 503 ohne `clip`-Extra.
 - `GET /api/search/prompt-coverage` (Stufe 2): katalogweite Auswertung.
 
 ## 8. Tests

@@ -130,6 +130,25 @@ export interface PromptCoverage {
   pieces: CoveragePiece[];
 }
 
+/** The alternatives an image of a prompt text shows. */
+export interface VariantImage {
+  id: number;
+  path: string;
+  rating: number;
+  rejected: boolean;
+  /** per variant group the index of the alternative shown; null: unclear */
+  chosen: (number | null)[];
+}
+
+/** Which alternative of each variant group `{a|b}` the images of a prompt show. */
+export interface PromptVariants {
+  /** per variant group its alternatives as written in the prompt */
+  groups: string[][];
+  /** every alternative is analysed (else nothing is chosen) */
+  analysed: boolean;
+  images: VariantImage[];
+}
+
 /** How much of the catalog the search by content knows. */
 export interface TagSuggestion {
   id: number;

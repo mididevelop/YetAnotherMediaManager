@@ -259,3 +259,118 @@ async def prompt_coverage(session: AsyncSession, image_id: int, model_name: str)
         z[i] = float(matrix[0, column]) if matrix is not None else None
         peer_z[i] = peers[column] if peers is not None else None
     return Coverage(text, True, len(group), judge(pieces, z, peer_z))
+
+
+@dataclass(frozen=True, slots=True)
+class VariantGroup:
+    """A variant group ``{a|b|…}`` of a prompt text."""
+
+    #: the alternatives as written in the prompt
+    alternatives: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class ImageVariants:
+    """The alternatives an image of the prompt text shows."""
+
+    image_id: int
+    path: str
+    rating: int
+    rejected: bool
+    #: per group the index of the alternative shown; ``None``: unclear or not analysed
+    chosen: list[int | None]
+
+
+@dataclass(frozen=True, slots=True)
+class PromptVariants:
+    """Which alternative of each variant group the images of a prompt text show."""
+
+    groups: list[VariantGroup]
+    #: every alternative is encoded and the catalog has a baseline
+    analysed: bool
+    images: list[ImageVariants]
+
+
+async def prompt_variants(
+    session: AsyncSession, effective_hash: str, model_name: str
+) -> PromptVariants | None:
+    """Return the variants the present images of a prompt text show; ``None``: unknown text.
+
+    An image not analysed for the search gets ``None`` for every group.
+    """
+    prompt = (
+        await session.execute(
+            select(Prompt.core, Prompt.effective)
+            .where(Prompt.effective_hash == effective_hash)
+            .limit(1)
+        )
+    ).first()
+    if prompt is None:
+        return None
+    text = coverage_text(prompt.core, prompt.effective)
+    variants = [p for p in coverage_pieces(text) if p.kind == PieceKind.VARIANT]
+    numbers = sorted({p.group for p in variants if p.group is not None})
+    members = {g: [p for p in variants if p.group == g] for g in numbers}
+    groups = [VariantGroup([text[p.start : p.end] for p in members[g]]) for g in numbers]
+    rows = (
+        await session.execute(
+            select(
+                CatalogImage.id,
+                CatalogImage.path,
+                CatalogImage.rating,
+                CatalogImage.rejected,
+                ImageClipEmbedding.embedding,
+            )
+            .join(PromptImage, PromptImage.image_id == CatalogImage.id)
+            .join(Prompt, Prompt.id == PromptImage.prompt_id)
+            .outerjoin(
+                ImageClipEmbedding,
+                (ImageClipEmbedding.image_id == CatalogImage.id)
+                & (ImageClipEmbedding.model_name == model_name),
+            )
+            .where(Prompt.effective_hash == effective_hash, CatalogImage.missing.is_(False))
+            .order_by(CatalogImage.path)
+        )
+    ).all()
+    phrases = sorted({p.phrase for p in variants})
+    found = await session.execute(
+        select(PromptPhraseEmbedding.phrase, PromptPhraseEmbedding.embedding).where(
+            PromptPhraseEmbedding.phrase.in_(phrases),
+            PromptPhraseEmbedding.model_name == model_name,
+        )
+    )
+    vectors = {phrase: list(vector) for phrase, vector in found}
+    baseline = await baseline_vectors(session, model_name) if variants else []
+    analysed = bool(variants) and len(vectors) == len(phrases) and len(baseline) >= MIN_BASELINE
+    analysed_rows = [r for r in rows if r.embedding is not None] if analysed else []
+    chosen: dict[int, list[int | None]] = {}
+    if analysed_rows:
+        columns = {phrase: n for n, phrase in enumerate(phrases)}
+        matrix = content_matrix(
+            [list(r.embedding) for r in analysed_rows], [vectors[p] for p in phrases], baseline
+        )
+        none: list[float | None] = [None] * len(variants)
+        for row, scores in zip(analysed_rows, matrix, strict=True):
+            z: list[float | None] = [float(scores[columns[p.phrase]]) for p in variants]
+            verdicts = judge(variants, z, none)
+            chosen[row.id] = [
+                next(
+                    (
+                        n
+                        for n, piece in enumerate(members[g])
+                        if verdicts[variants.index(piece)].verdict == Verdict.CHOSEN
+                    ),
+                    None,
+                )
+                for g in numbers
+            ]
+    return PromptVariants(
+        groups,
+        analysed,
+        [
+            ImageVariants(
+                r.id, r.path, r.rating, r.rejected, chosen.get(r.id, [None] * len(numbers))
+            )
+            for r in rows
+        ],
+    )

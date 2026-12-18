@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "Varianten ▾" on the card of a prompt with variant groups `{a|b}` (Prompts tab): per
+  group how many images show each alternative, with their mean stars and rejected ones
+  (a click shows them in the catalog), and each image with the alternatives it shows.
+
 ## [0.101.0] – 2026-12-18
 
 Prompt coverage in the lightbox

@@ -918,7 +918,10 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
   alternative the image shows is marked and the others struck through (lead ≥ 1).
   Nothing is called missing: a phrase every image of the catalog shows stays neutral. The
   analysis also encodes the phrases (`prompt_phrase_embeddings`, one vector per phrase);
-  `GET /api/search/prompt-coverage/{image_id}`.
+  `GET /api/search/prompt-coverage/{image_id}`. On the card of a prompt with variant groups
+  "Varianten ▾" lists per group how many images show each alternative (mean stars,
+  rejected ones; a click shows them in the catalog) and each image with its alternatives
+  (`GET /api/search/prompt-variants?hash=…`).
 * Tables: `prompts` (one row per sidecar, raw JSON kept, generated `tsvector` with a GIN
   index), `prompt_images` (image → prompt), `prompt_favorites`, `prompt_clip_embeddings`
   and `prompt_phrase_embeddings` (SigLIP vectors of the prompt texts and phrases, left

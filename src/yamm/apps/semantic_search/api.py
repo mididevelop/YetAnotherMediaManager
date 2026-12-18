@@ -29,7 +29,7 @@ from yamm.apps.semantic_search.clusters import (
     rename_cluster,
     tag_cluster,
 )
-from yamm.apps.semantic_search.coverage import prompt_coverage
+from yamm.apps.semantic_search.coverage import prompt_coverage, prompt_variants
 from yamm.apps.semantic_search.outliers import series_outliers
 from yamm.apps.semantic_search.prompt_fit import prompt_fit
 from yamm.apps.semantic_search.schemas import (
@@ -46,6 +46,7 @@ from yamm.apps.semantic_search.schemas import (
     PoorFitOut,
     PromptCoverageOut,
     PromptFitOut,
+    PromptVariantsOut,
     SearchStatsOut,
     SeriesOutliersOut,
     TagSuggestionOut,
@@ -53,6 +54,7 @@ from yamm.apps.semantic_search.schemas import (
     TagSuggestionsOut,
     TasteImageOut,
     TasteOut,
+    VariantImageOut,
 )
 from yamm.apps.semantic_search.search import analysed_images, unanalysed_images
 from yamm.apps.semantic_search.tag_suggestions import (
@@ -299,6 +301,33 @@ def create_router(
                     peer_z=s.peer_z,
                 )
                 for s in found.pieces
+            ],
+        )
+
+    @router.get("/prompt-variants")
+    async def variants(hash: str, session: session_dep, search: search_dep) -> PromptVariantsOut:
+        """Tell which alternative of each ``{a|b}`` group the images of a prompt text show.
+
+        ``hash``: the prompt's ``effective_hash``. Nothing is changed; without the ``clip``
+        extra: 503, an unknown prompt text: 404.
+        """
+        if not search.available:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLIP_MISSING)
+        found = await prompt_variants(session, hash, search.settings.model)
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown prompt")
+        return PromptVariantsOut(
+            groups=[g.alternatives for g in found.groups],
+            analysed=found.analysed,
+            images=[
+                VariantImageOut(
+                    id=i.image_id,
+                    path=i.path,
+                    rating=i.rating,
+                    rejected=i.rejected,
+                    chosen=i.chosen,
+                )
+                for i in found.images
             ],
         )
 

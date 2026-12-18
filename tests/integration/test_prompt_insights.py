@@ -182,6 +182,9 @@ async def test_prompt_coverage(
     await session.flush()
 
     before = (await client.get(f"/api/search/prompt-coverage/{ids[5]}")).json()
+    unknown = (await client.get("/api/search/prompt-variants", params={"hash": text})).json()
+    assert unknown["analysed"] is False and len(unknown["images"]) == 5
+    assert {tuple(i["chosen"]) for i in unknown["images"]} == {(None,)}
     assert before["analysed"] is False and before["group"] == 5
     assert {p["verdict"] for p in before["pieces"]} == {"neutral", "technical"}
     assert (await client.get(f"/api/search/prompt-coverage/{ids[6]}")).status_code == 404
@@ -209,6 +212,14 @@ async def test_prompt_coverage(
     ]
     green = (await client.get(f"/api/search/prompt-coverage/{ids[1]}")).json()
     assert [v for _, v in verdicts(green)][:2] == ["chosen", "not_chosen"]
+
+    # the variants of all images of the prompt text
+    variants = (await client.get("/api/search/prompt-variants", params={"hash": text})).json()
+    assert variants["groups"] == [["green", "blue"]] and variants["analysed"] is True
+    shown = {i["id"]: i["chosen"] for i in variants["images"]}
+    assert shown == {ids[n]: [1 if n == 5 else 0] for n in range(1, 6)}
+    missing = await client.get("/api/search/prompt-variants", params={"hash": "nope"})
+    assert missing.status_code == 404
 
     # a phrase no prompt uses any more is dropped
     prompt = await session.scalar(select(Prompt).where(Prompt.effective_hash == text))
