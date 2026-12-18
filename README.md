@@ -1194,7 +1194,8 @@ so a seam can be judged by eye.
 ### Exchanging images with another installation (`specs/austausch.md`)
 
 "Dateien ▾" → "📦 Als Zip mit Dateien …" packs the selected images (whole stacks with
-"Ganze Stapel") into a zip for another YAMM installation: the file the catalog shows,
+"Ganze Stapel"), the same entry in the ⚙ menu all images of the current filter, into a
+zip for another YAMM installation: the file the catalog shows,
 the JPEG of a RAW+JPEG pair, optionally the original of an upscaled image, their XMP
 sidecars and prompt JSON (below `files/`, relative to the folder they share), and the
 manifest `yamm-exchange.json` with the catalog data of every image (tags, rating, reject,

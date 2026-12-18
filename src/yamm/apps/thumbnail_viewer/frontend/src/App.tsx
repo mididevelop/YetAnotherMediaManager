@@ -48,6 +48,7 @@ const PromptSidebar = lazyNamed(() => import("./components/PromptSidebar"), "Pro
 const PromptView = lazyNamed(() => import("./components/PromptView"), "PromptView");
 const NamesView = lazyNamed(() => import("./components/NamesView"), "NamesView");
 const ArtistsView = lazyNamed(() => import("./components/ArtistsView"), "ArtistsView");
+const ZipExportDialog = lazyNamed(() => import("./components/ZipExportDialog"), "ZipExportDialog");
 const TopicsView = lazyNamed(() => import("./components/TopicsView"), "TopicsView");
 const SeriesDetectDialog = lazyNamed(() => import("./components/SeriesDetectDialog"), "SeriesDetectDialog");
 const SeriesSidebar = lazyNamed(() => import("./components/SeriesSidebar"), "SeriesSidebar");
@@ -88,6 +89,8 @@ export default function App() {
   // the opened topic was entered from the topics overview
   const [backToTopics, setBackToTopics] = useState(false);
   const [detectOpen, setDetectOpen] = useState(false);
+  // the filter whose images are packed into an exchange zip (⚙ menu)
+  const [zipFilter, setZipFilter] = useState<Filters | null>(null);
   // the list the tab "Namen" shows first when opened from the artists (forgotten on leaving it)
   const [namesQuery, setNamesQuery] = useState<Partial<NameQuery> | undefined>(undefined);
   const meta = useCatalogMeta(setError);
@@ -487,6 +490,18 @@ export default function App() {
                             scope="alle Bilder des aktuellen Filters"
                             onChosen={close}
                           />
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              close();
+                              setZipFilter(filters);
+                            }}
+                            title="Alle Bilder des Filters mit XMP-Dateien, Prompt-JSON, Tags und Bewertung in ein Zip packen, um sie in einer anderen YAMM-Installation einzuspielen"
+                            className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-neutral-800"
+                          >
+                            <span className="text-sm text-neutral-100">📦 Als Zip mit Dateien …</span>
+                          </button>
                           {stats?.semantic_search && <TasteButton onShowFiles={catalog.showFiles} onOpened={close} />}
                         </>
                       )
@@ -658,6 +673,11 @@ export default function App() {
               setSeriesKey((k) => k + 1);
             }}
           />
+        </Suspense>
+      )}
+      {zipFilter && (
+        <Suspense fallback={null}>
+          <ZipExportDialog target={{ filter: zipFilter }} onClose={() => setZipFilter(null)} />
         </Suspense>
       )}
       <DialogHost />

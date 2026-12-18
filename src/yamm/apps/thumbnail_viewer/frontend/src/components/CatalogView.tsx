@@ -934,7 +934,7 @@ export function CatalogView({
           />
         )}
         {zipExport !== null && (
-          <ZipExportDialog ids={zipExport.ids} upscaled={zipExport.upscaled} onClose={() => setZipExport(null)} />
+          <ZipExportDialog target={{ image_ids: zipExport.ids }} upscaled={zipExport.upscaled} onClose={() => setZipExport(null)} />
         )}
         {imageVideoIds !== null && (
           <ImageVideoDialog

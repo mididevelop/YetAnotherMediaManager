@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "📦 Als Zip mit Dateien …" in the ⚙ menu of the catalog view packs all images of the
+  current filter into an exchange zip (`specs/austausch.md`).
+
 ## [0.100.0] – 2026-12-18
 
 Exchange images with another installation as a zip

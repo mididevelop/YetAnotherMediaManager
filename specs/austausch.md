@@ -53,8 +53,9 @@ files/<relativer Pfad>    Bilddateien, RAW-Begleit-JPEGs, Originale, Sidecars
 
 - **Start:** in der Auswahlleiste unter „Dateien ▾“ der Eintrag „📦 Als Zip mit Dateien …“
   (Stapel zählen mit „Ganze Stapel“ als alle ihre Bilder). Ein kleiner Dialog nennt die
-  Zahl der Bilder und bietet „Originale hochskalierter Bilder mitnehmen“ (aus) an. Die
-  API nimmt auch einen Filter; im ⚙-Menü gibt es den Eintrag noch nicht.
+  Zahl der Bilder und bietet „Originale hochskalierter Bilder mitnehmen“ (aus) an.
+  Derselbe Eintrag im ⚙-Menü der Katalogansicht packt alle Bilder des aktuellen Filters
+  (umgesetzt 2026-12-18, YAMM 0.100.0+).
 - Während gepackt wird, bleibt der Dialog offen (nur „Abbrechen“), denn der Download
   braucht ihn.
 - **Job** `zip-export` auf der Katalog-Queue (wartet auf Importe und Verschiebungen). Er

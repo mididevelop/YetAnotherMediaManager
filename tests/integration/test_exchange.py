@@ -134,6 +134,19 @@ async def test_export_packs_files_sidecars_and_catalog_data(client: httpx2.Async
     assert a["archive"]["sidecars"] == ["a.jpg.xmp"]
 
 
+async def test_export_of_a_filter_packs_its_images(client: httpx2.AsyncClient) -> None:
+    await _catalog(client)
+    started = await client.post("/api/exchange/export", json={"filter": {"tags": ["Tier|Katze"]}})
+    assert started.status_code == 202, started.text
+    job = await _wait(client, started.json())
+    assert job["status"] == "done", job["error"]
+    assert job["result"]["images"] == 1
+    archive = (await client.get(f"/api/exchange/export/{job['id']}/file")).content
+    with ZipFile(io.BytesIO(archive)) as zf:
+        manifest = json.loads(zf.read(MANIFEST))
+    assert [r["filename"] for r in manifest["images"]] == ["a.jpg"]
+
+
 async def test_import_into_a_new_folder_gives_new_images_the_catalog_data(
     client: httpx2.AsyncClient,
 ) -> None:

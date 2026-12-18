@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { exchangeApi, jobsApi } from "../api";
 import { useJob } from "../hooks/useJob";
-import type { CatalogJob } from "../types";
+import type { CatalogJob, ExportTarget } from "../types";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 const megabytes = (v: unknown) => `${(Number(v ?? 0) / 2 ** 20).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB`;
 
 interface Props {
-  ids: number[];
-  /** how many of the loaded selected images show their upscaled file */
-  upscaled: number;
+  /** the selected images, or all images of a filter */
+  target: ExportTarget;
+  /** how many of the loaded selected images show their upscaled file (unknown for a filter) */
+  upscaled?: number;
   onClose: () => void;
+}
+
+/** "Die 3 Bilder kommen" for a selection, all images of the filter otherwise. */
+function scopeText(target: ExportTarget): string {
+  if (!("image_ids" in target) || !target.image_ids) return "Alle Bilder des aktuellen Filters kommen";
+  const n = target.image_ids.length;
+  return n === 1 ? "Das Bild kommt" : `Die ${fmt(n)} Bilder kommen`;
 }
 
 /** Hand the browser the zip of a finished export as a download. */
@@ -24,7 +32,7 @@ function download(job: CatalogJob) {
  * Pack the selected images with their sidecars (XMP, prompt JSON) and catalog data into a
  * zip for another YAMM installation (`specs/austausch.md`); the zip is downloaded when ready.
  */
-export function ZipExportDialog({ ids, upscaled, onClose }: Props) {
+export function ZipExportDialog({ target, upscaled = 0, onClose }: Props) {
   const [originals, setOriginals] = useState(false);
   // only a job started here is downloaded (useJob also picks up an older one)
   const startedHere = useRef<string | null>(null);
@@ -49,7 +57,7 @@ export function ZipExportDialog({ ids, upscaled, onClose }: Props) {
 
   function run() {
     start(async () => {
-      const started = await exchangeApi.exportZip({ image_ids: ids }, originals);
+      const started = await exchangeApi.exportZip(target, originals);
       startedHere.current = started.id;
       return started;
     });
@@ -69,7 +77,7 @@ export function ZipExportDialog({ ids, upscaled, onClose }: Props) {
       >
         <h2 className="text-base font-semibold">📦 Als Zip exportieren</h2>
         <p className="text-neutral-400">
-          {ids.length === 1 ? "Das Bild kommt" : `Die ${fmt(ids.length)} Bilder kommen`} mit XMP-Dateien und
+          {scopeText(target)} mit XMP-Dateien und
           Prompt-JSON in ein Zip, dazu Tags, Bewertung, Farblabels und Texte aus dem Katalog. Auf einer anderen
           YAMM-Installation spielt es die Ordneransicht mit „📦 Zip importieren …“ wieder ein.
         </p>
