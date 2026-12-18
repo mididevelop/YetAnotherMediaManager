@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.100.0] – 2026-12-18
+
+Exchange images with another installation as a zip
+
 ### Added
 
 - Exchange images with another YAMM installation (`specs/austausch.md`): "📦 Als Zip mit
@@ -2143,7 +2147,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.99.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.100.0...HEAD
+[0.100.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.99.0...v0.100.0
 [0.99.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.98.0...v0.99.0
 [0.98.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.97.0...v0.98.0
 [0.97.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.96.0...v0.97.0
