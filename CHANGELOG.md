@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.105.0] – 2026-12-18
+
+Prompt coverage completed
+
 ### Added
 
 - Prompt fit with variants: an image whose prompt has variant groups `{a|b}` is compared
@@ -2222,7 +2226,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.104.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.105.0...HEAD
+[0.105.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.104.0...v0.105.0
 [0.104.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.103.0...v0.104.0
 [0.103.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.102.0...v0.103.0
 [0.102.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.101.0...v0.102.0
