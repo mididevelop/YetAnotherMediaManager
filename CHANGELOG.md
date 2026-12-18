@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.100.2] – 2026-12-18
+
+Prompt fit ignores images alone with their prompt
+
 ### Changed
 
 - Prompt fit no longer lists an image that is alone with its prompt text: without
@@ -2161,7 +2165,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.100.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.100.2...HEAD
+[0.100.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.100.1...v0.100.2
 [0.100.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.100.0...v0.100.1
 [0.100.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.99.0...v0.100.0
 [0.99.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.98.0...v0.99.0
