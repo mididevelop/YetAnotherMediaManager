@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Prompt families (`specs/prompt-familien.md`): "Liste | Familien" in the Prompts tab
+  groups prompt texts that differ in a few places; each family shows a reference and
+  what every other text changes (`18 → late 20s`, `+ slavic`), with images, mean stars
+  and rejected ones, and opens all its images in the catalog.
+
 ## [0.103.0] – 2026-12-18
 
 Prompt coverage in the evaluation

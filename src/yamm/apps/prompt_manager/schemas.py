@@ -173,3 +173,53 @@ class PhrasesOut(BaseModel):
     needed: int
     favoured: list[PhraseOut]
     avoided: list[PhraseOut]
+
+
+class ChangeOut(BaseModel):
+    """Where a prompt text differs from its family's reference (empty: added/removed)."""
+
+    before: str
+    after: str
+
+
+class FamilyMemberOut(BaseModel):
+    """A prompt text of a family."""
+
+    effective_hash: str
+    text: str
+    images: int
+    rated: int
+    mean_rating: float | None
+    rejected: int
+    #: how it differs from the reference (empty for the reference)
+    changes: list[ChangeOut]
+    sample_image_ids: list[int]
+
+
+class FamilyOut(BaseModel):
+    """Prompt texts differing in a few places; the first member is the reference."""
+
+    images: int
+    members: list[FamilyMemberOut]
+
+
+class FamilyPageOut(BaseModel):
+    """A page of the prompt families, the most images first."""
+
+    total: int
+    #: prompt texts with images compared
+    texts: int
+    offset: int
+    families: list[FamilyOut]
+
+
+class PromptFilesIn(BaseModel):
+    """Prompt texts whose image files are wanted."""
+
+    hashes: list[str] = Field(min_length=1, max_length=1000)
+
+
+class PromptFilesOut(BaseModel):
+    """The files of the present images of some prompt texts (at most 5000)."""
+
+    paths: list[str]

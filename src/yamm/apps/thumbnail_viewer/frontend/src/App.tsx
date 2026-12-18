@@ -656,14 +656,11 @@ export default function App() {
                   onQuery={updatePromptQuery}
                   reloadKey={promptKey}
                   onShowImages={(hash, label) => showPromptImages(hash, label, true)}
-                  onShowFiles={
-                    stats?.semantic_search
-                      ? (paths) => {
-                          setBackToPrompts(true);
-                          catalog.showFiles(paths);
-                        }
-                      : undefined
-                  }
+                  onShowFiles={(paths) => {
+                    setBackToPrompts(true);
+                    catalog.showFiles(paths);
+                  }}
+                  variants={stats?.semantic_search ?? false}
                 />
               </div>
             )}

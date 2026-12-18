@@ -271,3 +271,34 @@ async def test_catalog_coverage(
         await session.scalar(select(CatalogImage.path).where(CatalogImage.id == ids[8]))
     ]
     assert found["unclear"] == 0
+
+
+async def test_prompt_families(ids, client, session: AsyncSession) -> None:
+    # two prompts of one template (three and one image), one alone, one without images
+    await _prompt(session, "a red fox in the snow, soft light", [ids[1], ids[2], ids[3]])
+    await _prompt(session, "a grey fox in the snow, soft light", [ids[4]])
+    await _prompt(session, "macro photo of a beetle", [ids[5]])
+    await _prompt(session, "a blue fox in the snow, soft light", [])
+    await _rate(session, ids[1], 4)
+    await _rate(session, ids[2], 2)
+    await _rate(session, ids[3], 0, rejected=True)
+
+    page = (await client.get("/api/prompts/families")).json()
+    assert page["total"] == 1 and page["texts"] == 3 and page["offset"] == 0
+    family = page["families"][0]
+    assert family["images"] == 4
+    reference, other = family["members"]
+    assert reference["text"] == "a red fox in the snow, soft light" and reference["changes"] == []
+    assert reference["images"] == 3 and reference["rated"] == 2 and reference["rejected"] == 1
+    assert reference["mean_rating"] == 3 and len(reference["sample_image_ids"]) == 3
+    assert other["changes"] == [{"before": "red", "after": "grey"}]
+    assert (await client.get("/api/prompts/families", params={"offset": 1})).json()[
+        "families"
+    ] == []
+
+    hashes = [reference["effective_hash"], other["effective_hash"]]
+    files = (await client.post("/api/prompts/files", json={"hashes": hashes})).json()
+    expected = await session.scalars(
+        select(CatalogImage.path).where(CatalogImage.id.in_([ids[n] for n in range(1, 5)]))
+    )
+    assert files["paths"] == sorted(expected)

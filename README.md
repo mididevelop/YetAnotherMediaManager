@@ -927,6 +927,14 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
   standard deviations; phrases of at least three prompt texts, five images on both sides;
   a correlation, not a cause). Below, the alternatives of all variant groups with their
   images, mean stars, good and rejected ones (`GET /api/search/prompt-coverage`).
+* *Families* (`specs/prompt-familien.md`, no search by content needed): "Liste | Familien"
+  above the prompt list. Prompt texts whose word pairs overlap by at least 40 % (Jaccard;
+  LoRAs and weights left out, a variant group `{a|b}` one word) form a family; the text
+  with the most images is the reference, every other one shows its changes as marks
+  (`18 → late 20s`, `+ slavic`, `− has`), with images, mean stars and rejected ones.
+  "Alle Bilder" shows the family's images in the catalog. Up to 2000 texts every pair is
+  compared, above that MinHash signatures pick the candidates (pure Python,
+  `prompt_manager/families.py`; `GET /api/prompts/families`, `POST /api/prompts/files`).
 * Tables: `prompts` (one row per sidecar, raw JSON kept, generated `tsvector` with a GIN
   index), `prompt_images` (image → prompt), `prompt_favorites`, `prompt_clip_embeddings`
   and `prompt_phrase_embeddings` (SigLIP vectors of the prompt texts and phrases, left

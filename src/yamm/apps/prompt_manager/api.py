@@ -19,6 +19,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.prompt_manager.cleanup import trash_orphans
+from yamm.apps.prompt_manager.family_queries import prompt_families, prompt_files
 from yamm.apps.prompt_manager.importer import explain_unlinked
 from yamm.apps.prompt_manager.insights import MIN_SIDE, Dimension, generator_stats, phrase_stats
 from yamm.apps.prompt_manager.models import Prompt, PromptSuggestion
@@ -32,12 +33,18 @@ from yamm.apps.prompt_manager.queries import (
     unlinked_prompts,
 )
 from yamm.apps.prompt_manager.schemas import (
+    ChangeOut,
+    FamilyMemberOut,
+    FamilyOut,
+    FamilyPageOut,
     FavoriteOut,
     GeneratorStatsOut,
     OrphanTrashIn,
     OrphanTrashOut,
     PhraseOut,
     PhrasesOut,
+    PromptFilesIn,
+    PromptFilesOut,
     PromptGroupOut,
     PromptOut,
     PromptPageOut,
@@ -159,6 +166,44 @@ def create_router(
             steps=out(Dimension.STEPS),
             cfg=out(Dimension.CFG),
         )
+
+    @router.get("/families")
+    async def families(
+        session: session_dep,
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> FamilyPageOut:
+        """Prompt texts differing in a few places, grouped; the most images first."""
+        page = await prompt_families(session, offset, limit)
+        return FamilyPageOut(
+            total=page.total,
+            texts=page.texts,
+            offset=offset,
+            families=[
+                FamilyOut(
+                    images=f.images,
+                    members=[
+                        FamilyMemberOut(
+                            effective_hash=m.effective_hash,
+                            text=m.text,
+                            images=m.images,
+                            rated=m.rated,
+                            mean_rating=m.mean_rating,
+                            rejected=m.rejected,
+                            changes=[ChangeOut(before=c.before, after=c.after) for c in m.changes],
+                            sample_image_ids=m.sample_image_ids,
+                        )
+                        for m in f.members
+                    ],
+                )
+                for f in page.families
+            ],
+        )
+
+    @router.post("/files")
+    async def files(body: PromptFilesIn, session: session_dep) -> PromptFilesOut:
+        """Return the files of the present images of these prompt texts (at most 5000)."""
+        return PromptFilesOut(paths=await prompt_files(session, body.hashes))
 
     @router.get("/phrases")
     async def phrases(session: session_dep) -> PhrasesOut:

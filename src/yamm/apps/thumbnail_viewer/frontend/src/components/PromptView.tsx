@@ -4,6 +4,7 @@ import type { PromptGroup, PromptOrder, PromptQuery } from "../types";
 import { LoadMore } from "./LoadMore";
 import { hasVariants } from "../promptVariants";
 import { CopyButton, FavoriteButton, ParamChips } from "./PromptParts";
+import { PromptFamilies } from "./PromptFamilies";
 import { PromptVariantsPanel } from "./PromptVariants";
 
 const PAGE_SIZE = 50;
@@ -16,15 +17,17 @@ interface Props {
   reloadKey: number;
   /** Switch to the catalog showing the images of one prompt text. */
   onShowImages: (hash: string, label: string) => void;
-  /** Show exactly these files in the catalog (images of one variant); absent: no variants. */
-  onShowFiles?: (paths: string[]) => void;
+  /** Show exactly these files in the catalog (images of a variant or of a family). */
+  onShowFiles: (paths: string[]) => void;
+  /** The search by content is available (the variants need it). */
+  variants: boolean;
 }
 
 const toggleButton = (active: boolean) =>
   `rounded-md border px-2 py-1 text-xs ${active ? "border-sky-500 bg-sky-600/30 text-white" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
 
 /** Search the prompts (grouped by text), mark favorites, copy, jump to the images. */
-export function PromptView({ query, onQuery, reloadKey, onShowImages, onShowFiles }: Props) {
+export function PromptView({ query, onQuery, reloadKey, onShowImages, onShowFiles, variants }: Props) {
   const [text, setText] = useState(query.q);
   const [items, setItems] = useState<PromptGroup[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -75,9 +78,37 @@ export function PromptView({ query, onQuery, reloadKey, onShowImages, onShowFile
     setItems((current) => current.map((g) => (g.effective_hash === hash ? { ...g, favorite } : g)));
   }
 
+  const viewToggle = (
+    <div role="tablist" aria-label="Ansicht der Prompts" className="flex gap-1">
+      <button type="button" role="tab" aria-selected={!query.families} className={toggleButton(!query.families)} onClick={() => onQuery({ families: false })}>
+        Liste
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={query.families === true}
+        className={toggleButton(query.families === true)}
+        onClick={() => onQuery({ families: true })}
+        title="Prompts, die sich nur an wenigen Stellen unterscheiden"
+      >
+        Familien
+      </button>
+    </div>
+  );
+
+  if (query.families) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-3 text-sm">{viewToggle}</div>
+        <PromptFamilies reloadKey={reloadKey} onShowImages={onShowImages} onShowFiles={onShowFiles} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3 text-sm">
+        {viewToggle}
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -156,7 +187,7 @@ export function PromptView({ query, onQuery, reloadKey, onShowImages, onShowFile
                 >
                   {g.images === 1 ? "1 Bild zeigen" : `${g.images} Bilder zeigen`}
                 </button>
-                {onShowFiles && g.images > 0 && hasVariants(g.effective) && (
+                {variants && g.images > 0 && hasVariants(g.effective) && (
                   <button
                     type="button"
                     aria-expanded={openVariants.has(g.effective_hash)}
@@ -179,7 +210,7 @@ export function PromptView({ query, onQuery, reloadKey, onShowImages, onShowFile
                 </p>
               )}
               <ParamChips params={g} />
-              {onShowFiles && openVariants.has(g.effective_hash) && (
+              {variants && openVariants.has(g.effective_hash) && (
                 <PromptVariantsPanel hash={g.effective_hash} onShowFiles={onShowFiles} />
               )}
             </div>

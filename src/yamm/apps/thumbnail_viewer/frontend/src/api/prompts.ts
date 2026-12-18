@@ -6,6 +6,7 @@ import type {
   CaptionOptions,
   CaptionStatus,
   ConversionJob,
+  FamilyPage,
   OrphanTrashResult,
   GeneratorStats,
   PromptDetail,
@@ -27,6 +28,12 @@ export const promptApi = {
     return request<PromptPage>(`/api/prompts?${params}`);
   },
   get: (id: number) => request<PromptDetail>(`/api/prompts/${id}`),
+  /** Prompt texts differing in a few places, grouped (the most images first). */
+  families: (offset: number, limit: number) =>
+    request<FamilyPage>(`/api/prompts/families?offset=${offset}&limit=${limit}`),
+  /** The files of the present images of these prompt texts (at most 5000). */
+  files: (hashes: string[]) =>
+    request<{ paths: string[] }>("/api/prompts/files", { method: "POST", body: JSON.stringify({ hashes }) }),
   stats: () => request<PromptStats>("/api/prompts/stats"),
   /** Per model, sampler, steps and CFG: images, ratings, rejects. */
   generators: () => request<GeneratorStats>("/api/prompts/generators"),

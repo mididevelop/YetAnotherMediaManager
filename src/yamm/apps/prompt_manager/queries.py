@@ -223,7 +223,7 @@ async def search_prompts(
     first = select(Prompt).where(Prompt.id.in_([r.first_id for r in rows]))
     prompts = {p.id: p for p in await session.scalars(first)}
     favorite = await favorite_hashes(session, hashes)
-    samples = await _sample_images(session, hashes)
+    samples = await sample_images(session, hashes)
     return PromptPage(
         total=total,
         groups=[
@@ -239,7 +239,7 @@ async def search_prompts(
     )
 
 
-async def _sample_images(session: AsyncSession, hashes: Sequence[str]) -> dict[str, list[int]]:
+async def sample_images(session: AsyncSession, hashes: Sequence[str]) -> dict[str, list[int]]:
     """Up to :data:`SAMPLE_IMAGES` linked image ids per effective hash."""
     numbered = (
         select(

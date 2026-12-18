@@ -197,4 +197,39 @@ export interface PromptQuery {
   favorites: boolean;
   linkedOnly: boolean;
   order: PromptOrder;
+  /** show the prompt families instead of the list (absent in older stored queries) */
+  families?: boolean;
+}
+
+/** Where a prompt text differs from its family's reference (empty side: added/removed). */
+export interface PromptChange {
+  before: string;
+  after: string;
+}
+
+/** A prompt text of a family. */
+export interface FamilyMember {
+  effective_hash: string;
+  text: string;
+  images: number;
+  rated: number;
+  mean_rating: number | null;
+  rejected: number;
+  /** empty for the reference */
+  changes: PromptChange[];
+  sample_image_ids: number[];
+}
+
+/** Prompt texts differing in a few places; the first member is the reference. */
+export interface PromptFamily {
+  images: number;
+  members: FamilyMember[];
+}
+
+export interface FamilyPage {
+  total: number;
+  /** prompt texts with images compared */
+  texts: number;
+  offset: number;
+  families: PromptFamily[];
 }
