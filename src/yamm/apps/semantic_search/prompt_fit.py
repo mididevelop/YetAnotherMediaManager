@@ -8,8 +8,10 @@ the cosine similarity of its vector and its prompt's.
 Raw similarities of long prompts are small and differ from prompt to prompt, so an image
 is judged against the other images of its prompt text (a robust z-score from median and
 median absolute deviation) when the text has :data:`MIN_GROUP` analysed images, otherwise
-against all images with a prompt. An image fits poorly from :data:`MIN_Z` below. Nothing
-is changed: the poor ones are only listed (to look at, rate or reject).
+against all images with a prompt. An image fits poorly from :data:`MIN_Z` below; an image
+alone with its prompt text is never listed (a long prompt alone scores low, nothing to
+compare it with). Nothing is changed: the poor ones are only listed (to look at, rate
+or reject).
 """
 
 import asyncio
@@ -117,7 +119,8 @@ class PromptFit:
     images: int
     #: present images with a prompt still to analyse (image or prompt text)
     missing: int
-    #: poor fits, worst first (rejected images left out), at most :data:`LIMIT`
+    #: poor fits, worst first (rejected images and images alone with their prompt text
+    #: left out), at most :data:`LIMIT`
     poor: list[PoorFit]
     poor_total: int
 
@@ -181,7 +184,7 @@ async def prompt_fit(session: AsyncSession, model_name: str) -> PromptFit:
         (
             PoorFit(row[0], row[1], fits[i], z[i], size[i])
             for i, row in enumerate(rows)
-            if z[i] <= -MIN_Z and not row[2]
+            if z[i] <= -MIN_Z and size[i] > 1 and not row[2]
         ),
         key=lambda p: (p.z, p.path),
     )

@@ -46,7 +46,9 @@ rot). Ein Klick auf den Wert zeigt seine Bilder (alle Bewertungen, mit abgelehnt
 - Rohwerte langer Prompts sind klein und je Prompt verschieden, daher wird ein Bild mit
   den anderen Bildern desselben Prompt-Textes verglichen (robuster z-Wert aus Median und
   MAD, ab vier analysierten Bildern), sonst mit allen Bildern mit Prompt.
-- Ab z ≤ −2,5 passt ein Bild auffällig schlecht. Abgelehnte Bilder werden nicht genannt.
+- Ab z ≤ −2,5 passt ein Bild auffällig schlecht. Abgelehnte Bilder werden nicht genannt,
+  ebenso Bilder, die als einzige ihren Prompt-Text haben (ein langer Prompt allein ergibt
+  niedrige Werte, ohne Vergleich; seit 2026-12-18).
 - Der Dialog zeigt die auffälligsten (bis 60 Vorschaubilder, bis 500 im Katalog);
   „Fehlende analysieren“ startet die Analyse, wenn Bilder oder Prompt-Texte fehlen.
 

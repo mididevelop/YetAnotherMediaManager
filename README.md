@@ -904,7 +904,7 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
     cosine similarity of its SigLIP vector and the prompt text's (its main part, cleaned;
     SigLIP reads 64 tokens). Judged against the other images of the same prompt text
     (robust z-score, from four images) or else against all; from z ≤ −2.5 an image fits
-    poorly (rejected ones are left out). The analysis of the search by content also
+    poorly (rejected ones and images alone with their prompt text are left out). The analysis of the search by content also
     encodes the prompt texts (`prompt_clip_embeddings`, one vector per text, also
     `yamm-analyse --clip`); "Fehlende analysieren" starts it (`GET /api/search/prompt-fit`).
 * Tables: `prompts` (one row per sidecar, raw JSON kept, generated `tsvector` with a GIN

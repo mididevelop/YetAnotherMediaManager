@@ -129,10 +129,12 @@ async def test_phrases_need_good_and_rejected_images(ids, client, session) -> No
 
 
 async def test_images_fitting_their_prompt_poorly(ids, client, session: AsyncSession) -> None:
-    # six images of a red prompt, one of them blue; a seventh with a prompt, not analysed
+    # six images of a red prompt, one of them blue; a seventh with a prompt, not analysed;
+    # an eighth, red, alone with a green prompt (no peers: never listed)
     await _prompt(session, "red", [ids[n] for n in range(1, 7)])
     await _prompt(session, "(blue sky:1.2)", [ids[7]])
-    for n in range(1, 7):
+    await _prompt(session, "green", [ids[8]])
+    for n in (*range(1, 7), 8):
         session.add(
             ImageClipEmbedding(
                 image_id=ids[n], embedding=FakeEncoder._vec(2 if n == 6 else 0), model_name=MODEL
@@ -144,13 +146,13 @@ async def test_images_fitting_their_prompt_poorly(ids, client, session: AsyncSes
         return encoder
 
     encoder = FakeEncoder()
-    assert await encode_prompts(session, load, MODEL) == 2
+    assert await encode_prompts(session, load, MODEL) == 3
     assert await encode_prompts(session, load, MODEL) == 0  # stored, not encoded again
     stored = await session.scalars(select(PromptClipEmbedding.effective_hash))
-    assert set(stored) == {"red", "(blue sky:1.2)"}
+    assert set(stored) == {"red", "(blue sky:1.2)", "green"}
 
     fit = (await client.get("/api/search/prompt-fit")).json()
-    assert fit["images"] == 6 and fit["missing"] == 1
+    assert fit["images"] == 7 and fit["missing"] == 1
     assert [p["id"] for p in fit["poor"]] == [ids[6]] and fit["poor_total"] == 1
     assert fit["poor"][0]["group"] == 6
 

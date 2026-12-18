@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Prompt fit no longer lists an image that is alone with its prompt text: without
+  images of the same prompt to compare with, a long prompt alone scored low by itself.
+
 ## [0.100.1] – 2026-12-18
 
 Zip export of the current filter from the ⚙ menu
