@@ -5,8 +5,9 @@ proposals are saved beside the image (``prompt_suggestions``, one per image and 
 a new run replaces the old one); the sidecar and the original prompt stay as they are.
 The model is only loaded when a target needs it (a keyword prompt for SDXL does not).
 It sees the image (if it is a readable picture) and writes ``candidates`` answers per
-target; the one kept is judged by its SigLIP similarity to the image's vector
-(``specs/prompt-konvertierung.md`` 6).
+target; the one kept is judged by its SigLIP similarity to the image's vector. For SDXL it
+gets up to ``examples`` well-rated keyword prompts of the catalog, the nearest by SigLIP
+first, as style examples (``specs/prompt-konvertierung.md`` 6).
 """
 
 import asyncio
@@ -32,16 +33,23 @@ from yamm.apps.prompt_manager.convert import (
     TokenCounter,
     convert_prompt,
     estimate_tokens,
+    example_text,
     needs_model,
 )
 from yamm.apps.prompt_manager.models import Prompt, PromptImage, PromptSuggestion
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.models import MEDIA_IMAGE, CatalogImage
 from yamm.shared.jobs import CancelToken
+from yamm.shared.vector_search import prepare_scan
 
 type RewriterLoader = Callable[[], Awaitable[Captioner]]
 
 log = logging.getLogger(__name__)
+
+#: nearest well-rated images looked at for style examples
+EXAMPLE_SCAN = 60
+#: an image counts as well rated from this many stars
+EXAMPLE_RATING = 4
 
 
 class NoPromptError(LookupError):
@@ -82,6 +90,8 @@ def details(conversion: Conversion) -> dict[str, object]:
         found["candidates"] = conversion.candidates
     if conversion.similarity is not None:
         found["similarity"] = conversion.similarity
+    if conversion.examples is not None:
+        found["examples"] = conversion.examples
     if conversion.kept is not None:
         found["kept"] = conversion.kept
         found["missing"] = list(conversion.missing)
@@ -116,6 +126,51 @@ async def _image_vector(
         )
     )
     return None if value is None else [float(x) for x in value]
+
+
+async def _examples(
+    session: AsyncSession,
+    image_id: int,
+    own_hash: str,
+    vector: list[float],
+    clip_model: str,
+    count: int,
+    count_tokens: TokenCounter,
+) -> list[str]:
+    """Return up to ``count`` keyword prompts of well-rated images near ``vector``.
+
+    Images of at least :data:`EXAMPLE_RATING` stars, not rejected or missing, with another
+    prompt text; nearest by SigLIP first (``specs/prompt-konvertierung.md`` 6.3).
+    """
+    await prepare_scan(session, EXAMPLE_SCAN)
+    rows = await session.execute(
+        select(Prompt.effective, Prompt.effective_hash, Prompt.model)
+        .select_from(ImageClipEmbedding)
+        .join(CatalogImage, CatalogImage.id == ImageClipEmbedding.image_id)
+        .join(PromptImage, PromptImage.image_id == CatalogImage.id)
+        .join(Prompt, Prompt.id == PromptImage.prompt_id)
+        .where(
+            ImageClipEmbedding.model_name == clip_model,
+            CatalogImage.id != image_id,
+            CatalogImage.rating >= EXAMPLE_RATING,
+            CatalogImage.rejected.is_(False),
+            CatalogImage.missing.is_(False),
+            Prompt.effective_hash != own_hash,
+        )
+        .order_by(ImageClipEmbedding.embedding.cosine_distance(vector))
+        .limit(EXAMPLE_SCAN)
+    )
+    found: list[str] = []
+    seen: set[str] = set()
+    for text, text_hash, model in rows:
+        if text_hash in seen:
+            continue
+        seen.add(text_hash)
+        if (example := example_text(text, model, count_tokens)) is not None:
+            found.append(example)
+            if len(found) >= count:
+                break
+    return found
 
 
 def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
@@ -175,12 +230,14 @@ async def convert_image(
     candidates: int = 1,
     encode_texts: TextsEncoder | None = None,
     clip_model: str | None = None,
+    examples: int = 0,
 ) -> ConversionResult:
     """Convert the prompt of ``progress.image_id`` for ``targets`` and save each result.
 
     ``image_size``: show the model the image at this size (``None``: text only);
     ``candidates``: answers per target; ``encode_texts`` and ``clip_model``: judge them
-    against the image's SigLIP vector of that model (without one, by the content kept).
+    against the image's SigLIP vector of that model (without one, by the content kept);
+    ``examples``: style examples for SDXL at most (they need the image vector too).
     Raises :class:`NoPromptError` before the model is loaded if there is nothing to convert;
     a target that fails keeps the proposals saved before it.
     """
@@ -189,6 +246,7 @@ async def convert_image(
         rewriter: Captioner | None = None
         picture: Image.Image | None = None
         rank: Ranker | None = None
+        shown: list[str] = []
         if any(needs_model(source, target) for target in targets):
             progress.phase = "loading"
             rewriter = await load_rewriter()
@@ -197,6 +255,17 @@ async def convert_image(
             vector = await _image_vector(session, progress.image_id, clip_model)
             if encode_texts is not None and vector is not None:
                 rank = _ranker(encode_texts, vector, asyncio.get_running_loop())
+            sdxl = Target.SDXL in targets and needs_model(source, Target.SDXL)
+            if sdxl and examples > 0 and vector is not None and clip_model is not None:
+                shown = await _examples(
+                    session,
+                    progress.image_id,
+                    prompt.effective_hash,
+                    vector,
+                    clip_model,
+                    examples,
+                    count_tokens,
+                )
         progress.phase = "converting"
         for target in targets:
             if cancel is not None:
@@ -210,6 +279,7 @@ async def convert_image(
                     image=picture,
                     candidates=candidates,
                     rank=rank,
+                    examples=shown,
                 )
             )
             values = {

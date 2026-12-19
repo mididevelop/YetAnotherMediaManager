@@ -29,6 +29,9 @@ All notable changes to YAMM. The format follows
   shows the model the image (off by default: no better texts at twice the time).
 - The SDXL instruction asks for comma-separated keywords of at most 60 words (the model
   often left out only articles, without commas, and did not shorten long prompts).
+- `<Captions> ConvertExamples` (off by default) shows the model up to that many
+  well-rated keyword prompts of the catalog (at most 75 tokens, nearest by SigLIP) as
+  style examples for SDXL.
 
 ## [0.105.0] – 2026-12-18
 

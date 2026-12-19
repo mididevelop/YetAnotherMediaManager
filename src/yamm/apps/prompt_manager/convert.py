@@ -162,6 +162,8 @@ class Conversion:
     kept: float | None = None
     #: rewritten: content words of the original the text lost
     missing: tuple[str, ...] = ()
+    #: SDXL, rewritten: prompts of the catalog shown to the model as style examples
+    examples: int | None = None
     #: rewritten, with an image vector: SigLIP similarity of the text to the image
     similarity: float | None = None
 
@@ -216,6 +218,10 @@ _IMAGE_HINT = (
     " The image shows the result of the prompt. Keep what the prompt asks for; where the"
     " image shows a detail clearly, prefer its wording. Invent nothing that is neither in"
     " the prompt nor in the image."
+)
+_EXAMPLES_HINT = (
+    "\n\nPrompts of this collection that show the wanted form (not the content: take "
+    "nothing from them):\n"
 )
 _MARKER_HINT = (
     " The prompt contains markers like ⟦1⟧; each stands for a choice of words. Keep every "
@@ -678,6 +684,21 @@ def _joined(notes: list[str | None]) -> str | None:
     return text or None
 
 
+def example_text(text: str, model: str | None, count_tokens: TokenCounter) -> str | None:
+    """Return a prompt as a style example for SDXL, or ``None`` if it shows no good form.
+
+    Only keywords of at most :data:`CLIP_CHUNK` tokens qualify; the example is shown
+    without syntax, variant groups by their longest alternative.
+    """
+    plain = split_midjourney(text)[0]
+    if prompt_style(plain, model) is not Style.KEYWORDS:
+        return None
+    shown = countable(plain)
+    if not shown or count_tokens(shown) > CLIP_CHUNK:
+        return None
+    return shown
+
+
 def content_words(text: str) -> list[str]:
     """Return the words of ``text`` that carry content, lower case, each once.
 
@@ -724,12 +745,14 @@ def _candidates(
     loras: list[str],
     image: Image | None,
     count: int,
+    examples: Sequence[str] = (),
 ) -> list[Candidate]:
     """Let the model write ``count`` answers (the first the most likely one), finished."""
     instruction = (
         _INSTRUCTIONS[target]
         + (_IMAGE_HINT if image is not None else "")
         + (_MARKER_HINT if groups else "")
+        + (_EXAMPLES_HINT + "\n".join(f"- {e}" for e in examples) if examples else "")
     )
     plain = strip_syntax(protected)
     words = content_words(_MARKER.sub(" ", plain))
@@ -784,6 +807,7 @@ def convert_prompt(
     image: Image | None = None,
     candidates: int = 1,
     rank: Ranker | None = None,
+    examples: Sequence[str] = (),
 ) -> Conversion:
     """Write ``source`` for ``target``; raises :class:`ConversionError` on an empty answer.
 
@@ -804,10 +828,12 @@ def convert_prompt(
     chosen: Candidate | None = None
     similarity: float | None = None
     written = 0
+    shown: list[str] = []
     if rewritten:
         if rewriter is None:
             raise ConversionError("converting this prompt needs the model")
-        found = _candidates(rewriter, target, protected, groups, loras, image, candidates)
+        shown = list(examples) if target is Target.SDXL else []
+        found = _candidates(rewriter, target, protected, groups, loras, image, candidates, shown)
         if not found:
             raise ConversionError("the model returned no text")
         written = len(found)
@@ -833,6 +859,7 @@ def convert_prompt(
         "kept": round(chosen.kept, 2) if chosen else None,
         "missing": tuple(chosen.missing) if chosen else (),
         "similarity": round(similarity, 4) if similarity is not None else None,
+        "examples": len(shown) if shown else None,
     }
 
     if target is Target.MIDJOURNEY:

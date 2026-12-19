@@ -50,6 +50,7 @@ def test_settings_from_the_config(tmp_path: Path) -> None:
     assert settings.model_dir.name == "huggingface"
     # converting prompts: one candidate, without the image unless asked for
     assert (settings.convert_candidates, settings.convert_with_image) == (1, False)
+    assert settings.convert_examples == 0
     converting = CaptionSettings.from_config(
         {"Captions": {"ConvertCandidates": "3", "ConvertWithImage": "On"}}
     )

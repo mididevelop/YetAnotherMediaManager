@@ -23,6 +23,7 @@ from yamm.apps.prompt_manager.convert import (
     convert_prompt,
     countable,
     estimate_tokens,
+    example_text,
     fit_length,
     kept_words,
     needs_model,
@@ -439,3 +440,33 @@ def test_candidates_are_drawn_with_the_image() -> None:
     convert_prompt(SourcePrompt(SENTENCES), Target.FLUX, Drawing())
     assert calls[0][1:] == (None, False)
     assert "The image shows" not in calls[0][0]
+
+
+def test_example_text_takes_short_keyword_prompts_only() -> None:
+    assert example_text("blue sky, (clouds:1.2), {calm|stormy} sea --ar 2:3", None, words) == (
+        "blue sky, clouds, stormy sea"
+    )
+    assert example_text(SENTENCES, None, words) is None
+    long = ", ".join(f"w{i} x{i}" for i in range(40))
+    assert example_text(long, None, words) is None
+    assert example_text("<lora:x:1>", None, words) is None
+
+
+def test_examples_are_shown_for_sdxl_only() -> None:
+    seen: list[str] = []
+
+    class Recording(FakeCaptioner):
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
+            seen.append(instruction)
+            return "woman, rain"
+
+    shown = ["blue sky, clouds", "red car, street"]
+    sdxl = convert_prompt(SourcePrompt(SENTENCES), Target.SDXL, Recording(), examples=shown)
+    flux = convert_prompt(SourcePrompt(SENTENCES), Target.FLUX, Recording(), examples=shown)
+    assert "not the content" in seen[0] and "- blue sky, clouds\n- red car, street" in seen[0]
+    assert "blue sky" not in seen[1]
+    assert (sdxl.examples, flux.examples) == (2, None)
+    # a keyword prompt for SDXL needs no model, so no examples either
+    assert convert_prompt(SourcePrompt("a, b"), Target.SDXL, None, examples=shown).examples is None

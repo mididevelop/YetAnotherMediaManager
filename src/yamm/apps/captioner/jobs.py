@@ -185,6 +185,7 @@ class ImageCaptioner:
                 candidates=self.settings.convert_candidates,
                 encode_texts=self._encode_texts,
                 clip_model=self._clip_model,
+                examples=self.settings.convert_examples,
             )
 
         return run

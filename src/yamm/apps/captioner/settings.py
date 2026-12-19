@@ -34,6 +34,9 @@ class CaptionSettings:
     #: show the model the image when converting a prompt (off: the probe of 2026-12-19
     #: found no gain at twice the time, ``specs/prompt-konvertierung.md``)
     convert_with_image: bool = False
+    #: well-rated keyword prompts of the catalog shown as style examples for SDXL (0: none;
+    #: off until a probe can show a gain, ``specs/prompt-konvertierung.md`` 6.3)
+    convert_examples: int = 0
     #: torch dtype of the weights (``bfloat16`` halves the memory at the same speed)
     dtype: str = "bfloat16"
 
@@ -43,7 +46,7 @@ class CaptionSettings:
 
         Keys: ``Model``, ``ModelDir`` (default ``<CacheDir>/huggingface``), ``Language``,
         ``ImageSize``, ``MaxTokens``, ``RewriteTokens``, ``ConvertCandidates``,
-        ``ConvertWithImage`` and ``DType``.
+        ``ConvertWithImage``, ``ConvertExamples`` and ``DType``.
         """
         defaults = cls()
         section: dict[str, Any] = config.get("Captions", {})
@@ -70,5 +73,6 @@ class CaptionSettings:
             convert_with_image=as_bool(
                 section.get("ConvertWithImage"), defaults.convert_with_image
             ),
+            convert_examples=max(0, int(section.get("ConvertExamples", defaults.convert_examples))),
             dtype=str(section.get("DType", defaults.dtype)),
         )

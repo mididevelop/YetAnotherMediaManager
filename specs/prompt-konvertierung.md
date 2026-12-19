@@ -1,6 +1,6 @@
 # Prompt-Konvertierung nach SDXL verbessern
 
-Stand 2026-12-19 (YAMM 0.105.0), Schritte 1–3 umgesetzt (Abschnitte 3–6.2 und 7), Rest Entwurf. Wunsch: Ein für SDXL umgewandelter Prompt soll
+Stand 2026-12-19 (YAMM 0.105.0), Schritte 1–4 umgesetzt (Abschnitte 3–7; Beispiele aus dem Katalog vorerst aus), Schritt 5 Entwurf. Wunsch: Ein für SDXL umgewandelter Prompt soll
 möglichst nichts verlieren, was SDXL versteht, und das Bild besser treffen. Betrifft
 `prompt_manager/convert.py` (Mechanik, ohne Datenbank), `captioner/model.py` (Modell),
 `captioner/conversion.py` (Lauf) und `PromptSuggestions.tsx`. Weiterhin gilt: Ergebnisse
@@ -164,6 +164,16 @@ helfen.
   anderer `effective_hash`; die nächsten SigLIP-Nachbarn des Bildes zuerst.
 - Ohne Bildvektor oder ohne passende Prompts: keine Beispiele.
 - Die Beispiele zeigen den Stil, nicht den Inhalt; die Anweisung sagt das ausdrücklich.
+- Nur bei SDXL mit Modell und nur mit Bildvektor des Modells der Inhaltssuche; gezeigt
+  ohne Syntax, Variantengruppen mit der längsten Alternative (`example_text`). Gesucht
+  wird unter den 60 nächsten gut bewerteten Bildern (`EXAMPLE_SCAN`).
+- `<Captions> ConvertExamples` (Anzahl, 0 = aus) ist **vorerst 0**: Die Probe am
+  2026-12-19 fand in `ki-test` für keinen der 5 Prompts ein Beispiel. Von 117 Bildern mit
+  Prompt haben 7 mindestens 4 Sterne, davon 3 mit Stichwort-Prompts, alle über 75 Token
+  (97, 102, 149). Ein Gewinn lässt sich so nicht messen; neu bewerten, wenn es gut
+  bewertete kurze Stichwort-Prompts gibt. Die Grenze von 75 Token bleibt, weil längere
+  Beispiele genau die Länge vormachen, die die SDXL-Anweisung vermeiden soll.
+- `details.examples`: wie viele Beispiele gezeigt wurden.
 
 ## 7. Speicherung
 

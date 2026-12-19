@@ -1692,6 +1692,9 @@ discards a proposal.
   call): the one kept keeps at least half of the original's content words and fits the
   image best by its SigLIP vector. `<Captions> ConvertWithImage On` also shows the model
   the image (off by default: a probe found no better texts at twice the time).
+  `<Captions> ConvertExamples 2` shows it up to two well-rated keyword prompts of the
+  catalog (at most 75 tokens, nearest by SigLIP) as style examples for SDXL (off by
+  default until a probe shows a gain).
 * The notes name what the target cannot express ("Entfällt: …"), content words the
   proposal lost ("Fehlt: …") and changed generator values ("Für SDXL: CFG 3,5 → 6").
 * A 2B model on the CPU can drop or invent details of long prompts and needs minutes per

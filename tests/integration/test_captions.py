@@ -17,7 +17,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.fakes import FakeCaptioner, FakeEncoder
-from yamm.apps.captioner.conversion import _image_vector, _ranker
+from yamm.apps.captioner.conversion import _examples, _image_vector, _ranker
 from yamm.apps.captioner.jobs import CAPTIONS
 from yamm.apps.captioner.model import Captioner
 from yamm.apps.captioner.settings import CaptionSettings
@@ -338,6 +338,60 @@ async def test_candidates_are_judged_by_the_image_vector(session: AsyncSession, 
 
     failing = _ranker(broken, vector, asyncio.get_running_loop())
     assert await asyncio.to_thread(failing, ["red"]) is None
+
+
+async def test_style_examples_come_from_well_rated_neighbours(
+    session: AsyncSession, ids, tmp_path: Path
+) -> None:
+    encoder = FakeEncoder()
+    model = encoder.model_name
+    # the red image's own prompt is "a red square" (hash 1…); blue and gone get one each
+    for name, text, text_hash in [
+        ("blue.jpg", "blue sky, (white clouds:1.2), {calm|stormy} sea", "2" * 40),
+        ("gone.jpg", "green field, trees", "3" * 40),
+    ]:
+        prompt = Prompt(
+            source_path=str(tmp_path / f"{name}.json"),
+            folder=str(tmp_path),
+            key=name,
+            format="canonical",
+            content_hash="0" * 40,
+            core=text,
+            effective=text,
+            effective_hash=text_hash,
+            raw={},
+        )
+        session.add(prompt)
+        await session.flush()
+        session.add(PromptImage(image_id=ids[name], prompt_id=prompt.id))
+    for name, colour in [("red.jpg", "red"), ("blue.jpg", "blue"), ("gone.jpg", "green")]:
+        session.add(
+            ImageClipEmbedding(
+                image_id=ids[name], embedding=encoder.encode_text(colour), model_name=model
+            )
+        )
+    await session.execute(update(CatalogImage).values(rating=5))
+    await session.flush()
+    red = encoder.encode_text("red")
+
+    async def examples(clip_model: str = model, count: int = 2) -> list[str]:
+        return await _examples(
+            session, ids["red.jpg"], "1" * 40, red, clip_model, count, lambda t: len(t.split())
+        )
+
+    # the own image and the missing one do not count; syntax off, longest alternative
+    assert await examples() == ["blue sky, white clouds, stormy sea"]
+    assert await examples(clip_model="another/model") == []
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.id == ids["blue.jpg"]).values(rating=3)
+    )
+    assert await examples() == []
+    await session.execute(
+        update(CatalogImage)
+        .where(CatalogImage.id == ids["blue.jpg"])
+        .values(rating=5, rejected=True)
+    )
+    assert await examples() == []
 
 
 async def test_keyword_prompt_for_sdxl_loads_no_model(ids, make_app) -> None:
