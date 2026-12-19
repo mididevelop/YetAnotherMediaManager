@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.107.1] – 2026-12-19
+
+Captioner: every model call logs time, cores and kernel share; slow calls as a warning
+
 ### Changed
 
 - Every call of the captioner's model (captions, tag proposals, topic names, prompt
@@ -2282,7 +2286,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.107.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.107.1...HEAD
+[0.107.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.107.0...v0.107.1
 [0.107.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.104.0...v0.105.0
