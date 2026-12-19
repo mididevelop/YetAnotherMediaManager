@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.106.0] – 2026-12-19
+
+Prompt conversion for SDXL: keyword prompts tidied without the model, CLIP tokens and generator values, candidates judged by SigLIP, repeated passages dropped
+
 ### Changed
 
 - Prompt conversion (`specs/prompt-konvertierung.md`, step 1): a prompt that is keywords
@@ -2259,7 +2263,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.105.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.106.0...HEAD
+[0.106.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.104.0...v0.105.0
 [0.104.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.103.0...v0.104.0
 [0.103.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.102.0...v0.103.0
