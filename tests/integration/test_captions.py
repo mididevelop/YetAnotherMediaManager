@@ -237,9 +237,12 @@ async def test_prompt_conversions_are_saved_beside_the_image(
         found = (await client.get(f"/api/prompts/suggestions?image_id={ids['red.jpg']}")).json()
         assert {s["target"]: s["text"] for s in found} == {
             "midjourney": "A RED SQUARE",
-            "sdxl": "A RED SQUARE",
+            "sdxl": "a red square",  # keywords already: tidied without the model
         }
-        assert found[0]["model"] == "fake/vlm"
+        assert {s["target"]: s["model"] for s in found} == {
+            "midjourney": "fake/vlm",
+            "sdxl": None,
+        }
 
         # converting again replaces the proposal instead of adding one
         await _convert(app, {"image_id": ids["red.jpg"], "targets": ["sdxl"]})
@@ -276,6 +279,18 @@ async def test_prompt_conversions_are_saved_beside_the_image(
         assert {red, blue} <= await listed()
         query = (await client.get("/api/catalog/images", params={"has_suggestion": "true"})).json()
         assert [i["id"] for i in query["images"]] == [red]
+
+
+async def test_keyword_prompt_for_sdxl_loads_no_model(ids, make_app) -> None:
+    loads = 0
+
+    def counting(_: CaptionSettings) -> Captioner:
+        nonlocal loads
+        loads += 1
+        return FakeCaptioner()
+
+    job = await _convert(make_app(counting), {"image_id": ids["red.jpg"], "targets": ["sdxl"]})
+    assert (job["status"], job["saved"], loads) == ("done", ["sdxl"], 0)
 
 
 async def test_prompt_conversion_needs_a_prompt(ids, make_app) -> None:

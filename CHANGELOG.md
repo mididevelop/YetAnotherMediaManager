@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Prompt conversion (`specs/prompt-konvertierung.md`, step 1): a prompt that is keywords
+  already is only tidied for SDXL, without the model, and keeps its weights, LoRA tags,
+  `BREAK` and variant groups; prompts in sentences keep their weights (where the phrase
+  survives) and LoRA tags for SDXL. Variant groups `{a|b}` and wildcards `__name__` stay
+  in every target, Midjourney parameters of the original become ratio, negative prompt
+  and seed (others are named in the notes), and the SDXL negative prompt keeps its
+  weights.
+
 ## [0.105.0] – 2026-12-18
 
 Prompt coverage completed

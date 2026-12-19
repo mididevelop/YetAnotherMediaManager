@@ -3,6 +3,7 @@
 One run handles one image and the targets asked for (SDXL, Midjourney, Flux). The
 proposals are saved beside the image (``prompt_suggestions``, one per image and target;
 a new run replaces the old one); the sidecar and the original prompt stay as they are.
+The model is only loaded when a target needs it (a keyword prompt for SDXL does not).
 """
 
 import asyncio
@@ -14,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.captioner.model import Captioner
-from yamm.apps.prompt_manager.convert import SourcePrompt, Target, convert_prompt
+from yamm.apps.prompt_manager.convert import SourcePrompt, Target, convert_prompt, needs_model
 from yamm.apps.prompt_manager.models import Prompt, PromptImage, PromptSuggestion
 from yamm.shared.jobs import CancelToken
 
@@ -61,6 +62,7 @@ async def _source(session: AsyncSession, image_id: int) -> tuple[Prompt, SourceP
         steps=prompt.steps,
         cfg_scale=prompt.cfg_scale,
         seed=prompt.seed,
+        model=prompt.model,
     )
 
 
@@ -78,8 +80,10 @@ async def convert_image(
     """
     async with session_factory() as session:
         prompt, source = await _source(session, progress.image_id)
-        progress.phase = "loading"
-        rewriter = await load_rewriter()
+        rewriter: Captioner | None = None
+        if any(needs_model(source, target) for target in targets):
+            progress.phase = "loading"
+            rewriter = await load_rewriter()
         progress.phase = "converting"
         for target in targets:
             if cancel is not None:
@@ -92,7 +96,7 @@ async def convert_image(
                 "text": conversion.text,
                 "negative": conversion.negative,
                 "notes": conversion.notes,
-                "model": rewriter.model_name,
+                "model": rewriter.model_name if conversion.rewritten and rewriter else None,
             }
             statement = insert(PromptSuggestion).values(**values)
             await session.execute(

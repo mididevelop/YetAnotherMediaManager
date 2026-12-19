@@ -1,0 +1,189 @@
+# Prompt-Konvertierung nach SDXL verbessern
+
+Stand 2026-12-19 (YAMM 0.105.0), Schritt 1 umgesetzt (Abschnitt 3), Rest Entwurf. Wunsch: Ein für SDXL umgewandelter Prompt soll
+möglichst nichts verlieren, was SDXL versteht, und das Bild besser treffen. Betrifft
+`prompt_manager/convert.py` (Mechanik, ohne Datenbank), `captioner/model.py` (Modell),
+`captioner/conversion.py` (Lauf) und `PromptSuggestions.tsx`. Weiterhin gilt: Ergebnisse
+sind Vorschläge in `prompt_suggestions`, nie im Sidecar; nur Katalogtypen mit Captioner.
+
+## 1. Heute und was dabei verloren geht
+
+`convert_prompt` entfernt mit `strip_syntax` zuerst alles Syntaktische und lässt dann den
+ganzen Text vom Modell (Qwen3-VL 2B, ohne Bild, greedy) umschreiben. Für SDXL heißt das:
+
+| Verlust | Ursache |
+|---|---|
+| Gewichte `(red hair:1.3)` | `strip_syntax`, obwohl SDXL-Oberflächen sie lesen |
+| LoRA-Tags | ebenso; `_dropped` meldet sie sogar als „Entfällt“ |
+| Variantengruppen `{a\|b}`, Wildcards `__x__` | `_BRACKETS` löscht `{}`, übrig bleibt `a\|b` |
+| Midjourney-Parameter im Original (`--ar 2:3 --no text`) | gehen als Text ans Modell |
+| Stichwort-Prompts (aus SD/SDXL) | werden unnötig umformuliert, Details gehen verloren |
+| Länge | `MAX_LENGTH` = 2000 Zeichen; CLIP liest je Abschnitt 75 Token |
+| Generator-Werte | CFG eines Flux-Originals (1–3,5) passt nicht zu SDXL |
+
+## 2. Probe vor dem Umbau
+
+In `ki-test` 20 Prompts (je etwa ein Drittel Stichworte, Sätze, mit `{a|b}`) mit dem
+heutigen Stand umwandeln und festhalten: Zeit je Prompt, Token, verlorene Inhaltswörter
+(Abschnitt 6), SigLIP-Ähnlichkeit zum Bild. Dieselben Prompts nach jedem Schritt erneut;
+Ergebnisse unter „Probe“ hier nachtragen. Schritt 5 und 6 bleiben nur, wenn sie messbar
+helfen.
+
+## 3. Mechanik (`convert.py`, ohne Datenbank, alle Ziele)
+
+### 3.1 Midjourney-Parameter des Originals
+
+- Vor allem anderen aus dem Text gelöst (Muster wie `coverage._MJ_PARAM`).
+- `--ar`/`--aspect W:H`: Seitenverhältnis, wenn der Prompt keine Bildgröße hat.
+- `--no a, b`: an den Negativ-Prompt angehängt (ohne doppelte Einträge).
+- `--seed n`: Seed, wenn keiner da ist.
+- Alle anderen (`--stylize`, `--chaos`, `--v`, `--style`, `--q`, `--weird`, …) stehen
+  unter „Entfällt“.
+
+### 3.2 Variantengruppen und Wildcards bleiben erhalten
+
+- `{…|…}` (auch mit `2$$`, Gewichten der Alternativen) und `__name__` werden vor dem
+  Umschreiben durch Marken `⟦1⟧`, `⟦2⟧`, … ersetzt und danach wörtlich zurückgesetzt.
+  Die Alternativen selbst werden nicht umformuliert.
+- Die Anweisung an das Modell nennt die Marken („keep the markers ⟦n⟧ unchanged“).
+  Fehlt eine Marke in der Antwort, wird die Gruppe ans Ende gehängt und der Hinweis sagt
+  „Variantengruppe angehängt“.
+- Für Flux und Midjourney gilt dasselbe: Eine Vorlage bleibt eine Vorlage.
+
+### 3.3 Stil des Originals
+
+`prompt_style(text, model) -> Style.KEYWORDS | Style.SENTENCES`:
+
+- `KEYWORDS`, wenn mindestens 70 % der Komma-Teile höchstens sechs Wörter haben und der
+  Text höchstens einen Satz (Satzende mit `.`, `!`, `?` gefolgt von Großbuchstabe) enthält.
+- Sonst `SENTENCES`. Gezählt wird ohne Midjourney-Parameter, Gewichte und LoRAs; eine
+  Variantengruppe zählt als ein Wort. Ohne Teile (nur LoRAs) gilt `KEYWORDS`.
+- Das Feld `model` des Prompts entscheidet nur nahe der Schwelle (Abstand < 0,1):
+  `flux`, `midjourney`, `dall`, `imagen`, `gpt` → Sätze; `sdxl`, `sd1`/`sd2`, `pony`,
+  `illustrious`, `noob`, `stable diffusion` → Stichworte.
+- Schwellen als Konstanten (`KEYWORD_SHARE`, `KEYWORD_WORDS`, `STYLE_MARGIN`), an der
+  Probe nachgestellt.
+
+### 3.4 Weg ohne Modell (Ziel SDXL, Stil `KEYWORDS`)
+
+- Kein Modellaufruf. Der Text bleibt wie geschrieben, mit Gewichten, LoRA-Tags,
+  `BREAK`, A1111-Klammern (`[a|b]`, `[a:b:0.5]`) und Variantengruppen.
+- Aufgeräumt wird nur: Leerraum, doppelte Kommas, doppelte Phrasen (die erste bleibt).
+- Hinweis „Ohne Modell übernommen (schon Stichworte)“. Das Ergebnis kommt sofort, das
+  Modell muss nicht geladen werden (`needs_model`; ein Lauf lädt es nur, wenn ein Ziel
+  es braucht). In `prompt_suggestions.model` steht dann nichts.
+- Der Auftrag geht weiter über die Warteschlange des Captioners und braucht dessen
+  Verfügbarkeit (Katalogtyp, `clip`-Extra), auch wenn das Modell nicht geladen wird.
+
+### 3.5 Gewichte und LoRAs beim Weg mit Modell (Ziel SDXL, Stil `SENTENCES`)
+
+- Vor `strip_syntax` werden `(phrase:w)` und `((phrase))` als Liste `(phrase, w)`
+  gemerkt (`((x))` = 1,21, `[x]` = 0,91 wie A1111).
+- Steht eine solche Phrase im Ergebnis als ganzes Komma-Teil oder an Wortgrenzen, bekommt
+  sie ihr Gewicht zurück: `(phrase:w)`, auf zwei Stellen. Gewichte 1,0 entfallen.
+- LoRA-Tags werden am Ende wieder angehängt, in der Reihenfolge des Originals. Der Hinweis
+  sagt „LoRAs übernommen – passen sie zum Zielmodell?“ statt „Entfällt“.
+- Für Flux und Midjourney bleibt es beim Entfernen.
+- Der Negativ-Prompt geht bei SDXL auf beiden Wegen nur durch das Aufräumen von 3.4
+  (Gewichte bleiben); dazu kommen die Einträge von `--no` des Originals.
+
+## 4. Länge (Ziel SDXL)
+
+- Gezählt wird mit dem CLIP-Tokenizer (`openai/clip-vit-large-patch14`, nur der
+  Tokenizer, im `clip`-Extra vorhanden; ohne ihn Schätzung: Wörter × 1,3), ohne LoRA-Tags
+  und Marken (eine Marke zählt wie ihre längste Alternative).
+- Bis 75 Token: nichts. 76–150: `BREAK` an der letzten Komma-Grenze vor Token 75, sofern
+  das Original kein eigenes `BREAK` hat. Über 150: Hinweis „über 150 Token, der Rest wirkt
+  kaum“.
+- `MAX_LENGTH` bleibt als Sicherung, die Token-Zahl wird mit dem Vorschlag gespeichert.
+
+## 5. Generator-Werte und Bildgröße (Ziel SDXL)
+
+- Bildgröße: das Seitenverhältnis des Originals (oder aus `--ar`) auf die nächste
+  SDXL-Auflösung eingerastet: 1024×1024, 1152×896, 1216×832, 1344×768, 1536×640 und
+  hochkant umgekehrt.
+- Stammt das Original aus SDXL (Stil `KEYWORDS` und `cfg_scale` ≥ 4), bleiben Sampler,
+  Steps und CFG. Sonst Vorschlag CFG 6, 30 Steps, Sampler `DPM++ 2M Karras`; der Hinweis
+  nennt die alten Werte („CFG 3,5 → 6“).
+- Seed wird nie übernommen (anderes Modell, anderes Bild).
+
+## 6. Weg mit Modell
+
+### 6.1 Das Bild sieht mit
+
+- `Rewriter.rewrite(instruction, text, image: Image | None = None, sample: bool = False)`;
+  `VlmCaptioner` legt das Bild (Seite `<Captions> ImageSize`) vor den Text.
+- Anweisung SDXL ergänzt: „The image shows the result. Keep what the prompt asks for;
+  where the image shows a detail clearly, prefer its wording. Invent nothing that is
+  neither in the prompt nor in the image.“
+- Ohne lesbares Bild (Video, PDF, fehlende Datei) wie bisher nur Text.
+
+### 6.2 Kandidaten und Auswahl
+
+- `<Captions> ConvertCandidates` (Vorgabe 1 = ein Kandidat, greedy wie bisher; ab 2
+  sind die weiteren gesampelt, `temperature` 0,7, `top_p` 0,9). Vorgabe 1, weil ein
+  Aufruf auf der CPU schon Minuten dauert (Probelauf 2026-12-19: SDXL-Prompt 201 s);
+  mehr erst, wenn das Modell schneller läuft (Notizbuch: Captioner auf der GPU).
+- Auch mit einem Kandidaten gelten Erhalt und Hinweis auf fehlende Wörter (unten); die
+  Auswahl entfällt dann.
+- Inhaltswörter des Originals: Wörter ab vier Buchstaben ohne Füllwörter und ohne
+  technische Wörter (`coverage._STOP`, `coverage._TECHNICAL`), Grundform durch
+  einfaches Abschneiden von `s`/`es`. Erhalt = Anteil, der im Kandidaten vorkommt.
+- Kandidaten unter 80 % Erhalt fallen heraus (bleibt keiner, zählt der beste Erhalt).
+- Unter den übrigen gewinnt die höchste SigLIP-Ähnlichkeit (Textvektor des Kandidaten,
+  ohne Gewichte, gegen `image_clip_embeddings` des Bildes). Ohne Bildvektor oder ohne
+  `clip`-Extra: der höchste Erhalt.
+- Fehlen dem Sieger Inhaltswörter, nennt sie der Hinweis („Fehlt: lantern, fog“).
+  Angehängt wird nichts.
+
+### 6.3 Beispiele aus dem Katalog
+
+- Bis zu zwei Prompts desselben Katalogs als Stilmuster in der Anweisung: Stil
+  `KEYWORDS`, höchstens 75 Token, Bild mit mindestens 4 Sternen und nicht abgelehnt,
+  anderer `effective_hash`; die nächsten SigLIP-Nachbarn des Bildes zuerst.
+- Ohne Bildvektor oder ohne passende Prompts: keine Beispiele.
+- Die Beispiele zeigen den Stil, nicht den Inhalt; die Anweisung sagt das ausdrücklich.
+
+## 7. Speicherung
+
+- Neue Spalte `prompt_suggestions.details JSONB NULL` (Migration; nicht in die echten
+  Kataloge einspielen, bevor sie released ist):
+  `{"path": "mechanical"|"model", "style": "keywords"|"sentences", "tokens": 68,
+  "generator": {"width": 1216, "height": 832, "cfg": 6, "steps": 30, "sampler": "…"},
+  "candidates": 1, "similarity": 0.142, "kept": 0.93, "missing": ["lantern"]}`.
+- `notes` bleibt der deutsche Hinweistext; `model` ist bei `mechanical` leer.
+
+## 8. Oberfläche (`PromptSuggestions.tsx`)
+
+- Unter dem SDXL-Vorschlag eine Zeile: Token („68 Token“, ab 76 orange, ab 151 rot),
+  Generator-Vorschlag („1216 × 832 · CFG 6 · 30 Steps“, mit Kopierknopf), Marke
+  „ohne Modell“ beim mechanischen Weg.
+- Fehlende Wörter als kleine graue Marken.
+- Der Hinweistext der SDXL-Zeile („Stichworte, Negativ-Prompt bleibt getrennt“) wird zu
+  „Stichworte mit Gewichten und LoRAs, Negativ-Prompt getrennt“.
+
+## 9. Schritte
+
+1. Mechanik 3.1–3.4 und LoRA/Gewichte 3.5 in `convert.py`, mit Tests (je Verlust aus
+   Abschnitt 1 ein Fall, dazu verschachtelte Gewichte, `2$$`-Gruppen, fehlende Marke).
+2. Länge (4) und Generator-Werte (5), Spalte `details` (Migration), API gibt `details`
+   mit aus.
+3. Bild und Kandidaten (6.1, 6.2): `Rewriter`-Protokoll, `VlmCaptioner`, Auswahl in
+   `conversion.py` (braucht Session für Bildvektor und Datei). Probe wiederholen.
+4. Beispiele aus dem Katalog (6.3). Probe wiederholen; bleibt nur bei messbarem Gewinn.
+5. Oberfläche (8), `CLAUDE.md` (captioner, Punkt Konvertierung) und Changelog.
+
+## 10. Später
+
+- Eigene Ziele für SDXL-Abkömmlinge mit Danbooru-Tags (Pony: `score_9, score_8_up, …`;
+  Illustrious), oder ein Präfix je Katalog in `<Captions>`.
+- Zwei Texte für die beiden SDXL-Textencoder (`text_l` Stichworte, `text_g` Satz) für
+  ComfyUI.
+- Kandidaten mit den gut bewerteten Phrasen des Katalogs gewichten
+  (`specs/prompt-auswertung.md`, Phrasen).
+- Mechanischen Weg ohne Bild je `effective_hash` nur einmal rechnen, wenn viele Bilder
+  denselben Text teilen.
+
+## Probe
+
+(noch nicht gelaufen)
