@@ -8,14 +8,22 @@ The model is only loaded when a target needs it (a keyword prompt for SDXL does 
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.captioner.model import Captioner
-from yamm.apps.prompt_manager.convert import SourcePrompt, Target, convert_prompt, needs_model
+from yamm.apps.prompt_manager.convert import (
+    Conversion,
+    SourcePrompt,
+    Target,
+    TokenCounter,
+    convert_prompt,
+    estimate_tokens,
+    needs_model,
+)
 from yamm.apps.prompt_manager.models import Prompt, PromptImage, PromptSuggestion
 from yamm.shared.jobs import CancelToken
 
@@ -45,6 +53,20 @@ class ConversionResult:
     saved: list[str]
 
 
+def details(conversion: Conversion) -> dict[str, object]:
+    """Return what is stored in ``prompt_suggestions.details`` for a conversion."""
+    found: dict[str, object] = {"path": "model" if conversion.rewritten else "mechanical"}
+    if conversion.style is not None:
+        found["style"] = str(conversion.style)
+    if conversion.tokens is not None:
+        found["tokens"] = conversion.tokens
+    if conversion.generator is not None:
+        found["generator"] = {
+            key: value for key, value in asdict(conversion.generator).items() if value is not None
+        }
+    return found
+
+
 async def _source(session: AsyncSession, image_id: int) -> tuple[Prompt, SourcePrompt]:
     prompt = await session.scalar(
         select(Prompt)
@@ -72,6 +94,7 @@ async def convert_image(
     targets: Sequence[Target],
     progress: ConversionProgress,
     cancel: CancelToken | None = None,
+    count_tokens: TokenCounter = estimate_tokens,
 ) -> ConversionResult:
     """Convert the prompt of ``progress.image_id`` for ``targets`` and save each result.
 
@@ -88,7 +111,9 @@ async def convert_image(
         for target in targets:
             if cancel is not None:
                 cancel.check()
-            conversion = await asyncio.to_thread(convert_prompt, source, target, rewriter)
+            conversion = await asyncio.to_thread(
+                convert_prompt, source, target, rewriter, count_tokens
+            )
             values = {
                 "image_id": progress.image_id,
                 "prompt_id": prompt.id,
@@ -97,6 +122,7 @@ async def convert_image(
                 "negative": conversion.negative,
                 "notes": conversion.notes,
                 "model": rewriter.model_name if conversion.rewritten and rewriter else None,
+                "details": details(conversion),
             }
             statement = insert(PromptSuggestion).values(**values)
             await session.execute(

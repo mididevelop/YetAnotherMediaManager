@@ -1,6 +1,7 @@
 """API schemas of the prompt endpoints."""
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -127,6 +128,8 @@ class SuggestionOut(BaseModel):
     negative: str | None
     notes: str | None
     model: str | None
+    #: ``path`` (``model``/``mechanical``), ``style``, ``tokens``, ``generator`` (SDXL)
+    details: dict[str, Any] | None = None
     created_at: datetime
 
 

@@ -15,6 +15,12 @@ All notable changes to YAMM. The format follows
   in every target, Midjourney parameters of the original become ratio, negative prompt
   and seed (others are named in the notes), and the SDXL negative prompt keeps its
   weights.
+- SDXL conversions count their CLIP tokens (tokenizer of CLIP ViT-L/14, a few MB,
+  loaded on the first SDXL conversion; estimated without it), set `BREAK` after the first
+  75 tokens of a longer prompt and propose an SDXL size and generator values (CFG 6,
+  30 steps, `DPM++ 2M Karras` unless the original was made for SDXL). Stored in the new
+  column `prompt_suggestions.details` (migration `f6b8d0e2a457`) and returned by
+  `/api/prompts/suggestions`.
 
 ## [0.105.0] – 2026-12-18
 

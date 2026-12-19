@@ -13,9 +13,13 @@ weights, LoRA tags and variant groups (:func:`needs_model`).
 
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
+
+#: counts the CLIP tokens of a text (without start and end token)
+type TokenCounter = Callable[[str], int]
 
 #: converted texts are cut here (generators ignore much more anyway)
 MAX_LENGTH = 2000
@@ -30,6 +34,16 @@ KEYWORD_WORDS = 6
 STYLE_MARGIN = 0.1
 #: Automatic1111's factor of a pair of round brackets (square ones divide by it)
 BRACKET_FACTOR = 1.1
+#: tokens CLIP reads in one chunk (77 with start and end token)
+CLIP_CHUNK = 75
+#: SDXL's trained sizes (landscape; portrait is the same turned round)
+SDXL_SIZES = ((1024, 1024), (1152, 896), (1216, 832), (1344, 768), (1536, 640))
+#: generator values proposed when the original's do not fit SDXL
+SDXL_CFG = 6.0
+SDXL_STEPS = 30
+SDXL_SAMPLER = "DPM++ 2M Karras"
+#: an original with keywords and at least this CFG counts as made for SDXL (or SD)
+MIN_SDXL_CFG = 4.0
 _COMMON_RATIOS = (
     (1, 1),
     (5, 4),
@@ -105,6 +119,23 @@ class Conversion:
     notes: str | None
     #: whether the language model wrote the text (``False``: only tidied mechanically)
     rewritten: bool = True
+    #: how the original is written (decides whether SDXL needs the model)
+    style: Style | None = None
+    #: SDXL: CLIP tokens of the text (variant groups by their longest alternative)
+    tokens: int | None = None
+    #: SDXL: size and generator values proposed for the text
+    generator: GeneratorValues | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GeneratorValues:
+    """Size and generator values proposed with an SDXL prompt."""
+
+    width: int | None
+    height: int | None
+    cfg: float
+    steps: int
+    sampler: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +191,13 @@ _MJ_SOURCE_PARAMETER = re.compile(
 _RATIO = re.compile(r"(\d+)\s*:\s*(\d+)")
 #: Dynamic Prompts' variant groups and wildcards: kept word for word
 _GROUP = re.compile(r"\{[^{}]*\|[^{}]*\}|__[\w/*.-]+?__")
+_VARIANTS = re.compile(r"\{([^{}]*\|[^{}]*)\}")
+_WILDCARD = re.compile(r"__([\w/*.-]+?)__")
+#: Dynamic Prompts' count (``2$$``, ``1-2$$``) and an alternative's weight (``0.5::``)
+_PICK = re.compile(r"^\s*\d*(?:-\d*)?\$\$(?:[^$|]*\$\$)?")
+_ALTERNATIVE_WEIGHT = re.compile(r"^\s*\d+(?:\.\d+)?\s*::")
+_WORD = re.compile(r"\w+")
+_PUNCTUATION = re.compile(r"[^\w\s]")
 _MARKER = re.compile(r"⟦\s*(\d+)\s*⟧")
 #: separators of a prompt's parts when its style is judged
 _PARTS = re.compile(r"[,;\n]|\bBREAK\b")
@@ -438,6 +476,111 @@ def needs_model(source: SourcePrompt, target: Target) -> bool:
     return target is not Target.SDXL or prompt_style(text, source.model) is Style.SENTENCES
 
 
+def estimate_tokens(text: str) -> int:
+    """Estimate CLIP tokens without the tokenizer: 1.1 per word, one per punctuation mark."""
+    return math.ceil(1.1 * len(_WORD.findall(text))) + len(_PUNCTUATION.findall(text))
+
+
+def countable(text: str) -> str:
+    """Return the text CLIP reads of a prompt: groups by their longest alternative, no syntax."""
+
+    def longest(match: re.Match[str]) -> str:
+        body = _PICK.sub("", match[1])
+        alternatives = [_ALTERNATIVE_WEIGHT.sub("", a).strip() for a in body.split("|")]
+        return max(alternatives, key=len)
+
+    text = _VARIANTS.sub(longest, text)
+    text = _WILDCARD.sub(lambda match: match[1].replace("_", " ").replace("/", " "), text)
+    return strip_syntax(text)
+
+
+def fit_length(text: str, count: TokenCounter) -> tuple[str, int, str | None]:
+    """Count the CLIP tokens of an SDXL prompt and break it after the first chunk.
+
+    Up to :data:`CLIP_CHUNK` tokens nothing changes. Up to twice as many, ``BREAK`` goes
+    after the last part that still fits into the first chunk, unless the prompt has its
+    own. Longer prompts only get a note. Returns text, tokens and the note.
+    """
+    tokens = count(countable(text))
+    if tokens <= CLIP_CHUNK:
+        return text, tokens, None
+    if tokens > 2 * CLIP_CHUNK:
+        return text, tokens, f"{tokens} Token: über {2 * CLIP_CHUNK} wirkt der Rest kaum"
+    if _BREAK.search(text):
+        return text, tokens, None
+    parts = split_parts(text)
+    total = 0
+    fitting = 0
+    for index, part in enumerate(parts):
+        total += count(countable(part)) + (1 if index else 0)  # the comma
+        if total > CLIP_CHUNK:
+            break
+        fitting = index + 1
+    if not 0 < fitting < len(parts):
+        return text, tokens, None
+    broken = f"{', '.join(parts[:fitting])} BREAK {', '.join(parts[fitting:])}"
+    return broken, tokens, f"{tokens} Token: BREAK nach dem ersten Abschnitt gesetzt"
+
+
+def sdxl_size(width: int | None, height: int | None) -> tuple[int, int] | None:
+    """Return the SDXL size closest to the aspect ratio of ``width`` × ``height``."""
+    if not width or not height or width < 1 or height < 1:
+        return None
+    sizes = [*SDXL_SIZES, *((h, w) for w, h in SDXL_SIZES if w != h)]
+    ratio = width / height
+    return min(sizes, key=lambda size: abs(math.log(size[0] / size[1] / ratio)))
+
+
+def _number(value: float) -> str:
+    return f"{value:g}".replace(".", ",")
+
+
+def sdxl_generator(
+    source: SourcePrompt, style: Style, ratio: tuple[int, int] | None = None
+) -> tuple[GeneratorValues, str | None]:
+    """Propose size and generator values for SDXL; the note names values changed.
+
+    An original in keywords with a CFG of at least :data:`MIN_SDXL_CFG` was made for
+    SDXL (or SD): its values stay, missing ones are filled in. Otherwise the defaults
+    replace them. The seed is never taken over (another model makes another image).
+    """
+    width, height = source.width, source.height
+    if not (width and height) and ratio:
+        width, height = ratio
+    size = sdxl_size(width, height)
+    made_for_sdxl = (
+        style is Style.KEYWORDS
+        and source.cfg_scale is not None
+        and source.cfg_scale >= MIN_SDXL_CFG
+    )
+    if made_for_sdxl and source.cfg_scale is not None:
+        values = GeneratorValues(
+            size[0] if size else None,
+            size[1] if size else None,
+            source.cfg_scale,
+            source.steps or SDXL_STEPS,
+            source.sampler or SDXL_SAMPLER,
+        )
+        return values, None
+    values = GeneratorValues(
+        size[0] if size else None, size[1] if size else None, SDXL_CFG, SDXL_STEPS, SDXL_SAMPLER
+    )
+    changed = [
+        f"{name} {old} → {new}"
+        for name, old, new in (
+            (
+                "CFG",
+                _number(source.cfg_scale) if source.cfg_scale is not None else None,
+                _number(SDXL_CFG),
+            ),
+            ("Steps", str(source.steps) if source.steps else None, str(SDXL_STEPS)),
+            ("Sampler", source.sampler, SDXL_SAMPLER),
+        )
+        if old is not None and old != new
+    ]
+    return values, f"Für SDXL: {', '.join(changed)}" if changed else None
+
+
 def _notes(
     source: SourcePrompt,
     target: Target,
@@ -447,7 +590,7 @@ def _notes(
     rewritten: bool,
     loras_kept: bool,
     appended: int,
-) -> str | None:
+) -> list[str]:
     """Say what the original had and ``target`` cannot take over, and what needs a look."""
     notes: list[str] = []
     if not rewritten:
@@ -477,55 +620,59 @@ def _notes(
         notes.append("LoRAs übernommen – passen sie zum Zielmodell?")
     if appended:
         notes.append("Variantengruppe angehängt" if appended == 1 else "Variantengruppen angehängt")
-    return ". ".join(notes) or None
+    return notes
 
 
-def convert_prompt(source: SourcePrompt, target: Target, rewriter: Rewriter | None) -> Conversion:
+def _joined(notes: list[str | None]) -> str | None:
+    return ". ".join(note for note in notes if note) or None
+
+
+def convert_prompt(
+    source: SourcePrompt,
+    target: Target,
+    rewriter: Rewriter | None,
+    count_tokens: TokenCounter = estimate_tokens,
+) -> Conversion:
     """Write ``source`` for ``target``; raises :class:`ConversionError` on an empty answer.
 
-    ``rewriter`` may be ``None`` where :func:`needs_model` says no model is needed.
+    ``rewriter`` may be ``None`` where :func:`needs_model` says no model is needed;
+    ``count_tokens`` counts the CLIP tokens of an SDXL prompt (default: an estimate).
     """
     text, parameters = split_midjourney(source.text)
     protected, groups = protect(text)
     if not strip_syntax(protected):
         raise ConversionError("the prompt is empty")
     negative = _negative(source.negative, parameters.no)
+    style = prompt_style(text, source.model)
     loras = list(dict.fromkeys(_NETWORK_TAG.findall(text))) if target is Target.SDXL else []
+    rewritten = target is not Target.SDXL or style is Style.SENTENCES
 
-    if not needs_model(source, target):
-        notes = _notes(
+    if rewritten:
+        if rewriter is None:
+            raise ConversionError("converting this prompt needs the model")
+        instruction = _INSTRUCTIONS[target] + (_MARKER_HINT if groups else "")
+        answer = clean_answer(rewriter.rewrite(instruction, strip_syntax(protected)), target)
+        if not strip_syntax(_MARKER.sub("", answer)):
+            raise ConversionError("the model returned no text")
+        if target is Target.SDXL:
+            answer = apply_weights(answer, weighted_phrases(protected))
+        answer, missing = restore(answer, groups)
+        if loras:
+            answer = f"{answer.rstrip(' ,;.')}, {' '.join(loras)}"
+    else:
+        answer, missing = tidy_keywords(text), []
+    notes: list[str | None] = [
+        *_notes(
             source,
             target,
             parameters,
             negative,
-            rewritten=False,
+            rewritten=rewritten,
             loras_kept=bool(loras),
-            appended=0,
+            appended=len(missing),
         )
-        return Conversion(
-            target, tidy_keywords(text), tidy_keywords(negative) or None, notes, False
-        )
+    ]
 
-    if rewriter is None:
-        raise ConversionError("converting this prompt needs the model")
-    instruction = _INSTRUCTIONS[target] + (_MARKER_HINT if groups else "")
-    answer = clean_answer(rewriter.rewrite(instruction, strip_syntax(protected)), target)
-    if not strip_syntax(_MARKER.sub("", answer)):
-        raise ConversionError("the model returned no text")
-    if target is Target.SDXL:
-        answer = apply_weights(answer, weighted_phrases(protected))
-    answer, missing = restore(answer, groups)
-    if loras:
-        answer = f"{answer.rstrip(' ,;.')}, {' '.join(loras)}"
-    notes = _notes(
-        source,
-        target,
-        parameters,
-        negative,
-        rewritten=True,
-        loras_kept=bool(loras),
-        appended=len(missing),
-    )
     if target is Target.MIDJOURNEY:
         parts = [answer]
         width, height = (source.width, source.height)
@@ -535,7 +682,19 @@ def convert_prompt(source: SourcePrompt, target: Target, rewriter: Rewriter | No
             parts.append(f"--ar {ratio}")
         if negative and (no := _no_clause(negative)):
             parts.append(f"--no {no}")
-        return Conversion(target, " ".join(parts), None, notes)
-    if target is Target.SDXL:
-        return Conversion(target, answer, tidy_keywords(negative) or None, notes)
-    return Conversion(target, answer, None, notes)
+        return Conversion(target, " ".join(parts), None, _joined(notes), style=style)
+    if target is Target.FLUX:
+        return Conversion(target, answer, None, _joined(notes), style=style)
+
+    answer, tokens, length_note = fit_length(answer, count_tokens)
+    generator, generator_note = sdxl_generator(source, style, parameters.ratio)
+    return Conversion(
+        target,
+        answer,
+        tidy_keywords(negative) or None,
+        _joined([*notes, length_note, generator_note]),
+        rewritten,
+        style,
+        tokens,
+        generator,
+    )

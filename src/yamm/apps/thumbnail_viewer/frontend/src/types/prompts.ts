@@ -24,7 +24,18 @@ export interface PromptSuggestion {
   /** what the target cannot express and was dropped */
   notes: string | null;
   model: string | null;
+  /** how it was made; for SDXL also CLIP tokens and proposed size and generator values */
+  details?: PromptSuggestionDetails | null;
   created_at: string;
+}
+
+/** What goes with a converted prompt (none for proposals made before the column existed). */
+export interface PromptSuggestionDetails {
+  /** "model": rewritten by the model; "mechanical": only tidied (keywords for SDXL) */
+  path: "model" | "mechanical";
+  style?: "keywords" | "sentences";
+  tokens?: number;
+  generator?: { width?: number; height?: number; cfg: number; steps: number; sampler: string };
 }
 
 /** State of a prompt conversion job. */

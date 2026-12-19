@@ -115,6 +115,8 @@ class PromptSuggestion(Base):
     negative: Mapped[str | None] = mapped_column(Text)
     #: what the target cannot express and was dropped (e.g. sampler, steps)
     notes: Mapped[str | None] = mapped_column(Text)
-    #: Hugging Face id of the model that rewrote the text
+    #: Hugging Face id of the model that rewrote the text (empty: tidied without it)
     model: Mapped[str | None] = mapped_column(String(255))
+    #: how it was made and what goes with it (path, style, tokens, generator values)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

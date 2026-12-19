@@ -4,7 +4,9 @@ import pytest
 
 from tests.fakes import FakeCaptioner
 from yamm.apps.prompt_manager.convert import (
+    SDXL_SAMPLER,
     ConversionError,
+    GeneratorValues,
     MidjourneyParameters,
     SourcePrompt,
     Style,
@@ -13,10 +15,15 @@ from yamm.apps.prompt_manager.convert import (
     aspect_ratio,
     clean_answer,
     convert_prompt,
+    countable,
+    estimate_tokens,
+    fit_length,
     needs_model,
     prompt_style,
     protect,
     restore,
+    sdxl_generator,
+    sdxl_size,
     split_midjourney,
     split_parts,
     strip_syntax,
@@ -77,7 +84,8 @@ def test_midjourney_gets_ratio_and_no() -> None:
 def test_sdxl_keeps_the_negative_prompt_and_flux_drops_it() -> None:
     source = SourcePrompt(SENTENCES, negative="(blurry:1.4)", steps=20)
     sdxl = convert_prompt(source, Target.SDXL, FakeCaptioner())
-    assert (sdxl.text, sdxl.negative, sdxl.notes) == (SENTENCES.upper(), "(blurry:1.4)", None)
+    assert (sdxl.text, sdxl.negative) == (SENTENCES.upper(), "(blurry:1.4)")
+    assert sdxl.notes == "Für SDXL: Steps 20 → 30"
     assert sdxl.rewritten
     flux = convert_prompt(source, Target.FLUX, FakeCaptioner())
     assert flux.negative is None and flux.notes == "Entfällt: Steps, Negativ-Prompt"
@@ -248,3 +256,89 @@ def test_sentences_for_sdxl_keep_weights_and_loras() -> None:
     flux = convert_prompt(source, Target.FLUX, Keywords())
     assert "(" not in flux.text and "lora" not in flux.text
     assert flux.notes == "Entfällt: LoRA-Tags"
+
+
+def words(text: str) -> int:
+    """A token counter for tests: one token per word or punctuation mark."""
+    return len(text.replace(",", " , ").split())
+
+
+def test_countable_text_and_estimate() -> None:
+    assert countable("a {red|dark blue|2$$x|y} ball, {0.7::tiny|big}, __hair/long_color__") == (
+        "a dark blue ball, tiny, hair long color"
+    )
+    assert countable("(red:1.2) BREAK <lora:x:1> sky") == "red sky"
+    assert estimate_tokens("1girl, red hair, smile, outdoors") == 9
+    assert estimate_tokens("") == 0
+
+
+def test_long_sdxl_prompts_get_a_break_or_a_note() -> None:
+    short = "a, b, c"
+    assert fit_length(short, words) == (short, 5, None)
+    parts = [f"w{i} x{i}" for i in range(40)]  # 2 words + comma each: 119 tokens
+    text, tokens, note = fit_length(", ".join(parts), words)
+    assert tokens == 119
+    assert text == f"{', '.join(parts[:25])} BREAK {', '.join(parts[25:])}"
+    assert note == "119 Token: BREAK nach dem ersten Abschnitt gesetzt"
+    # an own BREAK stays alone
+    own = ", ".join(parts[:10]) + " BREAK " + ", ".join(parts[10:])
+    assert fit_length(own, words) == (own, 118, None)  # BREAK in place of a comma
+    # past two chunks only a note
+    long = ", ".join(f"w{i} x{i}" for i in range(60))
+    assert fit_length(long, words) == (long, 179, "179 Token: über 150 wirkt der Rest kaum")
+    # a first part longer than a chunk cannot be broken at a comma
+    huge = " ".join(["w"] * 100) + ", end"
+    assert fit_length(huge, words)[0] == huge
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [
+        ((512, 512), (1024, 1024)),
+        ((1216, 832), (1216, 832)),
+        ((1920, 1080), (1344, 768)),
+        ((832, 1216), (832, 1216)),
+        ((1000, 330), (1536, 640)),
+        ((9, 16), (768, 1344)),
+        ((None, 512), None),
+    ],
+)
+def test_sdxl_size(size: tuple[int | None, int | None], expected: tuple[int, int] | None) -> None:
+    assert sdxl_size(*size) == expected
+
+
+def test_sdxl_generator_values() -> None:
+    made_for_sdxl = SourcePrompt("x", width=1024, height=1024, cfg_scale=7.0, steps=25)
+    assert sdxl_generator(made_for_sdxl, Style.KEYWORDS) == (
+        GeneratorValues(1024, 1024, 7.0, 25, SDXL_SAMPLER),
+        None,
+    )
+    flux = SourcePrompt("x", cfg_scale=3.5, steps=20, sampler="euler", seed=1)
+    assert sdxl_generator(flux, Style.SENTENCES, (2, 3)) == (
+        GeneratorValues(832, 1216, 6.0, 30, SDXL_SAMPLER),
+        f"Für SDXL: CFG 3,5 → 6, Steps 20 → 30, Sampler euler → {SDXL_SAMPLER}",
+    )
+    # a low CFG is no SDXL original even in keywords; nothing given, nothing to name
+    assert sdxl_generator(SourcePrompt("x", cfg_scale=2), Style.KEYWORDS)[1] == (
+        "Für SDXL: CFG 2 → 6"
+    )
+    assert sdxl_generator(SourcePrompt("x"), Style.KEYWORDS) == (
+        GeneratorValues(None, None, 6.0, 30, SDXL_SAMPLER),
+        None,
+    )
+
+
+def test_sdxl_conversion_carries_tokens_and_generator_values() -> None:
+    source = SourcePrompt(
+        ", ".join(f"w{i} x{i}" for i in range(40)) + " --ar 16:9", cfg_scale=7, steps=28
+    )
+    result = convert_prompt(source, Target.SDXL, None, words)
+    assert (result.style, result.tokens) == (Style.KEYWORDS, 119)
+    assert result.generator == GeneratorValues(1344, 768, 7, 28, SDXL_SAMPLER)
+    assert " BREAK " in result.text
+    assert result.notes == (
+        "Ohne Modell übernommen (schon Stichworte). "
+        "119 Token: BREAK nach dem ersten Abschnitt gesetzt"
+    )
+    flux = convert_prompt(SourcePrompt(SENTENCES), Target.FLUX, FakeCaptioner())
+    assert (flux.style, flux.tokens, flux.generator) == (Style.SENTENCES, None, None)

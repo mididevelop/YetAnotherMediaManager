@@ -243,6 +243,15 @@ async def test_prompt_conversions_are_saved_beside_the_image(
             "midjourney": "fake/vlm",
             "sdxl": None,
         }
+        assert {s["target"]: s["details"] for s in found} == {
+            "midjourney": {"path": "model", "style": "keywords"},
+            "sdxl": {
+                "path": "mechanical",
+                "style": "keywords",
+                "tokens": 4,
+                "generator": {"cfg": 6.0, "steps": 30, "sampler": "DPM++ 2M Karras"},
+            },
+        }
 
         # converting again replaces the proposal instead of adding one
         await _convert(app, {"image_id": ids["red.jpg"], "targets": ["sdxl"]})

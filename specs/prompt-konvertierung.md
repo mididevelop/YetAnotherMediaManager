@@ -1,6 +1,6 @@
 # Prompt-Konvertierung nach SDXL verbessern
 
-Stand 2026-12-19 (YAMM 0.105.0), Schritt 1 umgesetzt (Abschnitt 3), Rest Entwurf. Wunsch: Ein für SDXL umgewandelter Prompt soll
+Stand 2026-12-19 (YAMM 0.105.0), Schritte 1 und 2 umgesetzt (Abschnitte 3–5 und 7), Rest Entwurf. Wunsch: Ein für SDXL umgewandelter Prompt soll
 möglichst nichts verlieren, was SDXL versteht, und das Bild besser treffen. Betrifft
 `prompt_manager/convert.py` (Mechanik, ohne Datenbank), `captioner/model.py` (Modell),
 `captioner/conversion.py` (Lauf) und `PromptSuggestions.tsx`. Weiterhin gilt: Ergebnisse
@@ -90,12 +90,17 @@ helfen.
 ## 4. Länge (Ziel SDXL)
 
 - Gezählt wird mit dem CLIP-Tokenizer (`openai/clip-vit-large-patch14`, nur der
-  Tokenizer, im `clip`-Extra vorhanden; ohne ihn Schätzung: Wörter × 1,3), ohne LoRA-Tags
-  und Marken (eine Marke zählt wie ihre längste Alternative).
-- Bis 75 Token: nichts. 76–150: `BREAK` an der letzten Komma-Grenze vor Token 75, sofern
-  das Original kein eigenes `BREAK` hat. Über 150: Hinweis „über 150 Token, der Rest wirkt
-  kaum“.
-- `MAX_LENGTH` bleibt als Sicherung, die Token-Zahl wird mit dem Vorschlag gespeichert.
+  Tokenizer, einige MB in den Modellordner des Captioners, `captioner/tokens.py`; nur
+  geladen, wenn ein Lauf SDXL umwandelt). Ohne ihn (kein `clip`-Extra, offline) wird
+  geschätzt: 1,1 je Wort und 1 je Satzzeichen (an zwei Beispielen 9 statt 9 und 20 statt
+  18). Gezählt wird ohne Gewichte, LoRA-Tags und `BREAK`; eine Variantengruppe zählt wie
+  ihre längste Alternative, eine Wildcard mit ihrem Namen.
+- Bis 75 Token: nichts. 76–150: `BREAK` nach dem letzten Teil, der noch ganz in die
+  ersten 75 passt, sofern der Prompt kein eigenes `BREAK` hat; Hinweis „119 Token: BREAK
+  nach dem ersten Abschnitt gesetzt“. Ist schon der erste Teil länger, bleibt der Text.
+  Über 150: nur der Hinweis „180 Token: über 150 wirkt der Rest kaum“.
+- Gilt auf beiden Wegen (mit und ohne Modell). `MAX_LENGTH` bleibt als Sicherung, die
+  Token-Zahl wird mit dem Vorschlag gespeichert.
 
 ## 5. Generator-Werte und Bildgröße (Ziel SDXL)
 
@@ -103,8 +108,10 @@ helfen.
   SDXL-Auflösung eingerastet: 1024×1024, 1152×896, 1216×832, 1344×768, 1536×640 und
   hochkant umgekehrt.
 - Stammt das Original aus SDXL (Stil `KEYWORDS` und `cfg_scale` ≥ 4), bleiben Sampler,
-  Steps und CFG. Sonst Vorschlag CFG 6, 30 Steps, Sampler `DPM++ 2M Karras`; der Hinweis
-  nennt die alten Werte („CFG 3,5 → 6“).
+  Steps und CFG; fehlende Steps oder Sampler werden mit den Vorgaben gefüllt. Sonst
+  Vorschlag CFG 6, 30 Steps, Sampler `DPM++ 2M Karras`; der Hinweis nennt die alten Werte,
+  die sich ändern („Für SDXL: CFG 3,5 → 6, Steps 20 → 30“). Ohne Bildgröße und `--ar`
+  bleibt die Größe leer.
 - Seed wird nie übernommen (anderes Modell, anderes Bild).
 
 ## 6. Weg mit Modell
@@ -146,8 +153,10 @@ helfen.
 
 ## 7. Speicherung
 
-- Neue Spalte `prompt_suggestions.details JSONB NULL` (Migration; nicht in die echten
-  Kataloge einspielen, bevor sie released ist):
+- Neue Spalte `prompt_suggestions.details JSONB NULL` (Migration `f6b8d0e2a457`; nicht in
+  die echten Kataloge einspielen, bevor sie released ist). `tokens` und `generator` nur bei
+  SDXL, leere Werte fehlen; `candidates`, `similarity`, `kept` und `missing` kommen mit
+  Schritt 3. Vorschläge von vorher haben keine `details`:
   `{"path": "mechanical"|"model", "style": "keywords"|"sentences", "tokens": 68,
   "generator": {"width": 1216, "height": 832, "cfg": 6, "steps": 30, "sampler": "…"},
   "candidates": 1, "similarity": 0.142, "kept": 0.93, "missing": ["lantern"]}`.

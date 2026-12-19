@@ -25,8 +25,9 @@ from yamm.apps.captioner.service import (
 )
 from yamm.apps.captioner.settings import CaptionSettings
 from yamm.apps.captioner.tagging import TagProposalOptions, propose_tags
+from yamm.apps.captioner.tokens import clip_token_counter
 from yamm.apps.captioner.topics import TextsEncoder, suggest_topic_names
-from yamm.apps.prompt_manager.convert import Target
+from yamm.apps.prompt_manager.convert import Target, TokenCounter, estimate_tokens
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, Resumer, Work
 
 #: job kind of captioning catalog images
@@ -166,7 +167,12 @@ class ImageCaptioner:
                     loaded.append(await asyncio.to_thread(self._factory, self.settings))
                 return loaded[0]
 
-            return await convert_image(self.session_factory, load, targets, progress, token)
+            count_tokens: TokenCounter = estimate_tokens
+            if Target.SDXL in targets and self._factory is default_captioner_factory:
+                count_tokens = await asyncio.to_thread(clip_token_counter, self.settings.model_dir)
+            return await convert_image(
+                self.session_factory, load, targets, progress, token, count_tokens
+            )
 
         return run
 
