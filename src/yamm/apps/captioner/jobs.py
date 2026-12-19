@@ -60,16 +60,20 @@ class ImageCaptioner:
         settings: CaptionSettings,
         factory: CaptionerFactory = default_captioner_factory,
         encode_texts: TextsEncoder | None = None,
+        clip_model: str | None = None,
     ) -> None:
         """Keep the collaborators (no I/O happens here).
 
-        ``encode_texts``: the encoder of the search by content, ranks suggested topic names.
+        ``encode_texts``: the encoder of the search by content, ranks suggested topic names
+        and the candidates of a prompt conversion; ``clip_model``: its model (whose image
+        vectors the candidates are compared with).
         """
         self.session_factory = session_factory
         self.jobs = jobs
         self.settings = settings
         self._factory = factory
         self._encode_texts = encode_texts
+        self._clip_model = clip_model
 
     @property
     def available(self) -> bool:
@@ -171,7 +175,16 @@ class ImageCaptioner:
             if Target.SDXL in targets and self._factory is default_captioner_factory:
                 count_tokens = await asyncio.to_thread(clip_token_counter, self.settings.model_dir)
             return await convert_image(
-                self.session_factory, load, targets, progress, token, count_tokens
+                self.session_factory,
+                load,
+                targets,
+                progress,
+                token,
+                count_tokens,
+                image_size=self.settings.image_size,
+                candidates=self.settings.convert_candidates,
+                encode_texts=self._encode_texts,
+                clip_model=self._clip_model,
             )
 
         return run

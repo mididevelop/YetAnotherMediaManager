@@ -114,6 +114,7 @@ class CatalogContext:
             captions or CaptionSettings(),
             captioner_factory,
             self.search.encode_texts,
+            self.search.settings.model,
         )
         self.lock = InstanceLock(self.engine)
         #: name, colour and file protection (read when the context opens)

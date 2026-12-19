@@ -13,13 +13,19 @@ weights, LoRA tags and variant groups (:func:`needs_model`).
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+from PIL.Image import Image
+
+from yamm.apps.prompt_manager.coverage import is_stop_word, is_technical
+
 #: counts the CLIP tokens of a text (without start and end token)
 type TokenCounter = Callable[[str], int]
+#: SigLIP similarity of each text to the image; ``None`` when it cannot be judged
+type Ranker = Callable[[Sequence[str]], Sequence[float] | None]
 
 #: converted texts are cut here (generators ignore much more anyway)
 MAX_LENGTH = 2000
@@ -44,6 +50,23 @@ SDXL_STEPS = 30
 SDXL_SAMPLER = "DPM++ 2M Karras"
 #: an original with keywords and at least this CFG counts as made for SDXL (or SD)
 MIN_SDXL_CFG = 4.0
+#: a candidate keeping less of the original's content words is left out (if another is not)
+MIN_KEPT = 0.8
+#: the notes name at most this many missing words
+MAX_MISSING_NAMED = 8
+#: words of at least four letters that carry no content (beside the coverage's stop words)
+_FILLER = frozenset(
+    "about above also after against along around back been before behind being below"
+    " beside between both does down each even every from have having here into just"
+    " like main more most much near only onto other over same some such than that"
+    " their them then there these they this those through very well were what when"
+    " where which while whose will with within without your"
+    # German
+    " aber alle allem allen aller alles auch dabei dass dein deine diese diesem diesen"
+    " dieser dieses doch durch eine einem einen einer eines etwas hier ihre ihrem ihren"
+    " immer jede jedem jeden jeder jedes kein keine nach noch oder ohne sehr seine"
+    " sich sind über unter viel vom wenn werden wird zwischen".split()
+)
 _COMMON_RATIOS = (
     (1, 1),
     (5, 4),
@@ -86,8 +109,14 @@ class Rewriter(Protocol):
     #: Hugging Face id of the model
     model_name: str
 
-    def rewrite(self, instruction: str, text: str) -> str:
-        """Return ``text`` rewritten as ``instruction`` says (blocking)."""
+    def rewrite(
+        self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+    ) -> str:
+        """Return ``text`` rewritten as ``instruction`` says (blocking).
+
+        ``image``: the image made from the prompt, shown first; ``sample``: draw the answer
+        instead of taking the most likely one.
+        """
         ...
 
 
@@ -125,6 +154,14 @@ class Conversion:
     tokens: int | None = None
     #: SDXL: size and generator values proposed for the text
     generator: GeneratorValues | None = None
+    #: rewritten: answers the model wrote (after dropping empty and repeated ones)
+    candidates: int | None = None
+    #: rewritten: share of the original's content words the text keeps (0–1)
+    kept: float | None = None
+    #: rewritten: content words of the original the text lost
+    missing: tuple[str, ...] = ()
+    #: rewritten, with an image vector: SigLIP similarity of the text to the image
+    similarity: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +209,11 @@ _INSTRUCTIONS = {
         "important detail and invent nothing. Answer with the prompt only."
     ),
 }
+_IMAGE_HINT = (
+    " The image shows the result of the prompt. Keep what the prompt asks for; where the"
+    " image shows a detail clearly, prefer its wording. Invent nothing that is neither in"
+    " the prompt nor in the image."
+)
 _MARKER_HINT = (
     " The prompt contains markers like ⟦1⟧; each stands for a choice of words. Keep every "
     "marker unchanged where it belongs."
@@ -197,6 +239,8 @@ _WILDCARD = re.compile(r"__([\w/*.-]+?)__")
 _PICK = re.compile(r"^\s*\d*(?:-\d*)?\$\$(?:[^$|]*\$\$)?")
 _ALTERNATIVE_WEIGHT = re.compile(r"^\s*\d+(?:\.\d+)?\s*::")
 _WORD = re.compile(r"\w+")
+_LETTERS = re.compile(r"[^\W\d_]+")
+_CONTENT_WORD = re.compile(r"[^\W\d_]{4,}")
 _PUNCTUATION = re.compile(r"[^\w\s]")
 _MARKER = re.compile(r"⟦\s*(\d+)\s*⟧")
 #: separators of a prompt's parts when its style is judged
@@ -624,7 +668,108 @@ def _notes(
 
 
 def _joined(notes: list[str | None]) -> str | None:
-    return ". ".join(note for note in notes if note) or None
+    """Join notes into sentences (no full stop after one ending with ``?`` or ``!``)."""
+    text = ""
+    for note in filter(None, notes):
+        text += (" " if text[-1] in ".?!" else ". ") + note if text else note
+    return text or None
+
+
+def content_words(text: str) -> list[str]:
+    """Return the words of ``text`` that carry content, lower case, each once.
+
+    Words of at least four letters, without stop and filler words and without camera,
+    lens or quality words.
+    """
+    words = (word.lower() for word in _CONTENT_WORD.findall(text))
+    found = (w for w in words if not is_stop_word(w) and w not in _FILLER and not is_technical(w))
+    return list(dict.fromkeys(found))
+
+
+def _stem(word: str) -> str:
+    """Return a crude stem: plural ``s`` (not ``ss``) and a final ``e`` off."""
+    word = word.lower()
+    if word.endswith("s") and not word.endswith("ss"):
+        word = word[:-1]
+    return word.removesuffix("e")
+
+
+def kept_words(words: Sequence[str], text: str) -> tuple[float, list[str]]:
+    """Return the share of ``words`` found in ``text`` (by stem) and the missing ones."""
+    present = {_stem(word) for word in _LETTERS.findall(text)}
+    missing = [word for word in words if _stem(word) not in present]
+    return (1 - len(missing) / len(words) if words else 1.0), missing
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    """An answer of the model, finished, with what it keeps of the original's content."""
+
+    text: str
+    #: variant groups the answer lost and that were appended
+    appended: int
+    #: share of the original's content words kept, and the ones missing
+    kept: float
+    missing: list[str]
+
+
+def _candidates(
+    rewriter: Rewriter,
+    target: Target,
+    protected: str,
+    groups: list[str],
+    loras: list[str],
+    image: Image | None,
+    count: int,
+) -> list[Candidate]:
+    """Let the model write ``count`` answers (the first the most likely one), finished."""
+    instruction = (
+        _INSTRUCTIONS[target]
+        + (_IMAGE_HINT if image is not None else "")
+        + (_MARKER_HINT if groups else "")
+    )
+    plain = strip_syntax(protected)
+    words = content_words(_MARKER.sub(" ", plain))
+    found: dict[str, Candidate] = {}
+    for number in range(max(1, count)):
+        answer = clean_answer(
+            rewriter.rewrite(instruction, plain, image=image, sample=number > 0), target
+        )
+        if not strip_syntax(_MARKER.sub("", answer)):
+            continue
+        if target is Target.SDXL:
+            answer = apply_weights(answer, weighted_phrases(protected))
+        answer, missing_groups = restore(answer, groups)
+        if loras:
+            answer = f"{answer.rstrip(' ,;.')}, {' '.join(loras)}"
+        if answer not in found:
+            kept, missing = kept_words(words, strip_syntax(answer))
+            found[answer] = Candidate(answer, len(missing_groups), kept, missing)
+    return list(found.values())
+
+
+def choose(candidates: Sequence[Candidate], rank: Ranker | None) -> tuple[Candidate, float | None]:
+    """Pick the candidate to propose and its similarity to the image (if judged).
+
+    Candidates keeping less than :data:`MIN_KEPT` of the content words drop out, unless
+    none keeps that much (then the one keeping most counts). Of the rest the one most
+    similar to the image wins; without a judgement the one keeping most.
+    """
+    eligible = [c for c in candidates if c.kept >= MIN_KEPT] or [
+        max(candidates, key=lambda c: c.kept)
+    ]
+    scores = rank([countable(c.text) for c in eligible]) if rank is not None else None
+    if scores is None or len(scores) != len(eligible):
+        return max(eligible, key=lambda c: c.kept), None
+    best = max(range(len(eligible)), key=lambda i: scores[i])
+    return eligible[best], float(scores[best])
+
+
+def _missing_note(missing: Sequence[str]) -> str | None:
+    if not missing:
+        return None
+    named = ", ".join(missing[:MAX_MISSING_NAMED])
+    return f"Fehlt: {named}{', …' if len(missing) > MAX_MISSING_NAMED else ''}"
 
 
 def convert_prompt(
@@ -632,11 +777,17 @@ def convert_prompt(
     target: Target,
     rewriter: Rewriter | None,
     count_tokens: TokenCounter = estimate_tokens,
+    *,
+    image: Image | None = None,
+    candidates: int = 1,
+    rank: Ranker | None = None,
 ) -> Conversion:
     """Write ``source`` for ``target``; raises :class:`ConversionError` on an empty answer.
 
     ``rewriter`` may be ``None`` where :func:`needs_model` says no model is needed;
     ``count_tokens`` counts the CLIP tokens of an SDXL prompt (default: an estimate).
+    The model sees ``image`` (the image made from the prompt) and writes ``candidates``
+    answers; ``rank`` judges them against the image (``specs/prompt-konvertierung.md`` 6).
     """
     text, parameters = split_midjourney(source.text)
     protected, groups = protect(text)
@@ -647,20 +798,20 @@ def convert_prompt(
     loras = list(dict.fromkeys(_NETWORK_TAG.findall(text))) if target is Target.SDXL else []
     rewritten = target is not Target.SDXL or style is Style.SENTENCES
 
+    chosen: Candidate | None = None
+    similarity: float | None = None
+    written = 0
     if rewritten:
         if rewriter is None:
             raise ConversionError("converting this prompt needs the model")
-        instruction = _INSTRUCTIONS[target] + (_MARKER_HINT if groups else "")
-        answer = clean_answer(rewriter.rewrite(instruction, strip_syntax(protected)), target)
-        if not strip_syntax(_MARKER.sub("", answer)):
+        found = _candidates(rewriter, target, protected, groups, loras, image, candidates)
+        if not found:
             raise ConversionError("the model returned no text")
-        if target is Target.SDXL:
-            answer = apply_weights(answer, weighted_phrases(protected))
-        answer, missing = restore(answer, groups)
-        if loras:
-            answer = f"{answer.rstrip(' ,;.')}, {' '.join(loras)}"
+        written = len(found)
+        chosen, similarity = choose(found, rank)
+        answer, appended = chosen.text, chosen.appended
     else:
-        answer, missing = tidy_keywords(text), []
+        answer, appended = tidy_keywords(text), 0
     notes: list[str | None] = [
         *_notes(
             source,
@@ -669,9 +820,17 @@ def convert_prompt(
             negative,
             rewritten=rewritten,
             loras_kept=bool(loras),
-            appended=len(missing),
-        )
+            appended=appended,
+        ),
+        _missing_note(chosen.missing) if chosen else None,
     ]
+    judged = {
+        "style": style,
+        "candidates": written or None,
+        "kept": round(chosen.kept, 2) if chosen else None,
+        "missing": tuple(chosen.missing) if chosen else (),
+        "similarity": round(similarity, 4) if similarity is not None else None,
+    }
 
     if target is Target.MIDJOURNEY:
         parts = [answer]
@@ -682,9 +841,9 @@ def convert_prompt(
             parts.append(f"--ar {ratio}")
         if negative and (no := _no_clause(negative)):
             parts.append(f"--no {no}")
-        return Conversion(target, " ".join(parts), None, _joined(notes), style=style)
+        return Conversion(target, " ".join(parts), None, _joined(notes), **judged)
     if target is Target.FLUX:
-        return Conversion(target, answer, None, _joined(notes), style=style)
+        return Conversion(target, answer, None, _joined(notes), **judged)
 
     answer, tokens, length_note = fit_length(answer, count_tokens)
     generator, generator_note = sdxl_generator(source, style, parameters.ratio)
@@ -694,7 +853,7 @@ def convert_prompt(
         tidy_keywords(negative) or None,
         _joined([*notes, length_note, generator_note]),
         rewritten,
-        style,
-        tokens,
-        generator,
+        tokens=tokens,
+        generator=generator,
+        **judged,
     )

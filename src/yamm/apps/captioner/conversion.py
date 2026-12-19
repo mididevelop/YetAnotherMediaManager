@@ -4,19 +4,29 @@ One run handles one image and the targets asked for (SDXL, Midjourney, Flux). Th
 proposals are saved beside the image (``prompt_suggestions``, one per image and target;
 a new run replaces the old one); the sidecar and the original prompt stay as they are.
 The model is only loaded when a target needs it (a keyword prompt for SDXL does not).
+It sees the image (if it is a readable picture) and writes ``candidates`` answers per
+target; the one kept is judged by its SigLIP similarity to the image's vector
+(``specs/prompt-konvertierung.md`` 6).
 """
 
 import asyncio
+import logging
+import math
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.captioner.model import Captioner
+from yamm.apps.captioner.service import read_image
+from yamm.apps.captioner.topics import TextsEncoder
 from yamm.apps.prompt_manager.convert import (
     Conversion,
+    Ranker,
     SourcePrompt,
     Target,
     TokenCounter,
@@ -25,9 +35,13 @@ from yamm.apps.prompt_manager.convert import (
     needs_model,
 )
 from yamm.apps.prompt_manager.models import Prompt, PromptImage, PromptSuggestion
+from yamm.apps.semantic_search.models import ImageClipEmbedding
+from yamm.apps.thumbnail_viewer.models import MEDIA_IMAGE, CatalogImage
 from yamm.shared.jobs import CancelToken
 
 type RewriterLoader = Callable[[], Awaitable[Captioner]]
+
+log = logging.getLogger(__name__)
 
 
 class NoPromptError(LookupError):
@@ -64,7 +78,68 @@ def details(conversion: Conversion) -> dict[str, object]:
         found["generator"] = {
             key: value for key, value in asdict(conversion.generator).items() if value is not None
         }
+    if conversion.candidates is not None:
+        found["candidates"] = conversion.candidates
+    if conversion.similarity is not None:
+        found["similarity"] = conversion.similarity
+    if conversion.kept is not None:
+        found["kept"] = conversion.kept
+        found["missing"] = list(conversion.missing)
     return found
+
+
+async def _picture(session: AsyncSession, image_id: int, size: int) -> Image.Image | None:
+    """Return the image to show the model, or ``None`` (no picture, unreadable)."""
+    row = (
+        await session.execute(
+            select(CatalogImage.path, CatalogImage.media_type).where(CatalogImage.id == image_id)
+        )
+    ).first()
+    if row is None or row.media_type != MEDIA_IMAGE:
+        return None
+    try:
+        return await asyncio.to_thread(read_image, Path(row.path), size)
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        log.warning("converting without the image %s: %s", row.path, exc)
+        return None
+
+
+async def _image_vector(
+    session: AsyncSession, image_id: int, clip_model: str | None
+) -> list[float] | None:
+    """Return the image's SigLIP vector if it comes from ``clip_model``."""
+    if clip_model is None:
+        return None
+    value = await session.scalar(
+        select(ImageClipEmbedding.embedding).where(
+            ImageClipEmbedding.image_id == image_id, ImageClipEmbedding.model_name == clip_model
+        )
+    )
+    return None if value is None else [float(x) for x in value]
+
+
+def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return sum(x * y for x, y in zip(a, b, strict=True)) / norm if norm else 0.0
+
+
+def _ranker(
+    encode_texts: TextsEncoder, vector: list[float], loop: asyncio.AbstractEventLoop
+) -> Ranker:
+    """Judge texts against ``vector`` from the worker thread a conversion runs in."""
+
+    async def encode(texts: Sequence[str]) -> list[list[float]]:
+        return await encode_texts(texts)
+
+    def rank(texts: Sequence[str]) -> Sequence[float] | None:
+        try:
+            vectors = asyncio.run_coroutine_threadsafe(encode(texts), loop).result()
+        except (RuntimeError, OSError, ValueError) as exc:
+            log.warning("candidates not judged by the image: %s", exc)
+            return None
+        return [_cosine(v, vector) for v in vectors]
+
+    return rank
 
 
 async def _source(session: AsyncSession, image_id: int) -> tuple[Prompt, SourcePrompt]:
@@ -95,24 +170,47 @@ async def convert_image(
     progress: ConversionProgress,
     cancel: CancelToken | None = None,
     count_tokens: TokenCounter = estimate_tokens,
+    *,
+    image_size: int | None = None,
+    candidates: int = 1,
+    encode_texts: TextsEncoder | None = None,
+    clip_model: str | None = None,
 ) -> ConversionResult:
     """Convert the prompt of ``progress.image_id`` for ``targets`` and save each result.
 
+    ``image_size``: show the model the image at this size (``None``: text only);
+    ``candidates``: answers per target; ``encode_texts`` and ``clip_model``: judge them
+    against the image's SigLIP vector of that model (without one, by the content kept).
     Raises :class:`NoPromptError` before the model is loaded if there is nothing to convert;
     a target that fails keeps the proposals saved before it.
     """
     async with session_factory() as session:
         prompt, source = await _source(session, progress.image_id)
         rewriter: Captioner | None = None
+        picture: Image.Image | None = None
+        rank: Ranker | None = None
         if any(needs_model(source, target) for target in targets):
             progress.phase = "loading"
             rewriter = await load_rewriter()
+            if image_size is not None:
+                picture = await _picture(session, progress.image_id, image_size)
+            vector = await _image_vector(session, progress.image_id, clip_model)
+            if encode_texts is not None and vector is not None:
+                rank = _ranker(encode_texts, vector, asyncio.get_running_loop())
         progress.phase = "converting"
         for target in targets:
             if cancel is not None:
                 cancel.check()
             conversion = await asyncio.to_thread(
-                convert_prompt, source, target, rewriter, count_tokens
+                lambda target=target: convert_prompt(
+                    source,
+                    target,
+                    rewriter,
+                    count_tokens,
+                    image=picture,
+                    candidates=candidates,
+                    rank=rank,
+                )
             )
             values = {
                 "image_id": progress.image_id,

@@ -1674,15 +1674,27 @@ result is saved as a **proposal beside the image** (one per image and generator;
 again replaces it). The sidecar and the original prompt are never changed; "✕ Verwerfen"
 discards a proposal.
 
-* Mechanical parts are code, only the wording is the model's: Automatic1111 weights
-  (`(word:1.2)`), brackets, `BREAK` and LoRA tags are removed first. **SDXL**: keywords, the
-  negative prompt stays a field of its own. **Midjourney**: descriptive phrases plus
-  `--ar W:H` (from the image size, snapped to common ratios) and `--no` (from the negative
-  prompt). **Flux**: sentences, no negative prompt.
-* What the target cannot express (sampler, steps, CFG, seed, LoRA tags, negative prompt) is
-  listed with the proposal ("Entfällt: …").
-* A 2B model on the CPU can drop or invent details of long prompts: read the proposal
-  before using it. `<Captions> RewriteTokens` (default 320) limits the answer.
+* Mechanical parts are code, only the wording is the model's (`specs/prompt-konvertierung.md`).
+  **SDXL**: a prompt that is keywords already is only tidied (no model, instant) and keeps
+  its weights, LoRA tags, `BREAK` and variant groups; a prompt in sentences is rewritten as
+  keywords, phrases that survive get their weight back and LoRA tags are appended again.
+  The negative prompt stays a field of its own, with its weights. **Midjourney**:
+  descriptive phrases plus `--ar W:H` (from the image size, snapped to common ratios) and
+  `--no` (from the negative prompt). **Flux**: sentences, no negative prompt.
+* In every target variant groups `{a|b}` and wildcards `__name__` stay word for word;
+  Midjourney parameters of the original become ratio, negative prompt and seed.
+* SDXL proposals count their CLIP tokens (tokenizer of CLIP ViT-L/14, downloaded on the
+  first SDXL conversion; estimated without it): a prompt of 76–150 tokens gets `BREAK`
+  after the first 75, a longer one a note. They also propose an SDXL size and generator
+  values (CFG 6, 30 steps, `DPM++ 2M Karras`, unless the original was made for SDXL).
+* The model sees the image beside the prompt. `<Captions> ConvertCandidates` (default 1)
+  lets it write more answers (each costs a model call): the one kept keeps at least 80 %
+  of the original's content words and fits the image best by its SigLIP vector.
+* The notes name what the target cannot express ("Entfällt: …"), content words the
+  proposal lost ("Fehlt: …") and changed generator values ("Für SDXL: CFG 3,5 → 6").
+* A 2B model on the CPU can drop or invent details of long prompts and needs minutes per
+  answer: read the proposal before using it. `<Captions> RewriteTokens` (default 320)
+  limits the answer.
 * API: `POST /api/captions/prompts` (`image_id`, `targets`), `GET /api/captions/prompts/{job}`,
   `GET /api/prompts/suggestions?image_id=`, `DELETE /api/prompts/suggestions/{id}`.
 

@@ -121,6 +121,16 @@ def _meaningful(phrase: str) -> bool:
     return any(w not in _STOP for w in _LETTERS.findall(phrase))
 
 
+def is_stop_word(word: str) -> bool:
+    """Tell whether a lower-case word alone makes no piece (``and``, ``with``, ``mit``, …)."""
+    return word in _STOP
+
+
+def is_technical(text: str) -> bool:
+    """Tell whether a text names camera, lens or quality (``85mm``, ``masterpiece``, …)."""
+    return _TECHNICAL.search(text) is not None
+
+
 def _kind(phrase: str, default: PieceKind) -> PieceKind:
     return PieceKind.TECHNICAL if _TECHNICAL.search(phrase) else default
 

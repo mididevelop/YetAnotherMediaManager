@@ -1,6 +1,6 @@
 # Prompt-Konvertierung nach SDXL verbessern
 
-Stand 2026-12-19 (YAMM 0.105.0), Schritte 1 und 2 umgesetzt (Abschnitte 3–5 und 7), Rest Entwurf. Wunsch: Ein für SDXL umgewandelter Prompt soll
+Stand 2026-12-19 (YAMM 0.105.0), Schritte 1–3 umgesetzt (Abschnitte 3–6.2 und 7), Rest Entwurf. Wunsch: Ein für SDXL umgewandelter Prompt soll
 möglichst nichts verlieren, was SDXL versteht, und das Bild besser treffen. Betrifft
 `prompt_manager/convert.py` (Mechanik, ohne Datenbank), `captioner/model.py` (Modell),
 `captioner/conversion.py` (Lauf) und `PromptSuggestions.tsx`. Weiterhin gilt: Ergebnisse
@@ -120,10 +120,12 @@ helfen.
 
 - `Rewriter.rewrite(instruction, text, image: Image | None = None, sample: bool = False)`;
   `VlmCaptioner` legt das Bild (Seite `<Captions> ImageSize`) vor den Text.
-- Anweisung SDXL ergänzt: „The image shows the result. Keep what the prompt asks for;
-  where the image shows a detail clearly, prefer its wording. Invent nothing that is
-  neither in the prompt nor in the image.“
-- Ohne lesbares Bild (Video, PDF, fehlende Datei) wie bisher nur Text.
+- Für alle Ziele, nicht nur SDXL (gleiche Kosten, Midjourney und Flux profitieren
+  ebenso). Die Anweisung wird ergänzt: „The image shows the result of the prompt. Keep
+  what the prompt asks for; where the image shows a detail clearly, prefer its wording.
+  Invent nothing that is neither in the prompt nor in the image.“
+- Ohne lesbares Bild (Video, PDF, fehlende oder kaputte Datei) wie bisher nur Text.
+- Das Bild wird nur gelesen, wenn ein Ziel das Modell braucht.
 
 ### 6.2 Kandidaten und Auswahl
 
@@ -133,15 +135,24 @@ helfen.
   mehr erst, wenn das Modell schneller läuft (Notizbuch: Captioner auf der GPU).
 - Auch mit einem Kandidaten gelten Erhalt und Hinweis auf fehlende Wörter (unten); die
   Auswahl entfällt dann.
-- Inhaltswörter des Originals: Wörter ab vier Buchstaben ohne Füllwörter und ohne
-  technische Wörter (`coverage._STOP`, `coverage._TECHNICAL`), Grundform durch
-  einfaches Abschneiden von `s`/`es`. Erhalt = Anteil, der im Kandidaten vorkommt.
+- Inhaltswörter des Originals (`content_words`): Wörter ab vier Buchstaben ohne
+  Stoppwörter der Abdeckung, ohne eigene Füllwörter (`_FILLER`, englisch und deutsch:
+  `that`, `with`, `main`, `diese`, …) und ohne technische Wörter (`coverage.is_technical`);
+  Variantengruppen zählen nicht (sie kommen wörtlich zurück). Grundform: Plural-`s` (nicht
+  `ss`) und ein `e` am Ende ab (`faces`/`face`, `dresses`/`dress`). Erhalt = Anteil, der im
+  Kandidaten vorkommt.
+- Doppelte Antworten zählen einmal (`candidates` = verschiedene Antworten).
 - Kandidaten unter 80 % Erhalt fallen heraus (bleibt keiner, zählt der beste Erhalt).
 - Unter den übrigen gewinnt die höchste SigLIP-Ähnlichkeit (Textvektor des Kandidaten,
-  ohne Gewichte, gegen `image_clip_embeddings` des Bildes). Ohne Bildvektor oder ohne
-  `clip`-Extra: der höchste Erhalt.
-- Fehlen dem Sieger Inhaltswörter, nennt sie der Hinweis („Fehlt: lantern, fog“).
-  Angehängt wird nichts.
+  ohne Syntax, Gruppen mit der längsten Alternative, gegen `image_clip_embeddings` des
+  Bildes). Nur ein Bildvektor des Modells der Inhaltssuche zählt
+  (`<Search> Model`); die Ähnlichkeit wird auch bei einem Kandidaten gespeichert. Ohne
+  Bildvektor, ohne `clip`-Extra oder wenn das Kodieren scheitert: der höchste Erhalt.
+- Fehlen dem Sieger Inhaltswörter, nennt sie der Hinweis („Fehlt: lantern, fog“, höchstens
+  acht). Angehängt wird nichts.
+- Beobachtung beim Testen: Wird ein Satz zu SDXL-Stichworten, fallen seine Verben fast
+  immer weg („Fehlt: stands, holds“). Ob das den Hinweis zu oft füllt und die 80 % zu
+  streng macht, zeigt die Probe; notfalls Verben (`-ing`, häufige Verben) ausnehmen.
 
 ### 6.3 Beispiele aus dem Katalog
 

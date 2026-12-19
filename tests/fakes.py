@@ -94,6 +94,8 @@ class FakeCaptioner:
         self.hints: list[str | None] = []
         #: sizes of the sheets shown when asked for topic names
         self.sheets: list[tuple[int, int]] = []
+        #: per prompt rewritten: the size of the image shown and whether drawn
+        self.rewrites: list[tuple[tuple[int, int] | None, bool]] = []
 
     def describe(self, image: Image, hint: str | None = None) -> Caption:
         from yamm.apps.captioner.model import Caption
@@ -103,8 +105,14 @@ class FakeCaptioner:
         colour = self.COLOURS[max(range(3), key=lambda c: pixel[c])]
         return Caption(colour, f"Ein {colour.lower()}es Bild.")
 
-    def rewrite(self, instruction: str, text: str) -> str:
-        """Return the text in capitals, so a conversion is recognisable."""
+    def rewrite(
+        self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+    ) -> str:
+        """Return the text in capitals, so a conversion is recognisable.
+
+        Remembers the image size shown (or ``None``) and whether the answer was drawn.
+        """
+        self.rewrites.append((image.size if image is not None else None, sample))
         return text.upper()
 
     def ask(self, image: Image, question: str) -> str:

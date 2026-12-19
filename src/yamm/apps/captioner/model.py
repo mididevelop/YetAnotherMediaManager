@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 MAX_HINT = 1000
 #: titles longer than this are cut at a word boundary
 MAX_TITLE = 120
+#: drawing further candidates of a converted prompt (the first is the most likely answer)
+TEMPERATURE = 0.7
+TOP_P = 0.9
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,8 +43,14 @@ class Captioner(Protocol):
         """
         ...
 
-    def rewrite(self, instruction: str, text: str) -> str:
-        """Return ``text`` rewritten as ``instruction`` says (text only, blocking)."""
+    def rewrite(
+        self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+    ) -> str:
+        """Return ``text`` rewritten as ``instruction`` says (blocking).
+
+        ``image``: shown before the text; ``sample``: draw the answer instead of taking the
+        most likely one (another candidate of the same text).
+        """
         ...
 
     def ask(self, image: Image, question: str) -> str:
@@ -142,7 +151,9 @@ class VlmCaptioner:
             settings.model, cache_dir=directory, dtype=getattr(torch, settings.dtype)
         ).eval()
 
-    def _generate(self, content: list[dict[str, object]], max_tokens: int) -> str:
+    def _generate(
+        self, content: list[dict[str, object]], max_tokens: int, sample: bool = False
+    ) -> str:
         """Run one chat turn of ``content`` and return the model's answer."""
         with self._torch.inference_mode():
             inputs = self._processor.apply_chat_template(
@@ -152,7 +163,12 @@ class VlmCaptioner:
                 return_dict=True,
                 return_tensors="pt",
             )
-            output = self._model.generate(**inputs, max_new_tokens=max_tokens, do_sample=False)
+            drawing = {"do_sample": True, "temperature": TEMPERATURE, "top_p": TOP_P}
+            output = self._model.generate(
+                **inputs,
+                max_new_tokens=max_tokens,
+                **(drawing if sample else {"do_sample": False}),
+            )
         prompt_length = inputs["input_ids"].shape[1]
         return self._processor.batch_decode(output[:, prompt_length:], skip_special_tokens=True)[0]
 
@@ -164,10 +180,14 @@ class VlmCaptioner:
         ]
         return parse_caption(self._generate(content, self._settings.max_tokens))
 
-    def rewrite(self, instruction: str, text: str) -> str:
-        """Answer ``instruction`` for ``text`` without an image (prompt conversion)."""
+    def rewrite(
+        self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+    ) -> str:
+        """Answer ``instruction`` for ``text``, with the image first if given (conversion)."""
         content: list[dict[str, object]] = [{"type": "text", "text": f"{instruction}\n\n{text}"}]
-        return self._generate(content, self._settings.rewrite_tokens)
+        if image is not None:
+            content.insert(0, {"type": "image", "image": image})
+        return self._generate(content, self._settings.rewrite_tokens, sample)
 
     def ask(self, image: Image, question: str) -> str:
         """Answer ``question`` about ``image`` (tag proposals)."""

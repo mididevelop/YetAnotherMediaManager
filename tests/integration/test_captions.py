@@ -3,7 +3,8 @@
 The fake captioner names the dominant colour of an image (``Rot``, ``Blau``).
 """
 
-from collections.abc import AsyncIterator, Callable
+import asyncio
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -15,11 +16,13 @@ from PIL import Image
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.fakes import FakeCaptioner
+from tests.fakes import FakeCaptioner, FakeEncoder
+from yamm.apps.captioner.conversion import _image_vector, _ranker
 from yamm.apps.captioner.jobs import CAPTIONS
 from yamm.apps.captioner.model import Captioner
 from yamm.apps.captioner.settings import CaptionSettings
 from yamm.apps.prompt_manager.models import Prompt, PromptImage
+from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer.darktable_import import DarktableData
 from yamm.apps.thumbnail_viewer.models import CatalogImage
@@ -244,7 +247,13 @@ async def test_prompt_conversions_are_saved_beside_the_image(
             "sdxl": None,
         }
         assert {s["target"]: s["details"] for s in found} == {
-            "midjourney": {"path": "model", "style": "keywords"},
+            "midjourney": {
+                "path": "model",
+                "style": "keywords",
+                "candidates": 1,
+                "kept": 1.0,
+                "missing": [],
+            },
             "sdxl": {
                 "path": "mechanical",
                 "style": "keywords",
@@ -288,6 +297,45 @@ async def test_prompt_conversions_are_saved_beside_the_image(
         assert {red, blue} <= await listed()
         query = (await client.get("/api/catalog/images", params={"has_suggestion": "true"})).json()
         assert [i["id"] for i in query["images"]] == [red]
+
+
+async def test_the_model_sees_the_image_when_converting(ids, make_app) -> None:
+    captioner = FakeCaptioner()
+    job = await _convert(
+        make_app(lambda _: captioner), {"image_id": ids["red.jpg"], "targets": ["flux"]}
+    )
+    assert job["status"] == "done"
+    [(size, sample)] = captioner.rewrites
+    assert size is not None and not sample
+
+
+async def test_candidates_are_judged_by_the_image_vector(session: AsyncSession, ids) -> None:
+    encoder = FakeEncoder()
+    red = ids["red.jpg"]
+    session.add(
+        ImageClipEmbedding(
+            image_id=red, embedding=encoder.encode_text("red"), model_name=encoder.model_name
+        )
+    )
+    await session.flush()
+    # only a vector of the search's model counts
+    assert await _image_vector(session, red, "another/model") is None
+    assert await _image_vector(session, red, None) is None
+    vector = await _image_vector(session, red, encoder.model_name)
+    assert vector is not None
+
+    async def encode(texts: Sequence[str]) -> list[list[float]]:
+        return encoder.encode_texts(texts)
+
+    # the ranker runs in the worker thread of the conversion
+    rank = _ranker(encode, vector, asyncio.get_running_loop())
+    assert await asyncio.to_thread(rank, ["blue", "red"]) == pytest.approx([0.0, 1.0])
+
+    async def broken(texts: Sequence[str]) -> list[list[float]]:
+        raise RuntimeError("no encoder")
+
+    failing = _ranker(broken, vector, asyncio.get_running_loop())
+    assert await asyncio.to_thread(failing, ["red"]) is None
 
 
 async def test_keyword_prompt_for_sdxl_loads_no_model(ids, make_app) -> None:

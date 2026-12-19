@@ -1,10 +1,14 @@
 """Converting prompts for other generators: the mechanical parts and cleaning answers."""
 
+from collections.abc import Sequence
+
 import pytest
+from PIL.Image import Image
 
 from tests.fakes import FakeCaptioner
 from yamm.apps.prompt_manager.convert import (
     SDXL_SAMPLER,
+    Candidate,
     ConversionError,
     GeneratorValues,
     MidjourneyParameters,
@@ -13,11 +17,14 @@ from yamm.apps.prompt_manager.convert import (
     Target,
     apply_weights,
     aspect_ratio,
+    choose,
     clean_answer,
+    content_words,
     convert_prompt,
     countable,
     estimate_tokens,
     fit_length,
+    kept_words,
     needs_model,
     prompt_style,
     protect,
@@ -96,7 +103,9 @@ def test_empty_prompt_or_answer_is_an_error() -> None:
         convert_prompt(SourcePrompt("<lora:x:1>"), Target.SDXL, FakeCaptioner())
 
     class Silent(FakeCaptioner):
-        def rewrite(self, instruction: str, text: str) -> str:
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
             return "  "
 
     with pytest.raises(ConversionError):
@@ -145,7 +154,9 @@ def test_variant_groups_and_wildcards_survive_the_model() -> None:
     seen: list[str] = []
 
     class Recording(FakeCaptioner):
-        def rewrite(self, instruction: str, text: str) -> str:
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
             seen.append(instruction)
             return text.upper()
 
@@ -155,12 +166,16 @@ def test_variant_groups_and_wildcards_survive_the_model() -> None:
     assert all("⟦1⟧" in instruction for instruction in seen)
 
     class Forgetful(FakeCaptioner):
-        def rewrite(self, instruction: str, text: str) -> str:
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
             return "a woman with an umbrella"
 
     lost = convert_prompt(source, Target.FLUX, Forgetful())
     assert lost.text == "a woman with an umbrella, {red|blue}, __place__"
-    assert lost.notes == "Variantengruppen angehängt"
+    # verbs of a sentence are content words too: the model dropped them
+    assert lost.notes == "Variantengruppen angehängt. Fehlt: holds, looks"
+    assert (lost.kept, lost.missing, lost.candidates) == (0.5, ("holds", "looks"), 1)
 
 
 @pytest.mark.parametrize(
@@ -247,15 +262,17 @@ def test_sentences_for_sdxl_keep_weights_and_loras() -> None:
     )
 
     class Keywords(FakeCaptioner):
-        def rewrite(self, instruction: str, text: str) -> str:
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
             return "woman, red hair, rain, red umbrella."
 
     sdxl = convert_prompt(source, Target.SDXL, Keywords())
     assert sdxl.text == "woman, (red hair:1.3), rain, (red:0.91) umbrella, <lora:wet:0.6>"
-    assert sdxl.notes == "LoRAs übernommen – passen sie zum Zielmodell?"
+    assert sdxl.notes == "LoRAs übernommen – passen sie zum Zielmodell? Fehlt: stands, holds"
     flux = convert_prompt(source, Target.FLUX, Keywords())
     assert "(" not in flux.text and "lora" not in flux.text
-    assert flux.notes == "Entfällt: LoRA-Tags"
+    assert flux.notes == "Entfällt: LoRA-Tags. Fehlt: stands, holds"
 
 
 def words(text: str) -> int:
@@ -342,3 +359,83 @@ def test_sdxl_conversion_carries_tokens_and_generator_values() -> None:
     )
     flux = convert_prompt(SourcePrompt(SENTENCES), Target.FLUX, FakeCaptioner())
     assert (flux.style, flux.tokens, flux.generator) == (Style.SENTENCES, None, None)
+
+
+def test_content_words_and_what_a_text_keeps() -> None:
+    assert content_words(
+        "The main subject holds a lantern in the fog, masterpiece, 85mm, with Hasselblad, "
+        "lantern, eine Laterne im Nebel"
+    ) == ["subject", "holds", "lantern", "laterne", "nebel"]
+    # plural, final e and double s by a crude stem
+    assert kept_words(
+        ["lanterns", "faces", "dress", "glasses"], "lantern, face, dresses, glass"
+    ) == (
+        1.0,
+        [],
+    )
+    assert kept_words(["red", "lantern"], "a lantern") == (0.5, ["red"])
+    assert kept_words([], "anything") == (1.0, [])
+
+
+def test_choose_keeps_content_first_then_the_image() -> None:
+    rich = Candidate("a", 0, 0.9, ["x"])
+    good = Candidate("b", 0, 0.85, ["x", "y"])
+    poor = Candidate("c", 0, 0.5, ["x", "y", "z"])
+    seen: list[list[str]] = []
+
+    def rank(texts: Sequence[str]) -> list[float]:
+        seen.append(list(texts))
+        return [0.1, 0.3]
+
+    assert choose([rich, good, poor], rank) == (good, 0.3)
+    assert seen == [["a", "b"]]  # the poor one is not even judged
+    assert choose([rich, good, poor], None) == (rich, None)
+    assert choose([rich, good], lambda texts: None) == (rich, None)
+    # nobody keeps enough: the one keeping most is the only one left
+    assert choose([poor, Candidate("d", 0, 0.6, [])], lambda texts: [0.5]) == (
+        Candidate("d", 0, 0.6, []),
+        0.5,
+    )
+
+
+def test_candidates_are_drawn_with_the_image() -> None:
+    from PIL import Image as PilImage
+
+    calls: list[tuple[str, tuple[int, int] | None, bool]] = []
+    answers = iter(["woman, rain", "woman, rain", "woman, umbrella, rain, sea"])
+
+    class Drawing(FakeCaptioner):
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
+            calls.append((instruction, image.size if image else None, sample))
+            return next(answers)
+
+    picture = PilImage.new("RGB", (8, 6))
+    result = convert_prompt(
+        SourcePrompt("A woman stands in the rain with an umbrella by the sea."),
+        Target.SDXL,
+        Drawing(),
+        words,
+        image=picture,
+        candidates=3,
+        rank=lambda texts: [0.2] * len(texts),
+    )
+    assert [(size, sample) for _, size, sample in calls] == [
+        ((8, 6), False),
+        ((8, 6), True),
+        ((8, 6), True),
+    ]
+    assert all("The image shows the result" in instruction for instruction, _, _ in calls)
+    # the repeated answer counts once; none keeps 80 %, so the one keeping most wins
+    assert (result.candidates, result.kept, result.missing) == (2, 0.75, ("stands",))
+    assert result.text == "woman, umbrella, rain, sea"
+    assert result.similarity == 0.2
+    assert result.notes == "Fehlt: stands"
+
+    # without an image the instruction does not mention one
+    calls.clear()
+    answers = iter(["a woman"])
+    convert_prompt(SourcePrompt(SENTENCES), Target.FLUX, Drawing())
+    assert calls[0][1:] == (None, False)
+    assert "The image shows" not in calls[0][0]
