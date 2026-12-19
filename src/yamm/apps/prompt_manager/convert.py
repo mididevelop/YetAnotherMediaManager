@@ -54,6 +54,10 @@ SDXL_SAMPLER = "DPM++ 2M Karras"
 MIN_SDXL_CFG = 4.0
 #: a candidate keeping less of the original's content words is left out (if another is not)
 MIN_KEPT = 0.5
+#: a run of at least this many words that comes again later is dropped there
+MIN_REPEAT_WORDS = 6
+#: a run repeated right after itself is dropped from this many words
+MIN_STUTTER_WORDS = 3
 #: the notes name at most this many missing words
 MAX_MISSING_NAMED = 8
 #: words of at least four letters that carry no content (beside the coverage's stop words)
@@ -162,6 +166,8 @@ class Conversion:
     kept: float | None = None
     #: rewritten: content words of the original the text lost
     missing: tuple[str, ...] = ()
+    #: words of passages the original repeated, dropped before converting
+    repeated: int = 0
     #: SDXL, rewritten: prompts of the catalog shown to the model as style examples
     examples: int | None = None
     #: rewritten, with an image vector: SigLIP similarity of the text to the image
@@ -249,6 +255,8 @@ _PICK = re.compile(r"^\s*\d*(?:-\d*)?\$\$(?:[^$|]*\$\$)?")
 _ALTERNATIVE_WEIGHT = re.compile(r"^\s*\d+(?:\.\d+)?\s*::")
 _WORD = re.compile(r"\w+")
 _LETTERS = re.compile(r"[^\W\d_]+")
+_TOKEN = re.compile(r"\S+")
+_NOT_WORD = re.compile(r"[^\w:.]")
 _CONTENT_WORD = re.compile(r"[^\W\d_]{4,}")
 _PUNCTUATION = re.compile(r"[^\w\s]")
 _MARKER = re.compile(r"⟦\s*(\d+)\s*⟧")
@@ -344,6 +352,65 @@ def restore(text: str, groups: list[str]) -> tuple[str, list[int]]:
     text = ", ".join(part for part in parts if part.strip())
     text = re.sub(r"\s*,(?:\s*,)+", ",", text)
     return " ".join(text.split()).strip(" ,"), missing
+
+
+def _word_key(word: str) -> str:
+    """Compare words without case and punctuation, with their weight (``(Red:1.2),``).
+
+    A repeat with another weight is emphasis, not a copy: it stays.
+    """
+    return _NOT_WORD.sub("", word.lower()).strip(".:")
+
+
+def _balanced(text: str) -> bool:
+    return all(text.count(o) == text.count(c) for o, c in zip(_OPENING, _CLOSING, strict=True))
+
+
+def remove_repeats(text: str) -> tuple[str, int]:
+    """Drop passages a prompt repeats, keep their first place; return text and words dropped.
+
+    A run of at least :data:`MIN_REPEAT_WORDS` words that came before is dropped, and a run
+    of at least :data:`MIN_STUTTER_WORDS` words right after itself without a separator
+    (``a photo of a photo of``; not ``a red dress, a red dress hem``). Words are compared
+    without case and punctuation but with their weights (a weighted repeat is emphasis);
+    a run that would cut brackets, groups or LoRA tags stays.
+    """
+    tokens = [m for m in _TOKEN.finditer(text) if _word_key(m[0])]
+    keys = [_word_key(m[0]) for m in tokens]
+    count = len(keys)
+    starts: dict[tuple[str, ...], list[int]] = {}
+    dropped: list[tuple[int, int]] = []
+    j = 0
+    indexed = 0
+    while j < count:
+        while indexed + MIN_STUTTER_WORDS <= j:  # earlier runs only, never overlapping
+            starts.setdefault(tuple(keys[indexed : indexed + MIN_STUTTER_WORDS]), []).append(
+                indexed
+            )
+            indexed += 1
+        best = 0
+        for i in starts.get(tuple(keys[j : j + MIN_STUTTER_WORDS]), ()):
+            length = 0
+            while j + length < count and i + length < j and keys[i + length] == keys[j + length]:
+                length += 1
+            stutter = i + length == j and not tokens[j - 1][0].endswith((",", ".", ";", ":"))
+            if (length >= MIN_REPEAT_WORDS or stutter) and length > best:
+                span = text[tokens[j].start() : tokens[j + length - 1].end()]
+                if _balanced(span):
+                    best = length
+        if best >= MIN_STUTTER_WORDS:
+            dropped.append((tokens[j].start(), tokens[j + best - 1].end()))
+            j += best
+        else:
+            j += 1
+    if not dropped:
+        return text, 0
+    for start, end in reversed(dropped):
+        text = text[:start] + text[end:]
+    text = re.sub(r"\s+([,.;])", r"\1", text)
+    text = re.sub(r"([,;.])(?:\s*[,;])+", r"\1", text)
+    text = re.sub(r"[ \t]{2,}", " ", text).strip(" ,;\n")
+    return text, sum(sum(1 for m in tokens if start <= m.start() < end) for start, end in dropped)
 
 
 def split_parts(text: str) -> list[str]:
@@ -525,7 +592,7 @@ def _negative(negative: str | None, no: tuple[str, ...]) -> str:
 
 def needs_model(source: SourcePrompt, target: Target) -> bool:
     """Whether converting ``source`` for ``target`` needs the language model."""
-    text = split_midjourney(source.text)[0]
+    text = remove_repeats(split_midjourney(source.text)[0])[0]
     return target is not Target.SDXL or prompt_style(text, source.model) is Style.SENTENCES
 
 
@@ -817,6 +884,7 @@ def convert_prompt(
     answers; ``rank`` judges them against the image (``specs/prompt-konvertierung.md`` 6).
     """
     text, parameters = split_midjourney(source.text)
+    text, repeated = remove_repeats(text)
     protected, groups = protect(text)
     if not strip_syntax(protected):
         raise ConversionError("the prompt is empty")
@@ -852,6 +920,7 @@ def convert_prompt(
             appended=appended,
         ),
         _missing_note(chosen.missing) if chosen else None,
+        f"Wiederholung entfernt ({repeated} Wörter)" if repeated else None,
     ]
     judged = {
         "style": style,
@@ -860,6 +929,7 @@ def convert_prompt(
         "missing": tuple(chosen.missing) if chosen else (),
         "similarity": round(similarity, 4) if similarity is not None else None,
         "examples": len(shown) if shown else None,
+        "repeated": repeated,
     }
 
     if target is Target.MIDJOURNEY:

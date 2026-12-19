@@ -90,6 +90,8 @@ def details(conversion: Conversion) -> dict[str, object]:
         found["candidates"] = conversion.candidates
     if conversion.similarity is not None:
         found["similarity"] = conversion.similarity
+    if conversion.repeated:
+        found["repeated"] = conversion.repeated
     if conversion.examples is not None:
         found["examples"] = conversion.examples
     if conversion.kept is not None:

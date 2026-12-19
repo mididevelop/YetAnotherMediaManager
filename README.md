@@ -1681,6 +1681,8 @@ discards a proposal.
   The negative prompt stays a field of its own, with its weights. **Midjourney**:
   descriptive phrases plus `--ar W:H` (from the image size, snapped to common ratios) and
   `--no` (from the negative prompt). **Flux**: sentences, no negative prompt.
+* Passages the original repeats (copied twice) are dropped before converting, the first
+  place stays ("Wiederholung entfernt (N Wörter)").
 * In every target variant groups `{a|b}` and wildcards `__name__` stay word for word;
   Midjourney parameters of the original become ratio, negative prompt and seed.
 * SDXL proposals count their CLIP tokens (tokenizer of CLIP ViT-L/14, downloaded on the

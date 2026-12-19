@@ -87,6 +87,31 @@ helfen.
 - Der Negativ-Prompt geht bei SDXL auf beiden Wegen nur durch das Aufräumen von 3.4
   (Gewichte bleiben); dazu kommen die Einträge von `--no` des Originals.
 
+### 3.6 Wiederholungen (alle Ziele, beide Wege)
+
+Nachtrag 2026-12-19: Manche Prompts enthalten Teile doppelt (hintereinander oder später noch
+einmal kopiert). In `ki-test` 6 von 117 Prompts, bis 168 von 511 Wörtern:
+
+- ein Abschnitt kommt später noch einmal, mit anderem Text dazwischen (27 bis 104 Wörter);
+- der Anfang des Prompts wird am Ende neu begonnen und abgeschnitten;
+- derselbe Satz zweimal hintereinander, Stottern ohne Trenner („A photo of A photo of“).
+
+`remove_repeats` läuft vor allem anderen (nach den Midjourney-Parametern), auch für die
+Stilerkennung (`needs_model`):
+
+- Ein Lauf von mindestens 6 Wörtern (`MIN_REPEAT_WORDS`), der schon vorkam, fällt an der
+  späteren Stelle weg; die erste bleibt.
+- Ein Lauf von mindestens 3 Wörtern (`MIN_STUTTER_WORDS`) direkt hinter sich selbst fällt
+  weg, aber nur ohne Satzzeichen dazwischen: „a red dress, a red dress hem“ bleibt.
+- Verglichen wird ohne Groß-/Kleinschreibung und Satzzeichen, Zeilenumbrüche zählen nicht.
+  Gewichte zählen mit: Eine wörtliche Kopie von `(x:1.3)` fällt weg, `x … (x:1.2)` ist
+  Betonung und bleibt.
+- Ein Lauf, der Klammern, Gruppen oder LoRA-Tags zerschneiden würde, bleibt.
+- Hinweis „Wiederholung entfernt (N Wörter)“, `details.repeated` = N. Der Original-Prompt
+  und das Sidecar bleiben unverändert.
+- Geprüft an `ki-test`: Die entfernten Läufe sind echte Kopien (dazu ein Satz aus 18
+  Wörtern, der zweimal mit anderem Zeilenumbruch steht); keine Fehltreffer.
+
 ## 4. Länge (Ziel SDXL)
 
 - Gezählt wird mit dem CLIP-Tokenizer (`openai/clip-vit-large-patch14`, nur der

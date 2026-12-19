@@ -29,6 +29,7 @@ from yamm.apps.prompt_manager.convert import (
     needs_model,
     prompt_style,
     protect,
+    remove_repeats,
     restore,
     sdxl_generator,
     sdxl_size,
@@ -470,3 +471,66 @@ def test_examples_are_shown_for_sdxl_only() -> None:
     assert (sdxl.examples, flux.examples) == (2, None)
     # a keyword prompt for SDXL needs no model, so no examples either
     assert convert_prompt(SourcePrompt("a, b"), Target.SDXL, None, examples=shown).examples is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # a passage copied again later
+        (
+            "red car, blue sky, a woman in a long red dress walks, sunset. "
+            "a woman in a long red dress walks, sunset",
+            ("red car, blue sky, a woman in a long red dress walks, sunset.", 9),
+        ),
+        # the same sentence twice, and a stutter
+        (
+            "a real photo, a candid photo. a real photo, a candid photo. "
+            "A photo of A photo of A photo of a cat",
+            ("a real photo, a candid photo. A photo of a cat", 12),
+        ),
+        # the beginning started again at the end, cut off
+        (
+            "masterpiece, best quality, a cat on a roof, 8k, masterpiece, best quality, a cat on",
+            ("masterpiece, best quality, a cat on a roof, 8k", 6),
+        ),
+        # case, punctuation and line breaks do not matter
+        ("A, b c d e f g.\n a B c D e f G", ("A, b c d e f g.", 7)),
+        # a copied weight goes, a repeat with another weight is emphasis and stays
+        ("x, (a b c d e f:1.3), y, (a b c d e f:1.3), z", ("x, (a b c d e f:1.3), y, z", 6)),
+        ("a b c d e f, (a b c d e f:1.2), g", ("a b c d e f, (a b c d e f:1.2), g", 0)),
+        # short repeats elsewhere stay; a run cutting a group stays
+        (
+            "very very red, a red dress, a red dress hem",
+            ("very very red, a red dress, a red dress hem", 0),
+        ),
+        (
+            "a b c {d e f g|h} i, a b c {d e f g|h} i",
+            ("a b c {d e f g|h} i", 8),
+        ),
+        ("a b c d e (f g:1.2) h, a b c d e (f g", ("a b c d e (f g:1.2) h, a b c d e (f g", 0)),
+        ("a cat, a cat, a dog", ("a cat, a cat, a dog", 0)),
+    ],
+)
+def test_remove_repeats(text: str, expected: tuple[str, int]) -> None:
+    assert remove_repeats(text) == expected
+
+
+def test_repeats_are_dropped_before_converting() -> None:
+    copied = "1girl, red hair, smile, outdoors, garden. 1girl, red hair, smile, outdoors, garden"
+    tidied = convert_prompt(SourcePrompt(copied), Target.SDXL, None)
+    assert tidied.text == "1girl, red hair, smile, outdoors, garden."
+    assert tidied.repeated == 6
+    assert tidied.notes == (
+        "Ohne Modell übernommen (schon Stichworte). Wiederholung entfernt (6 Wörter)"
+    )
+    seen: list[str] = []
+
+    class Recording(FakeCaptioner):
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
+            seen.append(text)
+            return text.upper()
+
+    convert_prompt(SourcePrompt(f"{SENTENCES} {SENTENCES}"), Target.FLUX, Recording())
+    assert seen == [SENTENCES]

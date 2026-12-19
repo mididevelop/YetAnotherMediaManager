@@ -32,6 +32,9 @@ All notable changes to YAMM. The format follows
 - The proposal shows its CLIP tokens (orange over 75, red over 150), the proposed SDXL
   size and values (with a button copying them as an Automatic1111 parameter line), a mark
   "ohne Modell" for keyword prompts only tidied, and the content words it lost.
+- Prompt conversion drops passages the original repeats (copied twice, or the beginning
+  started again at the end; runs of 6 words or more, and 3 or more right after themselves),
+  keeping their first place; the notes say how many words went.
 - `<Captions> ConvertExamples` (off by default) shows the model up to that many
   well-rated keyword prompts of the catalog (at most 75 tokens, nearest by SigLIP) as
   style examples for SDXL.

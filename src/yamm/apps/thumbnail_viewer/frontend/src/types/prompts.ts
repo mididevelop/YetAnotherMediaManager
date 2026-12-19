@@ -44,6 +44,8 @@ export interface PromptSuggestionDetails {
   /** share of the original's content words the text keeps, and the ones it lost */
   kept?: number;
   missing?: string[];
+  /** words of passages the original repeated, dropped before converting */
+  repeated?: number;
 }
 
 /** State of a prompt conversion job. */
