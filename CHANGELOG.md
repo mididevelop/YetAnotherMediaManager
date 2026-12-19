@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Every call of the captioner's model (captions, tag proposals, topic names, prompt
+  conversion) logs its time, tokens, busy cores and kernel share; a call where the CPU
+  barely gets on (over 30 s with a quarter of the CPU time in the kernel or fewer than
+  half of torch's threads busy) is logged as a warning.
+
 ## [0.107.0] – 2026-12-19
 
 Prompt conversion: flawed answers (no commas, sentences, too long, too little kept) drawn once more and marked

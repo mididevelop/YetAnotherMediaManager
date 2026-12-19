@@ -1660,7 +1660,10 @@ everything of it is hidden (describing, its tag proposals, topic names, prompt c
   160 tokens (`MaxTokens`), weights in `bfloat16` (`DType`; as fast as `float32` on the
   CPU with half the memory, ~4.5 GB). About **20 s per image** on a laptop CPU (12
   threads); loading takes seconds once downloaded (~4.3 GB into `<CacheDir>/huggingface`,
-  `ModelDir`). The model is released when the run ends.
+  `ModelDir`). The model is released when the run ends. Every model call logs its time,
+  tokens, busy cores and kernel share (`model call (…)`); a call where the CPU barely
+  gets on (over 30 s, a quarter of the CPU time in the kernel or fewer than half of
+  torch's threads busy; seen when the WSL VM got too little CPU time) is a warning.
 * Needs the `clip` extra (in the Docker image); without it the button is hidden.
   API: `GET /api/captions/status`, `POST /api/captions/jobs` (`image_ids`, `fields`,
   `overwrite`, `use_prompt`), `/api/captions/jobs[/{id}]`, `POST

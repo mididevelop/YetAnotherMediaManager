@@ -204,6 +204,16 @@ Hinweise: „Neu gezogen: die erste Antwort hatte Mängel“ oder „Mängel (au
 …“; `details.flaws` (deutsche Beschreibungen) und `details.retried`. Die Oberfläche zeigt
 die Mängel als gelbe Marke („besser von Hand nacharbeiten“), einen geglückten zweiten
 Versuch als Marke „neu gezogen“.
+
+Dauer der Modellaufrufe: In der Probe nach 0.107.0 brauchte ein Aufruf im laufenden Server
+einmal rund 40 Minuten statt 1–2: nur 1,4 von 6 Threads ausgelastet, der Kernel mit der
+dreifachen Rechenzeit. Nachstellen ließ es sich nicht (lokal, im Container, im selben
+Ablauf mit uvloop und SigLIP und im neu gestarteten Server jeweils normal schnell);
+vermutlich bekam die WSL-VM zu wenig Rechenzeit von Windows. Seitdem schreibt jeder
+Aufruf des Bildmodells eine Zeile ins Log (`model call (rewrite, drawn): 128.0 s,
+160 tokens (1.25/s), 5.9 of 6 cores, kernel 2%`, `CallTiming`); als Warnung, wenn er
+länger als 30 s dauert und der Kernel mindestens 25 % der CPU-Zeit nimmt oder weniger als
+die Hälfte der torch-Threads beschäftigt ist. Die CPU-Zeit ist die des ganzen Prozesses.
 - Beobachtung beim Testen: Wird ein Satz zu SDXL-Stichworten, fallen seine Verben fast
   immer weg („Fehlt: stands, holds“). Ob das den Hinweis zu oft füllt und die 80 % zu
   streng macht, zeigt die Probe; notfalls Verben (`-ing`, häufige Verben) ausnehmen.

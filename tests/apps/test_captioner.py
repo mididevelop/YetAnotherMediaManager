@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from yamm.apps.captioner.model import MAX_HINT, Caption, instruction, parse_caption
+from yamm.apps.captioner.model import MAX_HINT, CallTiming, Caption, instruction, parse_caption
 from yamm.apps.captioner.settings import DEFAULT_MODEL, CaptionSettings
 
 
@@ -57,3 +57,20 @@ def test_settings_from_the_config(tmp_path: Path) -> None:
     assert (converting.convert_candidates, converting.convert_with_image) == (3, True)
     with pytest.raises(ValueError, match="Language"):
         CaptionSettings.from_config({"Captions": {"Language": "fr"}})
+
+
+def test_model_calls_are_timed_and_slow_ones_recognised() -> None:
+    # the server's probe: 6 threads busy, little kernel time
+    normal = CallTiming("rewrite", 128.0, 746.0, 12.5, 160, 6)
+    assert not normal.slow
+    assert normal.message() == (
+        "model call (rewrite): 128.0 s, 160 tokens (1.25/s), 5.9 of 6 cores, kernel 2%"
+    )
+    # the slow phase: 1.4 cores, the kernel three times the computation
+    assert CallTiming("rewrite, drawn", 2400.0, 840.0, 2520.0, 160, 6).slow
+    # few cores alone, or much kernel time alone
+    assert CallTiming("ask", 60.0, 120.0, 6.0, 20, 6).slow
+    assert CallTiming("ask", 60.0, 200.0, 100.0, 20, 6).slow
+    # short calls are never reported, nor is a call without time
+    assert not CallTiming("ask", 5.0, 1.0, 4.0, 5, 6).slow
+    assert CallTiming("ask", 0.0, 0.0, 0.0, 0, 6).cores == 0.0

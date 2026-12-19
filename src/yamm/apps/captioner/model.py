@@ -4,7 +4,10 @@ torch and transformers are imported only when a model is created, so the module 
 imported without the ``clip`` extra.
 """
 
+import logging
 import re
+import resource
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -20,6 +23,56 @@ MAX_TITLE = 120
 #: drawing further candidates of a converted prompt (the first is the most likely answer)
 TEMPERATURE = 0.7
 TOP_P = 0.9
+#: a model call is reported as slow when the kernel takes this share of its CPU time ...
+SLOW_KERNEL_SHARE = 0.25
+#: ... or when it keeps fewer than this share of torch's threads busy for this long
+SLOW_CORE_SHARE = 0.5
+SLOW_AFTER_SECONDS = 30.0
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class CallTiming:
+    """What one model call took: wall time and the process's CPU time in user and kernel."""
+
+    kind: str
+    seconds: float
+    user: float
+    system: float
+    tokens: int
+    threads: int
+
+    @property
+    def cores(self) -> float:
+        """Cores kept busy on average (CPU time over wall time)."""
+        return (self.user + self.system) / self.seconds if self.seconds > 0 else 0.0
+
+    @property
+    def kernel_share(self) -> float:
+        """Share of the CPU time spent in the kernel."""
+        busy = self.user + self.system
+        return self.system / busy if busy > 0 else 0.0
+
+    @property
+    def slow(self) -> bool:
+        """Whether the CPU barely got on (``specs/prompt-konvertierung.md`` 6.2a).
+
+        Much kernel time or few busy cores for a long call: the threads wait for each
+        other, typically when the WSL VM gets too little CPU time from Windows.
+        """
+        if self.seconds < SLOW_AFTER_SECONDS:
+            return False
+        return self.kernel_share >= SLOW_KERNEL_SHARE or self.cores < SLOW_CORE_SHARE * self.threads
+
+    def message(self) -> str:
+        """Return the line logged for the call."""
+        rate = self.tokens / self.seconds if self.seconds > 0 else 0.0
+        return (
+            f"model call ({self.kind}): {self.seconds:.1f} s, {self.tokens} tokens "
+            f"({rate:.2f}/s), {self.cores:.1f} of {self.threads} cores, "
+            f"kernel {self.kernel_share:.0%}"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,9 +205,19 @@ class VlmCaptioner:
         ).eval()
 
     def _generate(
-        self, content: list[dict[str, object]], max_tokens: int, sample: bool = False
+        self,
+        content: list[dict[str, object]],
+        max_tokens: int,
+        sample: bool = False,
+        kind: str = "describe",
     ) -> str:
-        """Run one chat turn of ``content`` and return the model's answer."""
+        """Run one chat turn of ``content`` and return the model's answer.
+
+        Logs what the call took (``kind`` names it); a slow one as a warning. The CPU
+        time is the whole process's, so other work running meanwhile counts too.
+        """
+        started = time.perf_counter()
+        before = resource.getrusage(resource.RUSAGE_SELF)
         with self._torch.inference_mode():
             inputs = self._processor.apply_chat_template(
                 [{"role": "user", "content": content}],
@@ -170,6 +233,21 @@ class VlmCaptioner:
                 **(drawing if sample else {"do_sample": False}),
             )
         prompt_length = inputs["input_ids"].shape[1]
+        after = resource.getrusage(resource.RUSAGE_SELF)
+        timing = CallTiming(
+            kind=f"{kind}, drawn" if sample else kind,
+            seconds=time.perf_counter() - started,
+            user=after.ru_utime - before.ru_utime,
+            system=after.ru_stime - before.ru_stime,
+            tokens=int(output.shape[1] - prompt_length),
+            threads=self._torch.get_num_threads(),
+        )
+        if timing.slow:
+            log.warning(
+                "%s: the CPU barely gets on (too little CPU time for the VM?)", timing.message()
+            )
+        else:
+            log.info("%s", timing.message())
         return self._processor.batch_decode(output[:, prompt_length:], skip_special_tokens=True)[0]
 
     def describe(self, image: Image, hint: str | None = None) -> Caption:
@@ -187,9 +265,9 @@ class VlmCaptioner:
         content: list[dict[str, object]] = [{"type": "text", "text": f"{instruction}\n\n{text}"}]
         if image is not None:
             content.insert(0, {"type": "image", "image": image})
-        return self._generate(content, self._settings.rewrite_tokens, sample)
+        return self._generate(content, self._settings.rewrite_tokens, sample, "rewrite")
 
     def ask(self, image: Image, question: str) -> str:
         """Answer ``question`` about ``image`` (tag proposals)."""
         content = [{"type": "image", "image": image}, {"type": "text", "text": question}]
-        return self._generate(content, self._settings.max_tokens)
+        return self._generate(content, self._settings.max_tokens, kind="ask")
