@@ -46,6 +46,9 @@ export interface PromptSuggestionDetails {
   missing?: string[];
   /** words of passages the original repeated, dropped before converting */
   repeated?: number;
+  /** what is still wrong with the text (German), and whether the model was asked again */
+  flaws?: string[];
+  retried?: boolean;
 }
 
 /** State of a prompt conversion job. */

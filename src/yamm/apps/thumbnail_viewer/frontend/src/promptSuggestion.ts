@@ -44,6 +44,8 @@ export function otherNotes(notes: string | null, details: PromptSuggestionDetail
     .split(/(?<=[.?!])\s+/)
     .filter((sentence) => {
       if (sentence.startsWith("Fehlt:")) return !details.missing?.length;
+      if (sentence.startsWith("Mängel")) return !details.flaws?.length;
+      if (sentence.startsWith("Neu gezogen")) return !details.retried;
       return !(sentence.startsWith("Ohne Modell übernommen") && details.path === "mechanical");
     })
     .join(" ")

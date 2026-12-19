@@ -14,7 +14,7 @@ weights, LoRA tags and variant groups (:func:`needs_model`).
 import math
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
 
@@ -54,6 +54,10 @@ SDXL_SAMPLER = "DPM++ 2M Karras"
 MIN_SDXL_CFG = 4.0
 #: a candidate keeping less of the original's content words is left out (if another is not)
 MIN_KEPT = 0.5
+#: an SDXL answer longer than this many words counts as too long (the instruction asks 60)
+SDXL_LONG_WORDS = 75
+#: an SDXL item (between commas) longer than this many words counts as a sentence
+SDXL_ITEM_WORDS = 8
 #: a run of at least this many words that comes again later is dropped there
 MIN_REPEAT_WORDS = 6
 #: a run repeated right after itself is dropped from this many words
@@ -168,6 +172,10 @@ class Conversion:
     missing: tuple[str, ...] = ()
     #: words of passages the original repeated, dropped before converting
     repeated: int = 0
+    #: rewritten: what is wrong with the text (German; empty when nothing is)
+    flaws: tuple[str, ...] = ()
+    #: rewritten: the first answers had flaws, the model was asked once more
+    retried: bool = False
     #: SDXL, rewritten: prompts of the catalog shown to the model as style examples
     examples: int | None = None
     #: rewritten, with an image vector: SigLIP similarity of the text to the image
@@ -229,6 +237,16 @@ _EXAMPLES_HINT = (
     "\n\nPrompts of this collection that show the wanted form (not the content: take "
     "nothing from them):\n"
 )
+_RETRY_HINTS = {
+    "commas": " Separate every item with a comma.",
+    "sentences": " Write short items of one to four words, no sentences.",
+    "long": (
+        f" Use at most {SDXL_MAX_WORDS} words: drop the least important details and every"
+        " repetition."
+    ),
+    "kept": " Keep the subject and every concrete detail of the original.",
+}
+_RETRY_LEAD = "\n\nYour last answer to this was not right."
 _MARKER_HINT = (
     " The prompt contains markers like ⟦1⟧; each stands for a choice of words. Keep every "
     "marker unchanged where it belongs."
@@ -262,6 +280,8 @@ _PUNCTUATION = re.compile(r"[^\w\s]")
 _MARKER = re.compile(r"⟦\s*(\d+)\s*⟧")
 #: separators of a prompt's parts when its style is judged
 _PARTS = re.compile(r"[,;\n]|\bBREAK\b")
+#: what ends an item of an answer: a separator or the end of a sentence
+_ITEMS = re.compile(r"[,;\n]|[.!?](?:\s|$)|\bBREAK\b")
 _SENTENCE_END = re.compile(r"[.!?]\s+(?=[A-ZÄÖÜ])")
 _SENTENCE_MODELS = re.compile(r"flux|midjourney|dall|imagen|gpt", re.IGNORECASE)
 _KEYWORD_MODELS = re.compile(
@@ -802,6 +822,31 @@ class Candidate:
     #: share of the original's content words kept, and the ones missing
     kept: float
     missing: list[str]
+    #: what is wrong with it: keys of :data:`_RETRY_HINTS` and their German description
+    flaws: dict[str, str] = field(default_factory=dict[str, str])
+
+
+def answer_flaws(answer: str, target: Target, kept: float) -> dict[str, str]:
+    """Return what is wrong with a model answer (``specs/prompt-konvertierung.md`` 6.2).
+
+    SDXL: no commas, items like sentences, far more words than asked; every target:
+    less than :data:`MIN_KEPT` of the original's content words kept. Variant markers
+    count as one word.
+    """
+    found: dict[str, str] = {}
+    if target is Target.SDXL:
+        plain = strip_syntax(_MARKER.sub(" x ", answer))
+        words = len(_WORD.findall(plain))
+        items = [len(_WORD.findall(part)) for part in _ITEMS.split(plain)]
+        if len([n for n in items if n]) <= 1 and words > SDXL_ITEM_WORDS:
+            found["commas"] = "keine Kommas"
+        elif max(items, default=0) > SDXL_ITEM_WORDS:
+            found["sentences"] = "ganze Sätze statt Stichwörtern"
+        if words > SDXL_LONG_WORDS:
+            found["long"] = f"{words} Wörter statt höchstens {SDXL_MAX_WORDS}"
+    if kept < MIN_KEPT:
+        found["kept"] = f"nur {round(kept * 100)} % des Inhalts behalten"
+    return found
 
 
 def _candidates(
@@ -813,23 +858,31 @@ def _candidates(
     image: Image | None,
     count: int,
     examples: Sequence[str] = (),
+    retry: Sequence[str] = (),
 ) -> list[Candidate]:
-    """Let the model write ``count`` answers (the first the most likely one), finished."""
+    """Let the model write ``count`` answers (the first the most likely one), finished.
+
+    ``retry``: flaws of earlier answers; the instruction then asks to avoid them and
+    every answer is drawn.
+    """
     instruction = (
         _INSTRUCTIONS[target]
         + (_IMAGE_HINT if image is not None else "")
         + (_MARKER_HINT if groups else "")
         + (_EXAMPLES_HINT + "\n".join(f"- {e}" for e in examples) if examples else "")
+        + (_RETRY_LEAD + "".join(_RETRY_HINTS[f] for f in retry) if retry else "")
     )
     plain = strip_syntax(protected)
     words = content_words(_MARKER.sub(" ", plain))
     found: dict[str, Candidate] = {}
     for number in range(max(1, count)):
         answer = clean_answer(
-            rewriter.rewrite(instruction, plain, image=image, sample=number > 0), target
+            rewriter.rewrite(instruction, plain, image=image, sample=number > 0 or bool(retry)),
+            target,
         )
         if not strip_syntax(_MARKER.sub("", answer)):
             continue
+        written = answer
         if target is Target.SDXL:
             answer = apply_weights(answer, weighted_phrases(protected))
         answer, missing_groups = restore(answer, groups)
@@ -837,20 +890,23 @@ def _candidates(
             answer = f"{answer.rstrip(' ,;.')}, {' '.join(loras)}"
         if answer not in found:
             kept, missing = kept_words(words, strip_syntax(answer))
-            found[answer] = Candidate(answer, len(missing_groups), kept, missing)
+            flaws = answer_flaws(written, target, kept)
+            found[answer] = Candidate(answer, len(missing_groups), kept, missing, flaws)
     return list(found.values())
 
 
 def choose(candidates: Sequence[Candidate], rank: Ranker | None) -> tuple[Candidate, float | None]:
     """Pick the candidate to propose and its similarity to the image (if judged).
 
-    Candidates keeping less than :data:`MIN_KEPT` of the content words drop out, unless
-    none keeps that much (then the one keeping most counts). Of the rest the one most
+    Candidates without flaws come first, then those keeping at least :data:`MIN_KEPT` of
+    the content words; when none does, the one keeping most counts. Of these the one most
     similar to the image wins; without a judgement the one keeping most.
     """
-    eligible = [c for c in candidates if c.kept >= MIN_KEPT] or [
-        max(candidates, key=lambda c: c.kept)
-    ]
+    eligible = (
+        [c for c in candidates if not c.flaws]
+        or [c for c in candidates if c.kept >= MIN_KEPT]
+        or [max(candidates, key=lambda c: c.kept)]
+    )
     scores = rank([countable(c.text) for c in eligible]) if rank is not None else None
     if scores is None or len(scores) != len(eligible):
         return max(eligible, key=lambda c: c.kept), None
@@ -863,6 +919,15 @@ def _missing_note(missing: Sequence[str]) -> str | None:
         return None
     named = ", ".join(missing[:MAX_MISSING_NAMED])
     return f"Fehlt: {named}{', …' if len(missing) > MAX_MISSING_NAMED else ''}"
+
+
+def _flaw_note(chosen: Candidate | None, retried: bool) -> str | None:
+    if chosen is None or not (chosen.flaws or retried):
+        return None
+    if not chosen.flaws:
+        return "Neu gezogen: die erste Antwort hatte Mängel"
+    flaws = ", ".join(chosen.flaws.values())
+    return f"Mängel{' (auch neu gezogen)' if retried else ''}: {flaws}"
 
 
 def convert_prompt(
@@ -896,6 +961,7 @@ def convert_prompt(
     chosen: Candidate | None = None
     similarity: float | None = None
     written = 0
+    retried = False
     shown: list[str] = []
     if rewritten:
         if rewriter is None:
@@ -904,8 +970,15 @@ def convert_prompt(
         found = _candidates(rewriter, target, protected, groups, loras, image, candidates, shown)
         if not found:
             raise ConversionError("the model returned no text")
-        written = len(found)
         chosen, similarity = choose(found, rank)
+        if chosen.flaws:
+            retried = True
+            again = _candidates(
+                rewriter, target, protected, groups, loras, image, 1, shown, list(chosen.flaws)
+            )
+            found += [c for c in again if c.text not in {f.text for f in found}]
+            chosen, similarity = choose(found, rank)
+        written = len(found)
         answer, appended = chosen.text, chosen.appended
     else:
         answer, appended = tidy_keywords(text), 0
@@ -921,6 +994,7 @@ def convert_prompt(
         ),
         _missing_note(chosen.missing) if chosen else None,
         f"Wiederholung entfernt ({repeated} Wörter)" if repeated else None,
+        _flaw_note(chosen, retried),
     ]
     judged = {
         "style": style,
@@ -930,6 +1004,8 @@ def convert_prompt(
         "similarity": round(similarity, 4) if similarity is not None else None,
         "examples": len(shown) if shown else None,
         "repeated": repeated,
+        "flaws": tuple(chosen.flaws.values()) if chosen else (),
+        "retried": retried,
     }
 
     if target is Target.MIDJOURNEY:

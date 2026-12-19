@@ -92,6 +92,10 @@ def details(conversion: Conversion) -> dict[str, object]:
         found["similarity"] = conversion.similarity
     if conversion.repeated:
         found["repeated"] = conversion.repeated
+    if conversion.flaws:
+        found["flaws"] = list(conversion.flaws)
+    if conversion.retried:
+        found["retried"] = True
     if conversion.examples is not None:
         found["examples"] = conversion.examples
     if conversion.kept is not None:

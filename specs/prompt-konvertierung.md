@@ -178,6 +178,32 @@ Stilerkennung (`needs_model`):
   Bildvektor, ohne `clip`-Extra oder wenn das Kodieren scheitert: der höchste Erhalt.
 - Fehlen dem Sieger Inhaltswörter, nennt sie der Hinweis („Fehlt: lantern, fog“, höchstens
   acht). Angehängt wird nichts.
+
+### 6.2a Mängel und ein zweiter Versuch
+
+Die Probe nach der Veröffentlichung (2026-12-19, vier Prompts aus `ki-test`) zeigte, dass das
+2B-Modell die SDXL-Vorgabe bei langen Vorlagen oft nicht einhält: eine Antwort ganz ohne
+Kommas, eine in ganzen Sätzen, eine mit 241 Token und nur 45 % Erhalt. Deshalb prüft
+`answer_flaws` jede Antwort (vor Gewichten und Gruppen; ein Gruppen-Marker zählt als ein
+Wort):
+
+- SDXL: „keine Kommas“ (mehr als `SDXL_ITEM_WORDS` = 8 Wörter, kein Trenner), sonst „ganze
+  Sätze statt Stichwörtern“ (ein Eintrag zwischen Komma, Semikolon, Zeilenende, `BREAK` oder
+  Satzende hat mehr als 8 Wörter); „N Wörter statt höchstens 60“ ab mehr als
+  `SDXL_LONG_WORDS` = 75 Wörtern.
+- Jedes Ziel: „nur N % des Inhalts behalten“ unter `MIN_KEPT`.
+
+Hat die gewählte Antwort Mängel, wird einmal neu gezogen (gesampelt): Die Anweisung bekommt
+„Your last answer to this was not right.“ und je Mangel einen Satz (Kommas setzen, keine
+Sätze, höchstens 60 Wörter, Inhalt behalten). Die Auswahl nimmt dann zuerst Antworten ohne
+Mängel, danach solche mit genug Erhalt, sonst den besten Erhalt; darunter entscheidet wie
+oben SigLIP. Ein zweiter Versuch kostet einen weiteren Modellaufruf, aber nur bei
+mangelhaften Antworten.
+
+Hinweise: „Neu gezogen: die erste Antwort hatte Mängel“ oder „Mängel (auch neu gezogen):
+…“; `details.flaws` (deutsche Beschreibungen) und `details.retried`. Die Oberfläche zeigt
+die Mängel als gelbe Marke („besser von Hand nacharbeiten“), einen geglückten zweiten
+Versuch als Marke „neu gezogen“.
 - Beobachtung beim Testen: Wird ein Satz zu SDXL-Stichworten, fallen seine Verben fast
   immer weg („Fehlt: stands, holds“). Ob das den Hinweis zu oft füllt und die 80 % zu
   streng macht, zeigt die Probe; notfalls Verben (`-ing`, häufige Verben) ausnehmen.

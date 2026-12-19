@@ -31,4 +31,14 @@ test("notes leave out what the marks show", () => {
   assert.equal(otherNotes(notes, null), notes);
   assert.equal(otherNotes("Fehlt: fog", { path: "model", missing: ["fog"] }), null);
   assert.equal(otherNotes(null, { path: "model" }), null);
+  // flaws and a second answer are shown as marks
+  const flawed = "Mängel (auch neu gezogen): keine Kommas. Für SDXL: CFG 4 → 6";
+  assert.equal(
+    otherNotes(flawed, { path: "model", flaws: ["keine Kommas"], retried: true }),
+    "Für SDXL: CFG 4 → 6",
+  );
+  assert.equal(
+    otherNotes("Neu gezogen: die erste Antwort hatte Mängel", { path: "model", retried: true }),
+    null,
+  );
 });

@@ -1697,6 +1697,10 @@ discards a proposal.
   `<Captions> ConvertExamples 2` shows it up to two well-rated keyword prompts of the
   catalog (at most 75 tokens, nearest by SigLIP) as style examples for SDXL (off by
   default until a probe shows a gain).
+* An answer with flaws (SDXL: no commas, sentences instead of keywords, more than 75
+  words; any target: less than half of the content kept) is drawn once more with an
+  instruction naming them; the proposal shows flaws that remain ("Mängel: …") or a mark
+  "neu gezogen".
 * The notes name what the target cannot express ("Entfällt: …"), content words the
   proposal lost ("Fehlt: …") and changed generator values ("Für SDXL: CFG 3,5 → 6").
 * A 2B model on the CPU can drop or invent details of long prompts and needs minutes per

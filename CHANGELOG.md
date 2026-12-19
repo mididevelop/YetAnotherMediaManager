@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A converted prompt with flaws (SDXL: no commas, sentences instead of keywords, more
+  than 75 words; any target: less than half of the original's content words) is drawn
+  once more with an instruction naming them. Answers without flaws win; flaws that remain
+  are named in the notes and shown as a mark ("Mängel: …"), `details` holds `flaws` and
+  `retried`.
+
 ## [0.106.0] – 2026-12-19
 
 Prompt conversion for SDXL: keyword prompts tidied without the model, CLIP tokens and generator values, candidates judged by SigLIP, repeated passages dropped

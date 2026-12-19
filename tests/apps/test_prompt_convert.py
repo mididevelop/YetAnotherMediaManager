@@ -15,6 +15,7 @@ from yamm.apps.prompt_manager.convert import (
     SourcePrompt,
     Style,
     Target,
+    answer_flaws,
     apply_weights,
     aspect_ratio,
     choose,
@@ -41,7 +42,7 @@ from yamm.apps.prompt_manager.convert import (
 )
 
 #: a prompt in sentences: converting it for SDXL needs the model
-SENTENCES = "A woman stands in the rain. She holds a red umbrella and looks at the sea."
+SENTENCES = "A woman stands in the rain. She holds a red umbrella. She looks at the sea."
 
 
 def test_strip_syntax_removes_weights_and_tags() -> None:
@@ -382,7 +383,7 @@ def test_content_words_and_what_a_text_keeps() -> None:
 def test_choose_keeps_content_first_then_the_image() -> None:
     rich = Candidate("a", 0, 0.9, ["x"])
     good = Candidate("b", 0, 0.85, ["x", "y"])
-    poor = Candidate("c", 0, 0.4, ["x", "y", "z"])
+    poor = Candidate("c", 0, 0.4, ["x", "y", "z"], {"kept": "nur 40 % des Inhalts behalten"})
     seen: list[list[str]] = []
 
     def rank(texts: Sequence[str]) -> list[float]:
@@ -394,10 +395,11 @@ def test_choose_keeps_content_first_then_the_image() -> None:
     assert choose([rich, good, poor], None) == (rich, None)
     assert choose([rich, good], lambda texts: None) == (rich, None)
     # nobody keeps enough: the one keeping most is the only one left
-    assert choose([poor, Candidate("d", 0, 0.45, [])], lambda texts: [0.5]) == (
-        Candidate("d", 0, 0.45, []),
-        0.5,
-    )
+    fair = Candidate("d", 0, 0.45, [], {"kept": "nur 45 % des Inhalts behalten"})
+    assert choose([poor, fair], lambda texts: [0.5]) == (fair, 0.5)
+    # one without flaws beats those with flaws, even keeping less
+    sentences = Candidate("e", 0, 0.95, [], {"sentences": "ganze Sätze statt Stichwörtern"})
+    assert choose([sentences, good], None) == (good, None)
 
 
 def test_candidates_are_drawn_with_the_image() -> None:
@@ -437,7 +439,7 @@ def test_candidates_are_drawn_with_the_image() -> None:
 
     # without an image the instruction does not mention one
     calls.clear()
-    answers = iter(["a woman"])
+    answers = iter(["A woman stands in the rain and holds an umbrella, looking at the sea."])
     convert_prompt(SourcePrompt(SENTENCES), Target.FLUX, Drawing())
     assert calls[0][1:] == (None, False)
     assert "The image shows" not in calls[0][0]
@@ -461,7 +463,7 @@ def test_examples_are_shown_for_sdxl_only() -> None:
             self, instruction: str, text: str, image: Image | None = None, sample: bool = False
         ) -> str:
             seen.append(instruction)
-            return "woman, rain"
+            return "woman stands, rain, holds red umbrella, looks at sea"
 
     shown = ["blue sky, clouds", "red car, street"]
     sdxl = convert_prompt(SourcePrompt(SENTENCES), Target.SDXL, Recording(), examples=shown)
@@ -534,3 +536,92 @@ def test_repeats_are_dropped_before_converting() -> None:
 
     convert_prompt(SourcePrompt(f"{SENTENCES} {SENTENCES}"), Target.FLUX, Recording())
     assert seen == [SENTENCES]
+
+
+@pytest.mark.parametrize(
+    ("answer", "target", "kept", "expected"),
+    [
+        ("woman, red umbrella, rain, sea, cinematic light", Target.SDXL, 0.8, []),
+        # one run of words without commas
+        ("woman red umbrella rain sea cinematic light soft focus", Target.SDXL, 0.8, ["commas"]),
+        # an item like a sentence, sentence ends count as separators
+        (
+            "woman, rain. She holds a red umbrella and looks out at the sea, cinematic",
+            Target.SDXL,
+            0.8,
+            ["sentences"],
+        ),
+        # far more words than asked, and too little content kept
+        (", ".join(["red car"] * 40), Target.SDXL, 0.3, ["long", "kept"]),
+        # a variant marker counts as one word
+        ("woman, holding ⟦1⟧ in rain, sea", Target.SDXL, 0.8, []),
+        # Flux writes sentences; only the content counts
+        ("A woman stands in the rain and holds a red umbrella.", Target.FLUX, 0.4, ["kept"]),
+    ],
+)
+def test_answer_flaws(answer: str, target: Target, kept: float, expected: list[str]) -> None:
+    assert list(answer_flaws(answer, target, kept)) == expected
+
+
+def test_answer_flaws_are_described_in_german() -> None:
+    flaws = answer_flaws(" ".join(["word"] * 80), Target.SDXL, 0.45)
+    assert list(flaws.values()) == [
+        "keine Kommas",
+        "80 Wörter statt höchstens 60",
+        "nur 45 % des Inhalts behalten",
+    ]
+
+
+def test_a_flawed_answer_is_drawn_once_more() -> None:
+    calls: list[tuple[str, bool]] = []
+    answers: list[str] = []
+
+    class Drawing(FakeCaptioner):
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
+            calls.append((instruction, sample))
+            return answers.pop(0)
+
+    source = SourcePrompt(SENTENCES)
+    good = "woman stands, rain, holds red umbrella, looks at sea"
+    run_on = "woman stands in rain holds red umbrella looks at sea"
+
+    # the second answer has no flaws: it is taken and the notes say it was drawn again
+    answers[:] = [run_on, good]
+    result = convert_prompt(source, Target.SDXL, Drawing())
+    assert result.text == good
+    assert (result.retried, result.flaws, result.candidates) == (True, (), 2)
+    assert result.notes == "Neu gezogen: die erste Antwort hatte Mängel"
+    first, second = calls
+    assert first == (calls[0][0], False) and "not right" not in first[0]
+    assert second[1] is True
+    assert "Your last answer to this was not right. Separate every item" in second[0]
+
+    # both have flaws: the proposal says so
+    calls.clear()
+    answers[:] = [run_on, run_on.upper()]
+    result = convert_prompt(source, Target.SDXL, Drawing())
+    assert (result.retried, result.flaws) == (True, ("keine Kommas",))
+    assert result.notes == "Mängel (auch neu gezogen): keine Kommas"
+
+    # a good first answer is not drawn again
+    calls.clear()
+    answers[:] = [good]
+    result = convert_prompt(source, Target.SDXL, Drawing())
+    assert (len(calls), result.retried, result.flaws, result.notes) == (1, False, (), None)
+
+
+def test_flaws_are_stored_with_the_proposal() -> None:
+    from yamm.apps.captioner.conversion import details
+
+    class Short(FakeCaptioner):
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
+            return "A woman."
+
+    stored = details(convert_prompt(SourcePrompt(SENTENCES), Target.FLUX, Short()))
+    assert (stored["flaws"], stored["retried"]) == (["nur 17 % des Inhalts behalten"], True)
+    plain = details(convert_prompt(SourcePrompt(SENTENCES), Target.FLUX, FakeCaptioner()))
+    assert "flaws" not in plain and "retried" not in plain

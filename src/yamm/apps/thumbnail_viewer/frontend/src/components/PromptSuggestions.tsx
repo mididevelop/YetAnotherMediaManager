@@ -138,15 +138,38 @@ export function PromptSuggestions({ imageId, onChanged }: Props) {
   );
 }
 
-/** Tokens, proposed generator values, "ohne Modell" and the content words lost. */
+/** Flaws, tokens, proposed generator values, "ohne Modell" and the content words lost. */
 function SuggestionDetails({ suggestion }: { suggestion: PromptSuggestion }) {
   const d = suggestion.details;
   if (!d) return null;
   const tokens = d.tokens !== undefined ? TOKEN_STYLE[tokenLevel(d.tokens)] : null;
   const missing = d.missing ?? [];
-  if (!tokens && !d.generator && d.path !== "mechanical" && missing.length === 0) return null;
+  const flaws = d.flaws ?? [];
+  if (!tokens && !d.generator && d.path !== "mechanical" && missing.length === 0 && !d.retried) {
+    return null;
+  }
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
+      {flaws.length > 0 && (
+        <span
+          className="rounded border border-amber-700 px-1.5 text-amber-300"
+          title={
+            d.retried
+              ? "Auch die neu gezogene Antwort des Modells hat diese Mängel: besser von Hand nacharbeiten"
+              : "Die Antwort des Modells hat diese Mängel: besser von Hand nacharbeiten"
+          }
+        >
+          Mängel: {flaws.join(", ")}
+        </span>
+      )}
+      {d.retried && flaws.length === 0 && (
+        <span
+          className="rounded border border-neutral-700 px-1.5 text-neutral-300"
+          title="Die erste Antwort des Modells hatte Mängel; dies ist die neu gezogene"
+        >
+          neu gezogen
+        </span>
+      )}
       {d.path === "mechanical" && (
         <span
           className="rounded border border-neutral-700 px-1.5 text-neutral-300"
