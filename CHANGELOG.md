@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.108.0] – 2026-12-19
+
+Animated GIFs upscaled with Video2X into animated WebP (frame times, transparency, loop kept)
+
 ### Added
 
 - Animated GIFs in "Digital Art" catalogs are upscaled with Video2X like videos (select
@@ -2299,7 +2303,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.107.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.108.0...HEAD
+[0.108.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.107.1...v0.108.0
 [0.107.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.107.0...v0.107.1
 [0.107.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.105.0...v0.106.0
