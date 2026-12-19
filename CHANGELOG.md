@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.107.0] – 2026-12-19
+
+Prompt conversion: flawed answers (no commas, sentences, too long, too little kept) drawn once more and marked
+
 ### Changed
 
 - A converted prompt with flaws (SDXL: no commas, sentences instead of keywords, more
@@ -2271,7 +2275,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.106.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.107.0...HEAD
+[0.107.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.104.0...v0.105.0
 [0.104.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.103.0...v0.104.0
