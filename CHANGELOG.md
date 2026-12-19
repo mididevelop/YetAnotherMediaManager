@@ -21,11 +21,14 @@ All notable changes to YAMM. The format follows
   30 steps, `DPM++ 2M Karras` unless the original was made for SDXL). Stored in the new
   column `prompt_suggestions.details` (migration `f6b8d0e2a457`) and returned by
   `/api/prompts/suggestions`.
-- Prompt conversion with the model shows it the image too, and can write several
-  candidates (`<Captions> ConvertCandidates`, default 1; further ones are drawn): the one
-  kept keeps at least 80 % of the original's content words and fits the image best by its
-  SigLIP vector. Content words the proposal lost are named in its notes ("Fehlt: …");
-  `details` holds candidates, similarity and the share kept.
+- Prompt conversion with the model can write several candidates
+  (`<Captions> ConvertCandidates`, default 1; further ones are drawn): the one kept keeps
+  at least half of the original's content words and fits the image best by its SigLIP
+  vector. Content words the proposal lost are named in its notes ("Fehlt: …"); `details`
+  holds candidates, similarity and the share kept. `<Captions> ConvertWithImage On` also
+  shows the model the image (off by default: no better texts at twice the time).
+- The SDXL instruction asks for comma-separated keywords of at most 60 words (the model
+  often left out only articles, without commas, and did not shorten long prompts).
 
 ## [0.105.0] – 2026-12-18
 

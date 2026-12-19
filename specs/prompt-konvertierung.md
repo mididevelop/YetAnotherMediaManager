@@ -126,6 +126,8 @@ helfen.
   Invent nothing that is neither in the prompt nor in the image.“
 - Ohne lesbares Bild (Video, PDF, fehlende oder kaputte Datei) wie bisher nur Text.
 - Das Bild wird nur gelesen, wenn ein Ziel das Modell braucht.
+- Seit der Probe (unten) nur mit `<Captions> ConvertWithImage On`; Vorgabe aus, weil das
+  Bild die Texte nicht verbessert und die Zeit fast verdoppelt.
 
 ### 6.2 Kandidaten und Auswahl
 
@@ -142,7 +144,8 @@ helfen.
   `ss`) und ein `e` am Ende ab (`faces`/`face`, `dresses`/`dress`). Erhalt = Anteil, der im
   Kandidaten vorkommt.
 - Doppelte Antworten zählen einmal (`candidates` = verschiedene Antworten).
-- Kandidaten unter 80 % Erhalt fallen heraus (bleibt keiner, zählt der beste Erhalt).
+- Kandidaten unter 50 % Erhalt fallen heraus (bleibt keiner, zählt der beste Erhalt).
+  Ursprünglich 80 %, gesenkt nach der zweiten Probe (`MIN_KEPT`).
 - Unter den übrigen gewinnt die höchste SigLIP-Ähnlichkeit (Textvektor des Kandidaten,
   ohne Syntax, Gruppen mit der längsten Alternative, gegen `image_clip_embeddings` des
   Bildes). Nur ein Bildvektor des Modells der Inhaltssuche zählt
@@ -206,4 +209,51 @@ helfen.
 
 ## Probe
 
-(noch nicht gelaufen)
+2026-12-19 nach Schritt 3 (`var/messung/konvertierung_probe.py`, Bericht
+`var/messung/20261219-122250-probe/`): `ki-test`, 5 Prompts in Sätzen (261–3301 Zeichen),
+Ziel SDXL, 1 Kandidat, `huihui-ai/Huihui-Qwen3.5-2B-abliterated` auf der CPU (WSL),
+Bild 448 px, SigLIP `google/siglip2-base-patch16-224`.
+
+| Weg | Zeit (Median) | Erhalt | Ähnlichkeit zum Bild | Token |
+|---|---|---|---|---|
+| ohne Bild | 99 s | 1,00 | 0,1161 | 105 |
+| mit Bild | 189 s | 1,00 | 0,1123 | 189 |
+| Original | – | – | 0,1140 | – |
+
+- Das Bild hilft nicht: Die Ähnlichkeit ist im Mittel gleich (Unterschiede je Prompt
+  −0,005 bis +0,046, der große nur beim längsten Prompt), die Zeit fast doppelt so lang.
+  Mit Bild schreibt das Modell eher den Originaltext ab, teils in ganzen Sätzen
+  („The main subject is …“), und die Texte werden länger (Median 189 statt 105 Token).
+- Ohne Bild lässt das Modell bei drei von fünf Prompts nur Artikel und Präpositionen weg,
+  **ohne Kommas** („portrait of a woman 30 years old narrow face fair skin …“): für SDXL
+  schlecht trennbar und keine echten Stichworte.
+- Die Länge wird nicht gekürzt: drei von fünf Ergebnissen haben mehr als 150 Token.
+- Verben fallen kaum weg (Erhalt meist 1,0), weil das Modell wenig umformuliert; nur beim
+  sehr langen Prompt (3301 Zeichen) fehlen viele Wörter, dort ist die Liste im Hinweis
+  ohnehin auf acht gekürzt. Die 80-%-Grenze ist damit unkritisch.
+- Die SigLIP-Ähnlichkeiten liegen alle eng um 0,1; als Auswahl zwischen Kandidaten
+  trennt sie wenig.
+
+Zweite Probe mit der neuen SDXL-Anweisung (unten), nur ohne Bild, dieselben 5 Prompts
+(`var/messung/20261219-125247-probe/`):
+
+| Weg | Zeit (Median) | Erhalt | Ähnlichkeit zum Bild | Token |
+|---|---|---|---|---|
+| ohne Bild, alte Anweisung | 99 s | 1,00 | 0,1161 | 105 |
+| ohne Bild, neue Anweisung | 140 s | 0,60 | 0,1301 | 95 |
+
+- Vier von fünf Ergebnissen sind jetzt echte Stichwortlisten mit Kommas (12–33 Kommas,
+  25–62 Wörter); eins (#62, 135 Wörter) ist weiter ohne Kommas und zu lang.
+- Die Ähnlichkeit zum Bild steigt (Median 0,1161 → 0,1301, über dem Original 0,1140).
+- Kürzen kostet Inhaltswörter: Erhalt im Median 0,60. Teils Füllwerk („stunningly“,
+  „perfect“), teils echter Inhalt (#87 verliert „side view“, „sitting“, „antique chair“,
+  „endless field“). Der Hinweis „Fehlt: …“ ist damit nützlich, aber die 80-%-Grenze passt
+  nicht mehr: Mit mehreren Kandidaten würde sie die wortreichen, schlechteren bevorzugen.
+  Daher auf 50 % gesenkt (2026-12-19).
+- Zeiten schwanken (62–205 s) und hängen an der Antwortlänge.
+
+Folgerungen (umgesetzt 2026-12-19): Bild nur mit `<Captions> ConvertWithImage On`
+(Vorgabe aus); die SDXL-Anweisung verlangt Stichworte und Phrasen von einem bis vier
+Wörtern, jedes durch Komma getrennt, höchstens 60 Wörter (`SDXL_MAX_WORDS`). Schritt 4
+(Beispiele aus dem Katalog) erst danach prüfen, weil Beispiele genau Komma-Stil und Länge
+zeigen würden.

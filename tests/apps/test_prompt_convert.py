@@ -380,7 +380,7 @@ def test_content_words_and_what_a_text_keeps() -> None:
 def test_choose_keeps_content_first_then_the_image() -> None:
     rich = Candidate("a", 0, 0.9, ["x"])
     good = Candidate("b", 0, 0.85, ["x", "y"])
-    poor = Candidate("c", 0, 0.5, ["x", "y", "z"])
+    poor = Candidate("c", 0, 0.4, ["x", "y", "z"])
     seen: list[list[str]] = []
 
     def rank(texts: Sequence[str]) -> list[float]:
@@ -392,8 +392,8 @@ def test_choose_keeps_content_first_then_the_image() -> None:
     assert choose([rich, good, poor], None) == (rich, None)
     assert choose([rich, good], lambda texts: None) == (rich, None)
     # nobody keeps enough: the one keeping most is the only one left
-    assert choose([poor, Candidate("d", 0, 0.6, [])], lambda texts: [0.5]) == (
-        Candidate("d", 0, 0.6, []),
+    assert choose([poor, Candidate("d", 0, 0.45, [])], lambda texts: [0.5]) == (
+        Candidate("d", 0, 0.45, []),
         0.5,
     )
 
@@ -419,7 +419,7 @@ def test_candidates_are_drawn_with_the_image() -> None:
         words,
         image=picture,
         candidates=3,
-        rank=lambda texts: [0.2] * len(texts),
+        rank=lambda texts: [len(text) / 100 for text in texts],
     )
     assert [(size, sample) for _, size, sample in calls] == [
         ((8, 6), False),
@@ -427,10 +427,10 @@ def test_candidates_are_drawn_with_the_image() -> None:
         ((8, 6), True),
     ]
     assert all("The image shows the result" in instruction for instruction, _, _ in calls)
-    # the repeated answer counts once; none keeps 80 %, so the one keeping most wins
+    # the repeated answer counts once; both keep half or more, the image decides
     assert (result.candidates, result.kept, result.missing) == (2, 0.75, ("stands",))
     assert result.text == "woman, umbrella, rain, sea"
-    assert result.similarity == 0.2
+    assert result.similarity == 0.26
     assert result.notes == "Fehlt: stands"
 
     # without an image the instruction does not mention one

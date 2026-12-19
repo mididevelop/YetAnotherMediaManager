@@ -181,7 +181,7 @@ class ImageCaptioner:
                 progress,
                 token,
                 count_tokens,
-                image_size=self.settings.image_size,
+                image_size=self.settings.image_size if self.settings.convert_with_image else None,
                 candidates=self.settings.convert_candidates,
                 encode_texts=self._encode_texts,
                 clip_model=self._clip_model,

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
 
-from yamm.shared.config import PROJECT_ROOT, resolve_path
+from yamm.shared.config import PROJECT_ROOT, as_bool, resolve_path
 
 #: Hugging Face id: 2B parameters, multilingual, about 20 s per image on a laptop CPU
 DEFAULT_MODEL = "Qwen/Qwen3-VL-2B-Instruct"
@@ -31,6 +31,9 @@ class CaptionSettings:
     rewrite_tokens: int = 320
     #: answers written per converted prompt; the best fitting is kept (each one costs a call)
     convert_candidates: int = 1
+    #: show the model the image when converting a prompt (off: the probe of 2026-12-19
+    #: found no gain at twice the time, ``specs/prompt-konvertierung.md``)
+    convert_with_image: bool = False
     #: torch dtype of the weights (``bfloat16`` halves the memory at the same speed)
     dtype: str = "bfloat16"
 
@@ -39,7 +42,8 @@ class CaptionSettings:
         """Build settings from the ``<Captions>`` section.
 
         Keys: ``Model``, ``ModelDir`` (default ``<CacheDir>/huggingface``), ``Language``,
-        ``ImageSize``, ``MaxTokens``, ``RewriteTokens``, ``ConvertCandidates`` and ``DType``.
+        ``ImageSize``, ``MaxTokens``, ``RewriteTokens``, ``ConvertCandidates``,
+        ``ConvertWithImage`` and ``DType``.
         """
         defaults = cls()
         section: dict[str, Any] = config.get("Captions", {})
@@ -62,6 +66,9 @@ class CaptionSettings:
             rewrite_tokens=max(32, int(section.get("RewriteTokens", defaults.rewrite_tokens))),
             convert_candidates=max(
                 1, int(section.get("ConvertCandidates", defaults.convert_candidates))
+            ),
+            convert_with_image=as_bool(
+                section.get("ConvertWithImage"), defaults.convert_with_image
             ),
             dtype=str(section.get("DType", defaults.dtype)),
         )

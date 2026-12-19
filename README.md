@@ -1687,9 +1687,11 @@ discards a proposal.
   first SDXL conversion; estimated without it): a prompt of 76–150 tokens gets `BREAK`
   after the first 75, a longer one a note. They also propose an SDXL size and generator
   values (CFG 6, 30 steps, `DPM++ 2M Karras`, unless the original was made for SDXL).
-* The model sees the image beside the prompt. `<Captions> ConvertCandidates` (default 1)
-  lets it write more answers (each costs a model call): the one kept keeps at least 80 %
-  of the original's content words and fits the image best by its SigLIP vector.
+* SDXL asks the model for comma-separated keywords of at most 60 words.
+  `<Captions> ConvertCandidates` (default 1) lets it write more answers (each costs a model
+  call): the one kept keeps at least half of the original's content words and fits the
+  image best by its SigLIP vector. `<Captions> ConvertWithImage On` also shows the model
+  the image (off by default: a probe found no better texts at twice the time).
 * The notes name what the target cannot express ("Entfällt: …"), content words the
   proposal lost ("Fehlt: …") and changed generator values ("Für SDXL: CFG 3,5 → 6").
 * A 2B model on the CPU can drop or invent details of long prompts and needs minutes per

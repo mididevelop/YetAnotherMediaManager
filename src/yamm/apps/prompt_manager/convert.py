@@ -44,6 +44,8 @@ BRACKET_FACTOR = 1.1
 CLIP_CHUNK = 75
 #: SDXL's trained sizes (landscape; portrait is the same turned round)
 SDXL_SIZES = ((1024, 1024), (1152, 896), (1216, 832), (1344, 768), (1536, 640))
+#: the SDXL instruction asks for at most this many words (about one CLIP chunk)
+SDXL_MAX_WORDS = 60
 #: generator values proposed when the original's do not fit SDXL
 SDXL_CFG = 6.0
 SDXL_STEPS = 30
@@ -51,7 +53,7 @@ SDXL_SAMPLER = "DPM++ 2M Karras"
 #: an original with keywords and at least this CFG counts as made for SDXL (or SD)
 MIN_SDXL_CFG = 4.0
 #: a candidate keeping less of the original's content words is left out (if another is not)
-MIN_KEPT = 0.8
+MIN_KEPT = 0.5
 #: the notes name at most this many missing words
 MAX_MISSING_NAMED = 8
 #: words of at least four letters that carry no content (beside the coverage's stop words)
@@ -190,11 +192,12 @@ class MidjourneyParameters:
 
 _INSTRUCTIONS = {
     Target.SDXL: (
-        "Rewrite the following image prompt as a prompt for Stable Diffusion XL: "
-        "comma-separated keywords and short phrases, the subject first, then setting, "
-        "style, lighting and details. No full sentences, no weights or brackets, no "
-        "explanations. Keep every important detail and invent nothing. "
-        "Answer with the prompt only."
+        "Rewrite the following image prompt as a prompt for Stable Diffusion XL: a list of "
+        "short keywords and phrases of one to four words each, every item separated by a "
+        "comma, the subject first, then setting, style, lighting and details. At most "
+        f"{SDXL_MAX_WORDS} words in total: leave out repetitions and filler words, keep "
+        "every important detail and invent nothing. No full sentences, no weights or "
+        "brackets, no explanations. Answer with the prompt only."
     ),
     Target.MIDJOURNEY: (
         "Rewrite the following image prompt for Midjourney: one or two vivid, concrete "

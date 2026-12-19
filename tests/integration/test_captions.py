@@ -299,14 +299,16 @@ async def test_prompt_conversions_are_saved_beside_the_image(
         assert [i["id"] for i in query["images"]] == [red]
 
 
-async def test_the_model_sees_the_image_when_converting(ids, make_app) -> None:
+async def test_the_model_sees_the_image_only_when_asked(ids, make_app) -> None:
     captioner = FakeCaptioner()
-    job = await _convert(
-        make_app(lambda _: captioner), {"image_id": ids["red.jpg"], "targets": ["flux"]}
-    )
-    assert job["status"] == "done"
-    [(size, sample)] = captioner.rewrites
-    assert size is not None and not sample
+    app = make_app(lambda _: captioner)
+    body = {"image_id": ids["red.jpg"], "targets": ["flux"]}
+    assert (await _convert(app, body))["status"] == "done"
+    state = app.state.yamm
+    state.captions.settings = replace(state.captions.settings, convert_with_image=True)
+    assert (await _convert(app, body))["status"] == "done"
+    [(without, _), (with_image, sample)] = captioner.rewrites
+    assert without is None and with_image is not None and not sample
 
 
 async def test_candidates_are_judged_by_the_image_vector(session: AsyncSession, ids) -> None:
