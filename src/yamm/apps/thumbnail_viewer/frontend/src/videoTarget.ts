@@ -29,3 +29,12 @@ export function sourceSize(image: CatalogImage): [number, number] | null {
   const height = image.original ? image.original.height : image.height;
   return width && height ? [width, height] : null;
 }
+
+/**
+ * Whether Video2X upscales `image`: a video, or a GIF (its original once it shows the
+ * upscaled WebP). Only animated GIFs are taken; the server refuses still ones.
+ */
+export function upscalesAsVideo(image: CatalogImage): boolean {
+  if (image.media_type === "video") return true;
+  return (image.original?.filename ?? image.filename).toLowerCase().endsWith(".gif");
+}

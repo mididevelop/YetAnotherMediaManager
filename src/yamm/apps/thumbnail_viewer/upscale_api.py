@@ -44,6 +44,7 @@ from yamm.apps.upscaler.remote import AgentClient
 from yamm.apps.upscaler.runner import UpscaleError, resolve_binary
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
+from yamm.shared.animation import is_animated_gif
 from yamm.shared.files import is_raw, is_upscalable
 from yamm.shared.jobs import Job, Resumer, Work
 from yamm.shared.media_api import allowed_path
@@ -254,6 +255,17 @@ def resumers(state: AppState) -> dict[str, Resumer]:
     return {"upscale": lambda job: _resume_upscale(state, job)}
 
 
+async def _refuse_animated(paths: list[Path]) -> None:
+    """Answer 422 for animated GIFs: Upscayl would keep only their first frame."""
+    gifs = [p for p in paths if p.suffix.lower() == ".gif"]
+    if animated := sorted([p.name for p in gifs if await asyncio.to_thread(is_animated_gif, p)]):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Animierte GIFs werden wie Videos hochskaliert (nur sie oder Videos auswählen, "
+            f"Katalogtyp Digital Art), bitte abwählen: {', '.join(animated)}",
+        )
+
+
 async def _upscale_inputs(
     state: AppState, session: AsyncSession, body: UpscaleRequest
 ) -> tuple[list[Path], set[Path]]:
@@ -302,6 +314,7 @@ async def _upscale_inputs(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 f"Datei nicht lesbar, bitte abwählen: {', '.join(unreadable)}",
             )
+        await _refuse_animated(list(by_id.values()))
         inputs += [by_id[i] for i in body.image_ids]
         if not state.catalog.protect_files:
             beside = set(by_id.values())
@@ -312,6 +325,7 @@ async def _upscale_inputs(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"Diese Dateien lassen sich nicht hochskalieren: {', '.join(others)}",
         )
+    await _refuse_animated(paths)
     inputs += paths
     if not inputs:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "no images given")

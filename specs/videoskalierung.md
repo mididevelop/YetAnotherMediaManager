@@ -158,3 +158,37 @@ reichen aus. In `model` steht `video2x:realesr-animevideov3`.
    60 fps sichtbar schlechter (Artefakte, die Ruhephasen bleiben nicht ruhig). Ein
    3D-Rendering (24 → 48 fps) lief danach okay, aber nicht so viel besser, dass es eine
    Funktion lohnt. Ein Drittel der Videos hat ohnehin schon 60 fps.
+
+## 10. Animierte GIFs (2026-12-19)
+
+Wunsch: Animierte GIFs (oft klein, z. B. 320 × 240) hochskalieren. Bisher landeten sie
+beim Bild-Hochskalieren (Upscayl), das nur das erste Frame liest und ein stehendes PNG
+schreibt.
+
+- **Weg:** Wie Videos über Video2X (`realesr-animevideov3`), gleiche Zielgröße
+  (Abschnitt 3; ×4 ist die Grenze, 101 × 60 → 404 × 240), gleiche Job-Art
+  `video_upscale`, gleiche Funktion `Feature.VIDEO_UPSCALE` (nur „Digital Art“).
+- **Hin:** YAMM schreibt die Frames des GIFs (von Pillow mit Disposal zusammengesetzt)
+  als verlustfreies Video (FFV1, `bgr0`, Matroska, ein Videoframe je GIF-Frame, feste
+  Rate; ungerade Maße erlaubt). Der Agent bekommt es wie jedes Video, er braucht keine
+  Änderung.
+- **Zurück:** `encode_webp` (`shared/animation.py`) liest das Ergebnis, skaliert auf das
+  Ziel (Lanczos) und schreibt ein **animiertes WebP** (`libwebp_anim` über PyAV, Qualität
+  90):
+  - Jedes Frame behält seine Anzeigedauer aus dem GIF (unter 20 ms oder ohne Angabe:
+    100 ms, wie Browser GIFs zeigen). Die Dauer des letzten Frames schätzt FFmpeg; YAMM
+    trägt sie danach im letzten `ANMF`-Chunk ein (gleiche Frames, die libwebp
+    zusammenlegt, bleiben in der Summe richtig).
+  - Transparenz: Video2X kennt keinen Alphakanal; er kommt aus dem GIF-Frame, mit
+    Lanczos auf das Ziel skaliert (weiche Kanten).
+  - Schleife: ohne NETSCAPE-Angabe einmal, `0` endlos, `n` → `n + 1` Durchläufe.
+  - Liefert Video2X eine andere Frame-Zahl, wird die Gesamtdauer gleichmäßig verteilt.
+- **Ergebnis:** `<stem>_x<faktor>.webp` neben dem GIF (Dateischutz: `OutputDir`); der
+  Katalogeintrag bleibt ein Bild und zeigt darauf, das GIF bleibt als Original
+  (zurückholbar).
+- **Warum WebP:** GIF hätte nur 256 Farben (die weichen KI-Übergänge wären weg) und
+  würde bei ×4 sehr groß; MP4 verlöre Transparenz und Schleife.
+- **Auswahl:** Die Oberfläche bietet den Video-Knopf, wenn nur Videos und GIFs gewählt
+  sind (`upscalesAsVideo`: Endung `.gif`, auch beim Original eines schon hochskalierten
+  Eintrags). Ob ein GIF animiert ist, entscheidet der Server: Stehende GIFs lehnt
+  `/api/upscale/videos` ab (422), animierte lehnt `/api/upscale` ab (422).

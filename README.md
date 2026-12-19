@@ -566,6 +566,12 @@ Qt6/video2x.exe`); without an agent YAMM runs it itself.
   `DELETE`; up to 4 GiB, unfetched results are dropped after 24 h); `/health` reports
   `video`. API of YAMM: `GET /api/upscale/videos/options`, `POST /api/upscale/videos`
   (`image_ids`), `GET /api/upscale/videos/{job_id}`.
+* **Animated GIFs** go the same way (select only GIFs and videos): YAMM writes their
+  frames into a lossless video (FFV1) for Video2X and makes an **animated WebP**
+  `<stem>_x<factor>.webp` of the result: every frame keeps its display time, the
+  transparency is taken from the GIF (scaled with Lanczos), the loop count stays. The
+  image upscaler (Upscayl) refuses animated GIFs, it would keep only the first frame.
+  Still GIFs are upscaled as images.
 
 ## Frontends
 

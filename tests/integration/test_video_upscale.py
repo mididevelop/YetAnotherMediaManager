@@ -18,6 +18,7 @@ from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.catalog_profile import CatalogKind
 from yamm.shared.database import DatabaseSettings
 
+from ..gifs import moving_frames, write_gif
 from ..video import make_video
 from .catalog_data import clear_catalog
 
@@ -32,6 +33,8 @@ async def client(
     folder = tmp_path / "media" / "clips"
     folder.mkdir(parents=True)
     Image.new("RGB", (20, 10), "blue").save(folder / "photo.png")
+    Image.new("RGB", (20, 10), "red").save(folder / "still.gif")
+    write_gif(folder / "anim.gif", moving_frames(4, (101, 60)), [40, 80, 120, 300], loop=0)
     make_video(folder / "small.mp4", seconds=1, size=(400, 226))
     make_video(folder / "large.mp4", seconds=0.2, size=(1280, 720))
     app = tv_api.create_app(
@@ -166,6 +169,45 @@ async def test_only_videos_and_only_digital_art(client: httpx2.AsyncClient) -> N
     assert refused.status_code == 422
 
 
+async def test_an_animated_gif_becomes_an_animated_webp(client: httpx2.AsyncClient) -> None:
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    job = await _upscale(client, "anim.gif")
+    assert job["status"] == "done", job["error"]
+    (item,) = job["videos"]
+    # 101 x 60 reaches no 1280: factor 4 is the limit
+    assert (item["animated"], item["factor"], item["target_width"], item["target_height"]) == (
+        True,
+        4,
+        404,
+        240,
+    )
+    assert item["output"].endswith("anim_x4.webp")
+    with Image.open(folder / "anim_x4.webp") as webp:
+        assert (webp.format, webp.size, getattr(webp, "n_frames", 1)) == ("WEBP", (404, 240), 4)
+    assert not [p for p in folder.iterdir() if p.suffix == ".part"]
+
+    images = await _images(client)
+    shown = images["anim_x4.webp"]
+    assert (shown["width"], shown["height"], shown["media_type"]) == (404, 240, "image")
+    assert shown["original"]["filename"] == "anim.gif"
+    again = await _upscale(client, "anim_x4.webp")  # starts from the GIF
+    assert again["videos"][0]["error"] == "schon hochskaliert"
+
+
+async def test_still_gifs_are_refused_animated_ones_go_no_image_way(
+    client: httpx2.AsyncClient,
+) -> None:
+    images = await _images(client)
+    still = await client.post(
+        "/api/upscale/videos", json={"image_ids": [images["still.gif"]["id"]]}
+    )
+    assert still.status_code == 422 and "still.gif" in still.json()["detail"]
+    animated = await client.post(
+        "/api/upscale", json={"image_ids": [images["anim.gif"]["id"]], "scale": 2}
+    )
+    assert animated.status_code == 422 and "anim.gif" in animated.json()["detail"]
+
+
 async def test_file_protection_writes_into_the_output_dir(client: httpx2.AsyncClient) -> None:
     state = client.state  # type: ignore[attr-defined]
     state.context.catalog = replace(state.context.catalog, protect_files=True)
@@ -211,5 +253,5 @@ async def test_cancelling_stops_the_running_video(client: httpx2.AsyncClient) ->
     assert cancelled["status"] == "cancelled"
     assert cancelled["videos"][0]["status"] == "pending"
     assert sorted(p.name for p in folder.iterdir()) == [
-        "large.mp4", "photo.png", "slow.mp4", "small.mp4",
+        "anim.gif", "large.mp4", "photo.png", "slow.mp4", "small.mp4", "still.gif",
     ]  # fmt: skip

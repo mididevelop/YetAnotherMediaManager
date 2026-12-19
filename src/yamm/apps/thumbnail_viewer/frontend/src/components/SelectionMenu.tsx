@@ -5,6 +5,7 @@ import { MENU_ENTRY, MenuLine } from "./ActionMenu";
 import { type ArrangeActions, ArrangeEntries, type SeriesJoin } from "./ArrangeEntries";
 import { ContextMenu } from "./ContextMenu";
 import { UpscaleControls } from "./UpscaleControls";
+import { upscalesAsVideo } from "../videoTarget";
 
 interface Props {
   /** the point of the right click */
@@ -48,8 +49,7 @@ export function SelectionMenu({
   const videoUpscale = useFeature("video_upscale");
   const count = ids.length;
   const inSeries = selected.filter((img) => img.series).length;
-  const onlyVideos =
-    selected.length > 0 && selected.length === count && selected.every((img) => img.media_type === "video");
+  const onlyVideos = selected.length > 0 && selected.length === count && selected.every(upscalesAsVideo);
   const upscale = onlyVideos ? videoUpscale : count <= ID_CHUNK && upscaleOptions !== null;
   return (
     <ContextMenu x={x} y={y} label="Aktionen für die Auswahl" onClose={onClose}>
@@ -69,7 +69,7 @@ export function SelectionMenu({
               title="Öffnet „Dateien“ in der Auswahlleiste: Vorschau, Start und Fortschritt"
               className={MENU_ENTRY}
             >
-              ⤢ Videos hochskalieren …
+              ⤢ {selected.some((img) => img.media_type === "video") ? "Videos" : "GIFs"} hochskalieren …
             </button>
           ) : (
             <MenuLine label="Hochskalieren">

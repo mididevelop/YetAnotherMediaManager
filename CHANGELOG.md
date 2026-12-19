@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Animated GIFs in "Digital Art" catalogs are upscaled with Video2X like videos (select
+  only GIFs and videos: "⤢ Auf 1280 hochskalieren"): the frames go to Video2X as a
+  lossless video, the result is an animated WebP `<stem>_x<n>.webp` with the GIF's frame
+  times, transparency and loop count (`shared/animation.py`); ×4 stays the limit for
+  small GIFs.
+
+### Fixed
+
+- The image upscaler refuses animated GIFs instead of turning them into a still PNG of
+  their first frame.
+
 ## [0.107.1] – 2026-12-19
 
 Captioner: every model call logs time, cores and kernel share; slow calls as a warning

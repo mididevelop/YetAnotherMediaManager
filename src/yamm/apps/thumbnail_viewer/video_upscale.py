@@ -10,6 +10,11 @@ lies next to the original and the catalog video points to it, like an upscaled i
 (:mod:`.upscaled`: original kept, restorable); with file protection it goes to
 ``<Upscaler> OutputDir`` and the catalog keeps the original.
 
+Animated GIFs go the same way (they are catalog images, not videos): their frames become
+a lossless intermediate video for Video2X, and the result is an animated WebP
+``<stem>_x<n>.webp`` with the GIF's frame times, transparency and loop
+(:mod:`yamm.shared.animation`).
+
 Videos run on the queue "Hochskalieren" (one GPU), one after another; a job survives a
 restart (unfinished videos start again).
 """
@@ -38,6 +43,7 @@ from yamm.apps.upscaler.runner import UpscaleError
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import record_upscale
 from yamm.apps.upscaler.video import FACTORS, VideoTarget, video_target
+from yamm.shared.animation import encode_webp, gif_to_video, is_animated_gif
 from yamm.shared.catalog_profile import Feature, has_feature
 from yamm.shared.jobs import CancelToken, Job, JobCancelledError, Resumer, Work
 from yamm.shared.logging import get_logger
@@ -91,6 +97,8 @@ class VideoItem:
     error: str | None = None
     #: the catalog video switches to the result (no file protection)
     switch_catalog: bool = False
+    #: an animated GIF (becomes an animated WebP)
+    animated: bool = False
 
 
 @dataclass(slots=True)
@@ -128,6 +136,7 @@ class VideoItemOut(BaseModel):
     target_height: int
     status: str
     error: str | None
+    animated: bool = False
 
 
 class VideoUpscaleJobOut(BaseModel):
@@ -160,9 +169,14 @@ def job_out(job: Job) -> VideoUpscaleJobOut:
     )
 
 
-def output_path(source: Path, factor: int, output_dir: Path | None) -> Path:
-    """Return ``<stem>_x<factor>.mp4`` next to ``source`` (or in ``output_dir``)."""
-    name = f"{source.stem}_x{factor}.mp4"
+def output_path(
+    source: Path, factor: int, output_dir: Path | None, *, animated: bool = False
+) -> Path:
+    """Return ``<stem>_x<factor>.mp4`` next to ``source`` (or in ``output_dir``).
+
+    An animated GIF becomes ``<stem>_x<factor>.webp``.
+    """
+    name = f"{source.stem}_x{factor}.{'webp' if animated else 'mp4'}"
     return (output_dir / name) if output_dir is not None else source.with_name(name)
 
 
@@ -188,17 +202,28 @@ def plan_item(
 async def _plan(
     state: AppState, session: AsyncSession, body: VideoUpscaleRequest
 ) -> VideoUpscaleProgress:
-    """Resolve the videos of ``body`` (404/422 for unknown, other or unreadable files)."""
+    """Resolve the videos and animated GIFs of ``body``.
+
+    Answers 404 for unknown ids, 422 for other or unreadable files.
+    """
     rows = list(
         await session.scalars(select(CatalogImage).where(CatalogImage.id.in_(body.image_ids)))
     )
     by_id = {row.id: row for row in rows}
     if missing := sorted(set(body.image_ids) - set(by_id)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown images: {missing}")
-    if others := sorted(r.filename for r in rows if r.media_type != MEDIA_VIDEO):
+    animated = {
+        row.id
+        for row in rows
+        if row.media_type != MEDIA_VIDEO
+        and await asyncio.to_thread(is_animated_gif, Path(row.original_path or row.path))
+    }
+    if others := sorted(
+        r.filename for r in rows if r.media_type != MEDIA_VIDEO and r.id not in animated
+    ):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            f"Nur Videos, bitte abwählen: {', '.join(others)}",
+            f"Nur Videos und animierte GIFs, bitte abwählen: {', '.join(others)}",
         )
     if unreadable := sorted(r.filename for r in rows if r.file_damage == DAMAGE_UNREADABLE):
         raise HTTPException(
@@ -227,10 +252,15 @@ async def _plan(
                     status.HTTP_422_UNPROCESSABLE_CONTENT, f"{row.filename}: {exc}"
                 ) from exc
             width, height = meta.width or 0, meta.height or 0
-        item = VideoItem(image_id, source, "", width, height, switch_catalog=not protect)
+        gif = image_id in animated
+        item = VideoItem(
+            image_id, source, "", width, height, switch_catalog=not protect, animated=gif
+        )
         target = video_target(width, height, settings.video_max_side) if width and height else None
         factor = target.factor if target else FACTORS[0]
-        output = output_path(Path(source), factor, settings.output_dir if protect else None)
+        output = output_path(
+            Path(source), factor, settings.output_dir if protect else None, animated=gif
+        )
         await asyncio.to_thread(plan_item, item, target, output, row.path, body.overwrite)
         progress.videos.append(item)
     progress.update()
@@ -243,7 +273,11 @@ def _upscale_one(
     progress: VideoUpscaleProgress,
     cancelled: threading.Event,
 ) -> None:
-    """Upscale one video into its output (blocking): Video2X, then the final MP4."""
+    """Upscale one video into its output (blocking): Video2X, then the final MP4.
+
+    An animated GIF goes to Video2X as a lossless video of its frames and comes back as
+    an animated WebP.
+    """
     output = Path(item.output)
     partial = output.with_name(output.name + ".part")
 
@@ -260,13 +294,22 @@ def _upscale_one(
             raise JobCancelledError("cancelled")
 
     with tempfile.TemporaryDirectory(prefix="yamm-video-") as work:
+        source = Path(item.source)
         upscaled = Path(work) / "upscaled.mkv"
-        settings.run_video(Path(item.source), upscaled, item.factor, ai, cancelled)
+        if item.animated:
+            frames = Path(work) / f"{source.stem}.mkv"
+            gif_to_video(source, frames, check)
+            settings.run_video(frames, upscaled, item.factor, ai, cancelled)
+        else:
+            settings.run_video(source, upscaled, item.factor, ai, cancelled)
         check()
         try:
             output.parent.mkdir(parents=True, exist_ok=True)
             size = (item.target_width, item.target_height)
-            encode_scaled(upscaled, partial, size, encoded, check)
+            if item.animated:
+                encode_webp(upscaled, source, partial, size, encoded, check)
+            else:
+                encode_scaled(upscaled, partial, size, encoded, check)
             partial.replace(output)
         finally:
             partial.unlink(missing_ok=True)

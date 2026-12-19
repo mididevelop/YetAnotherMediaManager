@@ -4,7 +4,7 @@ import type { CatalogImage, VideoUpscaleJob, VideoUpscaleOptions } from "../type
 import { sourceSize, videoTarget } from "../videoTarget";
 
 interface Props {
-  /** the selected videos (all loaded) */
+  /** the selected videos and animated GIFs (all loaded) */
   videos: CatalogImage[];
   /** The job ended: these catalog videos may show their upscaled file now. */
   onFinished: (ids: number[]) => void;
@@ -20,8 +20,9 @@ function previewLine(video: CatalogImage, maxSide: number): string {
   const size = sourceSize(video);
   if (!size) return `${video.filename}: Größe unbekannt (wird beim Start gelesen)`;
   const target = videoTarget(size[0], size[1], maxSide);
+  const webp = video.media_type === "video" ? "" : ", animiertes WebP";
   return target
-    ? `${video.filename}: ${size[0]} × ${size[1]} → ${target.width} × ${target.height} (KI ×${target.factor})`
+    ? `${video.filename}: ${size[0]} × ${size[1]} → ${target.width} × ${target.height} (KI ×${target.factor}${webp})`
     : `${video.filename}: schon ${size[0]} × ${size[1]}, bleibt`;
 }
 
@@ -80,12 +81,12 @@ export function VideoUpscaleControls({ videos, onFinished }: Props) {
   const sized = videos.map(sourceSize);
   const nothingToDo = sized.every((size) => size && !videoTarget(size[0], size[1], options.max_side));
   const where = options.beside_source
-    ? "Ziel: neben dem Original (clip_x2.mp4); das Katalogvideo zeigt danach die hochskalierte Datei, das Original lässt sich zurückholen."
+    ? "Ziel: neben dem Original (clip_x2.mp4, GIFs als anim_x4.webp); der Katalogeintrag zeigt danach die hochskalierte Datei, das Original lässt sich zurückholen."
     : "Ziel: der Ausgabeordner des Upscalers (Dateischutz); der Katalog behält das Original.";
   const title = options.reason
     ? `Video-Hochskalieren nicht verfügbar: ${options.reason}`
     : nothingToDo
-      ? `Die Videos haben schon ${options.max_side} Pixel an der langen Seite.`
+      ? `Die Auswahl hat schon ${options.max_side} Pixel an der langen Seite.`
       : [
           `Mit Video2X (${options.model}) auf ${options.max_side} Pixel an der langen Seite:`,
           ...videos.map((v) => previewLine(v, options.max_side)),

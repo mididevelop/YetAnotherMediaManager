@@ -83,6 +83,8 @@ export interface VideoUpscaleItem {
   factor: number;
   target_width: number;
   target_height: number;
+  /** an animated GIF (becomes an animated WebP) */
+  animated: boolean;
   status: "pending" | "running" | "done" | "skipped" | "failed";
   error: string | null;
 }

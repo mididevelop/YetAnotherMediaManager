@@ -20,6 +20,7 @@ import { MetaControls } from "./MetaControls";
 import { TagEditor } from "./TagEditor";
 import { UpscaleControls } from "./UpscaleControls";
 import { VideoUpscaleControls } from "./VideoUpscaleControls";
+import { upscalesAsVideo } from "../videoTarget";
 
 interface Props {
   /** the selected images that are loaded */
@@ -164,10 +165,9 @@ export function SelectionBar({
   const protectedFiles = useProtectedFiles();
   // deleting and upscaling go file by file: not for huge selections
   const tooMany = ids.length > ID_CHUNK;
-  // only videos selected (and loaded): they are upscaled by Video2X, not Upscayl
+  // only videos and GIFs selected (and loaded): they are upscaled by Video2X, not Upscayl
   const videoUpscale = useFeature("video_upscale");
-  const onlyVideos =
-    selected.length > 0 && selected.length === ids.length && selected.every((img) => img.media_type === "video");
+  const onlyVideos = selected.length > 0 && selected.length === ids.length && selected.every(upscalesAsVideo);
   const tooManyHint = `Höchstens ${ID_CHUNK.toLocaleString("de-DE")} Bilder auf einmal`;
   const upscaled = selected.filter((img) => img.original).length;
   const inSeries = selected.filter((img) => img.series).length;
