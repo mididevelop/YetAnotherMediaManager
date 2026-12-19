@@ -1,6 +1,6 @@
 # Prompt-Konvertierung nach SDXL verbessern
 
-Stand 2026-12-19 (YAMM 0.105.0), Schritte 1–4 umgesetzt (Abschnitte 3–7; Beispiele aus dem Katalog vorerst aus), Schritt 5 Entwurf. Wunsch: Ein für SDXL umgewandelter Prompt soll
+Stand 2026-12-19 (YAMM 0.105.0), umgesetzt (Schritte 1–5; Beispiele aus dem Katalog vorerst aus). Wunsch: Ein für SDXL umgewandelter Prompt soll
 möglichst nichts verlieren, was SDXL versteht, und das Bild besser treffen. Betrifft
 `prompt_manager/convert.py` (Mechanik, ohne Datenbank), `captioner/model.py` (Modell),
 `captioner/conversion.py` (Lauf) und `PromptSuggestions.tsx`. Weiterhin gilt: Ergebnisse
@@ -192,6 +192,11 @@ helfen.
   Generator-Vorschlag („1216 × 832 · CFG 6 · 30 Steps“, mit Kopierknopf), Marke
   „ohne Modell“ beim mechanischen Weg.
 - Fehlende Wörter als kleine graue Marken.
+- Umgesetzt in `PromptSuggestions.tsx` mit `promptSuggestion.ts` (ohne React, mit Tests):
+  Der Kopierknopf der Werte kopiert sie wie die Parameterzeile von Automatic1111
+  („Steps: 30, Sampler: DPM++ 2M Karras, CFG scale: 6, Size: 1216x832“). Die Hinweise
+  lassen weg, was die Marken schon zeigen („Fehlt: …“, „Ohne Modell übernommen …“);
+  Vorschläge ohne `details` (von vorher) zeigen die Hinweise wie bisher.
 - Der Hinweistext der SDXL-Zeile („Stichworte, Negativ-Prompt bleibt getrennt“) wird zu
   „Stichworte mit Gewichten und LoRAs, Negativ-Prompt getrennt“.
 

@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { captionApi, promptApi } from "../api";
+import { generatorLine, generatorParameters, otherNotes, tokenLevel, type TokenLevel } from "../promptSuggestion";
 import type { PromptSuggestion, PromptTarget } from "../types";
 import { PROMPT_LABELS } from "./labels";
 import { CopyButton } from "./PromptParts";
 
 const TARGETS: { id: PromptTarget; label: string; hint: string }[] = [
-  { id: "sdxl", label: "SDXL", hint: "Stichworte, Negativ-Prompt bleibt getrennt" },
+  { id: "sdxl", label: "SDXL", hint: "Stichworte mit Gewichten und LoRAs, Negativ-Prompt getrennt" },
   { id: "midjourney", label: "Midjourney", hint: "Fließtext mit --ar und --no" },
   { id: "flux", label: "Flux", hint: "Fließtext in ganzen Sätzen, ohne Negativ-Prompt" },
 ];
+const TOKEN_STYLE: Record<TokenLevel, { className: string; title: string }> = {
+  fits: { className: "text-neutral-400", title: "CLIP liest bis 75 Token in einem Abschnitt" },
+  breaks: { className: "text-amber-400", title: "Mehr als 75 Token: zwei Abschnitte (BREAK)" },
+  long: { className: "text-red-400", title: "Mehr als 150 Token: der Rest wirkt kaum" },
+};
 const PHASES: Record<string, string> = {
   queued: "wartet …",
   loading: "Modell lädt …",
@@ -120,13 +126,58 @@ export function PromptSuggestions({ imageId, onChanged }: Props) {
               {s.negative}
             </p>
           )}
-          {(s.notes || s.model) && (
+          <SuggestionDetails suggestion={s} />
+          {(otherNotes(s.notes, s.details) || s.model) && (
             <p className="text-xs text-neutral-500">
-              {[s.notes, s.model && `Modell: ${s.model}`].filter(Boolean).join(" · ")}
+              {[otherNotes(s.notes, s.details), s.model && `Modell: ${s.model}`].filter(Boolean).join(" · ")}
             </p>
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Tokens, proposed generator values, "ohne Modell" and the content words lost. */
+function SuggestionDetails({ suggestion }: { suggestion: PromptSuggestion }) {
+  const d = suggestion.details;
+  if (!d) return null;
+  const tokens = d.tokens !== undefined ? TOKEN_STYLE[tokenLevel(d.tokens)] : null;
+  const missing = d.missing ?? [];
+  if (!tokens && !d.generator && d.path !== "mechanical" && missing.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      {d.path === "mechanical" && (
+        <span
+          className="rounded border border-neutral-700 px-1.5 text-neutral-300"
+          title="Der Prompt war schon Stichworte: nur aufgeräumt, ohne Sprachmodell"
+        >
+          ohne Modell
+        </span>
+      )}
+      {tokens && d.tokens !== undefined && (
+        <span className={tokens.className} title={tokens.title}>
+          {d.tokens} Token
+        </span>
+      )}
+      {d.generator && (
+        <>
+          <span className="text-neutral-400" title="Vorgeschlagene Größe und Werte für SDXL">
+            {generatorLine(d.generator)}
+          </span>
+          <CopyButton text={generatorParameters(d.generator)} label="Werte kopieren" />
+        </>
+      )}
+      {missing.length > 0 && (
+        <span className="flex flex-wrap items-center gap-1" title="Inhaltswörter des Originals, die der Vorschlag nicht enthält">
+          <span className="text-neutral-500">Fehlt:</span>
+          {missing.map((word) => (
+            <span key={word} className="rounded bg-neutral-800 px-1.5 text-neutral-400">
+              {word}
+            </span>
+          ))}
+        </span>
+      )}
     </div>
   );
 }

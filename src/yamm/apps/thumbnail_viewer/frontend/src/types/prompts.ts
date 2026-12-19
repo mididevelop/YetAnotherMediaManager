@@ -36,6 +36,14 @@ export interface PromptSuggestionDetails {
   style?: "keywords" | "sentences";
   tokens?: number;
   generator?: { width?: number; height?: number; cfg: number; steps: number; sampler: string };
+  /** model answers written (repeated ones once) and style examples of the catalog shown */
+  candidates?: number;
+  examples?: number;
+  /** SigLIP similarity of the text to the image, if judged */
+  similarity?: number;
+  /** share of the original's content words the text keeps, and the ones it lost */
+  kept?: number;
+  missing?: string[];
 }
 
 /** State of a prompt conversion job. */
