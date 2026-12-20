@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.110.3] – 2026-12-20
+
+Shared number formatting, one captioner model loader, cover dialog on demand
+
 ### Changed
 
 - Numbers are formatted by shared helpers of `@yamm/ui` (`formatCount`, `plural`,
@@ -2374,7 +2378,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.2...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.3...HEAD
+[0.110.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.2...v0.110.3
 [0.110.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.1...v0.110.2
 [0.110.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.0...v0.110.1
 [0.110.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.109.0...v0.110.0
