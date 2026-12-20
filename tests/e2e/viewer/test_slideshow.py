@@ -3,6 +3,7 @@
 import re
 import shutil
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -318,6 +319,13 @@ def test_a_collection_keeps_its_own_slideshow_settings(app: Page, server: LiveSe
         (collection,) = app.request.get(f"{server.url}/api/catalog/collections").json()
         return collection["slideshow"]
 
+    def stored_once(done: Callable[[dict | None], bool]) -> dict | None:
+        """The collection's settings once ``done`` holds (saving runs beside the show)."""
+        deadline = time.monotonic() + 5
+        while not done(settings := stored()) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return settings
+
     # the filter's show offers no such thing
     app.get_by_title(re.compile("^Diashow über alle Bilder des Filters")).click(modifiers=["Shift"])
     expect(dialog).to_be_visible()
@@ -334,7 +342,7 @@ def test_a_collection_keeps_its_own_slideshow_settings(app: Page, server: LiveSe
     app.keyboard.press("+")  # for this show only
     expect(_shown_seconds(app)).to_have_text("60 s")
     app.keyboard.press("Escape")
-    settings = stored()
+    settings = stored_once(lambda found: found is not None)
     assert settings is not None and settings["seconds"] == 30
     assert app.evaluate("localStorage.getItem('yamm.slideshow.yamm_e2e')") is None
 
@@ -356,7 +364,7 @@ def test_a_collection_keeps_its_own_slideshow_settings(app: Page, server: LiveSe
     dialog.get_by_role("button", name="▶ Starten").click()
     expect(_shown_seconds(app)).to_have_text("8 s")
     app.keyboard.press("Escape")
-    assert stored() is None
+    assert stored_once(lambda found: found is None) is None
 
 
 def test_a_running_slideshow_becomes_a_video(app: Page, media_root: Path) -> None:
