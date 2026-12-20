@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.110.7] – 2026-12-20
+
+Renaming names files of numbers only after their folder
+
 ### Changed
 
 - Renaming gives files named by numbers only (pages and frames `001`, ids, the numbers left
@@ -2414,7 +2418,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.6...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.7...HEAD
+[0.110.7]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.6...v0.110.7
 [0.110.6]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.5...v0.110.6
 [0.110.5]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.4...v0.110.5
 [0.110.4]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.3...v0.110.4
