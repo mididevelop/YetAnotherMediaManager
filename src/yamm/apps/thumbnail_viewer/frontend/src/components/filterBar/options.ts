@@ -15,8 +15,8 @@ export const ALBUM_ORDER: { value: SortOrder; label: string; short: string } = {
   short: "Album",
 };
 
-/** File name extensions offered by the extension filter: videos, PDF and PSD. */
-export const EXTENSIONS = ["avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "pdf", "psd", "webm", "wmv"];
+/** File name extensions offered by the extension filter: videos, GIF, PDF and PSD. */
+export const EXTENSIONS = ["avi", "flv", "gif", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "pdf", "psd", "webm", "wmv"];
 
 export const MISSING: { value: MissingMode; label: string }[] = [
   { value: "hide", label: "fehlende ausblenden" },

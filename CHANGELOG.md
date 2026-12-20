@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The extension filter of the filter bar offers `.gif`.
+
 ## [0.108.0] – 2026-12-19
 
 Animated GIFs upscaled with Video2X into animated WebP (frame times, transparency, loop kept)
