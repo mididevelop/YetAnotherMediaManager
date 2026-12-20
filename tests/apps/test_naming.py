@@ -33,6 +33,15 @@ PEST = [["pestilencesfm"]]
             {naming.FORM, naming.HASH},
         ),
         ("475c2ec5ff3ae467a50087b475426388", [], "", {naming.HASH}),
+        # shortened hashes leave nothing, the number after a hash goes with it
+        ("a604c8129f58d00f401ef073138e880bd19d_0504", [], "", {naming.HASH}),
+        ("e5702e60651d9a550b811f7d6df5f7d29d8bb4", [], "", {naming.HASH}),
+        ("daf93b459dc384216220074050843b_56882721", [], "", {naming.HASH}),
+        ("f4434fd06ee58861d595be5ad180cec9f0882_493", [], "", {naming.HASH}),
+        ("alice_3228e2c8d1b7a6f5e4c3b2a1908f7e6d_002", [], "alice", {naming.HASH}),
+        ("alice_3228e2c8d1b7a6f5e4c3b2a1908f7e6d_bath", [], "alice_bath", {naming.HASH}),
+        # long numbers are no hash (no letter a–f): a timestamp stays
+        ("scan_20230101123456", [], "scan_20230101123456", set()),
         ("DOA_VP8", [], "doa", {naming.FORM, naming.FILLER}),
         ("final_fantasy_(series) lulu", [], "final_fantasy_series_lulu", {naming.FORM}),
         ("StarWars_2015_001-B_small", [], "starwars_2015_001_b", {naming.FORM, naming.FILLER}),

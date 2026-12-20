@@ -45,8 +45,12 @@ MAX_STEM = 80
 MIN_WIDTH = 3
 
 _WORD = re.compile(r"[a-z0-9]+")
+#: md5/sha1 glued to the end of a word (``yagskie6f42…``): the word before it stays
 _HASH = re.compile(r"(.*?)(?:[0-9a-f]{32}|[0-9a-f]{40})")
+#: uniqid: 12–13 hex characters with a digit
 _HEX = re.compile(r"(?=[0-9a-f]*\d)[0-9a-f]{12,13}")
+#: a longer word of hex only, with a digit and a letter: a hash, also shortened (30–38)
+_LONG_HEX = re.compile(r"(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{14,}")
 _POST_ID = re.compile(r"\d{4,9}")
 #: a small counter after a post id (``-55595-1``)
 _AFTER_ID = re.compile(r"\d{1,2}")
@@ -145,17 +149,7 @@ def clean(
         reasons.add(COPY)
     found = _without_parts(text, reasons)
     if drop_hashes:
-        kept = []
-        for word in found:
-            if match := _HASH.fullmatch(word):
-                reasons.add(HASH)
-                if match[1]:
-                    kept.append(match[1])
-            elif _HEX.fullmatch(word):
-                reasons.add(HASH)
-            else:
-                kept.append(word)
-        found = kept
+        found = _without_hashes(found, reasons)
     if drop_post_ids:
         found = _without_post_id(found, reasons)
     for artist in artists:
@@ -173,6 +167,31 @@ def clean(
     if "_".join(words(text)) != text:
         reasons.add(FORM)
     return Cleaned(result, frozenset(reasons))
+
+
+def _without_hashes(found: list[str], reasons: set[str]) -> list[str]:
+    """Drop hashes and hex values, and the numbers right after one (``…_0504``).
+
+    A word of hex only is dropped as a whole, also a shortened hash (no start of it is
+    left as a name); a hash glued to a word keeps that word.
+    """
+    kept: list[str] = []
+    after_hash = False
+    for word in found:
+        if _LONG_HEX.fullmatch(word) or _HEX.fullmatch(word):
+            reasons.add(HASH)
+            after_hash = True
+        elif match := _HASH.fullmatch(word):
+            reasons.add(HASH)
+            after_hash = True
+            if match[1]:
+                kept.append(match[1])
+        elif after_hash and word.isdigit():
+            reasons.add(HASH)  # the counter of the hashed file
+        else:
+            after_hash = False
+            kept.append(word)
+    return kept
 
 
 def _without_parts(text: str, reasons: set[str]) -> list[str]:

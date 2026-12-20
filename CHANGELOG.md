@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Renaming drops shortened hashes as a whole (hex only, from 14 characters) and the
+  number after a hash: `a604c812…bd19d_0504` or a 38-character hash no longer leave
+  `a604` or `e5702e` as a name, `…0882_493` no longer `f4434_493`.
+
 ## [0.110.4] – 2026-12-20
 
 Catalog maintenance in named steps
