@@ -142,7 +142,9 @@ async def carry_embeddings(session: AsyncSession, source: Path, output: Path) ->
             "file_path": str(output),
             "embedding": original.embedding,
             "model_name": original.model_name,
-            "updated_at": func.now(),
+            # the time of writing, not of the transaction's start (``now()``): that may
+            # lie before the upscaled file was written, which would count as newer
+            "updated_at": func.clock_timestamp(),
         }
         stmt = insert(ImageEmbedding).values(**values)
         await session.execute(
@@ -155,7 +157,7 @@ async def carry_embeddings(session: AsyncSession, source: Path, output: Path) ->
         await session.execute(
             update(ImageClipEmbedding)
             .where(ImageClipEmbedding.image_id.in_(image_ids))
-            .values(updated_at=func.now())
+            .values(updated_at=func.clock_timestamp())
         )
     )
     await session.commit()

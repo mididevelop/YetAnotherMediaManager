@@ -12,6 +12,9 @@ All notable changes to YAMM. The format follows
   renaming files are open.
 - An Escape pressed right as the lightbox shows closes the lightbox, not the dialog
   that opened it (the video of "Video aus Bildern").
+- Upscaled images keep the vectors of their original also when the upscaling took long:
+  the vectors were dated to the start of the job's transaction, before the new file, and
+  the next analysis encoded the image again.
 
 ### Changed
 
