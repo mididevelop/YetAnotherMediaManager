@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.110.6] – 2026-12-20
+
+Renaming drops UUIDs, short-hash names and hex codes at the end
+
 ### Changed
 
 - Renaming drops UUIDs (also cut off) with the DeviantArt id before them
@@ -2404,7 +2408,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.5...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.6...HEAD
+[0.110.6]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.5...v0.110.6
 [0.110.5]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.4...v0.110.5
 [0.110.4]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.3...v0.110.4
 [0.110.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.2...v0.110.3
