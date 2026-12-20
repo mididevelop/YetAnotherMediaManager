@@ -1,22 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PROTECTED_HINT, useProtectedFiles, useVariantFolder } from "../catalog";
-import { folderDeleteOutcome, useFolderDelete, useFolderRemove, useFolderSeries } from "../hooks/useFolderActions";
-import type { CatalogJob } from "../types";
+import { useCatalogFolderActions, type FolderActionCallbacks } from "../hooks/useFolderActions";
+import { baseName } from "../paths";
+import { FOLDER_HINT, variantEntry } from "./folderMenuParts";
 
-interface Props {
+interface Props extends FolderActionCallbacks {
   /** the catalog folder the filter shows */
   folder: string;
-  /** series were made of the folder: reload the images */
-  onSeriesMade: () => void;
-  /** a deletion of the folder finished (`gone`: it worked) */
-  onFolderDeleted: (folder: string, gone: boolean) => void;
-  /** the folder's catalog images left the catalog (files untouched) */
-  onFolderRemoved: (folder: string) => void;
-  /** the outcome of an action, shown by the catalog (it outlives the folder filter) */
-  onNote: (note: string, failed: boolean) => void;
 }
 
-const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 const entry =
   "flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-neutral-800 disabled:opacity-50 disabled:hover:bg-transparent";
 
@@ -25,23 +17,14 @@ const entry =
  * series of it ("Ordner als Serie", optionally one per sub-folder), remove its catalog
  * images from the catalog (files stay) or delete it with everything in it. While a deletion runs the button shows its progress.
  */
-export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onFolderRemoved, onNote }: Props) {
+export function FolderActions({ folder, ...callbacks }: Props) {
   const protectedFiles = useProtectedFiles();
   const [open, setOpen] = useState(false);
   const [subfolders, setSubfolders] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const makeSeries = useFolderSeries(onSeriesMade);
-  const finished = useCallback(
-    (job: CatalogJob) => {
-      const gone = job.status === "done";
-      onNote(folderDeleteOutcome(job), !gone);
-      onFolderDeleted(String(job.params.folder), gone);
-    },
-    [onNote, onFolderDeleted],
-  );
-  const deletion = useFolderDelete(finished);
-  const removal = useFolderRemove(onFolderRemoved);
+  const actions = useCatalogFolderActions(callbacks);
   const variants = useVariantFolder(folder);
+  const variant = variantEntry(variants.entry, folder);
 
   useEffect(() => {
     if (!open) return;
@@ -59,26 +42,11 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onFolderR
     };
   }, [open]);
 
-  async function series() {
+  /** Close the menu and run the action. */
+  const run = (action: () => void) => () => {
     setOpen(false);
-    const note = await makeSeries(folder, subfolders);
-    if (note) onNote(note, false);
-  }
-
-  async function uncatalog() {
-    setOpen(false);
-    const note = await removal.ask(folder);
-    if (note) onNote(note.text, note.failed);
-  }
-
-  function remove() {
-    setOpen(false);
-    void deletion.ask(folder);
-  }
-
-  useEffect(() => {
-    if (deletion.error) onNote(deletion.error, true);
-  }, [deletion.error, onNote]);
+    action();
+  };
 
   return (
     <div ref={ref} className="relative ml-auto shrink-0 text-xs">
@@ -90,7 +58,7 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onFolderR
         title={`Aktionen für den Ordner ${folder}`}
         className="rounded-md border border-neutral-700 px-2.5 py-1 text-neutral-200 hover:bg-neutral-800"
       >
-        {deletion.progress ?? `📁 ${baseName(folder)} ▾`}
+        {actions.progress ?? `📁 ${baseName(folder)} ▾`}
       </button>
       <div
         role="menu"
@@ -100,9 +68,9 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onFolderR
         <p className="truncate px-3 pt-1 text-neutral-500" title={folder}>
           {folder}
         </p>
-        <button type="button" role="menuitem" onClick={() => void series()} className={entry}>
+        <button type="button" role="menuitem" onClick={run(() => void actions.series(folder, subfolders))} className={entry}>
           <span className="text-sm text-neutral-100">▤ Ordner als Serie</span>
-          <span className="text-neutral-400">Katalogbilder zu einer Serie mit dem Ordnernamen, nach Dateiname</span>
+          <span className="text-neutral-400">{FOLDER_HINT.series}</span>
         </button>
         <label className="flex items-center gap-1.5 px-3 pb-1 text-neutral-300">
           <input type="checkbox" checked={subfolders} onChange={(e) => setSubfolders(e.target.checked)} />
@@ -112,30 +80,19 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onFolderR
           <button
             type="button"
             role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              variants.set?.(variants.entry ?? folder, !variants.entry);
-            }}
+            onClick={run(() => variants.set?.(variants.entry ?? folder, !variants.entry))}
             className={entry}
           >
-            <span className="text-sm text-teal-200">
-              {variants.entry ? "≠ Varianten-Ordner aufheben" : "≠ Keine Duplikate untereinander"}
-            </span>
-            <span className="text-neutral-400">
-              {variants.entry
-                ? variants.entry === folder
-                  ? "Der Duplikat-Scan vergleicht die Bilder wieder untereinander"
-                  : `Markiert ist ${baseName(variants.entry)} (gilt auch für diesen Ordner)`
-                : "Der Duplikat-Scan meldet Bilder hier und darunter nicht untereinander, nur Kopien anderswo"}
-            </span>
+            <span className="text-sm text-teal-200">{variant.label}</span>
+            <span className="text-neutral-400">{variant.hint}</span>
           </button>
         )}
         <hr className="my-1 border-neutral-800" />
         <button
           type="button"
           role="menuitem"
-          onClick={() => void uncatalog()}
-          disabled={removal.busy || deletion.busy}
+          onClick={run(() => void actions.uncatalog(folder))}
+          disabled={actions.uncatalogBusy}
           className={entry}
         >
           <span className="text-sm text-amber-200">⊖ Ordner aus Katalog entfernen …</span>
@@ -144,8 +101,8 @@ export function FolderActions({ folder, onSeriesMade, onFolderDeleted, onFolderR
         <button
           type="button"
           role="menuitem"
-          onClick={remove}
-          disabled={deletion.busy || protectedFiles}
+          onClick={run(() => actions.remove(folder))}
+          disabled={actions.removeBusy || protectedFiles}
           title={protectedFiles ? PROTECTED_HINT : undefined}
           className={entry}
         >

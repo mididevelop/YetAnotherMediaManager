@@ -61,6 +61,15 @@ const ConvertDialog = lazyNamed(() => import("./ConvertDialog"), "ConvertDialog"
 const RepairDialog = lazyNamed(() => import("./RepairDialog"), "RepairDialog");
 const RenameSelection = lazyNamed(() => import("./RenameDialog"), "RenameSelection");
 
+/** The dialog open over the grid; only one at a time. */
+type CatalogDialog =
+  | { kind: "compare" | "fields" | "album" | "review" | "caption" | "gifJoin" | "imageVideo" | "rename"; ids: number[] }
+  | { kind: "convert" | "repair"; images: CatalogImage[] }
+  | { kind: "zip"; ids: number[]; upscaled: number };
+
+/** Dialogs about the images shown: closed when other images are loaded. */
+const SHOWN_IMAGES = new Set<CatalogDialog["kind"]>(["compare", "fields", "album"]);
+
 interface Props {
   filters: Filters;
   /** Change the filter (the series toggle and the sort order above the grid). */
@@ -171,9 +180,9 @@ export function CatalogView({
   const onFolderNote = useCallback((text: string, failed: boolean) => setFolderNote({ text, failed }), []);
   // keyboard cursor of the grid (also follows the mouse, like Darktable's hover)
   const [cursor, setCursor] = useState<number | null>(null);
-  const [compareIds, setCompareIds] = useState<number[] | null>(null);
-  // images whose descriptive fields are being edited
-  const [fieldIds, setFieldIds] = useState<number[] | null>(null);
+  // the one dialog open over the grid, with the images it works on
+  const [dialog, setDialog] = useState<CatalogDialog | null>(null);
+  const closeDialog = useCallback(() => setDialog(null), []);
   const gridRef = useRef<HTMLUListElement>(null);
   const { copied, copy, pasteOptions, changePasteOptions } = useMetadataClipboard();
   // an analysis for the search by content finished: search again
@@ -188,26 +197,14 @@ export function CatalogView({
   const [wholeStacks, setWholeStacks] = useState(true);
   // image being dragged to another place in the opened series
   const dragged = useRef<number | null>(null);
-  // images (in this order) to put into an album
-  const [albumIds, setAlbumIds] = useState<number[] | null>(null);
-  // images whose tag suggestions are reviewed one by one
-  const [reviewIds, setReviewIds] = useState<number[] | null>(null);
-  // the captioner, the images of its dialog and its latest run
+  // the captioner and its latest run
   const { captions, captionJob, setCaptionJob } = useCaptioner();
-  const [captionIds, setCaptionIds] = useState<number[] | null>(null);
-  // GIF snippets being joined
-  const [gifJoinIds, setGifJoinIds] = useState<number[] | null>(null);
-  const [convertImages, setConvertImages] = useState<CatalogImage[] | null>(null);
-  const [repairImages, setRepairImages] = useState<CatalogImage[] | null>(null);
   // experimental, off unless `<GifJoin> Enabled`
   const [gifJoinEnabled, setGifJoinEnabled] = useState(false);
   // and offered by the catalog type
   const gifJoin = useFeature("gifjoin");
   const captioner = useFeature("captioner");
-  // images of a video being made (`specs/bildvideo.md`), if the server can
-  const [imageVideoIds, setImageVideoIds] = useState<number[] | null>(null);
-  const [zipExport, setZipExport] = useState<{ ids: number[]; upscaled: number } | null>(null);
-  const [renameIds, setRenameIds] = useState<number[] | null>(null);
+  // videos from images (`specs/bildvideo.md`), if the server can
   const imageVideo = useImageVideoAvailable();
   // tiles rated or rejected in the show get their new state once it ends
   const slideshow = useSlideshow();
@@ -227,9 +224,8 @@ export function CatalogView({
     setSelected(new Set());
     setNotice(null);
     setCursor(null);
-    setCompareIds(null);
-    setFieldIds(null);
-    setAlbumIds(null);
+    // dialogs about the shown images close; running ones (captions, videos, …) stay
+    setDialog((open) => (open && SHOWN_IMAGES.has(open.kind) ? null : open));
     void load(0);
   }
 
@@ -309,6 +305,14 @@ export function CatalogView({
     [onCatalogChanged],
   );
 
+  /** A dialog made a new file (joined GIF, video): note it and load the grid again. */
+  function onFileMade(job: { filename: string | null } | null) {
+    setDialog(null);
+    if (!job) return;
+    setNotice(`${job.filename} wurde angelegt.`);
+    void load(0);
+  }
+
   /** Change metadata of `ids` and update the loaded images in place; false on an error. */
   function editImages(ids: number[], change: ImageEdit): Promise<boolean> {
     return run(async () => {
@@ -363,7 +367,7 @@ export function CatalogView({
 
   useGridKeys({
     // a show starting gets no keys of the grid meant for it (e.g. Space to pause)
-    enabled: !slideshow.active && !slideshow.starting && lightbox === null && compareIds === null && fieldIds === null && albumIds === null && reviewIds === null && captionIds === null && imageVideoIds === null && gifJoinIds === null && zipExport === null,
+    enabled: !slideshow.active && !slideshow.starting && lightbox === null && dialog === null,
     images,
     grid: gridRef,
     cursor,
@@ -602,7 +606,7 @@ export function CatalogView({
 
   // "Ordnen": the same in the selection bar and the context menu
   const arrange: ArrangeActions = {
-    onAddToAlbum: () => void run(async () => setAlbumIds(await selectionInOrder())),
+    onAddToAlbum: () => void run(async () => setDialog({ kind: "album", ids: await selectionInOrder() })),
     onMakeSeries: () => void seriesActions.makeSeries(),
     onLeaveSeries: () => void seriesActions.leaveSeries(),
     onJoinPair: joinablePair(selectedImages) ? () => void joinPair(selectedImages) : undefined,
@@ -651,7 +655,7 @@ export function CatalogView({
                       if (tagId !== undefined) void tagging([current.id], [], [tagId]);
                     }}
                     onSimilar={onSimilar}
-                    onEditFields={(image) => setFieldIds([image.id])}
+                    onEditFields={(image) => setDialog({ kind: "fields", ids: [image.id] })}
                     onShowPromptImages={onShowPromptImages}
                     onPromptSuggestionsChanged={() => refreshImages([current.id])}
                     onRestoreOriginal={(image) => void restoreOriginals([image.id])}
@@ -804,13 +808,13 @@ export function CatalogView({
           }}
           onSelectAll={() => void selectAllFiltered()}
           onEdit={(change) => void onSelection((ids) => editImages(ids, change))}
-          onCompare={() => setCompareIds(selectedImages.map((img) => img.id))}
+          onCompare={() => setDialog({ kind: "compare", ids: selectedImages.map((img) => img.id) })}
           onSlideshow={slideshow.starting ? undefined : slideshowOfSelection}
           onSimilar={onSimilar}
           onSimilarContent={onSimilarContent}
           onUpscaleStarted={onUpscaleStarted}
           onVideosUpscaled={onConverted}
-          onEditFields={() => setFieldIds([...selected])}
+          onEditFields={() => setDialog({ kind: "fields", ids: [...selected] })}
           onCopy={copyFrom}
           onPaste={() => void pasteTo([...selected])}
           onPasteOptions={changePasteOptions}
@@ -844,17 +848,17 @@ export function CatalogView({
                 }
               : undefined
           }
-          onSuggestTags={onSimilarContent ? () => setReviewIds([...selected]) : undefined}
-          onDescribe={captioner && captions?.available ? () => setCaptionIds([...selected]) : undefined}
-          onJoinGifs={gifJoinEnabled && gifJoin ? () => setGifJoinIds([...selected]) : undefined}
-          onImageVideo={imageVideo ? () => void onSelection(async (ids) => setImageVideoIds(ids)) : undefined}
+          onSuggestTags={onSimilarContent ? () => setDialog({ kind: "review", ids: [...selected] }) : undefined}
+          onDescribe={captioner && captions?.available ? () => setDialog({ kind: "caption", ids: [...selected] }) : undefined}
+          onJoinGifs={gifJoinEnabled && gifJoin ? () => setDialog({ kind: "gifJoin", ids: [...selected] }) : undefined}
+          onImageVideo={imageVideo ? () => void onSelection(async (ids) => setDialog({ kind: "imageVideo", ids })) : undefined}
           onZipExport={() => {
             const upscaled = selectedImages.filter((img) => img.original).length;
-            void onSelection(async (ids) => setZipExport({ ids, upscaled }));
+            void onSelection(async (ids) => setDialog({ kind: "zip", ids, upscaled }));
           }}
-          onConvertPsd={() => setConvertImages(selectedImages.filter((img) => /\.psd$/i.test(img.filename)))}
-          onRepair={() => setRepairImages(selectedImages.filter((img) => img.file_damage === "truncated"))}
-          onRenameFiles={() => void onSelection(async (ids) => setRenameIds(ids))}
+          onConvertPsd={() => setDialog({ kind: "convert", images: selectedImages.filter((img) => /\.psd$/i.test(img.filename)) })}
+          onRepair={() => setDialog({ kind: "repair", images: selectedImages.filter((img) => img.file_damage === "truncated") })}
+          onRenameFiles={() => void onSelection(async (ids) => setDialog({ kind: "rename", ids }))}
           filesMenuRequest={filesMenuRequest}
         />
       )}
@@ -875,84 +879,59 @@ export function CatalogView({
         />
       )}
       <Suspense fallback={null}>
-        {fieldIds !== null && (
+        {dialog?.kind === "fields" && (
           <MetadataDialog
-            images={images.filter((img) => fieldIds.includes(img.id))}
+            images={images.filter((img) => dialog.ids.includes(img.id))}
             busy={busy}
-            onSave={(change) => void editImages(fieldIds, change).then((ok) => ok && setFieldIds(null))}
-            onClose={() => setFieldIds(null)}
+            onSave={(change) => void editImages(dialog.ids, change).then((ok) => ok && closeDialog())}
+            onClose={closeDialog}
           />
         )}
-        {albumIds !== null && (
+        {dialog?.kind === "album" && (
           <AlbumDialog
-            count={albumIds.length}
+            count={dialog.ids.length}
             albums={(collections.list ?? []).filter((c) => c.kind === "album")}
-            onAdd={(target) => albumActions.addTo(target, albumIds)}
-            onCreate={(name) => albumActions.addToNew(name, albumIds)}
-            onClose={() => setAlbumIds(null)}
+            onAdd={(target) => albumActions.addTo(target, dialog.ids)}
+            onCreate={(name) => albumActions.addToNew(name, dialog.ids)}
+            onClose={closeDialog}
           />
         )}
-        {reviewIds !== null && (
+        {dialog?.kind === "review" && (
           <TagReviewDialog
-            ids={reviewIds}
+            ids={dialog.ids}
             onClose={(done) => {
-              setReviewIds(null);
+              closeDialog();
               if (!done) return;
               applyResult(done.result);
               setNotice(done.summary);
             }}
           />
         )}
-        {captionIds !== null && captions && (
+        {dialog?.kind === "caption" && captions && (
           <CaptionDialog
-            ids={captionIds}
+            ids={dialog.ids}
             status={captions}
             onClose={(job) => {
-              setCaptionIds(null);
+              closeDialog();
               if (job) setCaptionJob(job);
             }}
           />
         )}
-        {renameIds !== null && (
-          <RenameSelection imageIds={renameIds} onRenamed={onConverted} onClose={() => setRenameIds(null)} />
+        {dialog?.kind === "rename" && <RenameSelection imageIds={dialog.ids} onRenamed={onConverted} onClose={closeDialog} />}
+        {dialog?.kind === "convert" && <ConvertDialog images={dialog.images} onConverted={onConverted} onClose={closeDialog} />}
+        {dialog?.kind === "repair" && <RepairDialog images={dialog.images} onRepaired={onConverted} onClose={closeDialog} />}
+        {dialog?.kind === "gifJoin" && <GifJoinDialog ids={dialog.ids} onClose={onFileMade} />}
+        {dialog?.kind === "zip" && (
+          <ZipExportDialog target={{ image_ids: dialog.ids }} upscaled={dialog.upscaled} onClose={closeDialog} />
         )}
-        {convertImages !== null && (
-          <ConvertDialog images={convertImages} onConverted={onConverted} onClose={() => setConvertImages(null)} />
+        {dialog?.kind === "imageVideo" && (
+          <ImageVideoDialog ids={dialog.ids} scope={`${dialog.ids.length} ausgewählten Bildern`} onClose={onFileMade} />
         )}
-        {repairImages !== null && (
-          <RepairDialog images={repairImages} onRepaired={onConverted} onClose={() => setRepairImages(null)} />
-        )}
-        {gifJoinIds !== null && (
-          <GifJoinDialog
-            ids={gifJoinIds}
-            onClose={(job) => {
-              setGifJoinIds(null);
-              if (!job) return;
-              setNotice(`${job.filename} wurde angelegt.`);
-              void load(0);
-            }}
-          />
-        )}
-        {zipExport !== null && (
-          <ZipExportDialog target={{ image_ids: zipExport.ids }} upscaled={zipExport.upscaled} onClose={() => setZipExport(null)} />
-        )}
-        {imageVideoIds !== null && (
-          <ImageVideoDialog
-            ids={imageVideoIds}
-            scope={`${imageVideoIds.length} ausgewählten Bildern`}
-            onClose={(job) => {
-              setImageVideoIds(null);
-              if (!job) return;
-              setNotice(`${job.filename} wurde angelegt.`);
-              void load(0);
-            }}
-          />
-        )}
-        {compareIds !== null && (
+        {dialog?.kind === "compare" && (
           <CompareView
-            images={compareIds.map((id) => images.find((img) => img.id === id)).filter((img) => img !== undefined)}
+            images={dialog.ids.map((id) => images.find((img) => img.id === id)).filter((img) => img !== undefined)}
             onEdit={(ids, change) => void editImages(ids, change)}
-            onClose={() => setCompareIds(null)}
+            onClose={closeDialog}
           />
         )}
       </Suspense>

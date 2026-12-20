@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { exchangeApi, jobsApi } from "../api";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob, ExchangeUpload } from "../types";
+import { baseName } from "../paths";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 const megabytes = (v: unknown) => `${(Number(v ?? 0) / 2 ** 20).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB`;
-const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 const stem = (name: string) => name.replace(/\.zip$/i, "").replace(/[/\\]/g, "_");
 
 /** What the import job is doing (`progress.phase`). */

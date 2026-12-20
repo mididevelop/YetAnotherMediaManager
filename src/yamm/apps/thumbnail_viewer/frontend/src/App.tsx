@@ -58,6 +58,9 @@ const SeriesView = lazyNamed(() => import("./components/SeriesView"), "SeriesVie
 const DEFAULT_PROMPT_QUERY: PromptQuery = { q: "", favorites: false, linkedOnly: false, order: "newest" };
 
 
+/** The overview the catalog was entered from, to return to. */
+type BackTo = "prompts" | "series" | "topics" | "artists" | "works";
+
 export default function App() {
   const contentRef = useRef<HTMLDivElement>(null);
   const view = useViewMode(contentRef);
@@ -83,14 +86,11 @@ export default function App() {
 
   const catalog = useCatalogFilters(() => changeMode("catalog"));
   const { filters, update: updateFilters } = catalog;
-  // the catalog shows the images of a prompt opened from the prompt list: offer the way back
-  const [backToPrompts, setBackToPrompts] = useState(false);
-  // the opened series was entered from the series overview: closing it returns there
-  const [backToSeries, setBackToSeries] = useState(false);
-  // the opened topic was entered from the topics overview
-  const [backToTopics, setBackToTopics] = useState(false);
-  // the artists or works filtered by were opened from their overview: closing them returns there
-  const [backToCards, setBackToCards] = useState<"artists" | "works" | null>(null);
+  // the view the catalog's images were opened from: the prompt list offers a way back, closing
+  // the series, topic or last artist/work filter returns to its overview
+  const [backTo, setBackTo] = useState<BackTo | null>(null);
+  // forget one way back (the others stay: a series opened on the way keeps the way to the prompts)
+  const forgetBackTo = useCallback((which: BackTo) => setBackTo((now) => (now === which ? null : now)), []);
   // the overview is entered again by that way: it scrolls to where it was left
   const returningToCards = useRef(false);
   // the folder of the artist opened from the overview, shown in the catalog's folder tree
@@ -294,14 +294,14 @@ export default function App() {
   /** Show the images of a series in the catalog. */
   function openSeriesImages(series: { id: number; name: string }) {
     catalog.openSeries(series);
-    setBackToSeries(true);
+    setBackTo("series");
     changeMode("catalog");
   }
 
   function closeSeries() {
     catalog.closeSeries();
-    if (backToSeries) {
-      setBackToSeries(false);
+    if (backTo === "series") {
+      setBackTo(null);
       changeMode("series");
     }
   }
@@ -312,18 +312,18 @@ export default function App() {
     else if (patch.album === null && filters.album && Object.keys(patch).length === 1) catalog.closeAlbum();
     else if (patch.variantGroup === null && filters.variantGroup && Object.keys(patch).length === 1) catalog.closeVariantGroup();
     else if (patch.similarTo === null && filters.similarTo && Object.keys(patch).length === 1) catalog.closeSimilar();
-    else if (patch.cluster === null && filters.cluster && backToTopics) {
-      setBackToTopics(false);
+    else if (patch.cluster === null && filters.cluster && backTo === "topics") {
+      setBackTo(null);
       updateFilters(patch);
       changeMode("topics");
-    } else if (backToCards && Object.keys(patch).length === 1 && ("artists" in patch || "works" in patch)) {
+    } else if ((backTo === "artists" || backTo === "works") && Object.keys(patch).length === 1 && ("artists" in patch || "works" in patch)) {
       // the last artist or work of the overview closed: back to the overview
       updateFilters(patch);
       const next = { ...filters, ...patch };
       if (next.artists.length === 0 && next.works.length === 0) {
-        setBackToCards(null);
+        setBackTo(null);
         returningToCards.current = true;
-        changeMode(backToCards);
+        changeMode(backTo);
       }
     } else updateFilters(patch);
   }
@@ -339,22 +339,23 @@ export default function App() {
 
   // leaving a series or topic by any other way forgets where it was entered from
   useEffect(() => {
-    if (!filters.series) setBackToSeries(false);
-  }, [filters.series]);
+    if (!filters.series) forgetBackTo("series");
+  }, [filters.series, forgetBackTo]);
   useEffect(() => {
-    if (!filters.cluster) setBackToTopics(false);
-  }, [filters.cluster]);
+    if (!filters.cluster) forgetBackTo("topics");
+  }, [filters.cluster, forgetBackTo]);
   const namesFiltered = filters.artists.length > 0 || filters.works.length > 0;
   useEffect(() => {
     if (namesFiltered) return;
-    setBackToCards(null);
+    forgetBackTo("artists");
+    forgetBackTo("works");
     setRevealFolder(null);
-  }, [namesFiltered]);
+  }, [namesFiltered, forgetBackTo]);
 
   /** Show the images of a topic in the catalog. */
   function openTopicImages(topic: { id: number; name: string }) {
     catalog.openCluster(topic);
-    setBackToTopics(true);
+    setBackTo("topics");
     changeMode("catalog");
   }
 
@@ -365,7 +366,8 @@ export default function App() {
   }
 
   function showPromptImages(hash: string, label: string, fromPrompts = false) {
-    setBackToPrompts(fromPrompts);
+    if (fromPrompts) setBackTo("prompts");
+    else forgetBackTo("prompts");
     catalog.showPromptImages(hash, label);
   }
 
@@ -414,11 +416,11 @@ export default function App() {
             onImported={onPromptsImported}
             semantic={stats?.semantic_search ?? false}
             onShowFilter={(patch) => {
-              setBackToPrompts(true);
+              setBackTo("prompts");
               catalog.showFilter(patch);
             }}
             onShowFiles={(paths) => {
-              setBackToPrompts(true);
+              setBackTo("prompts");
               catalog.showFiles(paths);
             }}
           />
@@ -584,11 +586,11 @@ export default function App() {
 
         <main className="px-3 py-4 sm:px-6 sm:py-5">
           <Suspense fallback={<p className="text-sm text-neutral-500">Lädt …</p>}>
-            {mode === "catalog" && backToPrompts && promptsOffered && filters.promptHash && (
+            {mode === "catalog" && backTo === "prompts" && promptsOffered && filters.promptHash && (
               <button
                 type="button"
                 onClick={() => {
-                  setBackToPrompts(false);
+                  setBackTo(null);
                   changeMode("prompts");
                 }}
                 className="mb-3 rounded-md border border-sky-800 px-3 py-1.5 text-sm text-sky-200 hover:bg-sky-900/50"
@@ -620,7 +622,7 @@ export default function App() {
                 onScanDuplicates={(f) => scanDuplicates({ folder: f })}
                 onCatalogChanged={reloadMeta}
                 onOpenSeries={(series) => {
-                  setBackToSeries(false);
+                  forgetBackTo("series");
                   catalog.openSeries(series);
                 }}
                 onOpenVariants={catalog.openVariantGroup}
@@ -657,7 +659,7 @@ export default function App() {
                 reloadKey={reloadKey}
                 onOpen={(paths, folder) => {
                   updateFilters({ ...DEFAULT_FILTERS, ...ANY_RATING, [mode === "artists" ? "artists" : "works"]: paths });
-                  setBackToCards(mode);
+                  setBackTo(mode);
                   setRevealFolder(folder ?? null);
                   changeMode("catalog");
                 }}
@@ -708,7 +710,7 @@ export default function App() {
                   reloadKey={promptKey}
                   onShowImages={(hash, label) => showPromptImages(hash, label, true)}
                   onShowFiles={(paths) => {
-                    setBackToPrompts(true);
+                    setBackTo("prompts");
                     catalog.showFiles(paths);
                   }}
                   variants={stats?.semantic_search ?? false}

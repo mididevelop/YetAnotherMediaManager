@@ -1,13 +1,13 @@
 import { formatBytes } from "@yamm/ui";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { catalogApi, filesApi, seriesApi } from "../api";
 import { confirmDialog } from "../components/Dialogs";
+import { baseName } from "../paths";
 import type { CatalogJob } from "../types";
 import { useJob } from "./useJob";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? one : many}`;
-const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 
 /**
  * "Ordner als Serie": the catalog images of a folder become one series named after the
@@ -140,4 +140,58 @@ export function useFolderRemove(onRemoved: (folder: string) => void) {
     [onRemoved],
   );
   return { ask, busy };
+}
+
+/** What the catalog's folder actions report to the page around them. */
+export interface FolderActionCallbacks {
+  /** series were made of the folder: reload the images */
+  onSeriesMade: () => void;
+  /** a deletion of the folder finished (`gone`: it worked) */
+  onFolderDeleted: (folder: string, gone: boolean) => void;
+  /** the folder's catalog images left the catalog (files untouched) */
+  onFolderRemoved: (folder: string) => void;
+  /** the outcome of an action, as a sentence */
+  onNote: (text: string, failed: boolean) => void;
+}
+
+/**
+ * The catalog's actions on a folder ("📁 Ordner ▾" and the menu of the catalog's folder
+ * tree): make series of it, remove it from the catalog, delete it. Every outcome reaches
+ * `onNote`; `progress` tells what a running deletion does.
+ */
+export function useCatalogFolderActions({ onSeriesMade, onFolderDeleted, onFolderRemoved, onNote }: FolderActionCallbacks) {
+  const makeSeries = useFolderSeries(onSeriesMade);
+  const finished = useCallback(
+    (job: CatalogJob) => {
+      const gone = job.status === "done";
+      onNote(folderDeleteOutcome(job), !gone);
+      onFolderDeleted(String(job.params.folder), gone);
+    },
+    [onNote, onFolderDeleted],
+  );
+  const deletion = useFolderDelete(finished);
+  const removal = useFolderRemove(onFolderRemoved);
+
+  useEffect(() => {
+    if (deletion.error) onNote(deletion.error, true);
+  }, [deletion.error, onNote]);
+
+  return {
+    async series(folder: string, subfolders: boolean) {
+      const note = await makeSeries(folder, subfolders);
+      if (note) onNote(note, false);
+    },
+    async uncatalog(folder: string) {
+      const note = await removal.ask(folder);
+      if (note) onNote(note.text, note.failed);
+    },
+    remove(folder: string) {
+      void deletion.ask(folder);
+    },
+    /** what a running deletion does (`null`: none runs) */
+    progress: deletion.progress,
+    /** removing from the catalog waits for a removal or deletion */
+    uncatalogBusy: removal.busy || deletion.busy,
+    removeBusy: deletion.busy,
+  };
 }

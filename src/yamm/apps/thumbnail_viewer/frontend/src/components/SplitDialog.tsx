@@ -2,9 +2,9 @@ import { useContext, useEffect, useState } from "react";
 import { filesApi } from "../api";
 import { ActiveCatalog } from "../catalog";
 import type { SplitPreview, SplitRequest } from "../types";
+import { baseName } from "../paths";
 
 const fmt = (n: number) => n.toLocaleString("de-DE");
-const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 const images = (n: number) => (n === 1 ? "1 Bild" : `${fmt(n)} Bilder`);
 
 interface Props {

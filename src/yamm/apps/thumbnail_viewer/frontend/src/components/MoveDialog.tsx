@@ -4,9 +4,9 @@ import { filesApi } from "../api";
 import { ActiveCatalog } from "../catalog";
 import type { MovePreview } from "../types";
 import { promptDialog } from "./Dialogs";
+import { baseName } from "../paths";
 
 const fmt = (n: number) => n.toLocaleString("de-DE");
-const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 interface Props {

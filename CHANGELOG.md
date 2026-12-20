@@ -6,6 +6,16 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The grid no longer takes keys while the dialogs for converting PSDs, repairing or
+  renaming files are open.
+
+### Changed
+
+- Folder menus share their entries and actions; the hint of "Ordner als Serie" reads the
+  same everywhere.
+
 ## [0.110.0] – 2026-12-20
 
 Artists overview: back from the catalog, folder shown, letters in the sidebar; folder menu in the catalog tree

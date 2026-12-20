@@ -1,14 +1,10 @@
 import { PROTECTED_HINT, useProtectedFiles } from "../../catalog";
 import { MENU_ENTRY } from "../ActionMenu";
 import { ContextMenu } from "../ContextMenu";
+import { FOLDER_HINT, FolderHeading, MENU_HEADING, MENU_LINE } from "../folderMenuParts";
 
 /** What the folder menu can do with the open folder (the buttons of the folder view). */
 export type FolderCommand = "new" | "rename" | "move" | "import" | "series" | "remove" | "delete";
-
-const HEADING = "truncate px-3 py-1 text-xs text-neutral-400";
-const LINE = <hr className="my-1 border-neutral-800" />;
-
-const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 
 /**
  * The context menu of the open folder (right click on it in the tree or on the free space
@@ -50,29 +46,18 @@ export function FolderMenu({
   );
   return (
     <ContextMenu x={x} y={y} label="Aktionen für den Ordner" onClose={onClose}>
-      <p className={HEADING} title={folder}>
-        📁 {baseName(folder)}
-      </p>
-      {entry("new", "+ Neuer Ordner …", "Einen Unterordner anlegen")}
-      {!isRoot && entry("rename", "✎ Umbenennen …", "Die Katalogbilder darin behalten Tags, Bewertungen und Prompts")}
-      {!isRoot && entry("move", "➜ Verschieben …", "Ordner mit allem darin verschieben")}
-      {LINE}
+      <FolderHeading folder={folder} />
+      {entry("new", "+ Neuer Ordner …", FOLDER_HINT.new)}
+      {!isRoot && entry("rename", "✎ Umbenennen …", FOLDER_HINT.rename)}
+      {!isRoot && entry("move", "➜ Verschieben …", FOLDER_HINT.move)}
+      {MENU_LINE}
       {entry("import", "In Katalog aufnehmen", "Die Bilder des Ordners in den Katalog aufnehmen (Unterordner wie in der Leiste eingestellt)")}
-      {inCatalog > 0 && entry("series", "▤ Ordner als Serie", "Die Katalogbilder des Ordners zu einer Serie mit dem Ordnernamen zusammenfassen")}
+      {inCatalog > 0 && entry("series", "▤ Ordner als Serie", FOLDER_HINT.series)}
       {!isRoot && (
         <>
-          {LINE}
-          {entry(
-            "remove",
-            "⊖ Aus Katalog entfernen …",
-            "Die Katalogbilder des Ordners samt Unterordnern aus dem Katalog entfernen; die Dateien bleiben",
-          )}
-          {entry(
-            "delete",
-            "🗑 Ordner löschen …",
-            protectedFiles ? PROTECTED_HINT : "Den Ordner samt Unterordnern und allen Dateien in den Papierkorb-Ordner verschieben",
-            protectedFiles,
-          )}
+          {MENU_LINE}
+          {entry("remove", "⊖ Aus Katalog entfernen …", FOLDER_HINT.remove)}
+          {entry("delete", "🗑 Ordner löschen …", protectedFiles ? PROTECTED_HINT : FOLDER_HINT.delete, protectedFiles)}
         </>
       )}
     </ContextMenu>
@@ -108,7 +93,7 @@ export function FilesMenu({
 }) {
   return (
     <ContextMenu x={x} y={y} label="Aktionen für die Auswahl" onClose={onClose}>
-      <p className={HEADING}>{names.length === 1 ? names[0] : `${names.length.toLocaleString("de-DE")} Bilder`}</p>
+      <p className={MENU_HEADING}>{names.length === 1 ? names[0] : `${names.length.toLocaleString("de-DE")} Bilder`}</p>
       {onOpen && (
         <button type="button" data-closes onClick={onOpen} className={MENU_ENTRY}>
           ⤢ Öffnen
@@ -124,7 +109,7 @@ export function FilesMenu({
       >
         ➜ Verschieben …
       </button>
-      {LINE}
+      {MENU_LINE}
       {names.length < total && (
         <button type="button" data-closes onClick={onSelectAll} className={MENU_ENTRY}>
           Alle auswählen

@@ -27,9 +27,9 @@ import { MoveDialog } from "./MoveDialog";
 import { RenameDialog } from "./RenameDialog";
 import { SplitDialog } from "./SplitDialog";
 import { ZipImportDialog } from "./ZipImportDialog";
+import { baseName } from "../paths";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
-const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 /** Where `path` is after the move of a finished `file-move` job (unchanged if not moved). */

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { catalogThumbnailUrl, renameApi } from "../api";
 import { jobActive, useJob } from "../hooks/useJob";
 import type { CatalogJob, RenameOnly, RenamePreview, RenameRequest, RenameRow } from "../types";
+import { baseName } from "../paths";
 
 const fmt = (n: number) => n.toLocaleString("de-DE");
-const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 const stemOf = (name: string) => (name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : name);
 const PAGE = 300;
 
