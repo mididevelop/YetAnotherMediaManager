@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.110.2] – 2026-12-20
+
+Captioner router split by topic
+
 ### Changed
 
 - The captioner's endpoints are split by topic like those of the search and the prompts
@@ -2363,7 +2367,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.2...HEAD
+[0.110.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.1...v0.110.2
 [0.110.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.0...v0.110.1
 [0.110.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.108.1...v0.109.0
