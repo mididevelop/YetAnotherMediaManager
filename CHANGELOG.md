@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The "Duplikate" tab takes over the folder, series, album or artist/work chosen in the
+  catalog instead of keeping "Alle Bilder"; a choice made in the tab stays while the
+  catalog filter is unchanged. The chosen series and album are named in the scope.
+
 ## [0.110.7] – 2026-12-20
 
 Renaming names files of numbers only after their folder

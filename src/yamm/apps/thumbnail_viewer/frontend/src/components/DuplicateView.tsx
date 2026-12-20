@@ -49,8 +49,10 @@ interface Props {
 /** Short description of a scope, e.g. "📁 pics · Beach + Sea · ★≥3". */
 export function describeScope(scope: DuplicateScope): string {
   const folders = scope.folders.map((f) => `📁 ${f.split("/").filter(Boolean).slice(-1)[0]}`);
+  const { series, album } = scope.filters;
+  const groups = [...(series ? [`🎞 ${series.name}`] : []), ...(album ? [`🖼 ${album.name}`] : [])];
   const rest = describe({ ...scope.filters, folder: null });
-  const text = [...folders, ...(rest === "Alle Bilder" ? [] : [rest])].join(" · ") || "Alle Bilder";
+  const text = [...folders, ...groups, ...(rest === "Alle Bilder" ? [] : [rest])].join(" · ") || "Alle Bilder";
   return scope.folders.length && !scope.recursive ? `${text} (ohne Unterordner)` : text;
 }
 
@@ -218,7 +220,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
   );
 
   async function startScan() {
-    const whole = scope.folders.length === 0 && describe({ ...scope.filters, folder: null }) === "Alle Bilder";
+    const whole = describeScope(scope) === "Alle Bilder";
     if (
       whole &&
       match === "content" &&

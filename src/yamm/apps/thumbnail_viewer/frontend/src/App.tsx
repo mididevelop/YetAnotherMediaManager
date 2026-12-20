@@ -365,6 +365,12 @@ export default function App() {
     changeMode("duplicates");
   }
 
+  /** A tab was chosen: the duplicates take over the catalog's current filter. */
+  function openMode(next: Mode) {
+    if (next === "duplicates" && mode !== "duplicates") duplicates.takeCatalog(filters);
+    changeMode(next);
+  }
+
   function showPromptImages(hash: string, label: string, fromPrompts = false) {
     if (fromPrompts) setBackTo("prompts");
     else forgetBackTo("prompts");
@@ -503,7 +509,7 @@ export default function App() {
               <AboutButton />
             </h1>
             {catalogs && <CatalogSwitcher state={catalogs} onState={setCatalogs} />}
-            <ModeTabs mode={mode} onChange={changeMode} topics={stats?.semantic_search ?? false} prompts={!promptsHidden} names={namesOffered} />
+            <ModeTabs mode={mode} onChange={openMode} topics={stats?.semantic_search ?? false} prompts={!promptsHidden} names={namesOffered} />
             {mode === "catalog" && stats && <CatalogCounts stats={stats} onFilter={updateFilters} onRemoved={onMaintenanceChanged} />}
             <div className="ml-auto flex items-center gap-2 sm:gap-3">
               {mode === "folders" && tileSlider}

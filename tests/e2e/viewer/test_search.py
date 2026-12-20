@@ -193,6 +193,13 @@ def test_similar_images_and_the_duplicates_tab(
         app.get_by_role("button", name="Ordner auf Duplikate scannen →").click()
         expect(app.get_by_role("tab", name="Duplikate")).to_have_attribute("aria-selected", "true")
         expect(app.get_by_label("Gewählte Bilder")).to_have_text(f"📁 {city.parent.name}")
+
+        # the tab takes over the folder chosen in the catalog
+        app.get_by_role("tab", name="Katalog").click()
+        folders = app.get_by_role("region", name="Katalog-Ordner")
+        folders.get_by_title(str(beach1.parent), exact=True).click()
+        app.get_by_role("tab", name="Duplikate").click()
+        expect(app.get_by_label("Gewählte Bilder")).to_have_text(f"📁 {beach1.parent.name}")
     finally:
         run_async(set_embeddings(e2e_database, dict.fromkeys(vectors)))
 
