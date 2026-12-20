@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.110.1] – 2026-12-20
+
+Code cleanup: one dialog state, shared folder menus, browser tests and routers split by topic; fixes
+
 ### Fixed
 
 - The grid no longer takes keys while the dialogs for converting PSDs, repairing or
@@ -2354,7 +2358,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.1...HEAD
+[0.110.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.0...v0.110.1
 [0.110.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.108.1...v0.109.0
 [0.108.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.108.0...v0.108.1
