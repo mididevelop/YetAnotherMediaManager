@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.110.8] – 2026-12-20
+
+Duplicates tab takes over the catalog's choice
+
 ### Fixed
 
 - The "Duplikate" tab takes over the folder, series, album or artist/work chosen in the
@@ -2425,7 +2429,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.7...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.8...HEAD
+[0.110.8]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.7...v0.110.8
 [0.110.7]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.6...v0.110.7
 [0.110.6]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.5...v0.110.6
 [0.110.5]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.4...v0.110.5
