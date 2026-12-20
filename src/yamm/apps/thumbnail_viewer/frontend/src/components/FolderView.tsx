@@ -10,7 +10,7 @@ import {
   thumbnailUrl,
   type FileInfo,
 } from "@yamm/ui";
-import { useCallback, useContext, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from "react";
 import { filesApi, renameApi } from "../api";
 import { ActiveCatalog, useFolderSplit, useVariantFolder } from "../catalog";
 import { gridColumns } from "../grid";
@@ -64,6 +64,8 @@ interface Props {
   onFolderRemoved?: (folder: string) => void;
   /** Open the folder menu at a point once `path` is shown (right click in the tree; a new object each time). */
   menuRequest?: { path: string; x: number; y: number } | null;
+  /** Run a command of the folder menu once `path` is shown (from the catalog's tree; a new object each time). */
+  commandRequest?: { path: string; command: FolderCommand } | null;
 }
 
 /**
@@ -83,6 +85,7 @@ export function FolderView({
   onFolderDeleted,
   onFolderRemoved,
   menuRequest = null,
+  commandRequest = null,
 }: Props) {
   const [images, setImages] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -169,6 +172,15 @@ export function FolderView({
     if (menuRequest && menuRequest.path === folder) setMenu({ of: "folder", x: menuRequest.x, y: menuRequest.y });
   }, [menuRequest, folder]);
 
+  // a command from the catalog's folder tree runs once its folder is shown
+  const runCommand = useRef<(which: FolderCommand) => void>(() => undefined);
+  const ranRequest = useRef<object | null>(null);
+  useEffect(() => {
+    if (!commandRequest || commandRequest.path !== folder || ranRequest.current === commandRequest) return;
+    ranRequest.current = commandRequest;
+    runCommand.current(commandRequest.command);
+  }, [commandRequest, folder]);
+
   if (!folder) return <p className="py-16 text-center text-neutral-500">← Links einen Ordner auswählen.</p>;
   const current = folder;
   const totalBytes = images?.reduce((sum, f) => sum + f.size, 0) ?? 0;
@@ -216,6 +228,7 @@ export function FolderView({
     else if (which === "move") setMoving([current]);
     else setRequest((r) => ({ command: which, n: r.n + 1 }));
   }
+  runCommand.current = command;
 
   /** Right click on a file: the menu of the selection (a file outside it is selected alone first). */
   function fileMenu(event: MouseEvent, path: string) {

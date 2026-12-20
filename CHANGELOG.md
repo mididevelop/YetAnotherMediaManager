@@ -6,6 +6,20 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Right click on a folder of the catalog's folder tree: its menu (show only it, open in
+  the folder view, new folder, rename, move, folder as series, variants, remove from the
+  catalog, delete).
+
+### Changed
+
+- Artists and works opened from their overview: closing the last one in the filter leads
+  back to the overview, where it was left; the catalog's folder tree opens and marks the
+  artist's folder.
+- The letter bar of the artists and works overview stands in the (so far empty) left
+  sidebar, with the count per letter.
+
 ## [0.109.0] – 2026-12-20
 
 Upscaling carries the vectors of the original instead of re-analysing

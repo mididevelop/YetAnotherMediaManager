@@ -150,9 +150,13 @@ Zusätzlich im Ergebnis: `proposed` (Zahl der vorgeschlagenen Artists, Abschnitt
 
 ### 7.2 Buchstabenleiste
 
-- Senkrecht am rechten Rand des Rasters: `★ # A B … Z`. `★` steht für die angehefteten
+- In der linken Seitenleiste (sonst leer; seit 2026-12-20), als Liste `★ Angeheftet`,
+  `#`, `A` … `Z` mit der Zahl der Karten je Buchstabe. `★` steht für die angehefteten
   Artists, `#` für Ziffern und Zeichen. Buchstaben ohne Artist sind gedimmt und nicht
-  klickbar. Ein Tooltip nennt die Zahl („S · 74 Artists“).
+  klickbar. Ein Tooltip nennt die Zahl („S · 74 Artists“). Ist die Seitenleiste
+  eingeklappt, steht die Leiste senkrecht am rechten Rand des Rasters (nur die Buchstaben).
+  Bei einer anderen Sortierung nennt die Seitenleiste, dass es die Buchstaben nur bei der
+  Sortierung nach Name gibt.
 - Ein Klick springt zur ersten Karte des Buchstabens. Beim Scrollen ist der Buchstabe der
   obersten sichtbaren Karte hervorgehoben.
 - Einsortiert wird nach dem ersten Buchstaben des Labels ohne führendes „the “. Akzente
@@ -187,6 +191,13 @@ Zusätzlich im Ergebnis: `proposed` (Zahl der vorgeschlagenen Artists, Abschnitt
 - **Klick** öffnet den Tab „Katalog“ mit dem Artist `artist|<Name>` samt Unter-Tags im
   Artist-Feld des Filters (seit dem Artist-Feld, `specs/artist-filter.md`; vorher Tags mit ODER).
   Die übrigen Filter werden zurückgesetzt, wie bei „im Katalog öffnen“ im Tab „Serien“.
+  - Der Ordnerbaum „Katalog-Ordner“ links klappt bis zum Ordner des Artists auf (`folder`,
+    Abschnitt 5; ist der Abschnitt eingeklappt, öffnet er sich), scrollt ihn in die Mitte
+    und rahmt ihn violett. Gefiltert wird nach dem Ordner nicht. Die Markierung endet mit
+    dem Artist-Filter.
+  - Wird der letzte Artist (bzw. das letzte Werk im Tab „Figuren“) im Filter mit „✕“
+    geschlossen, geht es zurück in die Übersicht, an die Stelle, an der sie verlassen
+    wurde (wie bei Serien und Themen). Wer den Filter anders verlässt, bleibt im Katalog.
 - **Strg+Klick auf mehrere Karten** markiert sie. Eine Leiste unten bietet dann
   „Im Katalog öffnen (ODER)“ und „Anheften“ bzw. „Lösen“ für alle. Esc hebt die Markierung
   auf.

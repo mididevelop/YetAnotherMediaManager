@@ -77,6 +77,24 @@ Zwei Menüs, nur Frontend:
 - `components/folderView/FolderMenus.tsx` (`FolderMenu`, `FilesMenu`); der Ordnerbaum
   (`DirectoryPicker`, `@yamm/ui`) meldet den Rechtsklick über `onContextMenu`.
 
+### 5.1 Ordnerbaum des Katalogs (seit 2026-12-20)
+
+Ein Rechtsklick auf einen Ordner unter „Katalog-Ordner“ (Seitenleiste des Katalogs) öffnet
+das Menü des Ordners (`components/CatalogFolderMenu.tsx`); der Filter ändert sich dabei
+nicht:
+
+| Eintrag | Wirkung |
+|---|---|
+| Nur diesen Ordner zeigen | wie ein Klick auf den Ordner (gesperrt, wenn er schon gefiltert ist) |
+| 📂 In der Ordneransicht öffnen | Tab „Ordner“ auf diesem Ordner |
+| + Neuer Ordner …, ✎ Umbenennen …, ➜ Verschieben … | öffnen die Ordneransicht auf dem Ordner und starten dort den Befehl (`commandRequest` an `FolderView`, einmal); mit Dateischutz gesperrt |
+| ▤ Ordner als Serie, ▤ Je Unterordner eine Serie | wie „📁 Ordner ▾“ im Katalog (`useFolderSeries`) |
+| ≠ Keine Duplikate untereinander / aufheben | Varianten-Ordner (`specs/varianten.md`) |
+| ⊖ Aus Katalog entfernen …, 🗑 Ordner löschen … | wie „📁 Ordner ▾“ (`useFolderRemove`, `useFolderDelete`); mit Dateischutz ist Löschen gesperrt |
+
+- Meldungen und der Fortschritt einer Löschung stehen unter dem Ordnerbaum.
+- Shift+Rechtsklick behält das Menü des Browsers.
+
 ## 6. Sortierung in der Filterleiste
 
 Die Sortierung des Katalogs steht als Knopfreihe am Ende der ersten Zeile der Filterleiste

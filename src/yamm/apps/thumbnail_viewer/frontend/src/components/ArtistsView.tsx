@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { artistsApi, catalogThumbnailUrl } from "../api";
 import {
   charactersByWork,
@@ -26,12 +27,19 @@ interface Props {
   view?: CardsView;
   /** Changes when images or tags may have changed (import, names job): load anew. */
   reloadKey: number;
-  /** Open the catalog with the images of these tags (several: any of them). */
-  onOpen: (tagPaths: string[]) => void;
+  /**
+   * Open the catalog with the images of these tags (several: any of them); `folder` is
+   * the folder of a single card, shown in the catalog's folder tree.
+   */
+  onOpen: (tagPaths: string[], folder?: string | null) => void;
   /** Show the names in the tab "Namen" (proposed ones of a kind, or the names of one card). */
   onShowNames: (query: { state: "proposed" | "approved"; text: string; kind: CardKind }) => void;
   /** Show a folder in the folder view. */
   onShowFolder: (path: string) => void;
+  /** The cards of the first load are on the page (to scroll back where the view was left). */
+  onShown?: () => void;
+  /** Where the letter bar goes (the left sidebar); without it it stands right of the cards. */
+  letterSlot?: HTMLElement | null;
 }
 
 const KEYS: Record<CardsView, { query: string; size: string; work: string }> = {
@@ -56,7 +64,7 @@ const select = "rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 te
  * sorting and the pinned ones on top; a click opens the catalog filtered by the card.
  * The view "works" shows the works; "n Figuren ›" opens the characters of one.
  */
-export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, onShowFolder }: Props) {
+export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, onShowFolder, onShown, letterSlot }: Props) {
   const keys = KEYS[view];
   const QUERY_KEY = keys.query;
   const SIZE_KEY = keys.size;
@@ -124,6 +132,13 @@ export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, 
     if (workId !== null) openWork(null);
   };
   useEffect(() => void load(), [load, reloadKey]);
+  // the first cards are laid out: the app may scroll back to where the view was left
+  const shownOnce = useRef(false);
+  useLayoutEffect(() => {
+    if (data === null || shownOnce.current) return;
+    shownOnce.current = true;
+    onShown?.();
+  }, [data, onShown]);
   useEffect(() => {
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
@@ -245,7 +260,7 @@ export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, 
       if (next.has(artist.tag_id)) next.delete(artist.tag_id);
       else next.add(artist.tag_id);
       setMarked(next);
-    } else onOpen([artist.tag_path]);
+    } else onOpen([artist.tag_path], artist.folder);
   }
 
   busyRef.current = marked.size > 0 || menu !== null;
@@ -383,8 +398,87 @@ export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, 
     </ul>
   );
 
+  /** `★ # A … Z`: beside the cards, or as a list with counts in the sidebar (`side`). */
+  function letterBar(side: boolean) {
+    const entry = (active: boolean) =>
+      side
+        ? `flex items-center justify-between rounded-md px-2 py-0.5 disabled:text-neutral-700 ${
+            active ? "bg-sky-600/30 text-white" : "text-neutral-300 enabled:hover:bg-neutral-800"
+          }`
+        : `rounded px-1.5 py-0.5 font-mono disabled:text-neutral-700 ${
+            active ? "bg-sky-600/30 text-white" : "text-neutral-400 enabled:hover:bg-neutral-800 enabled:hover:text-neutral-100"
+          }`;
+    return (
+      <nav
+        aria-label="Buchstaben"
+        className={
+          side
+            ? "flex flex-col gap-0.5 p-2 text-sm"
+            : "sticky top-2 flex max-h-[calc(100vh-6rem)] shrink-0 flex-col self-start overflow-y-auto text-xs"
+        }
+      >
+        {side && <h3 className="px-2 pb-1 text-xs font-semibold tracking-wide text-neutral-500 uppercase">Springen zu</h3>}
+        {pinned.length > 0 && (
+          <button
+            type="button"
+            onClick={() => pinnedSection.current?.scrollIntoView({ block: "start" })}
+            aria-label="★"
+            title={`Angeheftet · ${pinned.length}`}
+            className={side ? `${entry(false)} text-amber-300` : "rounded px-1.5 py-0.5 text-amber-300 hover:bg-neutral-800"}
+          >
+            {side ? (
+              <>
+                <span>★ Angeheftet</span>
+                <span className="font-mono text-xs text-neutral-500">{pinned.length}</span>
+              </>
+            ) : (
+              "★"
+            )}
+          </button>
+        )}
+        {LETTERS.map((letter) => {
+          const count = counts.get(letter) ?? 0;
+          return (
+            <button
+              key={letter}
+              type="button"
+              disabled={count === 0}
+              onClick={() => jump(letter)}
+              aria-label={letter}
+              title={count ? `${letter} · ${count} ${count === 1 ? one : many}` : undefined}
+              className={entry(current === letter)}
+            >
+              {side ? (
+                <>
+                  <span className="font-mono">{letter}</span>
+                  {count > 0 && <span className="font-mono text-xs text-neutral-500">{count}</span>}
+                </>
+              ) : (
+                letter
+              )}
+            </button>
+          );
+        })}
+      </nav>
+    );
+  }
+
+  const sideLetters =
+    letterSlot &&
+    createPortal(
+      byName && shown.length > 0 ? (
+        letterBar(true)
+      ) : (
+        <p className="p-3 text-xs text-neutral-500">
+          {shown.length > 0 ? "Die Buchstaben gibt es bei der Sortierung nach Name." : ""}
+        </p>
+      ),
+      letterSlot,
+    );
+
   return (
     <div className="flex flex-col gap-4 pb-16">
+      {sideLetters}
       <div className="flex flex-wrap items-center gap-3 text-sm">
         {listKind === "character" ? (
           <nav aria-label="Brotkrumen" className="flex items-center gap-1.5 text-base font-semibold">
@@ -519,37 +613,7 @@ export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, 
             </section>
           )}
         </div>
-        {byName && shown.length > 0 && (
-          <nav aria-label="Buchstaben" className="sticky top-2 flex max-h-[calc(100vh-6rem)] shrink-0 flex-col self-start overflow-y-auto text-xs">
-            {pinned.length > 0 && (
-              <button
-                type="button"
-                onClick={() => pinnedSection.current?.scrollIntoView({ block: "start" })}
-                title={`Angeheftet · ${pinned.length}`}
-                className="rounded px-1.5 py-0.5 text-amber-300 hover:bg-neutral-800"
-              >
-                ★
-              </button>
-            )}
-            {LETTERS.map((letter) => {
-              const count = counts.get(letter) ?? 0;
-              return (
-                <button
-                  key={letter}
-                  type="button"
-                  disabled={count === 0}
-                  onClick={() => jump(letter)}
-                  title={count ? `${letter} · ${count} ${count === 1 ? one : many}` : undefined}
-                  className={`rounded px-1.5 py-0.5 font-mono disabled:text-neutral-700 ${
-                    current === letter ? "bg-sky-600/30 text-white" : "text-neutral-400 enabled:hover:bg-neutral-800 enabled:hover:text-neutral-100"
-                  }`}
-                >
-                  {letter}
-                </button>
-              );
-            })}
-          </nav>
-        )}
+        {!letterSlot && byName && shown.length > 0 && letterBar(false)}
       </div>
 
       {chosen.length > 0 && (

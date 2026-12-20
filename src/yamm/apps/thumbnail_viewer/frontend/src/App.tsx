@@ -4,6 +4,7 @@ import { catalogsApi, upscaleApi } from "./api";
 import { ActiveCatalog, hasFeature, SetVariantFolder } from "./catalog";
 import { AdminMenu } from "./components/AdminMenu";
 import { CatalogSidebar } from "./components/CatalogSidebar";
+import type { FolderViewCommand } from "./components/CatalogFolderMenu";
 import { CatalogCounts, UnreachableNotice } from "./components/CatalogStatus";
 import { CatalogSwitcher } from "./components/CatalogSwitcher";
 import { CatalogView } from "./components/CatalogView";
@@ -88,6 +89,14 @@ export default function App() {
   const [backToSeries, setBackToSeries] = useState(false);
   // the opened topic was entered from the topics overview
   const [backToTopics, setBackToTopics] = useState(false);
+  // the artists or works filtered by were opened from their overview: closing them returns there
+  const [backToCards, setBackToCards] = useState<"artists" | "works" | null>(null);
+  // the overview is entered again by that way: it scrolls to where it was left
+  const returningToCards = useRef(false);
+  // the folder of the artist opened from the overview, shown in the catalog's folder tree
+  const [revealFolder, setRevealFolder] = useState<string | null>(null);
+  // the sidebar's place for the overview's letter bar
+  const [letterSlot, setLetterSlot] = useState<HTMLDivElement | null>(null);
   const [detectOpen, setDetectOpen] = useState(false);
   // the filter whose images are packed into an exchange zip (⚙ menu)
   const [zipFilter, setZipFilter] = useState<Filters | null>(null);
@@ -307,6 +316,15 @@ export default function App() {
       setBackToTopics(false);
       updateFilters(patch);
       changeMode("topics");
+    } else if (backToCards && Object.keys(patch).length === 1 && ("artists" in patch || "works" in patch)) {
+      // the last artist or work of the overview closed: back to the overview
+      updateFilters(patch);
+      const next = { ...filters, ...patch };
+      if (next.artists.length === 0 && next.works.length === 0) {
+        setBackToCards(null);
+        returningToCards.current = true;
+        changeMode(backToCards);
+      }
     } else updateFilters(patch);
   }
 
@@ -326,6 +344,12 @@ export default function App() {
   useEffect(() => {
     if (!filters.cluster) setBackToTopics(false);
   }, [filters.cluster]);
+  const namesFiltered = filters.artists.length > 0 || filters.works.length > 0;
+  useEffect(() => {
+    if (namesFiltered) return;
+    setBackToCards(null);
+    setRevealFolder(null);
+  }, [namesFiltered]);
 
   /** Show the images of a topic in the catalog. */
   function openTopicImages(topic: { id: number; name: string }) {
@@ -357,6 +381,17 @@ export default function App() {
     chooseFolder(path);
     changeMode("folders");
   }
+
+  // a command for the folder view from the catalog's folder tree (new, rename, move)
+  const [folderCommand, setFolderCommand] = useState<{ path: string; command: FolderViewCommand } | null>(null);
+  function openFolderWith(path: string, command?: FolderViewCommand) {
+    openFolder(path);
+    if (command) setFolderCommand({ path, command });
+  }
+  // run once: coming back to the folder view later does not repeat it
+  useEffect(() => {
+    if (mode !== "folders") setFolderCommand(null);
+  }, [mode]);
 
   // the catalog view has it above its grid, the folder view in the header
   const tileSlider = (
@@ -399,6 +434,7 @@ export default function App() {
             selectedTags={filters.tags}
             excludedTags={filters.excludeTags}
             folder={filters.folder}
+            reveal={revealFolder}
             onToggleTag={catalog.toggleTag}
             onExcludeTag={catalog.toggleExcludedTag}
             onFolder={(f) => updateFilters({ folder: f })}
@@ -416,8 +452,14 @@ export default function App() {
             onOpenAlbum={catalog.openAlbum}
             onCloseAlbum={catalog.closeAlbum}
             onFiltersChange={updateFilters}
+            onFolderView={openFolderWith}
+            onSeriesMade={onImported}
+            onFolderDeleted={onFolderDeleted}
+            onFolderRemoved={onFolderRemoved}
           />
-        ) : mode === "topics" || mode === "names" || mode === "artists" || mode === "works" ? null : (
+        ) : mode === "artists" || mode === "works" ? (
+          <div ref={setLetterSlot} className="min-h-0 flex-1 overflow-y-auto" />
+        ) : mode === "topics" || mode === "names" ? null : (
           <DirectoryPicker
             selected={folder}
             onSelect={chooseFolder}
@@ -613,10 +655,18 @@ export default function App() {
                 key={mode}
                 view={mode}
                 reloadKey={reloadKey}
-                onOpen={(paths) => {
+                onOpen={(paths, folder) => {
                   updateFilters({ ...DEFAULT_FILTERS, ...ANY_RATING, [mode === "artists" ? "artists" : "works"]: paths });
+                  setBackToCards(mode);
+                  setRevealFolder(folder ?? null);
                   changeMode("catalog");
                 }}
+                onShown={() => {
+                  if (!returningToCards.current) return;
+                  returningToCards.current = false;
+                  view.restoreScroll(mode);
+                }}
+                letterSlot={sidebarHidden ? null : letterSlot}
                 onShowNames={(query) => {
                   setNamesQuery(query);
                   changeMode("names");
@@ -647,6 +697,7 @@ export default function App() {
                 onFolderRemoved={onFolderRemoved}
                 onUnhide={catalogs?.manageable ? (path) => hideFolder(path, false) : undefined}
                 menuRequest={folderMenu}
+                commandRequest={folderCommand}
               />
             )}
             {view.promptsOpened && (

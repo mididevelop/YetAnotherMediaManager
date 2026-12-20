@@ -3138,6 +3138,67 @@ def test_artist_overview(app: Page, e2e_database: DatabaseSettings) -> None:
     expect(app.get_by_role("button", name="Artist Ann entfernen")).to_be_visible()
 
 
+def _approve_folder_artist(app: Page, media_root: Path) -> None:
+    """Make the folder ``a`` of the media root the approved artist "a"."""
+    app.reload()
+    app.get_by_role("tab", name="Namen").click()
+    rules = app.get_by_role("form", name="Ordnerregeln")
+    rules.get_by_role("button", name="+ Ordner").click()
+    rules.get_by_label("Ordner 1", exact=True).fill(str(media_root))
+    rules.locator("select").first.select_option("artist")
+    rules.get_by_role("button", name="Speichern und Namen suchen").click()
+    table = app.get_by_role("table", name="Namen")
+    row = table.get_by_role("row").filter(has=app.get_by_role("button", name="▸ a", exact=True))
+    row.get_by_role("checkbox").check()
+    app.get_by_role("button", name="✓ Freigeben (1)").click()
+    expect(app.get_by_role("status")).to_contain_text("2 Tags an 2 Bilder vergeben")
+
+
+def test_artist_opened_from_the_overview(app: Page, media_root: Path) -> None:
+    _approve_folder_artist(app, media_root)
+    app.get_by_role("tab", name="Artists").click()
+    # the letter bar stands in the sidebar
+    letters = app.locator("aside").get_by_role("navigation", name="Buchstaben")
+    expect(letters.get_by_role("button", name="A", exact=True)).to_be_enabled()
+    expect(letters.get_by_role("button", name="B", exact=True)).to_be_disabled()
+
+    card = app.get_by_role("listitem").filter(has=app.get_by_role("button", name="Menü zu a"))
+    card.get_by_role("button", name=re.compile("^a")).first.click()
+    expect(app.get_by_role("tab", name="Katalog")).to_have_attribute("aria-selected", "true")
+    # the artist's folder is shown in the folder tree, opened and marked, not filtered by
+    row = app.get_by_role("region", name="Katalog-Ordner").locator(
+        f'[data-folder="{media_root / "a"}"]'
+    )
+    expect(row).to_be_in_viewport()
+    expect(row).to_have_class(re.compile("ring-violet"))
+    expect(_count(app)).to_have_text(re.compile(r"^2 Bilder"))
+
+    # closing the artist leads back to the overview
+    app.get_by_role("button", name="Artist a entfernen").click()
+    expect(app.get_by_role("tab", name="Artists")).to_have_attribute("aria-selected", "true")
+
+
+def test_folder_menu_of_the_catalog_tree(app: Page, media_root: Path) -> None:
+    folders = app.get_by_role("region", name="Katalog-Ordner")
+    row = folders.locator(f'[data-folder="{media_root / "b"}"]')
+    expect(row).to_be_visible()
+    row.click(button="right")
+    menu = app.get_by_role("group", name="Aktionen für den Ordner")
+    menu.get_by_role("button", name="Nur diesen Ordner zeigen").click()
+    expect(_count(app)).to_have_text(re.compile(r"^1 Bild"))
+
+    row.click(button="right")
+    menu.get_by_role("button", name="▤ Ordner als Serie").click()
+    answer(app)
+    expect(folders.get_by_role("status")).to_contain_text("Keine Serie angelegt")
+
+    # renaming runs in the folder view
+    row.click(button="right")
+    menu.get_by_role("button", name="✎ Umbenennen …").click()
+    expect(app.get_by_role("tab", name="Ordner")).to_have_attribute("aria-selected", "true")
+    assert "Ordner umbenennen" in answer(app, accept=False)
+
+
 def _many_names(count: int) -> list[str]:
     """``count`` names spread over the letters A–E (Ann00, Bob01, Cid02, …)."""
     stems = ["Ann", "Bob", "Cid", "Dan", "Eve"]

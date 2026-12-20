@@ -7,7 +7,8 @@ const MODE_KEY = "yamm.thumbnails.mode";
 
 /**
  * The open view (remembered per browser). Every view starts at the top of `content`,
- * only the prompt list returns to where it was left.
+ * only the prompt list returns to where it was left; another view can ask for its last
+ * position once its content is there (`restoreScroll`).
  */
 export function useViewMode(content: RefObject<HTMLDivElement | null>) {
   const [mode, setMode] = useState<Mode>(() => loadValue<Mode>(MODE_KEY, "catalog"));
@@ -26,5 +27,10 @@ export function useViewMode(content: RefObject<HTMLDivElement | null>) {
     save(MODE_KEY, next);
   }
 
-  return { mode, change, promptsOpened };
+  /** Scroll `content` back to where `which` was left (call once its content is rendered). */
+  function restoreScroll(which: Mode) {
+    if (content.current) content.current.scrollTop = scrollPositions.current[which] ?? 0;
+  }
+
+  return { mode, change, promptsOpened, restoreScroll };
 }

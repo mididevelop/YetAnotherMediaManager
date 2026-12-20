@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ancestorPaths, buildFolderTree, type FolderNode } from "../folderTree";
 import { loadValue, save } from "../storage";
 import { cachedGroups, GROUP_FROM, groupEntries, groupId, groupOf, type TreeGroup as Group } from "../treeGroups";
@@ -26,6 +26,10 @@ interface Props {
   className?: string;
   /** a quick filter above the tree (like the tags'): finds folders by name */
   filterable?: boolean;
+  /** a folder to show (e.g. of the artist opened): opened with its parents, scrolled to, marked */
+  reveal?: string | null;
+  /** right click on a folder (its menu) */
+  onContextMenu?: (path: string, event: MouseEvent) => void;
 }
 
 const OPEN_KEY = "yamm.thumbnails.openFolders";
@@ -56,7 +60,18 @@ function hasMatch(node: FolderNode, needle: string): boolean {
  * A level with many sub-folders shows letter groups instead (spec: baum-gruppen); their
  * open state is kept with the open folders (`<level>#<group>`).
  */
-export function FolderTree({ folders, selected, onSelect, choice, label, hidden, className = "", filterable }: Props) {
+export function FolderTree({
+  folders,
+  selected,
+  onSelect,
+  choice,
+  label,
+  hidden,
+  className = "",
+  filterable,
+  reveal = null,
+  onContextMenu,
+}: Props) {
   const tree = useMemo(() => buildFolderTree(folders), [folders]);
   const groupCache = useMemo(() => new WeakMap<readonly FolderNode[], Group<FolderNode>[] | null>(), [tree]);
   const [open, setOpen] = useState<Set<string>>(() => new Set(loadValue<string[]>(OPEN_KEY, [])));
@@ -104,6 +119,23 @@ export function FolderTree({ folders, selected, onSelect, choice, label, hidden,
     // biome-ignore lint/correctness/useExhaustiveDependencies: only a new choice or tree opens parents
   }, [tree, chosen]);
 
+  // the folder to show opens with its parents and groups (and itself) and is scrolled to once
+  const scrolledTo = useRef<string | null>(null);
+  useEffect(() => {
+    scrolledTo.current = null;
+    if (!reveal) return;
+    const wanted = [...ancestorPaths(tree, reveal), ...groupsTo(reveal), reveal].filter((p) => !open.has(p));
+    if (wanted.length > 0) update(new Set([...open, ...wanted]));
+    // biome-ignore lint/correctness/useExhaustiveDependencies: only a new folder or tree opens it
+  }, [tree, reveal]);
+  useEffect(() => {
+    if (!reveal || scrolledTo.current === reveal) return;
+    const row = document.querySelector(`[data-folder="${CSS.escape(reveal)}"]`);
+    if (!row) return;
+    scrolledTo.current = reveal;
+    row.scrollIntoView({ block: "center" });
+  });
+
   /** `shown`: a parent matched the filter, so the whole branch is shown */
   function row(node: FolderNode, depth: number, shown = false) {
     const matched = shown || !needle || lower(node.label).includes(needle);
@@ -112,11 +144,23 @@ export function FolderTree({ folders, selected, onSelect, choice, label, hidden,
     // filtering opens the parents of the matches (a match itself keeps its state)
     const isOpen = needle && !matched ? true : open.has(node.path);
     const active = chosen.has(node.path);
+    const shownFor = node.path === reveal;
     const selectable = node.images > 0 || (choice?.recursive ?? false);
     return (
       <li key={node.path}>
         <div
-          className={`flex items-center rounded-md ${active ? "bg-sky-600/25 text-white" : "text-neutral-300 hover:bg-neutral-800"}`}
+          data-folder={node.path}
+          onContextMenu={
+            onContextMenu &&
+            ((event) => {
+              if (event.shiftKey) return;
+              event.preventDefault();
+              onContextMenu(node.path, event);
+            })
+          }
+          className={`flex items-center rounded-md ${active ? "bg-sky-600/25 text-white" : "text-neutral-300 hover:bg-neutral-800"} ${
+            shownFor ? "ring-1 ring-violet-500/80" : ""
+          }`}
           style={{ paddingLeft: depth * 12 }}
         >
           <button
