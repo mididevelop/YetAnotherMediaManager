@@ -72,10 +72,13 @@ Auf den Wörtern nach § 3.1 (Teile zwischen `_`), in dieser Reihenfolge:
 | gekürzter Hash | ein Wort nur aus Hex-Zeichen, ab 14 Zeichen, mit mindestens einer Ziffer und einem Buchstaben a–f: fällt ganz weg (kein Anfang bleibt als Name) | `e5702e60…f7d29d8bb4` (38 Zeichen) → leer; `scan_20230101123456` bleibt |
 | uniqid | 12–13 Hex-Zeichen mit mindestens einer Ziffer | `…insertion_5feba7e4730a6` |
 | Zahl nach einem Hash | Wörter nur aus Ziffern direkt nach einem Hash gehören zu ihm | `a604c812…bd19d_0504` → leer, `alice_3228…f1_002` → `alice` |
+| UUID | 8-4-4-4-12 Hex-Wörter, auch abgeschnitten nach dem dritten (nach einer DeviantArt-ID `d` + 6 Zeichen schon nach dem zweiten), mit mindestens einem Buchstaben a–f; die DeviantArt-ID davor fällt mit weg | `dach9zl-e88b7411-…-pigmillion` → `pigmillion`, `defeated_by_goblins_dcwyyun-28adf048-1d73-46` → `defeated_by_goblins`; `dragons_20230101_2024` bleibt |
+| Kurz-Hash | bleiben nur Wörter aus 7–11 Hex-Zeichen (mit Ziffer und Buchstabe a–f) und Zahlen, wird der Name leer | `bf7e433_6`, `cb80057` → leer |
+| Hex-Code am Ende | genau 6 Hex-Zeichen (mit Ziffer und Buchstabe a–f) als letztes Wort nach echten Wörtern; längere bleiben (`ep2_outland_11b0021`) | `zoey_96a4a0` → `zoey`, `…-HQ-1FC3DD` → `…` (`hq` ist Füllwort) |
 | Post-ID | letztes Wort aus 4–9 Ziffern, keine Jahreszahl 1950–2039; auch mit einem Zähler aus 1–2 Ziffern dahinter | `ellie_the_last_of_us_276295` → `ellie_the_last_of_us`, `elizabeth -55595-1` → `elizabeth`, `yennefer_0001` → `yennefer`; `gargoyles_2014` bleibt |
 | Serienteil | ein Teil (durch Leerzeichen getrennt; `half-life` bleibt ein Teil), der einen früheren wiederholt oder fortsetzt; bei Namen nur mit `_` ein doppeltes Wort direkt hintereinander | `bioshock bioshock_infinite elizabeth` → `bioshock_elizabeth`; `bioshock_bioshock_infinite` → `bioshock_infinite` |
 | Artist | ein oder mehrere Wörter, die den Artist des Ordners ergeben (Namensregel mit Ebene Artist, auch jeder `aka`-Name); zusammengeschrieben ab 6 Zeichen auch mit einem Buchstaben Unterschied (`kmspaint` unter `1KMSpaint`). Ein Artist, der nur als Tag bekannt ist, bleibt im Namen. | `…_pestilencesfm_…` unter `artists/pestilencesfm` |
-| Füllwörter | `vp8`, `vp9`, `webm`, `mp4`, `final`, `copy`, `kopie`, `small`, `hd`, `1080p`, `sfm`, `patreon`, `so` als ganzes Wort **am Ende** (mehrere nacheinander), damit `final_fantasy` bleibt | `doa_vp8` → `doa`, `starwars_2015_001_b_small` → `starwars_2015_001_b` |
+| Füllwörter | `vp8`, `vp9`, `webm`, `mp4`, `final`, `copy`, `kopie`, `small`, `hd`, `hq`, `1080p`, `sfm`, `patreon`, `so` als ganzes Wort **am Ende** (mehrere nacheinander), damit `final_fantasy` bleibt | `doa_vp8` → `doa`, `starwars_2015_001_b_small` → `starwars_2015_001_b` |
 | Kopiezähler | `(n)` am Ende des **alten** Namens, vor § 3.1 | `a (83)` → `a` + Merker für § 3.5 |
 
 Ob Post-IDs und Hashes entfernt werden, sind zwei Schalter der Vorschau, beide an. Der alte
@@ -233,7 +236,7 @@ geändert) gelten weiter. ⟳ zeigt den Fortschritt je Ordner. Danach: „Umbena
 ## 8. Entscheidungen (2026-12-15)
 
 1. Post-IDs und Hashes werden standardmäßig entfernt (beide Schalter an, § 3.2).
-2. Die Füllwortliste umfasst auch `small`, `hd`, `1080p`, `sfm`, `patreon` (§ 3.2).
+2. Die Füllwortliste umfasst auch `small`, `hd`, `hq`, `1080p`, `sfm`, `patreon` (§ 3.2).
 3. Der Artist fällt nur weg, wenn der Ordner ihn nennt, nicht wenn er nur als Tag bekannt
    ist (§ 3.2).
 4. `catalog_renames` bleibt dauerhaft (§ 5).

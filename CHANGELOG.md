@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Renaming drops UUIDs (also cut off) with the DeviantArt id before them
+  (`dach9zl-e88b7411-…-pigmillion` → `pigmillion`), leaves names of nothing but a short
+  hash and numbers empty (`bf7e433_6`) and drops a six-digit hex code at the end of real
+  words (`zoey_96a4a0` → `zoey`); `hq` is a filler word.
+
 ## [0.110.5] – 2026-12-20
 
 Renaming drops shortened hashes and the number after a hash

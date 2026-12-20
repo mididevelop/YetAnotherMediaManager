@@ -34,6 +34,7 @@ FILLER_WORDS = frozenset(
         "kopie",
         "small",
         "hd",
+        "hq",
         "1080p",
         "sfm",
         "patreon",
@@ -51,6 +52,16 @@ _HASH = re.compile(r"(.*?)(?:[0-9a-f]{32}|[0-9a-f]{40})")
 _HEX = re.compile(r"(?=[0-9a-f]*\d)[0-9a-f]{12,13}")
 #: a longer word of hex only, with a digit and a letter: a hash, also shortened (30–38)
 _LONG_HEX = re.compile(r"(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{14,}")
+#: the groups of a UUID (8-4-4-4-12 hex), also cut off after the third
+_UUID_HEAD = re.compile(r"[0-9a-f]{8}")
+_UUID_GROUP = re.compile(r"[0-9a-f]{4}")
+_UUID_REST = re.compile(r"[0-9a-f]{1,12}")
+#: a DeviantArt id right before its UUID (``dach9zl-e88b7411-…``)
+_DEVIANT_ID = re.compile(r"d[0-9a-z]{6}")
+#: a short hash (7–11 hex with a digit and a letter): the name, if nothing but numbers is left
+_SHORT_HEX = re.compile(r"(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,11}")
+#: a six-digit hex code at the end, after real words (``zoey_96a4a0``, ``…-HQ-1FC3DD``)
+_END_HEX = re.compile(r"(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{6}")
 _POST_ID = re.compile(r"\d{4,9}")
 #: a small counter after a post id (``-55595-1``)
 _AFTER_ID = re.compile(r"\d{1,2}")
@@ -169,15 +180,57 @@ def clean(
     return Cleaned(result, frozenset(reasons))
 
 
+def _uuid_length(found: Sequence[str], start: int, *, after_id: bool = False) -> int:
+    """Return how many words from ``start`` form a UUID (0: none there).
+
+    A UUID splits into 8-4-4-4-12 hex words; a cut-off one needs the first three, or the
+    first two right after a DeviantArt id (``after_id``), and a letter a–f among them.
+    """
+    groups = 1 if after_id else 2
+    if not (
+        start + groups < len(found)
+        and _UUID_HEAD.fullmatch(found[start])
+        and all(_UUID_GROUP.fullmatch(w) for w in found[start + 1 : start + 1 + groups])
+    ):
+        return 0
+    end = start + 1 + groups
+    # the further groups (4 hex), the last one or a cut-off one (up to 12 hex)
+    while end < len(found) and end - start < 5 and _UUID_GROUP.fullmatch(found[end]):
+        end += 1
+    if end < len(found) and end - start < 5 and _UUID_REST.fullmatch(found[end]):
+        end += 1
+    # digits only are dates and numbers (``20230101_2024``), no UUID
+    if not any(c in "abcdef" for word in found[start:end] for c in word):
+        return 0
+    return end - start
+
+
+def _hash_or_number(word: str) -> bool:
+    return bool(_SHORT_HEX.fullmatch(word) or _END_HEX.fullmatch(word)) or word.isdigit()
+
+
 def _without_hashes(found: list[str], reasons: set[str]) -> list[str]:
-    """Drop hashes and hex values, and the numbers right after one (``…_0504``).
+    """Drop hashes, UUIDs and hex values, and the numbers right after one (``…_0504``).
 
     A word of hex only is dropped as a whole, also a shortened hash (no start of it is
-    left as a name); a hash glued to a word keeps that word.
+    left as a name); a hash glued to a word keeps that word. A UUID goes with the
+    DeviantArt id before it. A name of nothing but short hashes and numbers is left
+    empty; a six-digit hex code at the end of real words goes.
     """
     kept: list[str] = []
     after_hash = False
-    for word in found:
+    index = 0
+    while index < len(found):
+        word = found[index]
+        after_id = bool(kept) and _DEVIANT_ID.fullmatch(kept[-1]) is not None
+        if length := _uuid_length(found, index, after_id=after_id):
+            reasons.add(HASH)
+            if kept and _DEVIANT_ID.fullmatch(kept[-1]):
+                kept.pop()
+            index += length
+            after_hash = True
+            continue
+        index += 1
         if _LONG_HEX.fullmatch(word) or _HEX.fullmatch(word):
             reasons.add(HASH)
             after_hash = True
@@ -191,6 +244,12 @@ def _without_hashes(found: list[str], reasons: set[str]) -> list[str]:
         else:
             after_hash = False
             kept.append(word)
+    if any(_SHORT_HEX.fullmatch(w) for w in kept) and all(_hash_or_number(w) for w in kept):
+        reasons.add(HASH)
+        return []
+    if len(kept) >= 2 and _END_HEX.fullmatch(kept[-1]) and not all(map(_hash_or_number, kept)):
+        reasons.add(HASH)
+        kept = kept[:-1]
     return kept
 
 

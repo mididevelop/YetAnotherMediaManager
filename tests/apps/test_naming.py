@@ -42,6 +42,40 @@ PEST = [["pestilencesfm"]]
         ("alice_3228e2c8d1b7a6f5e4c3b2a1908f7e6d_bath", [], "alice_bath", {naming.HASH}),
         # long numbers are no hash (no letter a–f): a timestamp stays
         ("scan_20230101123456", [], "scan_20230101123456", set()),
+        # UUIDs go with the DeviantArt id before them, also cut off
+        (
+            "dach9zl-e88b7411-4d82-4cdd-8177-7d69752b1b9d-pigmillion",
+            [],
+            "pigmillion",
+            {naming.FORM, naming.HASH},
+        ),
+        (
+            "sarah rapetacular 46ea1bc5-610b-4a54-874a-78fc6e8d03",
+            [],
+            "sarah_rapetacular",
+            {naming.FORM, naming.HASH},
+        ),
+        (
+            "defeated_by_goblins_dcwyyun-28adf048-1d73-46",
+            [],
+            "defeated_by_goblins",
+            {naming.FORM, naming.HASH},
+        ),
+        ("dd5wle1_d400a020_02e7_40fa", [], "", {naming.HASH}),
+        ("dragons_20230101_2024", [], "dragons_20230101_2024", set()),
+        # a name of nothing but a short hash and numbers is left empty
+        ("bf7e433_6", [], "", {naming.HASH}),
+        ("de19e72_3-001", [], "", {naming.FORM, naming.HASH}),
+        # a six-digit hex code at the end of real words goes, "hq" is a filler
+        ("zoey_96a4a0", [], "zoey", {naming.HASH}),
+        (
+            "2017-0113AnuFelPornoCam08a-HQ-1FC3DD",
+            [],
+            "2017_0113anufelpornocam08a",
+            {naming.FORM, naming.HASH, naming.FILLER},
+        ),
+        # longer codes at the end stay: they may be ids (a map and its frame)
+        ("ep2_outland_11b0021", [], "ep2_outland_11b0021", set()),
         ("DOA_VP8", [], "doa", {naming.FORM, naming.FILLER}),
         ("final_fantasy_(series) lulu", [], "final_fantasy_series_lulu", {naming.FORM}),
         ("StarWars_2015_001-B_small", [], "starwars_2015_001_b", {naming.FORM, naming.FILLER}),
