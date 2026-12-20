@@ -365,7 +365,7 @@ Dateien sind.
   unverändert.
 - **Rein (`imagevideo/settings.test.ts`):** Einstellungen je Katalog, kaputter Speicher,
   Grenzen, Frames zählen wie der Server (Ping-Pong, Wiederholung), Dauer in Worten.
-- **E2E (`tests/e2e/test_thumbnail_viewer_ui.py`):**
+- **E2E (`tests/e2e/viewer/test_media.py`, Diashow als Video in `test_slideshow.py`):**
   - zwei Bilder auswählen, Dialog öffnen, fps und Wiederholung ändern (Kopfzeile folgt),
     Video erstellen, „▶ Ansehen“ öffnet es, Esc schließt die Lightbox, „Schließen“
     meldet es und der Katalog hat ein Bild mehr; der nächste Dialog kennt die

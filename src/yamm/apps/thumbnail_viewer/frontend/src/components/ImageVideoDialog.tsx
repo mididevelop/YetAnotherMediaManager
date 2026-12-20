@@ -1,5 +1,5 @@
 import { Lightbox } from "@yamm/ui";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { catalogApi, catalogThumbnailUrl, imageVideoApi, type ImageVideoRequest } from "../api";
 import { ActiveCatalog, useProtectedFiles } from "../catalog";
 import {
@@ -151,7 +151,8 @@ export function ImageVideoDialog({ ids, scope, preset, onClose }: Props) {
     return () => clearTimeout(timer);
   }, [job]);
 
-  useEffect(() => {
+  // before the paint, like the lightbox's: an Escape right after "▶ Ansehen" closes the video only
+  useLayoutEffect(() => {
     function onKey(event: KeyboardEvent) {
       // defaultPrevented: the Escape closed the video shown above (React may have
       // re-rendered this dialog while the same key event is still being handled)

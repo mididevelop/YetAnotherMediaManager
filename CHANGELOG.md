@@ -10,6 +10,8 @@ All notable changes to YAMM. The format follows
 
 - The grid no longer takes keys while the dialogs for converting PSDs, repairing or
   renaming files are open.
+- An Escape pressed right as the lightbox shows closes the lightbox, not the dialog
+  that opened it (the video of "Video aus Bildern").
 
 ### Changed
 

@@ -171,7 +171,7 @@ geteilt in „Ca – Co“, „Co – Cy“ usw., die übrigen Buchstaben bleibe
   - Weniger als 3 Gruppen ergibt `null`.
   - Blöcke sind höchstens 60 groß und möglichst gleich.
 - `artists.test.ts` läuft unverändert weiter (Verschiebung nach `letters.ts`).
-- E2E (`test_thumbnail_viewer_ui.py`):
+- E2E (`viewer/test_names.py`):
   - 45 Tags unter `artist`: Aufklappen zeigt Gruppen statt Tags. Gruppe „B“ öffnen, Tag
     wählen, neu laden, und die Gruppe ist offen.
   - Filter „bo“ zeigt die Treffer flach.

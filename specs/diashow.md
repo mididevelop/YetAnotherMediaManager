@@ -247,7 +247,7 @@ nicht:
   stabil, Zurück liefert dasselbe Bild, das Nachladen greift ab 20 Restbildern,
   entfernte Bilder werden übersprungen. `timing.ts`: Der Takt beginnt erst nach dem
   Anzeigen, Pause hält ihn an, die Stufen für `+`/`−` stimmen.
-- **E2E (`tests/e2e/test_thumbnail_viewer_ui.py`, Playwright):**
+- **E2E (`tests/e2e/viewer/test_slideshow.py`, Playwright):**
   - Start über den Filter mit mehr Treffern als geladenen Kacheln: Die Position zeigt die
     Gesamtzahl, und nach Weiterblättern über die geladenen hinaus kommen weitere Bilder.
   - Start über die Auswahl (Knopf der Auswahlleiste): Nur die ausgewählten Bilder laufen.

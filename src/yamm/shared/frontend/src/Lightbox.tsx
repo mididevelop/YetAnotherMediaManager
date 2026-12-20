@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { displayUrl, thumbnailUrl } from "./api";
 import { formatBytes, formatDimensions, isPdfName, isVideoName } from "./format";
 import type { FileInfo } from "./types";
@@ -101,7 +101,8 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
   const viewIndex = item && view?.key === item.key ? view.index : 0;
   const src = item?.views?.[viewIndex]?.src ?? item?.src;
 
-  useEffect(() => {
+  // before the first paint: a key pressed as soon as the lightbox shows already reaches it
+  useLayoutEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target;
       // keys typed into a field (e.g. a dialog above the lightbox) are not for us

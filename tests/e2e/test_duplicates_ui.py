@@ -12,7 +12,7 @@ from playwright.sync_api import Page, expect
 
 from tests.db import run_async
 from tests.e2e.conftest import LiveServer, require_frontend
-from tests.e2e.test_thumbnail_viewer_ui import _reset_catalog, _set_embeddings
+from tests.e2e.viewer.support import reset_catalog, set_embeddings
 from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.api import FRONTEND_DIST, create_app
@@ -79,7 +79,7 @@ def app(
         for dt_id, path in enumerate(files, start=1)
     ]
     tags = complete_hierarchy([DtTag(1, "Farben|rot")])
-    run_async(_reset_catalog(e2e_database, DarktableData(images, tags, [ImageTag(1, 1)])))
+    run_async(reset_catalog(e2e_database, DarktableData(images, tags, [ImageTag(1, 1)])))
     settings = ThumbnailViewerSettings(
         roots=(tmp_path / "elsewhere",),  # catalog files need not lie below a root
         cache_dir=tmp_path / "cache",
@@ -91,8 +91,8 @@ def app(
     page.goto(server.url)
     yield page
     server.stop()  # frees the database for the next server (instance lock)
-    run_async(_set_embeddings(e2e_database, dict.fromkeys(files)))
-    run_async(_reset_catalog(e2e_database, DarktableData([], [], [])))
+    run_async(set_embeddings(e2e_database, dict.fromkeys(files)))
+    run_async(reset_catalog(e2e_database, DarktableData([], [], [])))
 
 
 def test_scan_show_group_and_delete_duplicates(app: Page, media_root: Path, tmp_path: Path) -> None:
