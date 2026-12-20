@@ -21,9 +21,9 @@ import argparse
 import asyncio
 import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from itertools import batched
 from pathlib import Path
@@ -231,6 +231,216 @@ def _lens_of(path: Path) -> str | None:
         return None
 
 
+@dataclass(slots=True)
+class _CatalogFiles:
+    """The catalog's files, each once (Darktable versions of one file share the path)."""
+
+    #: path → whether every image showing it is marked missing
+    flags: dict[str, bool] = field(default_factory=dict)
+    #: path → the catalog images showing it
+    ids: dict[str, list[int]] = field(default_factory=dict)
+    #: images without any date
+    undated: set[str] = field(default_factory=set)
+    #: RAW file → its JPEG (RAW+JPEG pairs)
+    companions: dict[str, str] = field(default_factory=dict)
+    #: images without a lens
+    lensless: set[str] = field(default_factory=set)
+    #: videos without a playback plan (only while the ``video`` extra is installed)
+    unplanned: set[str] = field(default_factory=set)
+
+
+async def _catalog_files(session_factory: async_sessionmaker[AsyncSession]) -> _CatalogFiles:
+    """Read what the run needs to know of every catalog file."""
+    async with session_factory() as session:
+        rows = (
+            await session.execute(
+                select(
+                    CatalogImage.id,
+                    CatalogImage.path,
+                    CatalogImage.missing,
+                    CatalogImage.taken_at.is_(None),
+                    CatalogImage.companion_path,
+                    CatalogImage.lens.is_(None) & (CatalogImage.media_type == MEDIA_IMAGE),
+                    CatalogImage.video_playback.is_(None)
+                    & (CatalogImage.media_type == MEDIA_VIDEO),
+                ).order_by(CatalogImage.path, CatalogImage.id)
+            )
+        ).all()
+    files = _CatalogFiles()
+    for image_id, path, missing, no_date, companion, no_lens, no_plan in rows:
+        if no_lens:
+            files.lensless.add(path)
+        if no_plan and video_installed():
+            files.unplanned.add(path)
+        if companion is not None:
+            files.companions[path] = companion
+        files.flags[path] = files.flags.get(path, True) and missing
+        files.ids.setdefault(path, []).append(image_id)
+        if no_date:
+            files.undated.add(path)
+    return files
+
+
+class _FileChecker:
+    """Checks files in the worker threads; keeps what they find beyond the outcome.
+
+    ``turn``: drop the thumbnails of images turned upright (once per catalog);
+    ``name_lenses``: read the lens of images without one from the EXIF (once per catalog).
+    """
+
+    def __init__(
+        self,
+        files: _CatalogFiles,
+        cache_dir: Path,
+        database: str,
+        sizes: Sequence[int],
+        *,
+        turn: bool,
+        name_lenses: bool,
+    ) -> None:
+        """Check the files of ``files`` into the thumbnail cache of ``database``."""
+        self.files = files
+        self.cache_dir = cache_dir
+        self.database = database
+        self.sizes = sizes
+        self.turn = turn
+        self.name_lenses = name_lenses
+        #: lenses read from the EXIF, by path (until taken)
+        self.lenses: dict[str, str] = {}
+        #: playback plans of videos, by path (until taken)
+        self.plans: dict[str, PlaybackPlan] = {}
+
+    def _thumbs(self, path: Path, image_id: int, size: int) -> Thumbnail:
+        companion = self.files.companions.get(str(path))
+        return image_thumbnail(
+            path,
+            self.cache_dir,
+            self.database,
+            image_id,
+            size,
+            Path(companion) if companion else None,
+        )
+
+    def check(self, path: str) -> _Outcome:
+        """Check one file (blocking): thumbnails, then its lens and playback if wanted."""
+        ids = self.files.ids[path]
+        if self.turn and is_turned(Path(path)):
+            drop_thumbnails(self.cache_dir, self.database, ids)
+        outcome = check_file(Path(path), ids, self._thumbs, self.sizes)
+        if self.name_lenses and path in self.files.lensless and outcome.exists:
+            if (lens := _lens_of(Path(path))) is not None:
+                self.lenses[path] = lens
+        if path in self.files.unplanned and outcome.exists:
+            try:
+                self.plans[path] = playback_plan(Path(path))
+            except OSError as exc:
+                log.warning("cannot tell whether a browser plays %s: %s", path, exc)
+        return outcome
+
+    def take(self, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, PlaybackPlan]]:
+        """Return and forget the lenses and playback plans found for ``paths``."""
+        wanted = list(paths)
+        lenses = {p: self.lenses.pop(p) for p in wanted if p in self.lenses}
+        plans = {p: self.plans.pop(p) for p in wanted if p in self.plans}
+        return lenses, plans
+
+
+@dataclass(slots=True)
+class _Changes:
+    """What one chunk of checked files changes in the catalog."""
+
+    now_missing: list[str] = field(default_factory=list)
+    back: list[str] = field(default_factory=list)
+    dates: dict[str, datetime] = field(default_factory=dict)
+    damages: dict[str, FileDamage] = field(default_factory=dict)
+    lenses: dict[str, str] = field(default_factory=dict)
+    plans: dict[str, PlaybackPlan] = field(default_factory=dict)
+
+    def __bool__(self) -> bool:
+        """Tell whether anything is to be stored."""
+        return any((self.now_missing, self.back, self.dates, self.damages, self.lenses, self.plans))
+
+
+def _tally(
+    progress: MaintenanceProgress,
+    chunk: Sequence[tuple[str, bool]],
+    outcomes: Sequence[_Outcome],
+    undated: set[str],
+) -> _Changes:
+    """Count the outcomes of a chunk into ``progress``; return what they change."""
+    changes = _Changes()
+    for (path, was_missing), outcome in zip(chunk, outcomes, strict=True):
+        if path in undated and outcome.modified is not None:
+            changes.dates[path] = outcome.modified
+        progress.checked += 1
+        progress.thumbnails_created += outcome.created
+        if outcome.damage is not None:
+            changes.damages[path] = outcome.damage
+        if outcome.error:
+            progress.thumbnail_errors += 1
+            log.warning("thumbnail failed for %s: %s", path, outcome.error)
+        elif outcome.damage is not None and outcome.damage.damage == DAMAGE_TRUNCATED:
+            progress.truncated += 1
+            log.warning("truncated file (thumbnail with a grey part): %s", path)
+        if not outcome.exists:
+            progress.missing += 1
+            if not was_missing:
+                changes.now_missing.append(path)
+        elif was_missing:
+            changes.back.append(path)
+    return changes
+
+
+async def _store(
+    session_factory: async_sessionmaker[AsyncSession],
+    changes: _Changes,
+    progress: MaintenanceProgress,
+) -> None:
+    """Write the changes of a chunk and count them (one commit)."""
+    async with session_factory() as session:
+        progress.lenses_named += await _lenses_from_files(session, changes.lenses)
+        progress.videos_checked += await remember_plan(session, changes.plans)
+        progress.newly_missing += await mark_missing(session, changes.now_missing, True)
+        progress.found_again += await mark_missing(session, changes.back, False)
+        progress.dated += await _date_from_files(session, changes.dates)
+        progress.damage_changed += await mark_damage(session, changes.damages)
+        await session.commit()
+
+
+async def _clean_up(
+    session_factory: async_sessionmaker[AsyncSession],
+    cache_dir: Path,
+    database: str,
+    files: _CatalogFiles,
+    progress: MaintenanceProgress,
+) -> None:
+    """After the check: forget vanished prompts and JPEGs of pairs, prune thumbnails."""
+    async with session_factory() as session:
+        progress.prompts_forgotten = await forget_vanished(session)
+        alone = await drop_vanished_companions(session, files.companions)
+        await session.commit()
+    progress.companions_dropped = len(alone)
+    if alone:
+        await asyncio.to_thread(
+            drop_thumbnails,
+            cache_dir,
+            database,
+            [i for raw in alone for i in files.ids.get(raw, [])],
+        )
+    # the ids as they are now: images imported meanwhile keep their thumbnails
+    async with session_factory() as session:
+        known = set((await session.scalars(select(CatalogImage.id))).all())
+    progress.thumbnails_removed = await asyncio.to_thread(
+        lambda: prune_thumbnails(cache_dir, database, known) + prune_file_thumbnails(cache_dir)
+    )
+
+
+def _touch(marker: Path) -> None:
+    """Note that a once-per-catalog step is done."""
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+
+
 async def run_maintenance(
     session_factory: async_sessionmaker[AsyncSession],
     cache_dir: Path,
@@ -254,137 +464,43 @@ async def run_maintenance(
     """
     progress = progress or MaintenanceProgress()
     start = time.perf_counter()
-
-    def thumbs(path: Path, image_id: int, size: int) -> Thumbnail:
-        companion = companions.get(str(path))
-        return image_thumbnail(
-            path, cache_dir, database, image_id, size, Path(companion) if companion else None
-        )
-
     # once per catalog: thumbnails cached before images were turned upright go
     upright = upright_marker(cache_dir, database)
-    turn = not upright.exists()
     # once per catalog: lenses of images imported before they were named from the EXIF
     lens_done = lens_marker(cache_dir, database)
-    name_lenses = not lens_done.exists()
-    lenses: dict[str, str] = {}
-    plans: dict[str, PlaybackPlan] = {}
-
-    def check(path: str) -> _Outcome:
-        if turn and is_turned(Path(path)):
-            drop_thumbnails(cache_dir, database, ids[path])
-        outcome = check_file(Path(path), ids[path], thumbs, sizes)
-        if name_lenses and path in lensless and outcome.exists:
-            if (lens := _lens_of(Path(path))) is not None:
-                lenses[path] = lens
-        if path in unplanned and outcome.exists:
-            try:
-                plans[path] = playback_plan(Path(path))
-            except OSError as exc:
-                log.warning("cannot tell whether a browser plays %s: %s", path, exc)
-        return outcome
 
     async with session_factory() as session:
         progress.variants_removed = await remove_variants(session)
-    async with session_factory() as session:
-        rows = (
-            await session.execute(
-                select(
-                    CatalogImage.id,
-                    CatalogImage.path,
-                    CatalogImage.missing,
-                    CatalogImage.taken_at.is_(None),
-                    CatalogImage.companion_path,
-                    CatalogImage.lens.is_(None) & (CatalogImage.media_type == MEDIA_IMAGE),
-                    CatalogImage.video_playback.is_(None)
-                    & (CatalogImage.media_type == MEDIA_VIDEO),
-                ).order_by(CatalogImage.path, CatalogImage.id)
-            )
-        ).all()
-    # Darktable versions of one file share the path: check each file once.
-    flags: dict[str, bool] = {}
-    ids: dict[str, list[int]] = {}
-    undated: set[str] = set()
-    companions: dict[str, str] = {}
-    lensless: set[str] = set()
-    unplanned: set[str] = set()
-    for image_id, path, missing, no_date, companion, no_lens, no_plan in rows:
-        if no_lens:
-            lensless.add(path)
-        if no_plan and video_installed():
-            unplanned.add(path)
-        if companion is not None:
-            companions[path] = companion
-        flags[path] = flags.get(path, True) and missing
-        ids.setdefault(path, []).append(image_id)
-        if no_date:
-            undated.add(path)
-    progress.total = len(flags)
+    files = await _catalog_files(session_factory)
+    progress.total = len(files.flags)
+    checker = _FileChecker(
+        files,
+        cache_dir,
+        database,
+        sizes,
+        turn=not upright.exists(),
+        name_lenses=not lens_done.exists(),
+    )
 
     with ThreadPoolExecutor(workers or default_workers(), "yamm-maintenance") as pool:
-        for chunk in batched(flags.items(), CHUNK, strict=False):
+        for chunk in batched(files.flags.items(), CHUNK, strict=False):
             if cancel is not None:
                 cancel.check()
             progress.current = chunk[0][0]
             outcomes = await asyncio.to_thread(
-                lambda chunk=chunk: list(pool.map(lambda item: check(item[0]), chunk))
+                lambda chunk=chunk: list(pool.map(lambda item: checker.check(item[0]), chunk))
             )
-            now_missing, back = [], []
-            dates: dict[str, datetime] = {}
-            damages: dict[str, FileDamage] = {}
-            for (path, was_missing), outcome in zip(chunk, outcomes, strict=True):
-                if path in undated and outcome.modified is not None:
-                    dates[path] = outcome.modified
-                progress.checked += 1
-                progress.thumbnails_created += outcome.created
-                if outcome.damage is not None:
-                    damages[path] = outcome.damage
-                if outcome.error:
-                    progress.thumbnail_errors += 1
-                    log.warning("thumbnail failed for %s: %s", path, outcome.error)
-                elif outcome.damage is not None and outcome.damage.damage == DAMAGE_TRUNCATED:
-                    progress.truncated += 1
-                    log.warning("truncated file (thumbnail with a grey part): %s", path)
-                if not outcome.exists:
-                    progress.missing += 1
-                    if not was_missing:
-                        now_missing.append(path)
-                elif was_missing:
-                    back.append(path)
-            named = {p: lenses.pop(p) for p, _ in chunk if p in lenses}
-            planned = {p: plans.pop(p) for p, _ in chunk if p in plans}
-            if now_missing or back or dates or damages or named or planned:
-                async with session_factory() as session:
-                    progress.lenses_named += await _lenses_from_files(session, named)
-                    progress.videos_checked += await remember_plan(session, planned)
-                    progress.newly_missing += await mark_missing(session, now_missing, True)
-                    progress.found_again += await mark_missing(session, back, False)
-                    progress.dated += await _date_from_files(session, dates)
-                    progress.damage_changed += await mark_damage(session, damages)
-                    await session.commit()
+            changes = _tally(progress, chunk, outcomes, files.undated)
+            changes.lenses, changes.plans = checker.take(path for path, _ in chunk)
+            if changes:
+                await _store(session_factory, changes, progress)
             progress.seconds = round(time.perf_counter() - start, 1)
     progress.current = None
-    if turn:  # all files were checked (a cancelled run raised before)
-        upright.parent.mkdir(parents=True, exist_ok=True)
-        upright.touch()
-    if name_lenses:
-        lens_done.parent.mkdir(parents=True, exist_ok=True)
-        lens_done.touch()
-    async with session_factory() as session:
-        progress.prompts_forgotten = await forget_vanished(session)
-        alone = await drop_vanished_companions(session, companions)
-        await session.commit()
-    progress.companions_dropped = len(alone)
-    if alone:
-        await asyncio.to_thread(
-            drop_thumbnails, cache_dir, database, [i for raw in alone for i in ids.get(raw, [])]
-        )
-    # the ids as they are now: images imported meanwhile keep their thumbnails
-    async with session_factory() as session:
-        known = set((await session.scalars(select(CatalogImage.id))).all())
-    progress.thumbnails_removed = await asyncio.to_thread(
-        lambda: prune_thumbnails(cache_dir, database, known) + prune_file_thumbnails(cache_dir)
-    )
+    if checker.turn:  # all files were checked (a cancelled run raised before)
+        _touch(upright)
+    if checker.name_lenses:
+        _touch(lens_done)
+    await _clean_up(session_factory, cache_dir, database, files, progress)
     progress.seconds = round(time.perf_counter() - start, 1)
     log.info("catalog maintenance done: %s", progress)
     return progress

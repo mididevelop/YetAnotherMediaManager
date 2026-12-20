@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The catalog maintenance runs in named steps (read the files, check them, count, store,
+  clean up) instead of one long function (no change in behaviour).
+
 ## [0.110.3] – 2026-12-20
 
 Shared number formatting, one captioner model loader, cover dialog on demand
