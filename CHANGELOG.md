@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Renaming gives files named by numbers only (pages and frames `001`, ids, the numbers left
+  of a name in another script) the folder's name with a counter in their old order
+  (`issue_1_the_beginning-001.jpg`); before they kept the bare numbers. Dates stay names.
+
 ## [0.110.6] – 2026-12-20
 
 Renaming drops UUIDs, short-hash names and hex codes at the end

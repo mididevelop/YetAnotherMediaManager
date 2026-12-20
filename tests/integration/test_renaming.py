@@ -253,3 +253,31 @@ def test_variants_keep_one_stem_and_their_own_suffix(tmp_path: Path) -> None:
         "Hulk 956829.jpg": ("hulk.jpg", None),
     }
     assert sorted(new.name for _, new in plan.steps) == ["hulk.jpeg", "hulk.jpg", "hulk.json"]
+
+
+def test_numbers_only_take_the_folder_name_in_their_old_order(tmp_path: Path) -> None:
+    """Pages named by numbers share the folder's name (no tags); dates stay (§ 3.4)."""
+    folder = tmp_path / "Issue 1 - The Beginning"
+    folder.mkdir()
+    names = ["10.jpg", "2.jpg", "1.jpg", "p3_cover.jpg", "2022-03-14 (2).jpg", "2022-03-14 (1).jpg"]
+    for name in names:
+        (folder / name).write_bytes(b"x")
+    images = [FolderImage(i, folder / n, None, False, False, True) for i, n in enumerate(names, 1)]
+    # the pages have different tags: they would split the pages into groups
+    tags = {1: ["ciri"], 2: ["ciri", "geralt"], 3: ["yennefer"]}
+    plan = plan_folder(folder, images, RenameOptions(), [], tags)
+    assert {r.old: r.new for r in plan.rows} == {
+        "1.jpg": "issue_1_the_beginning-001.jpg",
+        "2.jpg": "issue_1_the_beginning-002.jpg",
+        "10.jpg": "issue_1_the_beginning-003.jpg",
+        "p3_cover.jpg": "p3_cover.jpg",
+        "2022-03-14 (1).jpg": "2022_03_14-001.jpg",
+        "2022-03-14 (2).jpg": "2022_03_14-002.jpg",
+    }
+    assert "folder" in next(r for r in plan.rows if r.old == "1.jpg").reasons
+
+    # a second run changes nothing (§ 3.7)
+    for row in plan.rows:
+        (folder / row.old).rename(folder / row.new)
+    again = [FolderImage(r.image_id, folder / r.new, None, False, False, True) for r in plan.rows]
+    assert all(r.new == r.old for r in plan_folder(folder, again, RenameOptions(), [], tags).rows)

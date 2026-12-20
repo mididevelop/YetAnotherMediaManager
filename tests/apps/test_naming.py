@@ -239,3 +239,18 @@ def test_sidecar_names() -> None:
     assert naming.sidecar_name("A.JPG.xmp", *args) == "a.jpg.xmp"
     assert naming.sidecar_name("A.json", *args) == "a.json"
     assert naming.sidecar_name("A.info.json", *args) == "a.info.json"
+
+
+def test_numbers_only_name_nothing_but_dates_do() -> None:
+    """Pages, ids and numbers left of another script take the folder's name (§ 3.4)."""
+    for stem in ("001", "1_10", "1190283447", "2016"):
+        assert naming.numbers_only(stem), stem
+        assert naming.settled(stem, ["jpg"]) is None, stem
+    for stem in ("2022_03_14", "2023_08_25_20_39_10", "20200327_2020", "p12", "cam_3", ""):
+        assert not naming.numbers_only(stem), stem
+    assert clean("詰め合わせ2016_肉蟲_59363514_05").stem == "2016"
+    assert naming.fallback([], "Issue 1 - The Beginning", False) == (
+        "issue_1_the_beginning",
+        naming.FOLDER,
+    )
+    assert naming.fallback([], "76679143_1-8", False) == ("bild", naming.FOLDER)

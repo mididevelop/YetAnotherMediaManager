@@ -90,8 +90,10 @@ sodass `a (2)` vor `a (10)` kommt.
 ### 3.3 Behalten
 
 - Titelwörter, auch wenn sie Zahlen enthalten (`gargoyles_2014`, `nov20_02`).
-- Seitennummern und Folgen: `p0`, `p12`, `01`, `cam_3`, `angle2`. Sie tragen die Reihenfolge
-  einer Reihe.
+- Seitennummern und Folgen in einem Namen mit Wörtern: `p0`, `p12`, `cam_3`, `angle2`. Sie
+  tragen die Reihenfolge einer Reihe. Ein Name **nur aus Zahlen** (`01`) nennt nichts: § 3.4.
+- Ein Datum als Name (`2022-03-14 (151)` → `2022_03_14`, auch mit Uhrzeit), auch wenn er
+  sonst nur aus Zahlen besteht.
 - Zahlen mit weniger als 5 Ziffern am Ende.
 
 ### 3.4 Leere Namen
@@ -102,7 +104,16 @@ dann wird der Name gebildet aus:
 1. den Tags des Bildes: Serie, dann Person (je höchstens zwei, alphabetisch),
    `resident_evil_jill_valentine`;
 2. sonst dem Ordnernamen nach § 3.1 (`002_pure` → `pure`; eine führende Ordnernummer fällt weg);
-3. sonst `bild` bzw. `video`.
+3. sonst `bild` bzw. `video` (auch wenn der Ordnername nur aus Zahlen besteht).
+
+**Nur Zahlen.** Bleiben nach § 3.2 nur Zahlen und kein Datum (Seiten und Frames `001`,
+`1_10`, lange Ids `1190283447`, Jahreszahlen, die Zahlen eines Namens in anderer Schrift:
+`詰め合わせ2016_肉蟲_59363514_05` → `2016`; 17.137 Dateien in 636 Ordnern), kommt der Name
+aus dem **Ordner**, nicht aus den Tags: Seiten eines Comics haben oft verschiedene
+Personen-Tags und fielen sonst in verschiedene Gruppen. So teilen alle Seiten eines Ordners
+einen Namen, und der Zähler (§ 3.5) folgt der alten Reihenfolge (`2` vor `10`); Lücken der
+alten Nummern fallen weg, der alte Name bleibt gespeichert (§ 5). Ein solcher Name gilt auch
+nicht als schon in der Zielform (§ 3.7).
 
 ### 3.5 Gleiche Namen: Nummerierung
 

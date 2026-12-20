@@ -69,6 +69,11 @@ _AFTER_ID = re.compile(r"\d{1,2}")
 _YEAR = re.compile(r"19[5-9]\d|20[0-3]\d")
 #: parts of a name written with spaces between them (``half-life`` is one word pair)
 _TOKENS = re.compile(r"\s+")
+#: a date at the start of a name of numbers (``2022_03_14``, ``20200327``), maybe with a time
+_DATE = re.compile(
+    r"(?:(?:19[5-9]\d|20[0-3]\d)_(?:0[1-9]|1[0-2])_(?:0[1-9]|[12]\d|3[01])"
+    r"|(?:19[5-9]\d|20[0-3]\d)(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?:_\d+)*"
+)
 #: an artist name glued and at least this long may be misspelt by one letter
 _FUZZY_ARTIST = 6
 _COPY = re.compile(r"\s*\(\d+\)$")
@@ -305,14 +310,27 @@ def cut(found: Sequence[str]) -> str:
     return result or found[0][:MAX_STEM]
 
 
+def numbers_only(stem: str) -> bool:
+    """Tell whether a cleaned ``stem`` is numbers only and no date (§ 3.4).
+
+    Pages and frames (``001``), ids (``1190283447``) and what is left of a name in
+    another script (``詰め合わせ2016_肉蟲`` → ``2016``) name nothing; a date does.
+    """
+    found = stem.split("_") if stem else []
+    return bool(found) and all(w.isdigit() for w in found) and not _DATE.fullmatch(stem)
+
+
 def fallback(tag_words: Sequence[str], folder: str, video: bool) -> tuple[str, str]:
-    """Return a stem left empty and why (§ 3.4): from tags, else the folder, else bild/video."""
+    """Return a stem left empty and why (§ 3.4): from tags, else the folder, else bild/video.
+
+    A folder name of numbers only (``76679143_1-8``) names nothing either.
+    """
     if tag_words:
         return cut(tag_words), TAGS
     found = words(folder)
     if found and _DIGITS.fullmatch(found[0]):
         found = found[1:]
-    if found:
+    if found and not numbers_only("_".join(found)):
         return cut(found), FOLDER
     return ("video" if video else "bild"), FOLDER
 
@@ -335,7 +353,7 @@ def settled(
         return None
     base = match[1]
     rules = clean(base, artists=artists, drop_post_ids=drop_post_ids, drop_hashes=drop_hashes)
-    if rules.stem != base:
+    if rules.stem != base or numbers_only(base):
         return None
     return base, int(match[2]) if match[2] else None
 

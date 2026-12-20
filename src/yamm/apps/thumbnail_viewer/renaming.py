@@ -233,8 +233,10 @@ def plan_folder(
             drop_hashes=options.drop_hashes,
         )
         stem, reasons = cleaned.stem, set(cleaned.reasons)
-        if not stem:
-            found = [w for i in known for w in tags.get(i.id, [])]
+        if not stem or naming.numbers_only(stem):
+            # numbers only (pages, frames): the folder's name, so the pages of a folder
+            # share one name and their counter follows the old order (no tags: they differ)
+            found = [] if stem else [w for i in known for w in tags.get(i.id, [])]
             stem, why = naming.fallback(
                 list(dict.fromkeys(found)), folder.name, all(i.video for i in known)
             )
