@@ -1,4 +1,4 @@
-import { BOTTOM_BAR_VAR } from "@yamm/ui";
+import { BOTTOM_BAR_VAR, formatCount } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { catalogThumbnailUrl } from "../api";
 import type { CatalogImage, Tag } from "../types";
@@ -71,7 +71,7 @@ export function TagEditor({
   const selectAll =
     total > count ? (
       <button type="button" onClick={onSelectAll} className="text-xs text-sky-400 hover:text-sky-300">
-        alle {total.toLocaleString("de-DE")} gefilterten
+        alle {formatCount(total)} gefilterten
       </button>
     ) : null;
 
@@ -135,7 +135,7 @@ export function TagEditor({
             </>
           ) : (
             <>
-              <span className="font-medium text-sky-200">{count.toLocaleString("de-DE")} ausgewählt</span>
+              <span className="font-medium text-sky-200">{formatCount(count)} ausgewählt</span>
               <button type="button" onClick={onSelectPage} className="text-xs text-sky-400 hover:text-sky-300">
                 alle geladenen
               </button>
@@ -181,7 +181,7 @@ export function TagEditor({
         </form>
         {partial && usage.length > 0 && (
           <span className="text-xs text-neutral-500" title="Vergeben und Entfernen gelten für alle ausgewählten Bilder">
-            Tags der {selected.length.toLocaleString("de-DE")} geladenen:
+            Tags der {formatCount(selected.length)} geladenen:
           </span>
         )}
         {usage.map(([path, used]) => {

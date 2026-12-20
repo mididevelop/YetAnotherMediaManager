@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { formatCount } from "@yamm/ui";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { artistsApi, catalogThumbnailUrl } from "../api";
 import {
@@ -15,10 +16,13 @@ import {
   type ArtistQuery,
   type ArtistSort,
 } from "../artists";
+import { lazyNamed } from "../lazyNamed";
 import { loadValue, save } from "../storage";
 import { GROUP_FROM } from "../treeGroups";
 import type { Artist, Artists, CardKind } from "../types";
 import { TileSizeSlider } from "./TileSizeSlider";
+
+const CoverDialog = lazyNamed(() => import("./CoverDialog"), "CoverDialog");
 
 /** Which overview: the artists (tab "Artists") or the works with their characters (tab "Figuren"). */
 export type CardsView = "artists" | "works";
@@ -56,7 +60,6 @@ const NOUN: Record<CardKind, [string, string]> = {
 /** cards per block outside the name order (blocks are skipped by the browser while off screen) */
 const BLOCK = 60;
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 const select = "rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-100";
 
 /**
@@ -301,20 +304,20 @@ export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, 
               </span>
             )}
             {artist.videos > 0 && (
-              <span className="absolute right-1.5 bottom-1.5 rounded bg-neutral-950/80 px-1.5 text-xs text-neutral-200" title={`${fmt(artist.videos)} Videos`}>
-                ▶ {fmt(artist.videos)}
+              <span className="absolute right-1.5 bottom-1.5 rounded bg-neutral-950/80 px-1.5 text-xs text-neutral-200" title={`${formatCount(artist.videos)} Videos`}>
+                ▶ {formatCount(artist.videos)}
               </span>
             )}
           </span>
           <span className="flex flex-col gap-1 p-2">
             <span className="flex items-baseline gap-2">
               <strong className="min-w-0 flex-1 truncate text-sm text-neutral-100">{artist.label}</strong>
-              <span className="font-mono text-xs text-neutral-400">{fmt(artist.images)}</span>
+              <span className="font-mono text-xs text-neutral-400">{formatCount(artist.images)}</span>
             </span>
             <span className="flex items-center gap-2 text-xs text-neutral-500">
               <span
                 className="h-1 flex-1 overflow-hidden rounded bg-neutral-800"
-                title={`${fmt(artist.rated)} von ${fmt(artist.images)} bewertet${artist.rejected ? ` · ${fmt(artist.rejected)} verworfen` : ""}`}
+                title={`${formatCount(artist.rated)} von ${formatCount(artist.images)} bewertet${artist.rejected ? ` · ${formatCount(artist.rejected)} verworfen` : ""}`}
               >
                 <span className="block h-full bg-amber-500/70" style={{ width: `${share}%` }} />
               </span>
@@ -332,7 +335,7 @@ export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, 
             <span className="min-w-0 flex-1 truncate">
               {viaCharacters.has(artist.tag_path.toLowerCase())
                 ? `Figur: ${viaCharacters.get(artist.tag_path.toLowerCase())?.join(", ")}`
-                : `${fmt(artist.characters)} ${artist.characters === 1 ? "Figur" : "Figuren"}`}
+                : `${formatCount(artist.characters)} ${artist.characters === 1 ? "Figur" : "Figuren"}`}
             </span>
             <span aria-hidden="true">›</span>
           </button>
@@ -493,7 +496,7 @@ export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, 
         )}
         {data && (
           <span className="text-neutral-400">
-            {needle || stored.only ? `${fmt(shown.length)} von ${fmt(artists.length)}` : fmt(artists.length)} {many} · {fmt(images)} Bilder
+            {needle || stored.only ? `${formatCount(shown.length)} von ${formatCount(artists.length)}` : formatCount(artists.length)} {many} · {formatCount(images)} Bilder
           </span>
         )}
         <input
@@ -551,7 +554,7 @@ export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, 
       {data !== null && data.proposed > 0 && (
         <p className="text-sm text-neutral-400">
           <button type="button" onClick={() => onShowNames({ state: "proposed", text: "", kind: listKind })} className="text-sky-300 hover:underline">
-            {fmt(data.proposed)} {data.proposed === 1 ? `${one} wartet` : `${many} warten`} auf Freigabe
+            {formatCount(data.proposed)} {data.proposed === 1 ? `${one} wartet` : `${many} warten`} auf Freigabe
           </button>{" "}
           im Tab „Namen“.
         </p>
@@ -642,84 +645,16 @@ export function ArtistsView({ view = "artists", reloadKey, onOpen, onShowNames, 
       )}
 
       {choosing && (
-        <CoverDialog
-          artist={choosing}
-          onClose={() => setChoosing(null)}
-          onChoose={async (imageId) => {
-            if (await change([choosing], { cover_id: imageId })) setChoosing(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <CoverDialog
+            artist={choosing}
+            onClose={() => setChoosing(null)}
+            onChoose={async (imageId) => {
+              if (await change([choosing], { cover_id: imageId })) setChoosing(null);
+            }}
+          />
+        </Suspense>
       )}
-    </div>
-  );
-}
-
-/** The images of an artist to choose its cover from (best rated and newest first). */
-function CoverDialog({
-  artist,
-  onClose,
-  onChoose,
-}: {
-  artist: Artist;
-  onClose: () => void;
-  onChoose: (imageId: number) => Promise<void>;
-}) {
-  const [ids, setIds] = useState<number[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    artistsApi
-      .covers(artist.tag_id)
-      .then(setIds)
-      .catch((e: Error) => setError(e.message));
-  }, [artist.tag_id]);
-
-  return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4 text-neutral-100"
-      onClick={onClose}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Titelbild von ${artist.label} wählen`}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col gap-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
-      >
-        <h2 className="text-base font-semibold">Titelbild von „{artist.label}“ wählen</h2>
-        <p className="text-xs text-neutral-400">Bestbewertete und neueste zuerst; verworfene Bilder können kein Titelbild sein.</p>
-        {error && <p className="text-red-300">{error}</p>}
-        {ids === null && !error && <p className="text-neutral-500">Lädt …</p>}
-        {ids !== null && (
-          <ul className="grid min-h-0 grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2 overflow-y-auto">
-            {ids.map((id) => (
-              <li key={id}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    await onChoose(id);
-                    setBusy(false);
-                  }}
-                  className={`block w-full overflow-hidden rounded-md border ${
-                    id === artist.cover_id ? "border-amber-400 ring-2 ring-amber-400/60" : "border-neutral-800 hover:border-sky-600"
-                  }`}
-                >
-                  <img src={catalogThumbnailUrl(id)} alt="" loading="lazy" className="aspect-[4/5] w-full bg-neutral-800 object-cover" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="rounded-md border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800">
-            Schließen
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { formatDuration } from "@yamm/ui";
+import { formatCount, formatDuration } from "@yamm/ui";
 import { useEffect, useRef, useState } from "react";
 import { captionApi, catalogThumbnailUrl } from "../api";
 import type { CaptionJob } from "../types";
@@ -13,7 +13,6 @@ interface Props {
 }
 
 const POLL_MS = 2000;
-const fmt = (n: number) => n.toLocaleString("de-DE");
 export const captionActive = (job: CaptionJob | null) => job?.status === "queued" || job?.status === "running";
 
 /** "noch ca. 12 min" */
@@ -62,9 +61,9 @@ export function CaptionBanner({ job, onUpdate, onDescribed, onDismiss }: Props) 
   const result = job.result ?? (p && { images: p.total, written: p.written, skipped: p.skipped, failed: p.failed });
   const counts = result
     ? [
-        `${fmt(result.written)} ${tagging ? "mit Tag-Vorschlägen" : "beschrieben"}`,
-        result.skipped > 0 && `${fmt(result.skipped)} übersprungen`,
-        result.failed > 0 && `${fmt(result.failed)} nicht lesbar`,
+        `${formatCount(result.written)} ${tagging ? "mit Tag-Vorschlägen" : "beschrieben"}`,
+        result.skipped > 0 && `${formatCount(result.skipped)} übersprungen`,
+        result.failed > 0 && `${formatCount(result.failed)} nicht lesbar`,
       ]
         .filter(Boolean)
         .join(", ")
@@ -105,7 +104,7 @@ export function CaptionBanner({ job, onUpdate, onDescribed, onDismiss }: Props) 
       ? "Wartet"
       : p.phase === "loading"
         ? "Lädt das Bildmodell"
-        : `${tagging ? "Schlägt Tags vor für" : "Beschreibt"} ${fmt(done)} / ${fmt(total)} Bilder`;
+        : `${tagging ? "Schlägt Tags vor für" : "Beschreibt"} ${formatCount(done)} / ${formatCount(total)} Bilder`;
   const start = Date.parse(job.started_at ?? job.created_at);
   return (
     <div className="mb-3 flex flex-col gap-2 rounded-lg border border-violet-900 bg-violet-950/40 px-4 py-3 text-sm text-violet-100" role="status">

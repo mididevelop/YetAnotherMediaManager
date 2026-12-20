@@ -1,10 +1,10 @@
+import { formatCount } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { catalogThumbnailUrl, renameApi } from "../api";
 import { jobActive, useJob } from "../hooks/useJob";
 import type { CatalogJob, RenameOnly, RenamePreview, RenameRequest, RenameRow } from "../types";
 import { baseName } from "../paths";
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 const stemOf = (name: string) => (name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : name);
 const PAGE = 300;
 
@@ -139,7 +139,7 @@ export function RenameDialog({ target, onStart, onClose }: Props) {
     });
   }
 
-  const what = "dir" in target ? baseName(target.dir) : `${fmt(target.imageIds.length)} ausgewählte Bilder`;
+  const what = "dir" in target ? baseName(target.dir) : `${formatCount(target.imageIds.length)} ausgewählte Bilder`;
   const check = "size-4 accent-sky-500";
   return (
     <div
@@ -271,7 +271,7 @@ export function RenameDialog({ target, onStart, onClose }: Props) {
           )}
           {preview && rows.length < preview.total && (
             <button type="button" onClick={loadMore} className="m-2 rounded-md border border-neutral-700 px-3 py-1 text-xs hover:bg-neutral-800">
-              Weitere laden ({fmt(preview.total - rows.length)})
+              Weitere laden ({formatCount(preview.total - rows.length)})
             </button>
           )}
         </div>
@@ -279,12 +279,12 @@ export function RenameDialog({ target, onStart, onClose }: Props) {
           {error && <p className="text-red-300">{error}</p>}
           {!error && counts && !stale && (
             <p className="text-neutral-300">
-              {fmt(counts.images)} Bilder: {fmt(counts.changes)} werden umbenannt ({fmt(counts.files)} Dateien mit
-              Begleitdateien, {fmt(counts.folders)} Ordner) · {fmt(counts.unchanged)} bleiben
-              {counts.numbered > 0 && ` · ${fmt(counts.numbered)} nummeriert`}
-              {counts.tags > 0 && ` · ${fmt(counts.tags)} aus Tags`}
-              {counts.excluded > 0 && ` · ${fmt(counts.excluded)} ausgenommen`}
-              {counts.problems > 0 && <span className="text-red-300"> · {fmt(counts.problems)} Probleme</span>}
+              {formatCount(counts.images)} Bilder: {formatCount(counts.changes)} werden umbenannt ({formatCount(counts.files)} Dateien mit
+              Begleitdateien, {formatCount(counts.folders)} Ordner) · {formatCount(counts.unchanged)} bleiben
+              {counts.numbered > 0 && ` · ${formatCount(counts.numbered)} nummeriert`}
+              {counts.tags > 0 && ` · ${formatCount(counts.tags)} aus Tags`}
+              {counts.excluded > 0 && ` · ${formatCount(counts.excluded)} ausgenommen`}
+              {counts.problems > 0 && <span className="text-red-300"> · {formatCount(counts.problems)} Probleme</span>}
             </p>
           )}
         </div>
@@ -298,7 +298,7 @@ export function RenameDialog({ target, onStart, onClose }: Props) {
             disabled={!counts || stale || error !== null || counts.changes === 0}
             className="rounded-md bg-sky-700 px-3 py-1.5 font-medium text-white hover:bg-sky-600 disabled:bg-neutral-700"
           >
-            Umbenennen{counts && counts.changes > 0 ? ` (${fmt(counts.changes)})` : ""}
+            Umbenennen{counts && counts.changes > 0 ? ` (${formatCount(counts.changes)})` : ""}
           </button>
         </div>
       </div>
@@ -356,13 +356,13 @@ export function RenameSelection({ imageIds, onRenamed, onClose }: SelectionProps
           {rename.error && <span className="text-red-300">{rename.error}</span>}
           {!rename.error && (!job || jobActive(job)) && (
             <span className="text-sky-300">
-              Benenne um … {fmt(Number(job?.progress?.done ?? 0))}/{fmt(Number(job?.progress?.total ?? 0))} Ordner
+              Benenne um … {formatCount(Number(job?.progress?.done ?? 0))}/{formatCount(Number(job?.progress?.total ?? 0))} Ordner
             </span>
           )}
           {result && (
             <>
-              {fmt(Number(result.images))} Bilder umbenannt ({fmt(Number(result.files))} Dateien mit Begleitdateien).
-              {failed.length > 0 && <span className="block text-red-300">{fmt(failed.length)} Ordner zurückbenannt: {failed.join("; ")}</span>}
+              {formatCount(Number(result.images))} Bilder umbenannt ({formatCount(Number(result.files))} Dateien mit Begleitdateien).
+              {failed.length > 0 && <span className="block text-red-300">{formatCount(failed.length)} Ordner zurückbenannt: {failed.join("; ")}</span>}
               <span className="block text-xs text-neutral-500">Zurücknehmen unter ⚙ → Verlauf → Umbenennungen.</span>
             </>
           )}

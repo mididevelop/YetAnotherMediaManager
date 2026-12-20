@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Numbers are formatted by shared helpers of `@yamm/ui` (`formatCount`, `plural`,
+  `formatMegabytes`) instead of a copy in each component; the captioner loads its model
+  through one loader; the artists' cover dialog is loaded when opened (no change in
+  behaviour).
+
 ## [0.110.2] – 2026-12-20
 
 Captioner router split by topic

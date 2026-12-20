@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useState } from "react";
 import { promptApi } from "../../api";
 import { hasGenerator, parseNumber } from "../../generator";
@@ -82,7 +83,7 @@ export function GeneratorGroup({ filters, onChange }: { filters: Filters; onChan
         {current !== null && !known && <option value={current}>{current}</option>}
         {values.map((v) => (
           <option key={String(v.value)} value={String(v.value)}>
-            {v.value} ({v.images.toLocaleString("de-DE")})
+            {v.value} ({formatCount(v.images)})
           </option>
         ))}
       </select>

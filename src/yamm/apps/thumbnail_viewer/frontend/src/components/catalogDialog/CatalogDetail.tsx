@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useState } from "react";
 import { catalogsApi } from "../../api";
 import { hasFeature } from "../../catalog";
@@ -57,7 +58,7 @@ export function CatalogDetail({
         if (
           prompts > 0 &&
           !(await confirmDialog(
-            `Der Katalog enthält ${prompts.toLocaleString("de-DE")} Prompts. Sie bleiben gespeichert, werden aber ` +
+            `Der Katalog enthält ${formatCount(prompts)} Prompts. Sie bleiben gespeichert, werden aber ` +
               "nicht mehr angezeigt und neue Sidecars nicht mehr gelesen.",
             { title: `Katalogtyp „${kindInfo(kind).label}“`, confirmLabel: "Typ ändern" },
           ))

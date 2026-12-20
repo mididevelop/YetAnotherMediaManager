@@ -1,4 +1,4 @@
-import { formatBytes } from "@yamm/ui";
+import { formatBytes, formatCount, plural } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { catalogApi, filesApi, seriesApi } from "../api";
 import { confirmDialog } from "../components/Dialogs";
@@ -6,8 +6,6 @@ import { baseName } from "../paths";
 import type { CatalogJob } from "../types";
 import { useJob } from "./useJob";
 
-const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
-const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? one : many}`;
 
 /**
  * "Ordner als Serie": the catalog images of a folder become one series named after the
@@ -86,7 +84,7 @@ export function useFolderDelete(onDone: (job: CatalogJob) => void) {
     current?.status === "queued"
       ? "Wartet, bis die laufende Aufgabe fertig ist …"
       : current?.status === "running"
-        ? `Lösche … ${fmt(current.progress?.done)}/${fmt(current.progress?.total)} Katalogbilder`
+        ? `Lösche … ${formatCount(current.progress?.done)}/${formatCount(current.progress?.total)} Katalogbilder`
         : null;
   return {
     ask,

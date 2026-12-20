@@ -1,8 +1,8 @@
+import { plural } from "@yamm/ui";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { DeleteDialog, type DeleteChoice } from "./components/DeleteDialog";
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString("de-DE")} ${n === 1 ? one : many}`;
 
 /** "a, b und c" */
 function join(parts: string[]): string {

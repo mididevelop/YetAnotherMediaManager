@@ -1,4 +1,4 @@
-import { Lightbox } from "@yamm/ui";
+import { formatCount, Lightbox } from "@yamm/ui";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { catalogApi, catalogThumbnailUrl, imageVideoApi, type ImageVideoRequest } from "../api";
 import { ActiveCatalog, useProtectedFiles } from "../catalog";
@@ -120,7 +120,7 @@ export function ImageVideoDialog({ ids, scope, preset, onClose }: Props) {
     setError(null);
     if (ids.length > MAX_IMAGES) {
       setPreview(null);
-      setError(`${ids.length.toLocaleString("de-DE")} Bilder sind zu viele für ein Video (höchstens ${MAX_IMAGES.toLocaleString("de-DE")}).`);
+      setError(`${formatCount(ids.length)} Bilder sind zu viele für ein Video (höchstens ${formatCount(MAX_IMAGES)}).`);
       return;
     }
     const timer = setTimeout(() => {
@@ -401,7 +401,7 @@ export function ImageVideoDialog({ ids, scope, preset, onClose }: Props) {
                       className={`${fieldClass} w-20`}
                     />
                     <span className="text-xs text-neutral-500">
-                      s{fade !== null && fade < settings.fadeSeconds ? ` (gekürzt auf ${fade.toLocaleString("de-DE")} s: höchstens die halbe Zeit eines Bildes)` : ""}
+                      s{fade !== null && fade < settings.fadeSeconds ? ` (gekürzt auf ${formatCount(fade)} s: höchstens die halbe Zeit eines Bildes)` : ""}
                     </span>
                   </>
                 )}

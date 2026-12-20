@@ -1,4 +1,4 @@
-import { formatBytes, formatDimensions, isPdfName, isVideoName, Lightbox, parentDir, type LightboxItem } from "@yamm/ui";
+import { formatBytes, formatCount, formatDimensions, isPdfName, isVideoName, Lightbox, parentDir, type LightboxItem } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogApi, catalogDisplayUrl, catalogThumbnailUrl, duplicatesApi } from "../api";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
@@ -54,7 +54,6 @@ export function describeScope(scope: DuplicateScope): string {
   return scope.folders.length && !scope.recursive ? `${text} (ohne Unterordner)` : text;
 }
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 
 /** The result of a finished scan (an analysis has no groups). */
 const scanResult = (job: DuplicateJob): ScanResult | null =>
@@ -224,7 +223,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
       whole &&
       match === "content" &&
       !(await confirmDialog(
-        `Den ganzen Katalog scannen?${stats ? ` Es sind ${fmt(stats.embeddings)} Bilder bereits analysiert, alle anderen werden neu analysiert.` : ""} Das kann sehr lange dauern.`,
+        `Den ganzen Katalog scannen?${stats ? ` Es sind ${formatCount(stats.embeddings)} Bilder bereits analysiert, alle anderen werden neu analysiert.` : ""} Das kann sehr lange dauern.`,
         { confirmLabel: "Ganzen Katalog scannen" },
       ))
     )
@@ -357,7 +356,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
       >
         <div className="flex min-w-72 flex-1 flex-col gap-1 text-sm">
           <span className="text-neutral-400">
-            Auswahl (links und Filterleiste){stats && ` · ${fmt(stats.embeddings)} Bilder bereits analysiert`}
+            Auswahl (links und Filterleiste){stats && ` · ${formatCount(stats.embeddings)} Bilder bereits analysiert`}
           </span>
           <span
             className="truncate rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono"
@@ -417,7 +416,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
             title="Katalogbilder ohne Analyse für die Ähnlichkeitssuche analysieren (läuft nach jedem Import auch von selbst)"
             className="rounded-lg border border-sky-800 px-4 py-2 text-sm text-sky-200 hover:bg-sky-900/40 disabled:cursor-not-allowed disabled:border-neutral-800 disabled:text-neutral-500"
           >
-            {analysing ? "Analyse läuft …" : `${fmt(stats.unanalysed)} fehlende analysieren`}
+            {analysing ? "Analyse läuft …" : `${formatCount(stats.unanalysed)} fehlende analysieren`}
           </button>
         )}
       </form>
@@ -438,7 +437,7 @@ export function DuplicateView({ scope, onShowGroup, onSimilar, onCatalogChanged 
                 title="Paare aus demselben Varianten-Ordner oder derselben Variantengruppe meldet der Scan nicht"
               >
                 {" "}
-                · {fmt(result.variant_pairs ?? 0)} Variantenpaare übergangen
+                · {formatCount(result.variant_pairs ?? 0)} Variantenpaare übergangen
               </span>
             )}
           </span>

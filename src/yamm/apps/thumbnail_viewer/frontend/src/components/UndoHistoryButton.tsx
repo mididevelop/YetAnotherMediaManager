@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { renameApi, undoApi } from "../api";
@@ -43,8 +44,8 @@ function RenameRuns() {
       {revert.running && <p className="text-xs text-sky-300">Benenne zurück …</p>}
       {result && (
         <p className="text-xs text-emerald-200" role="status">
-          {Number(result.restored ?? 0).toLocaleString("de-DE")} Dateien zurückbenannt
-          {skipped.length > 0 && `, ${skipped.length.toLocaleString("de-DE")} übersprungen (verschoben oder Name vergeben)`}.
+          {formatCount(result.restored)} Dateien zurückbenannt
+          {skipped.length > 0 && `, ${formatCount(skipped.length)} übersprungen (verschoben oder Name vergeben)`}.
         </p>
       )}
       <ul className="flex flex-col divide-y divide-neutral-800">
@@ -55,7 +56,7 @@ function RenameRuns() {
               {run.label}
               <span className="font-sans text-neutral-400">
                 {" "}
-                · {run.images.toLocaleString("de-DE")} Bilder, {run.files.toLocaleString("de-DE")} Dateien
+                · {formatCount(run.images)} Bilder, {formatCount(run.files)} Dateien
               </span>
             </span>
             {run.reverted_at ? (

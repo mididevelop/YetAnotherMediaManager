@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { namesApi } from "../api";
 import { useJob } from "../hooks/useJob";
@@ -16,7 +17,6 @@ interface Props {
   initialQuery?: Partial<NameQuery>;
 }
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 const button = "rounded-md border px-3 py-1.5 text-sm disabled:opacity-50";
 
 /** Names of artists, series and characters in paths: approve them to give their tags. */
@@ -101,7 +101,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
     if (
       images > 0 &&
       !(await confirmDialog(
-        `Die automatisch vergebenen Tags von ${fmt(ids.length)} Namen werden von den Bildern entfernt (bis zu ${fmt(images)}). ` +
+        `Die automatisch vergebenen Tags von ${formatCount(ids.length)} Namen werden von den Bildern entfernt (bis zu ${formatCount(images)}). ` +
           "Von Hand vergebene Tags bleiben.",
         { title: "Automatische Tags entfernen", confirmLabel: "Entfernen" },
       ))
@@ -140,7 +140,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
           aria-expanded={showRules}
           className={`${button} ml-auto border-neutral-700 text-neutral-200 hover:bg-neutral-800`}
         >
-          Ordnerregeln ({fmt(data?.rules.length ?? 0)})
+          Ordnerregeln ({formatCount(data?.rules.length ?? 0)})
         </button>
         <button
           type="button"
@@ -173,8 +173,8 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
       ) : (
         finished && (
           <p role="status" className="text-xs text-neutral-400">
-            Letzter Lauf: {fmt(Number(result.images ?? 0))} Bilder, {fmt(Number(result.proposed ?? 0))} neue Namen,{" "}
-            {fmt(Number(result.assigned ?? 0))} Tags an {fmt(Number(result.tagged ?? 0))} Bilder vergeben
+            Letzter Lauf: {formatCount(Number(result.images ?? 0))} Bilder, {formatCount(Number(result.proposed ?? 0))} neue Namen,{" "}
+            {formatCount(Number(result.assigned ?? 0))} Tags an {formatCount(Number(result.tagged ?? 0))} Bilder vergeben
           </p>
         )
       )}
@@ -189,7 +189,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
                 onClick={() => ask({ state, check: false })}
                 className={`rounded-md px-3 py-1 ${query.state === state ? "bg-sky-600/30 text-white ring-1 ring-sky-500/60" : "text-neutral-400 hover:bg-neutral-800"}`}
               >
-                {STATE_LABELS[state]} ({fmt(count(state))})
+                {STATE_LABELS[state]} ({formatCount(count(state))})
               </button>
             ))}
             <select
@@ -216,7 +216,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
             {query.state === "proposed" && (
               <label className="flex items-center gap-1.5 text-neutral-300" title="Namen, die man sich vor dem Freigeben ansehen sollte">
                 <input type="checkbox" checked={query.check} onChange={(e) => ask({ check: e.target.checked })} />
-                nur zu prüfen ({fmt(names.filter((n) => doubt(n) !== null).length)})
+                nur zu prüfen ({formatCount(names.filter((n) => doubt(n) !== null).length)})
               </label>
             )}
             {query.state === "ignored" && (
@@ -233,7 +233,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
                 className={`${button} border-neutral-700 text-neutral-200 hover:bg-neutral-800`}
                 title="Alle angezeigten Namen auswählen, die keine Prüfung brauchen"
               >
-                Eindeutige auswählen ({fmt(clear.length)})
+                Eindeutige auswählen ({formatCount(clear.length)})
               </button>
             )}
             <button
@@ -242,7 +242,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
               onClick={() => setSelected(chosen.length === shown.length ? new Set() : new Set(shown.map((n) => n.id)))}
               className={`${button} border-neutral-700 text-neutral-200 hover:bg-neutral-800`}
             >
-              {chosen.length > 0 && chosen.length === shown.length ? "Keine" : `Alle (${fmt(shown.length)})`}
+              {chosen.length > 0 && chosen.length === shown.length ? "Keine" : `Alle (${formatCount(shown.length)})`}
             </button>
             {query.state !== "approved" && (
               <button
@@ -251,7 +251,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
                 onClick={() => void approve()}
                 className={`${button} border-emerald-700 text-emerald-100 hover:bg-emerald-900/50`}
               >
-                ✓ Freigeben ({fmt(chosen.length)})
+                ✓ Freigeben ({formatCount(chosen.length)})
               </button>
             )}
             {query.state !== "proposed" && (
@@ -262,7 +262,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
                 title="Wieder nur vorschlagen; automatisch vergebene Tags werden entfernt"
                 className={`${button} border-amber-700 text-amber-100 hover:bg-amber-900/50`}
               >
-                ↶ Zurücknehmen ({fmt(chosen.length)})
+                ↶ Zurücknehmen ({formatCount(chosen.length)})
               </button>
             )}
             {query.state !== "ignored" && (
@@ -273,7 +273,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
                 title="Nie wieder vorschlagen; automatisch vergebene Tags werden entfernt"
                 className={`${button} border-neutral-700 text-neutral-200 hover:bg-neutral-800`}
               >
-                Ignorieren ({fmt(chosen.length)})
+                Ignorieren ({formatCount(chosen.length)})
               </button>
             )}
             {query.state !== "approved" && (
@@ -284,7 +284,7 @@ export function NamesView({ onTagged, onShowTag, initialQuery }: Props) {
                 title="Aus der Liste nehmen, z. B. nach einer falschen Ordnerregel. Was die Regeln und Tags noch ergeben, wird neu vorgeschlagen."
                 className={`${button} border-neutral-700 text-neutral-200 hover:bg-neutral-800`}
               >
-                Vergessen ({fmt(chosen.length)})
+                Vergessen ({formatCount(chosen.length)})
               </button>
             )}
           </div>
@@ -375,9 +375,9 @@ function Row({
           )}
           {!name.tag_exists && <span className="ml-2 text-xs text-sky-400">neu</span>}
         </td>
-        <td className="p-2 text-right tabular-nums">{fmt(name.images)}</td>
-        <td className="p-2 text-right tabular-nums text-neutral-400">{fmt(name.elsewhere)}</td>
-        <td className="p-2 text-right tabular-nums text-neutral-400">{fmt(name.unsure)}</td>
+        <td className="p-2 text-right tabular-nums">{formatCount(name.images)}</td>
+        <td className="p-2 text-right tabular-nums text-neutral-400">{formatCount(name.elsewhere)}</td>
+        <td className="p-2 text-right tabular-nums text-neutral-400">{formatCount(name.unsure)}</td>
       </tr>
       {open && (
         <tr>

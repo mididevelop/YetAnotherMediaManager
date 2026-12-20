@@ -1,10 +1,9 @@
+import { formatCount, formatMegabytes } from "@yamm/ui";
 import { useEffect, useRef, useState } from "react";
 import { exchangeApi, jobsApi } from "../api";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob, ExportTarget } from "../types";
 
-const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
-const megabytes = (v: unknown) => `${(Number(v ?? 0) / 2 ** 20).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB`;
 
 interface Props {
   /** the selected images, or all images of a filter */
@@ -18,7 +17,7 @@ interface Props {
 function scopeText(target: ExportTarget): string {
   if (!("image_ids" in target) || !target.image_ids) return "Alle Bilder des aktuellen Filters kommen";
   const n = target.image_ids.length;
-  return n === 1 ? "Das Bild kommt" : `Die ${fmt(n)} Bilder kommen`;
+  return n === 1 ? "Das Bild kommt" : `Die ${formatCount(n)} Bilder kommen`;
 }
 
 /** Hand the browser the zip of a finished export as a download. */
@@ -92,18 +91,18 @@ export function ZipExportDialog({ target, upscaled = 0, onClose }: Props) {
             onChange={(e) => setOriginals(e.target.checked)}
             className="size-3.5 accent-sky-500"
           />
-          Originale hochskalierter Bilder mitnehmen{upscaled > 0 ? ` (${fmt(upscaled)})` : ""}
+          Originale hochskalierter Bilder mitnehmen{upscaled > 0 ? ` (${formatCount(upscaled)})` : ""}
         </label>
         {own?.status === "queued" && <p className="text-xs text-amber-300/80">Wartet, bis die laufende Aufgabe fertig ist …</p>}
         {own?.status === "running" && (
           <p className="text-xs text-sky-300" role="status">
-            Packe … {fmt(progress.done)}/{fmt(progress.total)} Dateien · {megabytes(progress.bytes)}
+            Packe … {formatCount(progress.done)}/{formatCount(progress.total)} Dateien · {formatMegabytes(progress.bytes)}
           </p>
         )}
         {result && own && (
           <p className="text-xs text-neutral-300" role="status">
-            Fertig: {fmt(result.images)} Bilder, {megabytes(result.bytes)}
-            {Number(result.skipped_missing) > 0 && `, ${fmt(result.skipped_missing)} fehlende Dateien übersprungen`}.{" "}
+            Fertig: {formatCount(result.images)} Bilder, {formatMegabytes(result.bytes)}
+            {Number(result.skipped_missing) > 0 && `, ${formatCount(result.skipped_missing)} fehlende Dateien übersprungen`}.{" "}
             <button type="button" onClick={() => download(own)} className="text-sky-300 underline hover:text-sky-200">
               Noch einmal herunterladen
             </button>

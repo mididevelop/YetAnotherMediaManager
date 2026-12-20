@@ -1,4 +1,4 @@
-import { formatClock } from "@yamm/ui";
+import { formatClock, formatCount } from "@yamm/ui";
 import { useEffect, useRef, useState } from "react";
 import { gifFrameUrl, gifJoinApi } from "../api";
 import type { GifMergeJob, GifPiece, GifSeam } from "../types";
@@ -166,7 +166,7 @@ export function GifJoinDialog({ ids, onClose }: Props) {
                   {next && (
                     <p
                       className={`py-0.5 pl-12 text-sm ${seam ? (seam.sure ? "text-emerald-300" : "text-amber-300") : "text-neutral-500"}`}
-                      title={seam ? `Abstand ${seam.cost.toLocaleString("de-DE")} (0 = nahtlos)` : undefined}
+                      title={seam ? `Abstand ${formatCount(seam.cost)} (0 = nahtlos)` : undefined}
                     >
                       {seam ? (seam.sure ? "↓ passt gut" : "↓ unsicher") : "↓ von Hand sortiert"}
                     </p>

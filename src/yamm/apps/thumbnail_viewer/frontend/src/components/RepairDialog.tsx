@@ -1,3 +1,4 @@
+import { plural } from "@yamm/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { filesApi, type RepairMode } from "../api";
 import { useJob } from "../hooks/useJob";
@@ -11,7 +12,6 @@ interface Props {
   onClose: () => void;
 }
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString("de-DE")} ${n === 1 ? one : many}`;
 
 const MODES: { value: RepairMode; label: string; text: string }[] = [
   {

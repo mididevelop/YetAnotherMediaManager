@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useState } from "react";
 import { catalogThumbnailUrl, seriesApi } from "../api";
 import { describe } from "../filters";
@@ -211,7 +212,7 @@ export function SeriesDetectDialog({ filters, onClose, onApplied }: Props) {
           <>
             <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-400">
               <span>
-                {found.total.toLocaleString("de-DE")} Vorschläge aus {found.images.toLocaleString("de-DE")} Bildern
+                {formatCount(found.total)} Vorschläge aus {formatCount(found.images)} Bildern
                 {found.total > found.proposals.length && ` (die ersten ${found.proposals.length})`}
               </span>
               {found.proposals.length > 0 && (

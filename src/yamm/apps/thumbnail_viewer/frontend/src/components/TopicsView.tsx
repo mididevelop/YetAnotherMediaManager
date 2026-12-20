@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { catalogThumbnailUrl, searchApi } from "../api";
 import { describe } from "../filters";
@@ -16,7 +17,6 @@ interface Props {
   onTagged: () => void;
 }
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 
 /** Overview of the topics: clusters of images with alike content, found from their vectors. */
 export function TopicsView({ filters, onOpen, onTagged }: Props) {
@@ -104,7 +104,7 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
 
   async function tag(topic: Topic) {
     const path = await promptDialog(
-      `Allen ${fmt(topic.size)} Bildern des Themas ein Stichwort geben (Ebenen mit „|“ trennen, wird bei Bedarf angelegt). Anders als das Thema bleibt es bei einer Neuberechnung erhalten.`,
+      `Allen ${formatCount(topic.size)} Bildern des Themas ein Stichwort geben (Ebenen mit „|“ trennen, wird bei Bedarf angelegt). Anders als das Thema bleibt es bei einer Neuberechnung erhalten.`,
       { title: "Thema als Stichwort", defaultValue: `Thema|${topic.name.replaceAll("|", "/")}`, confirmLabel: "Stichwort vergeben" },
     );
     if (path === null) return;
@@ -112,7 +112,7 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
     setNotice(null);
     try {
       const result = await searchApi.tagTopic(topic.id, path);
-      setNotice(`„${result.path}“ an ${fmt(result.added)} Bild(er) vergeben (${fmt(topic.size - result.added)} hatten es schon).`);
+      setNotice(`„${result.path}“ an ${formatCount(result.added)} Bild(er) vergeben (${formatCount(topic.size - result.added)} hatten es schon).`);
       onTagged();
     } catch (e) {
       setError((e as Error).message);
@@ -131,7 +131,7 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <h2 className="text-base font-semibold text-neutral-100">Themen</h2>
         <span className="text-neutral-400">
-          {topics ? `${fmt(items.length)} Themen mit ${fmt(grouped)} von ${fmt(topics.analysed)} analysierten Bildern` : "Lädt …"}
+          {topics ? `${formatCount(items.length)} Themen mit ${formatCount(grouped)} von ${formatCount(topics.analysed)} analysierten Bildern` : "Lädt …"}
           {built && ` · berechnet am ${built}`}
         </span>
         <label className="ml-auto flex items-center gap-2 text-xs text-neutral-400">
@@ -190,7 +190,7 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
               title="Das Bildmodell sieht typische Bilder jedes Themas ohne Namen und schlägt Titel vor (im Hintergrund, etwa eine Minute je Thema). Übernommen wird nur, was du anklickst."
               className="rounded-md border border-violet-700 px-3 py-1.5 text-violet-100 hover:bg-violet-900/50 disabled:opacity-50"
             >
-              ✨ Namen vorschlagen ({fmt(unnamed)})
+              ✨ Namen vorschlagen ({formatCount(unnamed)})
             </button>
           )}
           {suggested > 0 && (
@@ -201,7 +201,7 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
               title="Jedem Thema mit Vorschlägen den ersten als Namen geben"
               className="rounded-md border border-emerald-700 px-3 py-1.5 text-emerald-100 hover:bg-emerald-900/50 disabled:opacity-50"
             >
-              ✓ Alle Vorschläge übernehmen ({fmt(suggested)})
+              ✓ Alle Vorschläge übernehmen ({formatCount(suggested)})
             </button>
           )}
         </div>
@@ -236,7 +236,7 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
               )}
               <span className="flex flex-col gap-0.5 p-2">
                 <strong className="truncate text-sm text-neutral-100">{topic.name}</strong>
-                <span className="text-xs text-neutral-400">{fmt(topic.size)} Bilder</span>
+                <span className="text-xs text-neutral-400">{formatCount(topic.size)} Bilder</span>
               </span>
             </button>
             <button

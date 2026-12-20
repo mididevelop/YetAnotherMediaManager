@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { searchApi } from "../api";
@@ -10,7 +11,6 @@ interface Props {
   onOpened?: () => void;
 }
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 const percent = (v: number | null) => (v === null || Number.isNaN(v) ? "–" : `${Math.round(v * 100)} %`);
 
 function TasteDialog({ taste, error, onShow, onClose }: { taste: Taste | null; error: string | null; onShow: (paths: string[]) => void; onClose: () => void }) {
@@ -37,7 +37,7 @@ function TasteDialog({ taste, error, onShow, onClose }: { taste: Taste | null; e
         }}
         className="rounded-md border border-violet-700 px-3 py-1.5 text-violet-100 hover:bg-violet-900/50 disabled:border-neutral-800 disabled:text-neutral-600"
       >
-        {fmt(total)} anzeigen{total > items.length ? ` (die ${fmt(items.length)} sichersten)` : ""}
+        {formatCount(total)} anzeigen{total > items.length ? ` (die ${formatCount(items.length)} sichersten)` : ""}
       </button>
     </div>
   );
@@ -63,14 +63,14 @@ function TasteDialog({ taste, error, onShow, onClose }: { taste: Taste | null; e
         {!taste && !error && <p className="text-neutral-400">Lernt …</p>}
         {taste && !taste.ready && (
           <p className="rounded-lg border border-amber-900 bg-amber-950/40 p-3 text-amber-100">
-            Zu wenige Beispiele: {fmt(taste.liked)} gut bewertete und {fmt(taste.rejected)} aussortierte Bilder mit
-            Inhaltsanalyse. Gebraucht werden je mindestens {fmt(taste.needed)}.
+            Zu wenige Beispiele: {formatCount(taste.liked)} gut bewertete und {formatCount(taste.rejected)} aussortierte Bilder mit
+            Inhaltsanalyse. Gebraucht werden je mindestens {formatCount(taste.needed)}.
           </p>
         )}
         {taste?.ready && (
           <>
             <p className="text-xs text-neutral-500">
-              Gelernt aus {fmt(taste.liked)} guten und {fmt(taste.rejected)} aussortierten Bildern; {fmt(taste.unrated)}{" "}
+              Gelernt aus {formatCount(taste.liked)} guten und {formatCount(taste.rejected)} aussortierten Bildern; {formatCount(taste.unrated)}{" "}
               unbewertete geprüft. Trefferquote an zurückgehaltenen Beispielen: {percent(taste.accuracy)} (AUC{" "}
               {percent(taste.auc)}) – je höher, desto verlässlicher.
             </p>

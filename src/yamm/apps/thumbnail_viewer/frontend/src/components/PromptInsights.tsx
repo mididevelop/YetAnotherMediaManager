@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { catalogThumbnailUrl, promptApi, searchApi } from "../api";
@@ -24,7 +25,6 @@ interface Props {
   onClose: () => void;
 }
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 const share = (part: number, whole: number) => (whole ? `${Math.round((100 * part) / whole)} %` : "–");
 const DIMENSIONS: { key: Dimension; label: string }[] = [
   { key: "model", label: "Modell" },
@@ -76,13 +76,13 @@ function SettingTable({ label, rows, onShow }: { label: string; rows: SettingSta
                 type="button"
                 onClick={() => onShow(row.value)}
                 className="truncate text-left text-sky-200 hover:underline"
-                title={`Die ${fmt(row.images)} Bilder im Katalog zeigen`}
+                title={`Die ${formatCount(row.images)} Bilder im Katalog zeigen`}
               >
                 {row.value}
               </button>
             </td>
-            <td className="text-right font-mono">{fmt(row.images)}</td>
-            <td className="text-right font-mono" title={`${fmt(row.rated)} bewertet`}>
+            <td className="text-right font-mono">{formatCount(row.images)}</td>
+            <td className="text-right font-mono" title={`${formatCount(row.rated)} bewertet`}>
               {row.mean_rating === null ? "–" : row.mean_rating.toFixed(1)}
             </td>
             <td className="text-right font-mono">{share(row.good, row.images)}</td>
@@ -113,7 +113,7 @@ function PhraseList({ title, phrases, onShow }: { title: string; phrases: Prompt
               {p.phrase}
             </button>
             <span className="font-mono text-neutral-400" title="bei guten / bei abgelehnten Bildern">
-              {fmt(p.good)} / {fmt(p.rejected)}
+              {formatCount(p.good)} / {formatCount(p.rejected)}
             </span>
           </li>
         ))}
@@ -140,7 +140,7 @@ function EffectList({ title, effects, onShow }: { title: string; effects: Phrase
             </button>
             <span
               className="font-mono text-neutral-400"
-              title={`Wirkung in Standardabweichungen · ${fmt(e.images)} Bilder, ${fmt(e.texts)} Prompts`}
+              title={`Wirkung in Standardabweichungen · ${formatCount(e.images)} Bilder, ${formatCount(e.texts)} Prompts`}
             >
               {e.effect >= 0 ? "+" : "−"}
               {Math.abs(e.effect).toFixed(1)}
@@ -261,8 +261,8 @@ export function PromptInsights({ semantic, onShowFilter, onShowFiles, onClose }:
             {!phrases.data && !phrases.error && <p className="text-neutral-400">lädt …</p>}
             {phrases.data && !phrases.data.ready && (
               <p className="rounded-lg border border-amber-900 bg-amber-950/40 p-3 text-amber-100">
-                Zu wenige Beispiele: {fmt(phrases.data.good)} gut bewertete und {fmt(phrases.data.rejected)} abgelehnte Bilder
-                mit Prompt. Gebraucht werden je mindestens {fmt(phrases.data.needed)}.
+                Zu wenige Beispiele: {formatCount(phrases.data.good)} gut bewertete und {formatCount(phrases.data.rejected)} abgelehnte Bilder
+                mit Prompt. Gebraucht werden je mindestens {formatCount(phrases.data.needed)}.
               </p>
             )}
             {phrases.data?.ready && (
@@ -285,8 +285,8 @@ export function PromptInsights({ semantic, onShowFilter, onShowFiles, onClose }:
             {fit.data && (
               <>
                 <p className="text-xs text-neutral-500">
-                  {fmt(fit.data.images)} Bilder mit Prompt verglichen
-                  {fit.data.missing > 0 && <>, {fmt(fit.data.missing)} noch nicht analysiert</>}.
+                  {formatCount(fit.data.images)} Bilder mit Prompt verglichen
+                  {fit.data.missing > 0 && <>, {formatCount(fit.data.missing)} noch nicht analysiert</>}.
                 </p>
                 {fit.data.missing > 0 && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -311,14 +311,14 @@ export function PromptInsights({ semantic, onShowFilter, onShowFiles, onClose }:
                 ) : (
                   <>
                     <div className="flex items-center gap-3">
-                      <span className="flex-1 text-xs text-neutral-300">{fmt(fit.data.poor_total)} passen auffällig schlecht</span>
+                      <span className="flex-1 text-xs text-neutral-300">{formatCount(fit.data.poor_total)} passen auffällig schlecht</span>
                       <button
                         type="button"
                         onClick={() => showFiles(fit.data!.poor.map((p) => p.path))}
                         className="rounded-md border border-violet-700 px-3 py-1.5 text-violet-100 hover:bg-violet-900/50"
                       >
                         {fit.data.poor_total > fit.data.poor.length
-                          ? `die ${fmt(fit.data.poor.length)} auffälligsten im Katalog zeigen`
+                          ? `die ${formatCount(fit.data.poor.length)} auffälligsten im Katalog zeigen`
                           : "im Katalog zeigen"}
                       </button>
                     </div>
@@ -329,7 +329,7 @@ export function PromptInsights({ semantic, onShowFilter, onShowFiles, onClose }:
                           type="button"
                           onClick={() => showFiles([p.path])}
                           className="relative aspect-square overflow-hidden rounded border border-neutral-800 hover:border-violet-500"
-                          title={`${p.path.split("/").pop()} – Passung ${p.fit.toFixed(3)}, z ${p.z.toFixed(1)}${p.group > 1 ? `, ${fmt(p.group)} Bilder mit diesem Prompt` : ""}`}
+                          title={`${p.path.split("/").pop()} – Passung ${p.fit.toFixed(3)}, z ${p.z.toFixed(1)}${p.group > 1 ? `, ${formatCount(p.group)} Bilder mit diesem Prompt` : ""}`}
                         >
                           <img src={catalogThumbnailUrl(p.id, 256)} alt={p.path.split("/").pop()} loading="lazy" className="size-full object-cover" />
                         </button>
@@ -354,10 +354,10 @@ export function PromptInsights({ semantic, onShowFilter, onShowFiles, onClose }:
             {coverage.data && (
               <>
                 <p className="text-xs text-neutral-500">
-                  {fmt(coverage.data.images)} Bilder mit Prompt, {fmt(coverage.data.judged)} Phrasen aus mindestens{" "}
-                  {fmt(coverage.data.min_texts)} Prompts beurteilt
-                  {coverage.data.missing_images > 0 && <>, {fmt(coverage.data.missing_images)} Bilder noch nicht analysiert</>}
-                  {coverage.data.missing_phrases > 0 && <>, {fmt(coverage.data.missing_phrases)} Phrasen noch nicht kodiert</>}.
+                  {formatCount(coverage.data.images)} Bilder mit Prompt, {formatCount(coverage.data.judged)} Phrasen aus mindestens{" "}
+                  {formatCount(coverage.data.min_texts)} Prompts beurteilt
+                  {coverage.data.missing_images > 0 && <>, {formatCount(coverage.data.missing_images)} Bilder noch nicht analysiert</>}
+                  {coverage.data.missing_phrases > 0 && <>, {formatCount(coverage.data.missing_phrases)} Phrasen noch nicht kodiert</>}.
                 </p>
                 {(coverage.data.missing_images > 0 || coverage.data.missing_phrases > 0) && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -411,7 +411,7 @@ export function PromptInsights({ semantic, onShowFilter, onShowFiles, onClose }:
                     />
                     {coverage.data.unclear > 0 && (
                       <p className="text-xs text-neutral-500">
-                        {fmt(coverage.data.unclear)}-mal ist nicht eindeutig, welche Variante ein Bild zeigt.
+                        {formatCount(coverage.data.unclear)}-mal ist nicht eindeutig, welche Variante ein Bild zeigt.
                       </p>
                     )}
                   </>

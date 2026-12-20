@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useState } from "react";
 import { captionApi } from "../api";
 import type { CaptionField, CaptionJob, CaptionStatus } from "../types";
@@ -11,7 +12,6 @@ interface Props {
   onClose: (job: CaptionJob | null) => void;
 }
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 /** seconds per image on a laptop CPU (Qwen3-VL 2B at 448 px), for the estimate */
 const SECONDS_PER_IMAGE = 20;
 
@@ -85,7 +85,7 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
         className="flex w-full max-w-lg flex-col gap-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
       >
         <h2 className="text-base font-semibold">
-          {ids.length === 1 ? "Bild" : `${fmt(ids.length)} Bilder`} beschreiben lassen
+          {ids.length === 1 ? "Bild" : `${formatCount(ids.length)} Bilder`} beschreiben lassen
         </h2>
         <p className="text-neutral-400">
           Ein Bildmodell ({status.model}) sieht sich jedes Bild an und schreibt {status.language === "de" ? "auf Deutsch" : "auf Englisch"}{" "}

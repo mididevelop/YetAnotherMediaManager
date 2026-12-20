@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { artistTagsOf } from "../artists";
 import { ID_CHUNK } from "../api";
 import type {
@@ -168,7 +169,7 @@ export function SelectionBar({
   // only videos and GIFs selected (and loaded): they are upscaled by Video2X, not Upscayl
   const videoUpscale = useFeature("video_upscale");
   const onlyVideos = selected.length > 0 && selected.length === ids.length && selected.every(upscalesAsVideo);
-  const tooManyHint = `Höchstens ${ID_CHUNK.toLocaleString("de-DE")} Bilder auf einmal`;
+  const tooManyHint = `Höchstens ${formatCount(ID_CHUNK)} Bilder auf einmal`;
   const upscaled = selected.filter((img) => img.original).length;
   const inSeries = selected.filter((img) => img.series).length;
   const single = ids.length === 1 && selected.length === 1 ? selected[0] : null;

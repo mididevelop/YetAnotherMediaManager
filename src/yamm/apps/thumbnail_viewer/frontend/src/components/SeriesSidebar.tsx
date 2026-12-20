@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { SERIES_ISSUES, SERIES_KINDS } from "../series";
 import type { SeriesIssue, SeriesIssueCounts, SeriesKind, SeriesQuery, SeriesSort } from "../types";
 
@@ -62,7 +63,7 @@ export function SeriesSidebar({ query, onChange, total, onDetect, issues }: Prop
           {(Object.keys(SERIES_ISSUES) as SeriesIssue[]).map((issue) => (
             <option key={issue} value={issue}>
               {SERIES_ISSUES[issue].label}
-              {issues ? ` (${issues[issue].toLocaleString("de-DE")})` : ""}
+              {issues ? ` (${formatCount(issues[issue])})` : ""}
             </option>
           ))}
         </select>
@@ -90,7 +91,7 @@ export function SeriesSidebar({ query, onChange, total, onDetect, issues }: Prop
         </button>
       </div>
       <p className="text-neutral-400">
-        {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} ${total === 1 ? "Serie" : "Serien"}`}
+        {total === null ? "lädt …" : `${formatCount(total)} ${total === 1 ? "Serie" : "Serien"}`}
       </p>
       <button
         type="button"

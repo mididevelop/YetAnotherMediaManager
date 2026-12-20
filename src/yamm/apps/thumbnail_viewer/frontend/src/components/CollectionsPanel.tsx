@@ -1,4 +1,4 @@
-import { HttpError } from "@yamm/ui";
+import { formatCount, HttpError } from "@yamm/ui";
 import { useState } from "react";
 import { collectionsApi } from "../api";
 import { describe, filterKey, isUnfiltered, savable } from "../filters";
@@ -154,7 +154,7 @@ export function CollectionsPanel({ filters, recent, collections: stored, onApply
               )}
               <span className="truncate">{c.name}</span>
               {c.kind === "album" && (
-                <span className="ml-auto text-xs text-neutral-500">{(c.images ?? 0).toLocaleString("de-DE")}</span>
+                <span className="ml-auto text-xs text-neutral-500">{formatCount(c.images)}</span>
               )}
             </button>
             <span className="flex shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100">

@@ -1,10 +1,9 @@
-import { formatDuration } from "@yamm/ui";
+import { formatCount, formatDuration } from "@yamm/ui";
 import { useEffect, useState } from "react";
 import type { DuplicateJob } from "../types";
 
 const POLL_MS = 1500;
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 
 /** "noch ca. 12 min" / "noch ca. 1 h 5 min" */
 function remaining(seconds: number): string {
@@ -63,7 +62,7 @@ export function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () =
     return (
       <p className="rounded-lg border border-amber-900 bg-amber-950/40 px-4 py-3 text-sm text-amber-100" role="status">
         {kind.noun} abgebrochen
-        {p && p.encoded > 0 && ` – ${fmt(p.encoded)} neu analysierte Bilder bleiben gespeichert, der nächste Lauf macht dort weiter`}.
+        {p && p.encoded > 0 && ` – ${formatCount(p.encoded)} neu analysierte Bilder bleiben gespeichert, der nächste Lauf macht dort weiter`}.
       </p>
     );
   }
@@ -79,9 +78,9 @@ export function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () =
       : {
           queued: "Wartet",
           loading: `Lädt das ${kind.model}-Modell`,
-          checking: `Prüft ${fmt(p.total)} ${analysis ? "Katalogbilder" : "Bilder"}`,
-          encoding: `Analysiert ${fmt(done)} / ${fmt(p.to_encode)} Bilder`,
-          comparing: `Vergleicht ${fmt(p.total)} Bilder`,
+          checking: `Prüft ${formatCount(p.total)} ${analysis ? "Katalogbilder" : "Bilder"}`,
+          encoding: `Analysiert ${formatCount(done)} / ${formatCount(p.to_encode)} Bilder`,
+          comparing: `Vergleicht ${formatCount(p.total)} Bilder`,
           prompts: "Analysiert die Prompt-Texte",
           done: "Fertig",
         }[p.phase];
@@ -91,7 +90,7 @@ export function JobBanner({ job, onCancel }: { job: DuplicateJob; onCancel: () =
         <span className="size-3 animate-pulse rounded-full bg-sky-400" />
         <span>{phase}</span>
         {encoding && p && p.reused > 0 && (
-          <span className="text-sky-300/70">({fmt(p.reused)} schon analysiert)</span>
+          <span className="text-sky-300/70">({formatCount(p.reused)} schon analysiert)</span>
         )}
         <span className="font-mono text-xs text-sky-300/80">{kind.what ?? job.scope ?? ""}</span>
         <span className="ml-auto font-mono text-sky-300">{formatDuration(now - start)}</span>

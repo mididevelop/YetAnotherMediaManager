@@ -1,4 +1,4 @@
-import { Lightbox, type LightboxItem } from "@yamm/ui";
+import { formatCount, Lightbox, type LightboxItem } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { artistsApi, catalogApi, duplicatesApi, gifJoinApi, seriesApi } from "../api";
 import { useFeature } from "../catalog";
@@ -507,7 +507,7 @@ export function CatalogView({
     const count = selected.size;
     slideshow.start(
       {
-        label: count === 1 ? "das ausgewählte Bild" : `die ${count.toLocaleString("de-DE")} ausgewählten Bilder`,
+        label: count === 1 ? "das ausgewählte Bild" : `die ${formatCount(count)} ausgewählten Bilder`,
         ids: selectionInOrder,
       },
       { dialog, onEdited: refreshEdited },

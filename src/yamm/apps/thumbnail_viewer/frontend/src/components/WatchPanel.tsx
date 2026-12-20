@@ -1,17 +1,17 @@
+import { formatCount } from "@yamm/ui";
 import { jobActive } from "../hooks/useJob";
 import type { useWatch } from "../hooks/useWatch";
 import type { WatchFolder } from "../types";
 import { confirmDialog } from "./Dialogs";
 import { FoldHeading, useFolded } from "./Fold";
 
-const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 const shortFolder = (folder: string) => folder.split("/").filter(Boolean).slice(-2).join("/");
 const isHotfolder = (folder: WatchFolder) => folder.path.split("/").pop()?.toLowerCase() === "hotfolder";
 const time = (iso: string) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 
 function status(folder: WatchFolder): string {
   if (!folder.checked_at) return "noch nicht geprüft";
-  const found = folder.found > 0 ? ` · ${fmt(folder.found)} neu` : "";
+  const found = folder.found > 0 ? ` · ${formatCount(folder.found)} neu` : "";
   return `geprüft ${time(folder.checked_at)}${found}`;
 }
 
@@ -81,8 +81,8 @@ export function WatchPanel({ watch }: { watch: ReturnType<typeof useWatch> }) {
                         : hot.status === "failed"
                           ? <span className="text-red-300" title={hot.error ?? ""}>Hotfolder: {hot.error}</span>
                           : hotResult &&
-                            `zuletzt ${fmt(hotResult.archives)} Archive · ${fmt(hotResult.images)} Bilder` +
-                              (Number(hotResult.duplicates) > 0 ? ` · ${fmt(hotResult.duplicates)} doppelt` : "")}
+                            `zuletzt ${formatCount(hotResult.archives)} Archive · ${formatCount(hotResult.images)} Bilder` +
+                              (Number(hotResult.duplicates) > 0 ? ` · ${formatCount(hotResult.duplicates)} doppelt` : "")}
                       {hotErrors.map((e) => (
                         <span key={e} className="block truncate text-red-300" title={e}>
                           {e}
@@ -105,7 +105,7 @@ export function WatchPanel({ watch }: { watch: ReturnType<typeof useWatch> }) {
           </ul>
           {importing && job && (
             <p className="px-2 text-xs text-sky-300" role="status">
-              Nehme neue Bilder auf … {fmt(job.progress?.checked)}/{fmt(job.progress?.total)}
+              Nehme neue Bilder auf … {formatCount(job.progress?.checked)}/{formatCount(job.progress?.total)}
             </p>
           )}
           {error && <p className="truncate px-2 text-xs text-red-300" title={error}>{error}</p>}

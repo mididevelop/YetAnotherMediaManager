@@ -1,8 +1,8 @@
+import { formatCount } from "@yamm/ui";
 import { useState } from "react";
 import type { CaptionJob, Topic } from "../types";
 import { captionActive, remaining } from "./CaptionBanner";
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 
 /** Progress of suggesting names for topics (cancellable), or how it ended. */
 export function TopicNamesBanner({ job, onCancel, onDismiss }: { job: CaptionJob; onCancel: () => void; onDismiss: () => void }) {
@@ -13,12 +13,12 @@ export function TopicNamesBanner({ job, onCancel, onDismiss }: { job: CaptionJob
   let text: string;
   if (job.status === "failed") text = `Namen vorschlagen fehlgeschlagen: ${job.error}`;
   else if (!active) {
-    text = `Namen vorschlagen ${job.status === "cancelled" ? "abgebrochen" : "fertig"}: ${fmt(result?.written ?? 0)} Themen mit Vorschlägen`;
-    if (result?.skipped) text += `, ${fmt(result.skipped)} übersprungen`;
-    if (result?.failed) text += `, ${fmt(result.failed)} ohne brauchbaren Namen`;
+    text = `Namen vorschlagen ${job.status === "cancelled" ? "abgebrochen" : "fertig"}: ${formatCount(result?.written ?? 0)} Themen mit Vorschlägen`;
+    if (result?.skipped) text += `, ${formatCount(result.skipped)} übersprungen`;
+    if (result?.failed) text += `, ${formatCount(result.failed)} ohne brauchbaren Namen`;
   } else if (!p || job.status === "queued") text = "Namen vorschlagen: wartet";
   else if (p.phase === "loading") text = "Lädt das Bildmodell";
-  else text = `Schlägt Namen vor: ${fmt(p.processed)} / ${fmt(total)} Themen`;
+  else text = `Schlägt Namen vor: ${formatCount(p.processed)} / ${formatCount(total)} Themen`;
   const colour =
     job.status === "failed"
       ? "border-red-900 bg-red-950/60 text-red-200"

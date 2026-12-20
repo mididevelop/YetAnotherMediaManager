@@ -1,11 +1,10 @@
+import { formatCount, formatMegabytes } from "@yamm/ui";
 import { useEffect, useRef, useState } from "react";
 import { exchangeApi, jobsApi } from "../api";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob, ExchangeUpload } from "../types";
 import { baseName } from "../paths";
 
-const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
-const megabytes = (v: unknown) => `${(Number(v ?? 0) / 2 ** 20).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB`;
 const stem = (name: string) => name.replace(/\.zip$/i, "").replace(/[/\\]/g, "_");
 
 /** What the import job is doing (`progress.phase`). */
@@ -13,7 +12,7 @@ function phaseText(progress: CatalogJob["progress"]): string {
   const p = progress ?? {};
   switch (p.phase) {
     case "unpack":
-      return `Entpacke … ${fmt(p.done)}/${fmt(p.total)} Dateien`;
+      return `Entpacke … ${formatCount(p.done)}/${formatCount(p.total)} Dateien`;
     case "import":
       return "Nehme in den Katalog auf …";
     case "metadata":
@@ -128,7 +127,7 @@ export function ZipImportDialog({ folder, onDone, onClose }: Props) {
         {uploading && file && (
           <div className="flex flex-col gap-1 text-xs text-sky-300" role="status">
             <span>
-              Lade hoch … {Math.round((sent ?? 0) * 100)} % von {megabytes(file.size)}
+              Lade hoch … {Math.round((sent ?? 0) * 100)} % von {formatMegabytes(file.size)}
             </span>
             <progress value={sent ?? 0} max={1} className="h-1.5 w-full" />
           </div>
@@ -137,7 +136,7 @@ export function ZipImportDialog({ folder, onDone, onClose }: Props) {
         {upload && (
           <div className="flex flex-col gap-2 rounded-md border border-neutral-800 p-3 text-xs">
             <p className="text-neutral-200">
-              {fmt(upload.images)} Bilder, {megabytes(upload.bytes)}
+              {formatCount(upload.images)} Bilder, {formatMegabytes(upload.bytes)}
               {upload.catalog && <> aus dem Katalog „{upload.catalog}“</>}
               {upload.exported_at && <>, exportiert {new Date(upload.exported_at).toLocaleString("de-DE")}</>}
               {upload.yamm_version && <> (YAMM {upload.yamm_version})</>}
@@ -174,10 +173,10 @@ export function ZipImportDialog({ folder, onDone, onClose }: Props) {
         )}
         {result && (
           <p className="text-xs text-neutral-300" role="status">
-            Fertig: {fmt(result.imported)} neue Bilder
-            {Number(result.merged) > 0 && `, ${fmt(result.merged)} schon im Katalog ergänzt`}
-            {Number(result.renamed) > 0 && `, ${fmt(result.renamed)} umbenannt`}
-            {Number(result.reused_files) > 0 && `, ${fmt(result.reused_files)} Dateien waren schon da`}.
+            Fertig: {formatCount(result.imported)} neue Bilder
+            {Number(result.merged) > 0 && `, ${formatCount(result.merged)} schon im Katalog ergänzt`}
+            {Number(result.renamed) > 0 && `, ${formatCount(result.renamed)} umbenannt`}
+            {Number(result.reused_files) > 0 && `, ${formatCount(result.reused_files)} Dateien waren schon da`}.
             {Array.isArray(result.errors) && result.errors.length > 0 && (
               <span className="block text-amber-300">{result.errors.join(" · ")}</span>
             )}

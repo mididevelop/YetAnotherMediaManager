@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { catalogApi, promptApi } from "../api";
 import { useJob } from "../hooks/useJob";
@@ -5,7 +6,6 @@ import type { CatalogJob, Filters, PromptStats } from "../types";
 import { PromptInsights } from "./PromptInsights";
 import { UnlinkedPrompts } from "./UnlinkedPrompts";
 
-const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 
 /** "/a/b/c.json: invalid JSON: …" → file name and reason. */
 function splitError(message: string): { path: string; reason: string } {
@@ -55,11 +55,11 @@ export function PromptSidebar({ onImported, semantic = false, onShowFilter, onSh
         {stats ? (
           <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-neutral-300">
             <dt>Verschiedene Texte</dt>
-            <dd className="text-right font-mono">{fmt(stats.texts)}</dd>
+            <dd className="text-right font-mono">{formatCount(stats.texts)}</dd>
             <dt>JSON-Dateien</dt>
-            <dd className="text-right font-mono">{fmt(stats.files)}</dd>
+            <dd className="text-right font-mono">{formatCount(stats.files)}</dd>
             <dt>Bilder mit Prompt</dt>
-            <dd className="text-right font-mono">{fmt(stats.images)}</dd>
+            <dd className="text-right font-mono">{formatCount(stats.images)}</dd>
             {stats.unlinked > 0 && (
               <>
                 <dt>
@@ -67,7 +67,7 @@ export function PromptSidebar({ onImported, semantic = false, onShowFilter, onSh
                     JSON-Dateien ohne Bild
                   </button>
                 </dt>
-                <dd className="text-right font-mono">{fmt(stats.unlinked)}</dd>
+                <dd className="text-right font-mono">{formatCount(stats.unlinked)}</dd>
               </>
             )}
           </dl>
@@ -85,18 +85,18 @@ export function PromptSidebar({ onImported, semantic = false, onShowFilter, onSh
           title="Liest die JSON-Dateien neben den Bildern aller Katalog-Ordner (nur lesend)"
         >
           {job.running
-            ? `Prompts einlesen … ${fmt(progress?.folders_done)}/${fmt(progress?.folders)} Ordner`
+            ? `Prompts einlesen … ${formatCount(progress?.folders_done)}/${formatCount(progress?.folders)} Ordner`
             : "⟳ Prompts einlesen"}
         </button>
         {result && (
           <p className="text-xs text-neutral-400">
-            {fmt(result.new)} neu · {fmt(result.updated)} geändert · {fmt(result.unchanged)} unverändert ·{" "}
-            {fmt(result.linked)} Bilder verknüpft
+            {formatCount(result.new)} neu · {formatCount(result.updated)} geändert · {formatCount(result.unchanged)} unverändert ·{" "}
+            {formatCount(result.linked)} Bilder verknüpft
             {Number(result.unmatched) > 0 && (
               <>
                 {" · "}
                 <button type="button" className={linkButton} onClick={() => setShowUnlinked(true)}>
-                  {fmt(result.unmatched)} ohne Bild
+                  {formatCount(result.unmatched)} ohne Bild
                 </button>
               </>
             )}
@@ -109,7 +109,7 @@ export function PromptSidebar({ onImported, semantic = false, onShowFilter, onSh
                   aria-expanded={showErrors}
                   onClick={() => setShowErrors((v) => !v)}
                 >
-                  {fmt(result.failed)} nicht lesbar {showErrors ? "▴" : "▾"}
+                  {formatCount(result.failed)} nicht lesbar {showErrors ? "▴" : "▾"}
                 </button>
               </>
             )}
@@ -128,7 +128,7 @@ export function PromptSidebar({ onImported, semantic = false, onShowFilter, onSh
             })}
             {Number(result.failed) > errors.length && (
               <li className="text-neutral-500">
-                … und {fmt(Number(result.failed) - errors.length)} weitere (im Log unter „prompt import:“)
+                … und {formatCount(Number(result.failed) - errors.length)} weitere (im Log unter „prompt import:“)
               </li>
             )}
           </ul>

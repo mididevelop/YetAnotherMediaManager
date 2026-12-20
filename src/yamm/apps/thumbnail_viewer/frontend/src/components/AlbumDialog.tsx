@@ -1,4 +1,4 @@
-import { HttpError } from "@yamm/ui";
+import { formatCount, HttpError } from "@yamm/ui";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Collection } from "../types";
 
@@ -58,7 +58,7 @@ export function AlbumDialog({ count, albums, onAdd, onCreate, onClose }: Props) 
         className="flex max-h-[90vh] w-full max-w-md flex-col gap-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
       >
         <h2 className="text-base font-semibold">
-          {count.toLocaleString("de-DE")} {count === 1 ? "Bild" : "Bilder"} zu einem Album hinzufügen
+          {formatCount(count)} {count === 1 ? "Bild" : "Bilder"} zu einem Album hinzufügen
         </h2>
         {albums.length > 0 && (
           <>
@@ -73,7 +73,7 @@ export function AlbumDialog({ count, albums, onAdd, onCreate, onClose }: Props) 
                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-neutral-800 disabled:opacity-50"
                   >
                     <span className="min-w-0 truncate">▦ {album.name}</span>
-                    <span className="ml-auto shrink-0 text-xs text-neutral-500">{(album.images ?? 0).toLocaleString("de-DE")}</span>
+                    <span className="ml-auto shrink-0 text-xs text-neutral-500">{formatCount(album.images)}</span>
                   </button>
                 </li>
               ))}

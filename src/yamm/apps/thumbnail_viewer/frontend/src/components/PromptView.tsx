@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useRef, useState } from "react";
 import { catalogThumbnailUrl, promptApi } from "../api";
 import type { PromptGroup, PromptOrder, PromptQuery } from "../types";
@@ -145,7 +146,7 @@ export function PromptView({ query, onQuery, reloadKey, onShowImages, onShowFile
       </div>
 
       <p className="text-sm text-neutral-400">
-        {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Prompts`}
+        {total === null ? "lädt …" : `${formatCount(total)} Prompts`}
         {total !== null && items.length < total && ` · ${items.length} geladen`}
       </p>
       {error && <p className="text-sm text-red-300">{error}</p>}

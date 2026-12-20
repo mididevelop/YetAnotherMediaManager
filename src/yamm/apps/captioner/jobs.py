@@ -6,7 +6,7 @@ hours for thousands of images and must not hold up the analyses after an import.
 """
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -128,12 +128,7 @@ class ImageCaptioner:
         async def run() -> CaptionResult:
             if self._encode_texts is None:
                 raise RuntimeError("the search by content is not set up")
-            loaded: list[Captioner] = []
-
-            async def load() -> Captioner:
-                if not loaded:
-                    loaded.append(await asyncio.to_thread(self._factory, self.settings))
-                return loaded[0]
+            load = self._model_loader()
 
             return await suggest_topic_names(
                 self.session_factory,
@@ -145,6 +140,20 @@ class ImageCaptioner:
             )
 
         return run
+
+    def _model_loader(self) -> Callable[[], Awaitable[Captioner]]:
+        """Return a loader of the model: loaded on first use, then reused.
+
+        Each run takes its own loader, so the model lives only as long as that run.
+        """
+        loaded: list[Captioner] = []
+
+        async def load() -> Captioner:
+            if not loaded:
+                loaded.append(await asyncio.to_thread(self._factory, self.settings))
+            return loaded[0]
+
+        return load
 
     def submit_conversion(self, image_id: int, targets: Sequence[Target]) -> Job:
         """Queue converting the prompt of ``image_id`` for ``targets`` (order kept)."""
@@ -164,12 +173,7 @@ class ImageCaptioner:
         self, targets: Sequence[Target], progress: ConversionProgress, token: CancelToken
     ) -> Work:
         async def run() -> ConversionResult:
-            loaded: list[Captioner] = []
-
-            async def load() -> Captioner:
-                if not loaded:
-                    loaded.append(await asyncio.to_thread(self._factory, self.settings))
-                return loaded[0]
+            load = self._model_loader()
 
             count_tokens: TokenCounter = estimate_tokens
             if Target.SDXL in targets and self._factory is default_captioner_factory:
@@ -224,12 +228,7 @@ class ImageCaptioner:
         self, options: TagProposalOptions, progress: CaptionProgress, token: CancelToken
     ) -> Work:
         async def run() -> CaptionResult:
-            loaded: list[Captioner] = []
-
-            async def load() -> Captioner:
-                if not loaded:
-                    loaded.append(await asyncio.to_thread(self._factory, self.settings))
-                return loaded[0]
+            load = self._model_loader()
 
             return await propose_tags(
                 self.session_factory, load, self.settings.image_size, options, progress, token
@@ -239,13 +238,7 @@ class ImageCaptioner:
 
     def _work(self, options: CaptionOptions, progress: CaptionProgress, token: CancelToken) -> Work:
         async def run() -> CaptionResult:
-            # the model lives only as long as this run
-            loaded: list[Captioner] = []
-
-            async def load() -> Captioner:
-                if not loaded:
-                    loaded.append(await asyncio.to_thread(self._factory, self.settings))
-                return loaded[0]
+            load = self._model_loader()
 
             return await caption_images(
                 self.session_factory,

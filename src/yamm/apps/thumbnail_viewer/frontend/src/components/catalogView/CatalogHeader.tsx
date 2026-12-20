@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Filters } from "../../types";
 import { ViewControls } from "../filterBar/ViewControls";
@@ -124,16 +125,16 @@ export function CatalogHeader({
     <div className="mb-3 flex flex-wrap items-start gap-3">
       <p
         className="min-w-0 text-sm text-neutral-400"
-        title={total !== null && loaded < total ? `${loaded.toLocaleString("de-DE")} davon geladen` : undefined}
+        title={total !== null && loaded < total ? `${formatCount(loaded)} davon geladen` : undefined}
       >
-        {total === null ? "lädt …" : `${total.toLocaleString("de-DE")} Bilder`}
+        {total === null ? "lädt …" : `${formatCount(total)} Bilder`}
         {total !== null && catalogTotal !== null && total < catalogTotal && (
-          <span className="text-neutral-500"> von {catalogTotal.toLocaleString("de-DE")}</span>
+          <span className="text-neutral-500"> von {formatCount(catalogTotal)}</span>
         )}
         {total !== null && folderAll && folderAll.total > total && (
           <span className="text-amber-300/90">
             {" "}
-            · {(folderAll.total - total).toLocaleString("de-DE")} von {folderAll.total.toLocaleString("de-DE")} im Ordner
+            · {formatCount(folderAll.total - total)} von {formatCount(folderAll.total)} im Ordner
             durch den Filter ausgeblendet{" "}
             <button
               type="button"

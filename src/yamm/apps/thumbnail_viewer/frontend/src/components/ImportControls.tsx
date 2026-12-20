@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useState } from "react";
 import { catalogApi, jobsApi } from "../api";
 import { useFeature } from "../catalog";
@@ -7,7 +8,6 @@ import { useWatch, watchOf } from "../hooks/useWatch";
 import type { CatalogJob } from "../types";
 import { confirmDialog } from "./Dialogs";
 
-const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 
 interface DarktableProps {
   /** Darktable database the import reads (`null` while loading). */
@@ -28,11 +28,11 @@ function darktableStep(progress: CatalogJob["progress"]): string {
     case "read":
       return "Lese Darktable-Datenbank …";
     case "images":
-      return `Bilder ${fmt(p.checked)}/${fmt(p.total)} · ${fmt(p.imported)} neu`;
+      return `Bilder ${formatCount(p.checked)}/${formatCount(p.total)} · ${formatCount(p.imported)} neu`;
     case "tags":
-      return `Tags anlegen · ${fmt(p.imported)} neue Bilder`;
+      return `Tags anlegen · ${formatCount(p.imported)} neue Bilder`;
     case "links":
-      return `Tag-Zuordnungen ${fmt(p.image_tags)}/${fmt(p.image_tags_total)}`;
+      return `Tag-Zuordnungen ${formatCount(p.image_tags)}/${formatCount(p.image_tags_total)}`;
     case "commit":
       return "Speichere …";
     default:
@@ -85,14 +85,14 @@ export function DarktableImport({ library, onImported }: DarktableProps) {
       )}
       {result && (
         <p className="text-neutral-500">
-          Letzter Import: {fmt(result.images)} neue Bilder ({fmt(result.existing_images)} schon im
-          Katalog), {fmt(result.tags)} neue Tags
-          {typeof result.series === "number" && result.series > 0 && `, ${fmt(result.series)} Serien aus Darktable-Gruppen`}
-          {Number(result.skipped_raw) > 0 && `, ${fmt(result.skipped_raw)} RAW-Bilder übergangen (Katalogtyp ohne RAW)`}
-          {Number(result.paired) > 0 && `, ${fmt(result.paired)} RAW+JPEG-Paare`}
+          Letzter Import: {formatCount(result.images)} neue Bilder ({formatCount(result.existing_images)} schon im
+          Katalog), {formatCount(result.tags)} neue Tags
+          {typeof result.series === "number" && result.series > 0 && `, ${formatCount(result.series)} Serien aus Darktable-Gruppen`}
+          {Number(result.skipped_raw) > 0 && `, ${formatCount(result.skipped_raw)} RAW-Bilder übergangen (Katalogtyp ohne RAW)`}
+          {Number(result.paired) > 0 && `, ${formatCount(result.paired)} RAW+JPEG-Paare`}
           {Array.isArray(result.pair_conflicts) && result.pair_conflicts.length > 0 && (
             <span className="text-amber-300" title={result.pair_conflicts.join("\n")}>
-              , bei {fmt(result.pair_conflicts.length)} Paaren abweichende JPEG-Bewertung verworfen
+              , bei {formatCount(result.pair_conflicts.length)} Paaren abweichende JPEG-Bewertung verworfen
             </span>
           )}
         </p>
@@ -172,7 +172,7 @@ export function FolderImport({ folder, onImported, request = 0 }: FolderProps) {
         disabled={running}
         className="rounded-md bg-sky-700 px-3 py-1.5 font-medium text-white hover:bg-sky-600 disabled:bg-neutral-700"
       >
-        {running ? `Nehme auf … ${fmt(progress?.checked)}/${fmt(progress?.total)}` : "In Katalog aufnehmen"}
+        {running ? `Nehme auf … ${formatCount(progress?.checked)}/${formatCount(progress?.total)}` : "In Katalog aufnehmen"}
       </button>
       {running && job && (
         <button
@@ -202,31 +202,31 @@ export function FolderImport({ folder, onImported, request = 0 }: FolderProps) {
       </button>
       {result && (
         <span className="text-neutral-400">
-          {fmt(result.imported)} neu · {fmt(result.already_known)} schon im Katalog
-          {Number(result.variants) > 0 && ` · ${fmt(result.variants)} Varianten (PNG/WebP) nicht aufgenommen`}
-          {Number(result.variants_removed) > 0 && ` · ${fmt(result.variants_removed)} früher aufgenommene Varianten entfernt`}
-          {Number(result.with_sidecar) > 0 && ` · ${fmt(result.with_sidecar)} mit XMP-Daten`}
-          {Number(result.paired) > 0 && ` · ${fmt(result.paired)} RAW+JPEG-Paare`}
+          {formatCount(result.imported)} neu · {formatCount(result.already_known)} schon im Katalog
+          {Number(result.variants) > 0 && ` · ${formatCount(result.variants)} Varianten (PNG/WebP) nicht aufgenommen`}
+          {Number(result.variants_removed) > 0 && ` · ${formatCount(result.variants_removed)} früher aufgenommene Varianten entfernt`}
+          {Number(result.with_sidecar) > 0 && ` · ${formatCount(result.with_sidecar)} mit XMP-Daten`}
+          {Number(result.paired) > 0 && ` · ${formatCount(result.paired)} RAW+JPEG-Paare`}
           {Number(result.videos_to_convert) > 0 && (
             <span className="text-amber-300" title="Der Browser spielt diese Videos erst nach einer Umwandlung ab; Filter „Videos zum Umwandeln“ zeigt sie">
               {" "}
-              · {fmt(result.videos_to_convert)} Videos zum Umwandeln
+              · {formatCount(result.videos_to_convert)} Videos zum Umwandeln
             </span>
           )}
-          {Number(result.unpaired) > 0 && ` · ${fmt(result.unpaired)} RAW+JPEG als zwei Einträge`}
-          {Number(result.with_prompt) > 0 && ` · ${fmt(result.with_prompt)} mit Prompt`}
-          {Number(result.failed) > 0 && <span className="text-red-300"> · {fmt(result.failed)} nicht lesbar</span>}
+          {Number(result.unpaired) > 0 && ` · ${formatCount(result.unpaired)} RAW+JPEG als zwei Einträge`}
+          {Number(result.with_prompt) > 0 && ` · ${formatCount(result.with_prompt)} mit Prompt`}
+          {Number(result.failed) > 0 && <span className="text-red-300"> · {formatCount(result.failed)} nicht lesbar</span>}
           {Number(result.skipped_raw) > 0 && (
             <span className="text-amber-300" title={rawReason}>
               {" "}
-              · {fmt(result.skipped_raw)} RAW-Dateien nicht aufgenommen
+              · {formatCount(result.skipped_raw)} RAW-Dateien nicht aufgenommen
             </span>
           )}
         </span>
       )}
       {cancelled && (
         <span className="text-amber-300">
-          Import abgebrochen: {fmt(cancelled.imported)} aufgenommen, {fmt(cancelled.checked)} von {fmt(cancelled.total)} geprüft
+          Import abgebrochen: {formatCount(cancelled.imported)} aufgenommen, {formatCount(cancelled.checked)} von {formatCount(cancelled.total)} geprüft
         </span>
       )}
       {error && <span className="text-red-300">{error}</span>}

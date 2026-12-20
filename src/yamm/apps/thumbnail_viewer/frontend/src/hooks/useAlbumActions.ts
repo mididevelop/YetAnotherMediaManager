@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { describeAdded, MAX_ALBUM } from "../albums.ts";
 import { collectionsApi } from "../api";
 import { confirmDialog } from "../components/Dialogs";
@@ -51,7 +52,7 @@ export function useAlbumActions({
 
   function checkSize(ids: number[]) {
     if (ids.length > MAX_ALBUM) {
-      throw new Error(`Ein Album fasst höchstens ${MAX_ALBUM.toLocaleString("de-DE")} Bilder.`);
+      throw new Error(`Ein Album fasst höchstens ${formatCount(MAX_ALBUM)} Bilder.`);
     }
   }
 

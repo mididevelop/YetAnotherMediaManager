@@ -1,10 +1,10 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useRef, useState } from "react";
 import { catalogThumbnailUrl, promptApi } from "../api";
 import type { FamilyMember, PromptChange, PromptFamily } from "../types";
 import { LoadMore } from "./LoadMore";
 
 const PAGE_SIZE = 20;
-const fmt = (n: number) => n.toLocaleString("de-DE");
 
 interface Props {
   /** Changes after an import to force a reload. */
@@ -33,9 +33,9 @@ function ChangeMark({ change }: { change: PromptChange }) {
 function Ratings({ member }: { member: FamilyMember }) {
   return (
     <span className="whitespace-nowrap text-neutral-400">
-      {member.images === 1 ? "1 Bild" : `${fmt(member.images)} Bilder`}
+      {member.images === 1 ? "1 Bild" : `${formatCount(member.images)} Bilder`}
       {member.mean_rating !== null && ` · Ø ★${member.mean_rating.toFixed(1)}`}
-      {member.rejected > 0 && <span className="text-red-300"> · {fmt(member.rejected)} abgelehnt</span>}
+      {member.rejected > 0 && <span className="text-red-300"> · {formatCount(member.rejected)} abgelehnt</span>}
     </span>
   );
 }
@@ -65,7 +65,7 @@ function FamilyCard({ family, onShowImages, onShowFiles }: { family: PromptFamil
     <li className="flex flex-col gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="font-medium text-neutral-200">
-          {fmt(family.members.length)} Prompts · {fmt(family.images)} Bilder
+          {formatCount(family.members.length)} Prompts · {formatCount(family.images)} Bilder
         </span>
         <button type="button" onClick={showAll} className={showButton}>
           Alle Bilder
@@ -149,7 +149,7 @@ export function PromptFamilies({ reloadKey, onShowImages, onShowFiles }: Props) 
       <p className="text-sm text-neutral-400">
         {total === null
           ? "vergleicht …"
-          : `${fmt(total)} Familien aus ${fmt(texts)} Prompts mit Bildern – Prompts, die sich nur an wenigen Stellen unterscheiden. Die Marken zeigen, was eine Fassung gegenüber dem Bezug ändert.`}
+          : `${formatCount(total)} Familien aus ${formatCount(texts)} Prompts mit Bildern – Prompts, die sich nur an wenigen Stellen unterscheiden. Die Marken zeigen, was eine Fassung gegenüber dem Bezug ändert.`}
       </p>
       {error && <p className="text-sm text-red-300">{error}</p>}
       {total === 0 && <p className="text-sm text-neutral-500">Keine Prompts ähneln einander genug.</p>}

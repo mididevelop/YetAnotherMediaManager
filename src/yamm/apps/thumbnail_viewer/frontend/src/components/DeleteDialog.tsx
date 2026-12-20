@@ -1,3 +1,4 @@
+import { plural } from "@yamm/ui";
 import { useEffect, useState } from "react";
 import { catalogApi } from "../api";
 import type { DeletePreview } from "../types";
@@ -14,7 +15,6 @@ interface Props {
   describeFiles: (paths: string[]) => string;
 }
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString("de-DE")} ${n === 1 ? one : many}`;
 
 /**
  * Ask before deleting images: names exactly the files that would be moved into the

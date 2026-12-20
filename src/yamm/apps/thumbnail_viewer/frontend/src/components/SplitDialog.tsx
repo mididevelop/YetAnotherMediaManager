@@ -1,11 +1,11 @@
+import { formatCount } from "@yamm/ui";
 import { useContext, useEffect, useState } from "react";
 import { filesApi } from "../api";
 import { ActiveCatalog } from "../catalog";
 import type { SplitPreview, SplitRequest } from "../types";
 import { baseName } from "../paths";
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
-const images = (n: number) => (n === 1 ? "1 Bild" : `${fmt(n)} Bilder`);
+const images = (n: number) => (n === 1 ? "1 Bild" : `${formatCount(n)} Bilder`);
 
 interface Props {
   parent: string;
@@ -140,15 +140,15 @@ export function SplitDialog({ parent, onStart, onClose }: Props) {
                 {preview.folders.map((f) => (
                   <tr key={f.path} className="border-b border-neutral-800 last:border-0">
                     <td className="px-3 py-1 font-mono text-neutral-300">{baseName(f.path)}</td>
-                    <td className="px-3 py-1 text-right text-neutral-500">{f.new ? "–" : fmt(f.before)}</td>
+                    <td className="px-3 py-1 text-right text-neutral-500">{f.new ? "–" : formatCount(f.before)}</td>
                     <td className="px-1 py-1 text-neutral-600">→</td>
                     <td className={`px-3 py-1 text-right ${f.after === f.before ? "text-neutral-500" : "text-neutral-100"}`}>
-                      {fmt(f.after)}
+                      {formatCount(f.after)}
                     </td>
                     <td className="px-3 py-1 text-neutral-400">
                       {f.new && <span className="text-sky-300">neu</span>}
                       {!f.new && f.after === 0 && (
-                        <span className="text-amber-300">leer{f.others > 0 && ` · ${fmt(f.others)} andere Dateien bleiben`}</span>
+                        <span className="text-amber-300">leer{f.others > 0 && ` · ${formatCount(f.others)} andere Dateien bleiben`}</span>
                       )}
                     </td>
                   </tr>
@@ -172,8 +172,8 @@ export function SplitDialog({ parent, onStart, onClose }: Props) {
               {preview.images === 0
                 ? "Schon aufgeteilt – nichts zu verschieben."
                 : `${images(preview.images)} ${preview.images === 1 ? "wird" : "werden"} verschoben` +
-                  (created > 0 ? ` · ${fmt(created)} neue Ordner` : "") +
-                  (emptied.length > 0 ? ` · ${fmt(emptied.length)} Ordner werden leer` : "") +
+                  (created > 0 ? ` · ${formatCount(created)} neue Ordner` : "") +
+                  (emptied.length > 0 ? ` · ${formatCount(emptied.length)} Ordner werden leer` : "") +
                   ". Tags, Bewertungen und Prompts bleiben erhalten."}
             </p>
           )}
@@ -187,10 +187,10 @@ export function SplitDialog({ parent, onStart, onClose }: Props) {
               className="mt-0.5 size-4 accent-sky-500"
             />
             <span>
-              Leer gewordene Ordner löschen ({fmt(emptied.length)})
+              Leer gewordene Ordner löschen ({formatCount(emptied.length)})
               {blocked.length > 0 && (
                 <span className="block text-xs text-neutral-500">
-                  {fmt(blocked.length)} davon bleiben, weil noch andere Dateien darin liegen.
+                  {formatCount(blocked.length)} davon bleiben, weil noch andere Dateien darin liegen.
                 </span>
               )}
             </span>

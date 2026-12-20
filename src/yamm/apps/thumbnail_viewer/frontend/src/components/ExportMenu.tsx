@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useState } from "react";
 import { catalogApi } from "../api";
 import { PROTECTED_HINT, useProtectedFiles } from "../catalog";
@@ -18,7 +19,6 @@ interface Props {
   onChosen?: () => void;
 }
 
-const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
 
 /** Export tags + metadata as a JSON download or as XMP sidecars next to the images. */
 export function ExportMenu({ target, scope, compact = false, dropUp = false, menu = false, onChosen }: Props) {
@@ -51,11 +51,11 @@ export function ExportMenu({ target, scope, compact = false, dropUp = false, men
   }
 
   const status = xmp.running
-    ? `XMP ${fmt(xmp.job?.progress?.written)}/${fmt(xmp.job?.progress?.total)}`
+    ? `XMP ${formatCount(xmp.job?.progress?.written)}/${formatCount(xmp.job?.progress?.total)}`
     : null;
   const summary =
     result && xmp.job?.status === "done"
-      ? `Letzter XMP-Export: ${fmt(result.written)} geschrieben, ${fmt(result.failed)} Fehler` +
+      ? `Letzter XMP-Export: ${formatCount(result.written)} geschrieben, ${formatCount(result.failed)} Fehler` +
         (Array.isArray(result.errors) && result.errors.length ? `\n${result.errors.join("\n")}` : "")
       : undefined;
 

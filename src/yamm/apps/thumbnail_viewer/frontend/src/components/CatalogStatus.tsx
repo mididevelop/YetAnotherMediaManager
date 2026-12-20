@@ -1,9 +1,9 @@
+import { formatCount } from "@yamm/ui";
 import { useState } from "react";
 import { catalogApi, MISSING_LIST_URL } from "../api";
 import type { CatalogStats, Filters } from "../types";
 import { confirmDialog } from "./Dialogs";
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 
 interface CountsProps {
   stats: CatalogStats;
@@ -16,10 +16,10 @@ interface CountsProps {
 async function removeMissing(stats: CatalogStats): Promise<string | null> {
   const unreachable = stats.unreachable.reduce((sum, u) => sum + u.images, 0);
   const ok = await confirmDialog(
-    `${fmt(stats.missing)} fehlende Bilder aus dem Katalog entfernen?\n\n` +
+    `${formatCount(stats.missing)} fehlende Bilder aus dem Katalog entfernen?\n\n` +
       "Ihre Bewertungen, Tags und Texte gehen verloren; Dateien werden nicht angefasst." +
       (unreachable > 0
-        ? `\n\nAchtung: ${fmt(unreachable)} davon liegen in nicht erreichbaren Ordnern ` +
+        ? `\n\nAchtung: ${formatCount(unreachable)} davon liegen in nicht erreichbaren Ordnern ` +
           `(${stats.unreachable.map((u) => u.path).join(", ")}) – ist dort nur das Laufwerk nicht verbunden, ` +
           "sind die Dateien vermutlich in Ordnung."
         : ""),
@@ -27,7 +27,7 @@ async function removeMissing(stats: CatalogStats): Promise<string | null> {
   );
   if (!ok) return null;
   const { removed } = await catalogApi.removeMissing();
-  return `${fmt(removed)} fehlende Bilder aus dem Katalog entfernt.`;
+  return `${formatCount(removed)} fehlende Bilder aus dem Katalog entfernt.`;
 }
 
 /**
@@ -58,7 +58,7 @@ export function CatalogCounts({ stats, onFilter, onRemoved }: CountsProps) {
             className="text-red-300 hover:text-red-200"
             title="Fehlende Bilder anzeigen"
           >
-            {stats.missing === 1 ? "1 Bild fehlt" : `${fmt(stats.missing)} Bilder fehlen`}
+            {stats.missing === 1 ? "1 Bild fehlt" : `${formatCount(stats.missing)} Bilder fehlen`}
           </button>{" "}
           <a
             href={MISSING_LIST_URL}
@@ -91,7 +91,7 @@ export function CatalogCounts({ stats, onFilter, onRemoved }: CountsProps) {
           className="text-amber-300 hover:text-amber-200"
           title="Bilder mit abgeschnittener oder nicht lesbarer Datei anzeigen"
         >
-          {fmt(stats.damaged)} beschädigt
+          {formatCount(stats.damaged)} beschädigt
         </button>
       )}
     </span>
@@ -111,7 +111,7 @@ export function UnreachableNotice({ stats }: { stats: CatalogStats }) {
       <ul className="my-1 ml-5 list-disc">
         {unreachable.map((u) => (
           <li key={u.path}>
-            <code className="font-mono">{u.path}</code> ({fmt(u.images)} Bilder)
+            <code className="font-mono">{u.path}</code> ({formatCount(u.images)} Bilder)
           </li>
         ))}
       </ul>

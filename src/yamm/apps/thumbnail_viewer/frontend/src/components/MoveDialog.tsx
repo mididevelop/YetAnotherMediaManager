@@ -1,4 +1,4 @@
-import { DirectoryPicker } from "@yamm/ui";
+import { DirectoryPicker, formatCount, parentDir } from "@yamm/ui";
 import { useContext, useEffect, useState } from "react";
 import { filesApi } from "../api";
 import { ActiveCatalog } from "../catalog";
@@ -6,8 +6,6 @@ import type { MovePreview } from "../types";
 import { promptDialog } from "./Dialogs";
 import { baseName } from "../paths";
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
-const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 interface Props {
   /** folders or image files to move */
@@ -24,9 +22,9 @@ function summary(preview: MovePreview): string {
   const prompts = preview.moves.reduce((n, m) => n + m.prompts, 0);
   const sidecars = preview.moves.reduce((n, m) => n + m.sidecars.length, 0);
   const parts = [];
-  if (images > 0) parts.push(images === 1 ? "1 Katalogbild" : `${fmt(images)} Katalogbilder`);
-  if (prompts > 0) parts.push(prompts === 1 ? "1 Prompt" : `${fmt(prompts)} Prompts`);
-  if (sidecars > 0) parts.push(`${fmt(sidecars)} Begleitdatei${sidecars === 1 ? "" : "en"} (XMP, Prompt-JSON)`);
+  if (images > 0) parts.push(images === 1 ? "1 Katalogbild" : `${formatCount(images)} Katalogbilder`);
+  if (prompts > 0) parts.push(prompts === 1 ? "1 Prompt" : `${formatCount(prompts)} Prompts`);
+  if (sidecars > 0) parts.push(`${formatCount(sidecars)} Begleitdatei${sidecars === 1 ? "" : "en"} (XMP, Prompt-JSON)`);
   if (parts.length === 0) return "Nichts davon ist im Katalog.";
   return `Mit: ${parts.join(" · ")}. Tags, Bewertungen und alles andere bleiben erhalten.`;
 }
@@ -50,7 +48,7 @@ export function MoveDialog({ sources, start, onMove, onClose }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const already = target !== null && sources.every((s) => parentOf(s) === target);
+  const already = target !== null && sources.every((s) => parentDir(s) === target);
 
   useEffect(() => {
     if (!target || already) return;
@@ -79,7 +77,7 @@ export function MoveDialog({ sources, start, onMove, onClose }: Props) {
     }
   }
 
-  const what = sources.length === 1 ? baseName(sources[0]) : `${fmt(sources.length)} Einträge`;
+  const what = sources.length === 1 ? baseName(sources[0]) : `${formatCount(sources.length)} Einträge`;
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 text-neutral-100"

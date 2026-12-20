@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { DEFAULT_SETTINGS, MAX_VIDEO_SECONDS, normalizeSettings, type SlideshowSettings } from "./settings.ts";
 import { STEPS } from "./timing.ts";
@@ -105,7 +106,7 @@ export function SlideshowDialog({ source, settings, ownSettings, onStart, onClos
               {FADES.includes(s.fadeSeconds) ? null : <option value={s.fadeSeconds}>{s.fadeSeconds} s</option>}
               {FADES.map((n) => (
                 <option key={n} value={n}>
-                  {n.toLocaleString("de-DE")} s
+                  {formatCount(n)} s
                 </option>
               ))}
             </select>

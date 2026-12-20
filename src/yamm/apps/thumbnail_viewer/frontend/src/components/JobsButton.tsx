@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { jobsApi } from "../api";
@@ -133,7 +134,6 @@ const LABELS: Record<string, string> = {
 /** Counters the summary shows already. */
 const SUMMARISED = new Set(["total", "done", "fraction", "seconds", "eta_seconds", "current", "phase", "step", "plan"]);
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 
 /** "45 s", "12 min", "1 h 5 min" */
 function span(seconds: number): string {
@@ -165,10 +165,10 @@ function paramText(value: unknown): string | null {
   if (value === true) return "ja";
   if (Array.isArray(value)) {
     if (value.length === 0) return null;
-    return value.length <= 3 && value.every((v) => typeof v === "string") ? value.join(", ") : `${fmt(value.length)} Einträge`;
+    return value.length <= 3 && value.every((v) => typeof v === "string") ? value.join(", ") : `${formatCount(value.length)} Einträge`;
   }
   if (typeof value === "object") return null;
-  return typeof value === "number" ? fmt(value) : String(value);
+  return typeof value === "number" ? formatCount(value) : String(value);
 }
 
 /** Non-zero counters of a progress or result object (beyond the summary). */
@@ -177,9 +177,9 @@ function counters(data: unknown): [string, string][] {
   const out: [string, string][] = [];
   for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
     if (SUMMARISED.has(key)) continue;
-    if (typeof value === "number" && value !== 0) out.push([LABELS[key] ?? key, fmt(value)]);
+    if (typeof value === "number" && value !== 0) out.push([LABELS[key] ?? key, formatCount(value)]);
     else if (Array.isArray(value) && value.length > 0 && key !== "items" && key !== "image_ids")
-      out.push([LABELS[key] ?? key, fmt(value.length)]);
+      out.push([LABELS[key] ?? key, formatCount(value.length)]);
   }
   return out;
 }
@@ -271,7 +271,7 @@ function JobCard({ job, onCancel, onRemove }: { job: JobDetail } & JobActions) {
             )}
           </div>
           <span className="shrink-0 tabular-nums">
-            {job.total != null && job.done != null ? `${fmt(job.done)} / ${fmt(job.total)}` : ""}
+            {job.total != null && job.done != null ? `${formatCount(job.done)} / ${formatCount(job.total)}` : ""}
             {job.fraction != null && ` · ${Math.round(job.fraction * 100)} %`}
             {eta != null && ` · noch ca. ${span(eta)}`}
           </span>

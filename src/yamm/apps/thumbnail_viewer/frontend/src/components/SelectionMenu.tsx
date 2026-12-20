@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { ID_CHUNK } from "../api";
 import { useFeature } from "../catalog";
 import type { CatalogImage, UpscaleJob, UpscaleOptions } from "../types";
@@ -54,7 +55,7 @@ export function SelectionMenu({
   return (
     <ContextMenu x={x} y={y} label="Aktionen für die Auswahl" onClose={onClose}>
       <p className="truncate px-3 py-1 text-xs text-neutral-400">
-        {count === 1 && selected.length === 1 ? selected[0].filename : `${count.toLocaleString("de-DE")} Bilder`}
+        {count === 1 && selected.length === 1 ? selected[0].filename : `${formatCount(count)} Bilder`}
       </p>
       <p className={HEADING}>Ordnen</p>
       <ArrangeEntries actions={arrange} count={count} inSeries={inSeries} busy={busy} join={join} />

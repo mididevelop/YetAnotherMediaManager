@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useMemo, useState } from "react";
 import { catalogsApi } from "../api";
 import type { CatalogInfo, TagPreview, TagTransferResult } from "../types";
@@ -138,7 +139,7 @@ export function TagTransferDialog({ target, catalogs, initialSource, onClose }: 
                   aria-label={tag.path}
                 />
                 <span>{tag.name}</span>
-                {tag.images > 0 && <span className="text-xs text-neutral-500">{tag.images.toLocaleString("de-DE")} Bilder</span>}
+                {tag.images > 0 && <span className="text-xs text-neutral-500">{formatCount(tag.images)} Bilder</span>}
                 {tag.exists && <span className="text-xs">vorhanden</span>}
               </label>
             </li>

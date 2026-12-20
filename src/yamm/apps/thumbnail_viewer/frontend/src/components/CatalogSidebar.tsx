@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useCallback, useEffect, useState } from "react";
 import { useWatch } from "../hooks/useWatch";
 import type { Collections } from "../hooks/useCollections";
@@ -156,7 +157,7 @@ export function CatalogSidebar({
         <FoldHeading folded={tagsFolded} onToggle={toggleTags}>
           Tags
           {tagCount !== null && (
-            <span className="ml-1 font-normal tracking-normal text-neutral-600">{tagCount.toLocaleString("de-DE")}</span>
+            <span className="ml-1 font-normal tracking-normal text-neutral-600">{formatCount(tagCount)}</span>
           )}
           {tagsFolded && selectedTags.length > 0 && (
             <span className="ml-1 font-normal tracking-normal normal-case text-sky-300">· {selectedTags.length} gewählt</span>

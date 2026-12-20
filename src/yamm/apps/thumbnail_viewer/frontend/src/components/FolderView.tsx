@@ -1,15 +1,4 @@
-import {
-  fileItems,
-  formatBytes,
-  hiddenBy,
-  formatDimensions,
-  isPdfName,
-  isVideoName,
-  Lightbox,
-  mediaApi,
-  thumbnailUrl,
-  type FileInfo,
-} from "@yamm/ui";
+import { fileItems, formatBytes, formatCount, formatDimensions, hiddenBy, isPdfName, isVideoName, Lightbox, mediaApi, parentDir, thumbnailUrl, type FileInfo } from "@yamm/ui";
 import { useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from "react";
 import { filesApi, renameApi } from "../api";
 import { ActiveCatalog, useFolderSplit, useVariantFolder } from "../catalog";
@@ -29,8 +18,6 @@ import { SplitDialog } from "./SplitDialog";
 import { ZipImportDialog } from "./ZipImportDialog";
 import { baseName } from "../paths";
 
-const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("de-DE");
-const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 /** Where `path` is after the move of a finished `file-move` job (unchanged if not moved). */
 function movedPath(path: string, params: CatalogJob["params"]): string {
@@ -39,7 +26,7 @@ function movedPath(path: string, params: CatalogJob["params"]): string {
     if (path !== source && !path.startsWith(`${source}/`)) continue;
     const to =
       typeof params.name === "string"
-        ? `${parentOf(source)}/${params.name.trim()}`
+        ? `${parentDir(source)}/${params.name.trim()}`
         : `${params.target as string}/${baseName(source)}`;
     return to + path.slice(source.length);
   }
@@ -282,7 +269,7 @@ export function FolderView({
             }`}
           >
             {images && inCatalog < images.length
-              ? `${fmt(inCatalog)} von ${fmt(images.length)} im Katalog`
+              ? `${formatCount(inCatalog)} von ${formatCount(images.length)} im Katalog`
               : "✓ Im Katalog"}
           </span>
         )}
@@ -408,7 +395,7 @@ export function FolderView({
           <span className="flex items-center gap-2 border-l border-neutral-800 pl-2 text-xs text-neutral-400">
             {selected.size > 0 ? (
               <>
-                <span>{fmt(selected.size)} ausgewählt</span>
+                <span>{formatCount(selected.size)} ausgewählt</span>
                 <button
                   type="button"
                   onClick={() => setMoving([...selected])}
@@ -437,38 +424,38 @@ export function FolderView({
           {move.job?.status === "queued" && <span className="text-amber-300/80">Wartet, bis die laufende Aufgabe fertig ist …</span>}
           {move.job?.status === "running" && (
             <span className="text-sky-300">
-              Verschiebe … {fmt(progress?.done)}/{fmt(progress?.total)}
+              Verschiebe … {formatCount(progress?.done)}/{formatCount(progress?.total)}
             </span>
           )}
           {move.error && <span className="text-red-300">{move.error}</span>}
           {split.job?.status === "queued" && <span className="text-amber-300/80">Wartet, bis die laufende Aufgabe fertig ist …</span>}
           {split.job?.status === "running" && (
             <span className="text-sky-300">
-              Teile auf … {fmt(split.job.progress?.done)}/{fmt(split.job.progress?.total)}
+              Teile auf … {formatCount(split.job.progress?.done)}/{formatCount(split.job.progress?.total)}
             </span>
           )}
           {split.job?.status === "done" && split.job.params.parent === current && split.job.result && (
             <span className="text-neutral-400">
-              Aufgeteilt: {Number(split.job.result.images) === 1 ? "1 Bild" : `${fmt(split.job.result.images)} Bilder`}{" "}
+              Aufgeteilt: {Number(split.job.result.images) === 1 ? "1 Bild" : `${formatCount(split.job.result.images)} Bilder`}{" "}
               verschoben
               {Array.isArray(split.job.result.deleted) &&
                 split.job.result.deleted.length > 0 &&
-                ` · ${fmt(split.job.result.deleted.length)} leere Ordner gelöscht`}
+                ` · ${formatCount(split.job.result.deleted.length)} leere Ordner gelöscht`}
             </span>
           )}
           {split.error && <span className="text-red-300">{split.error}</span>}
           {renameFiles.job?.status === "queued" && <span className="text-amber-300/80">Wartet, bis die laufende Aufgabe fertig ist …</span>}
           {renameFiles.job?.status === "running" && (
             <span className="text-sky-300">
-              Benenne um … {fmt(renameFiles.job.progress?.done)}/{fmt(renameFiles.job.progress?.total)} Ordner
+              Benenne um … {formatCount(renameFiles.job.progress?.done)}/{formatCount(renameFiles.job.progress?.total)} Ordner
             </span>
           )}
           {renameFiles.job?.status === "done" && renameFiles.job.params.dir === current && renameFiles.job.result && (
             <span className="text-neutral-400">
-              Umbenannt: {fmt(renameFiles.job.result.images)} Bilder ({fmt(renameFiles.job.result.files)} Dateien)
+              Umbenannt: {formatCount(renameFiles.job.result.images)} Bilder ({formatCount(renameFiles.job.result.files)} Dateien)
               {Array.isArray(renameFiles.job.result.failed) &&
                 renameFiles.job.result.failed.length > 0 &&
-                ` · ${fmt(renameFiles.job.result.failed.length)} Ordner zurückbenannt (Fehler)`}
+                ` · ${formatCount(renameFiles.job.result.failed.length)} Ordner zurückbenannt (Fehler)`}
               {" "}· zurücknehmen unter ⚙ → Verlauf
             </span>
           )}
@@ -543,7 +530,7 @@ export function FolderView({
       {moving && (
         <MoveDialog
           sources={moving}
-          start={moving.length === 1 && moving[0] === current ? parentOf(current) : current}
+          start={moving.length === 1 && moving[0] === current ? parentDir(current) : current}
           onMove={(target) => start(moving, { target })}
           onClose={() => setMoving(null)}
         />

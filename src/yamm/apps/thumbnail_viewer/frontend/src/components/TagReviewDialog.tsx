@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalogApi, catalogThumbnailUrl, PER_IMAGE_CHUNK, searchApi } from "../api";
 import type { TaggingResult, TagSuggestion } from "../types";
@@ -26,7 +27,6 @@ interface Group {
   entries: Entry[];
 }
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 const label = (path: string) => path.replaceAll("|", " › ");
 const key = (tagId: number, imageId: number) => `${tagId}:${imageId}`;
 
@@ -139,7 +139,7 @@ export function TagReviewDialog({ ids, onClose }: Props) {
       }
       if (work.length) {
         const tagWord = work.length === 1 ? `Tag „${label(work[0].group.path)}“` : `${work.length} Tags`;
-        onClose({ result, summary: `${tagWord} vergeben (${fmt(assignments)} Zuweisung${assignments === 1 ? "" : "en"}).` });
+        onClose({ result, summary: `${tagWord} vergeben (${formatCount(assignments)} Zuweisung${assignments === 1 ? "" : "en"}).` });
       }
     } catch (e) {
       setError((e as Error).message);
@@ -160,7 +160,7 @@ export function TagReviewDialog({ ids, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-full w-full max-w-4xl flex-col gap-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5 text-sm shadow-2xl"
       >
-        <h2 className="text-base font-semibold">Tags vorschlagen für {fmt(ids.length)} Bilder</h2>
+        <h2 className="text-base font-semibold">Tags vorschlagen für {formatCount(ids.length)} Bilder</h2>
         <p className="text-neutral-400">
           Für jedes Bild einzeln: Tags ähnlicher getaggter Bilder
           {content ? " und Tags, deren Name zum Bildinhalt passt (◈)" : ""}. Angehakte Tags werden den aufgeführten Bildern
@@ -169,7 +169,7 @@ export function TagReviewDialog({ ids, onClose }: Props) {
         {loading && !error && (
           <div className="flex flex-col gap-1.5" role="status">
             <span className="text-neutral-300">
-              Prüft {fmt(loaded)} / {fmt(ids.length)} Bilder …
+              Prüft {formatCount(loaded)} / {formatCount(ids.length)} Bilder …
             </span>
             <div className="h-1.5 overflow-hidden rounded-full bg-neutral-800" role="progressbar" aria-label="Fortschritt der Vorschläge">
               <div className="h-full bg-violet-500 transition-[width]" style={{ width: `${(100 * loaded) / ids.length}%` }} />
@@ -195,7 +195,7 @@ export function TagReviewDialog({ ids, onClose }: Props) {
         )}
         {!loading && analysed < ids.length && (
           <p className="text-amber-300">
-            {fmt(ids.length - analysed)} der Bilder sind noch nicht für die Inhaltssuche analysiert und bekommen keine
+            {formatCount(ids.length - analysed)} der Bilder sind noch nicht für die Inhaltssuche analysiert und bekommen keine
             Vorschläge.
           </p>
         )}
@@ -224,7 +224,7 @@ export function TagReviewDialog({ ids, onClose }: Props) {
                       <span className="truncate text-violet-100">{label(group.path)}</span>
                     </label>
                     <span className="text-xs text-neutral-400">
-                      {count === group.entries.length ? fmt(count) : `${fmt(count)} von ${fmt(group.entries.length)}`} Bild
+                      {count === group.entries.length ? formatCount(count) : `${formatCount(count)} von ${formatCount(group.entries.length)}`} Bild
                       {group.entries.length === 1 ? "" : "er"}
                     </span>
                     {share !== null && (
@@ -234,7 +234,7 @@ export function TagReviewDialog({ ids, onClose }: Props) {
                     )}
                     {byContent > 0 && (
                       <span className="text-xs text-violet-300/70" title="Bilder, deren Inhalt zum Tag-Namen passt">
-                        ◈ {fmt(byContent)}
+                        ◈ {formatCount(byContent)}
                       </span>
                     )}
                     <button
@@ -284,7 +284,7 @@ export function TagReviewDialog({ ids, onClose }: Props) {
           <span className="mr-auto text-neutral-400">
             {applying !== null
               ? `Vergibt Tag ${applying + 1} von ${work.length} …`
-              : `${work.length} Tags gewählt · ${fmt(assignments)} Zuweisungen`}
+              : `${work.length} Tags gewählt · ${formatCount(assignments)} Zuweisungen`}
           </span>
           <button
             type="button"

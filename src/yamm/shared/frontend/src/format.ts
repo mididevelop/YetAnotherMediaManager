@@ -1,4 +1,20 @@
 const sizeFormat = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
+const countFormat = new Intl.NumberFormat("de-DE");
+
+/** A number with German digit grouping; a missing value (job progress, API field) counts as 0. */
+export function formatCount(value: unknown): string {
+  return countFormat.format(Number(value ?? 0));
+}
+
+/** A count with its noun, e.g. `1 Bild`, `1.204 Bilder`. */
+export function plural(n: number, one: string, many: string): string {
+  return `${formatCount(n)} ${n === 1 ? one : many}`;
+}
+
+/** Bytes as megabytes with one decimal place (`12,5 MB`). */
+export function formatMegabytes(bytes: unknown): string {
+  return `${sizeFormat.format(Number(bytes ?? 0) / 2 ** 20)} MB`;
+}
 
 export function formatBytes(bytes: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];

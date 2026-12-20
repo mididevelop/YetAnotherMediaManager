@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { catalogThumbnailUrl, searchApi } from "../api";
 import type { DuplicateJob, SearchStats, SemanticPage } from "../types";
@@ -9,7 +10,6 @@ interface Props {
   onAnalysed: () => void;
 }
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 
 /**
  * Head of the search by content: what was searched, how much of the catalog is analysed,
@@ -88,7 +88,7 @@ export function ContentBanner({ page, onAnalysed }: Props) {
                 Inhalt „<strong>{page.query}</strong>“, passendste zuerst
               </>
             )}
-            {page.total > 0 && ` (${fmt(page.total)} Bilder)`}; die übrigen Filter gelten.
+            {page.total > 0 && ` (${formatCount(page.total)} Bilder)`}; die übrigen Filter gelten.
           </span>
           {page.source && !page.indexed && (
             <span className="text-amber-300">
@@ -99,7 +99,7 @@ export function ContentBanner({ page, onAnalysed }: Props) {
             <span className={stats.analysed === 0 ? "text-amber-300" : "text-neutral-400"}>
               {stats.analysed === 0
                 ? "Noch kein Bild ist für die Inhaltssuche analysiert"
-                : `${fmt(stats.analysed)} von ${fmt(all!)} Bildern analysiert`}
+                : `${formatCount(stats.analysed)} von ${formatCount(all!)} Bildern analysiert`}
               {analysing ? " – die Analyse läuft, weitere Bilder folgen." : "; nur analysierte Bilder werden gefunden."}
             </span>
           )}
@@ -111,7 +111,7 @@ export function ContentBanner({ page, onAnalysed }: Props) {
             title={`Katalogbilder ohne Analyse für die Inhaltssuche analysieren (Modell ${stats.model}; läuft nach jedem Import auch von selbst)`}
             className="ml-auto shrink-0 rounded-lg border border-violet-700 px-3 py-1.5 text-xs text-violet-100 hover:bg-violet-900/50"
           >
-            {fmt(stats.unanalysed)} fehlende analysieren
+            {formatCount(stats.unanalysed)} fehlende analysieren
           </button>
         )}
       </div>

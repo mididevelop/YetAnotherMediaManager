@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { PROTECTED_HINT, useProtectedFiles } from "../../catalog";
 import { MENU_ENTRY } from "../ActionMenu";
 import { ContextMenu } from "../ContextMenu";
@@ -93,7 +94,7 @@ export function FilesMenu({
 }) {
   return (
     <ContextMenu x={x} y={y} label="Aktionen für die Auswahl" onClose={onClose}>
-      <p className={MENU_HEADING}>{names.length === 1 ? names[0] : `${names.length.toLocaleString("de-DE")} Bilder`}</p>
+      <p className={MENU_HEADING}>{names.length === 1 ? names[0] : `${formatCount(names.length)} Bilder`}</p>
       {onOpen && (
         <button type="button" data-closes onClick={onOpen} className={MENU_ENTRY}>
           ⤢ Öffnen

@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useRef, useState } from "react";
 import { maintenanceApi } from "../api";
 import type { MaintenanceJob } from "../types";
@@ -13,7 +14,6 @@ interface Props {
 }
 
 const POLL_MS = 1500;
-const fmt = (n: number) => n.toLocaleString("de-DE");
 const active = (job: MaintenanceJob | null) => job?.status === "queued" || job?.status === "running";
 
 /** ⚙ menu entry that starts/monitors the maintenance job: file check + thumbnail pre-generation. */
@@ -74,23 +74,23 @@ export function MaintenanceButton({ refreshKey, onChanged, onStatus }: Props) {
     running && job
       ? job.status === "queued"
         ? "Prüfung wartet …"
-        : `Prüfe ${fmt(job.checked)}/${fmt(job.total)}`
+        : `Prüfe ${formatCount(job.checked)}/${formatCount(job.total)}`
       : null;
   const summary =
     job &&
-    `Letzte Prüfung: ${fmt(job.checked)} Dateien in ${job.seconds} s · ${fmt(job.missing)} Bilder fehlen` +
-      (job.newly_missing ? ` (${fmt(job.newly_missing)} neu)` : "") +
-      (job.found_again ? ` · ${fmt(job.found_again)} wieder da` : "") +
-      ` · ${fmt(job.thumbnails_created)} Vorschaubilder erzeugt` +
-      (job.thumbnail_errors ? ` · ${fmt(job.thumbnail_errors)} nicht lesbar` : "") +
-      (job.truncated ? ` · ${fmt(job.truncated)} abgeschnitten` : "") +
-      (job.dated ? ` · ${fmt(job.dated)} mit Dateidatum datiert` : "") +
-      (job.variants_removed ? ` · ${fmt(job.variants_removed)} PNG/WebP-Varianten aus dem Katalog entfernt` : "") +
-      (job.thumbnails_removed ? ` · ${fmt(job.thumbnails_removed)} alte Vorschaubilder gelöscht` : "") +
-      (job.prompts_forgotten ? ` · ${fmt(job.prompts_forgotten)} Prompts ohne Datei vergessen` : "") +
-      (job.companions_dropped ? ` · ${fmt(job.companions_dropped)} RAW-Dateien ohne ihr JPEG` : "") +
-      (job.lenses_named ? ` · ${fmt(job.lenses_named)} Objektive aus den Dateien nachgetragen` : "") +
-      (job.videos_checked ? ` · ${fmt(job.videos_checked)} Videos auf Browser-Wiedergabe geprüft` : "");
+    `Letzte Prüfung: ${formatCount(job.checked)} Dateien in ${job.seconds} s · ${formatCount(job.missing)} Bilder fehlen` +
+      (job.newly_missing ? ` (${formatCount(job.newly_missing)} neu)` : "") +
+      (job.found_again ? ` · ${formatCount(job.found_again)} wieder da` : "") +
+      ` · ${formatCount(job.thumbnails_created)} Vorschaubilder erzeugt` +
+      (job.thumbnail_errors ? ` · ${formatCount(job.thumbnail_errors)} nicht lesbar` : "") +
+      (job.truncated ? ` · ${formatCount(job.truncated)} abgeschnitten` : "") +
+      (job.dated ? ` · ${formatCount(job.dated)} mit Dateidatum datiert` : "") +
+      (job.variants_removed ? ` · ${formatCount(job.variants_removed)} PNG/WebP-Varianten aus dem Katalog entfernt` : "") +
+      (job.thumbnails_removed ? ` · ${formatCount(job.thumbnails_removed)} alte Vorschaubilder gelöscht` : "") +
+      (job.prompts_forgotten ? ` · ${formatCount(job.prompts_forgotten)} Prompts ohne Datei vergessen` : "") +
+      (job.companions_dropped ? ` · ${formatCount(job.companions_dropped)} RAW-Dateien ohne ihr JPEG` : "") +
+      (job.lenses_named ? ` · ${formatCount(job.lenses_named)} Objektive aus den Dateien nachgetragen` : "") +
+      (job.videos_checked ? ` · ${formatCount(job.videos_checked)} Videos auf Browser-Wiedergabe geprüft` : "");
 
   return (
     <div className="relative">

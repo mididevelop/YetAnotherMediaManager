@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import type { AlbumSort } from "../types";
 
 interface Props {
@@ -24,7 +25,7 @@ export function AlbumBanner({ name, images, ordered, busy, onBack, onSort, onSho
       <span className="min-w-0">
         <strong className="block truncate">▦ {name}</strong>
         <span className="text-xs text-neutral-400">
-          {images !== null && `${images.toLocaleString("de-DE")} ${images === 1 ? "Bild" : "Bilder"} im Album · `}
+          {images !== null && `${formatCount(images)} ${images === 1 ? "Bild" : "Bilder"} im Album · `}
           {images === 0 ? (
             "Bilder im Katalog auswählen, dann „⋯ Mehr“ → „▦ Zu Album …“"
           ) : ordered ? (

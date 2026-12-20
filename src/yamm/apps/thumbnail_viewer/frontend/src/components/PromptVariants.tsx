@@ -1,3 +1,4 @@
+import { formatCount } from "@yamm/ui";
 import { useEffect, useState } from "react";
 import { catalogThumbnailUrl, searchApi } from "../api";
 import { variantStats } from "../promptVariants";
@@ -10,7 +11,6 @@ interface Props {
   onShowFiles: (paths: string[]) => void;
 }
 
-const fmt = (n: number) => n.toLocaleString("de-DE");
 
 /** Which alternative of each `{a|b}` group the images of a prompt text show (on its card). */
 export function PromptVariantsPanel({ hash, onShowFiles }: Props) {
@@ -71,15 +71,15 @@ export function PromptVariantsPanel({ hash, onShowFiles }: Props) {
             >
               {a.text}
               <span className="ml-1.5 text-neutral-400">
-                {a.images === 1 ? "1 Bild" : `${fmt(a.images)} Bilder`}
+                {a.images === 1 ? "1 Bild" : `${formatCount(a.images)} Bilder`}
                 {a.meanRating !== null && ` · Ø ★${a.meanRating.toFixed(1)}`}
-                {a.rejected > 0 && <span className="text-red-300"> · {fmt(a.rejected)} abgelehnt</span>}
+                {a.rejected > 0 && <span className="text-red-300"> · {formatCount(a.rejected)} abgelehnt</span>}
               </span>
             </button>
           ))}
           {group.unclear > 0 && variants.analysed && (
             <span className="text-neutral-500" title="Keine Variante liegt deutlich vorn">
-              {fmt(group.unclear)} unklar
+              {formatCount(group.unclear)} unklar
             </span>
           )}
         </div>
