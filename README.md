@@ -1409,9 +1409,9 @@ images are then compared with each other (e.g. a download folder against the arc
 "Alle Ordner" clears the choice. Like in the catalog, ▼/▶ fold the folder and tag lists
 away (remembered per browser). The API takes them as `folders` in the filter (any of
 them, each with its sub-folders while `recursive`).
-Switching to the tab takes over the catalog's filter (its folder, series, album, artists,
-works, tags, …) once that changed since the tab last took it; a choice made in the tab
-stays while the catalog filter stays the same.
+Switching to the tab takes over the folder, series, album, artists or works chosen in the
+catalog (not the rest of its filter) once that choice changed since the tab last took it;
+otherwise the choice made in the tab stays.
 
 * **Vergleichen nach**: *Bildinhalt* (default, the CNN scan below), *Dateiname* (files
   of the same name, ignoring case, in different folders) or *Dateiname ohne Endung*

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { filterKey, restore, savable } from "../filters";
+import { restore, savable } from "../filters";
 import { loadValue, save } from "../storage";
 import { ANY_RATING, DEFAULT_FILTERS, type DuplicateScope, type Filters } from "../types";
 
@@ -25,9 +25,14 @@ function loadScope(): DuplicateScope {
   };
 }
 
-/** Key of a catalog filter, its series and album included (`filterKey` leaves them out). */
-const catalogKey = (filters: Filters): string =>
-  `${filterKey(filters)}|${filters.series?.id ?? ""}|${filters.album?.id ?? ""}`;
+/** What the catalog has chosen: its folder, series, album, artists and works. */
+const catalogChoice = ({ folder, series, album, artists, works }: Filters): Partial<Filters> => ({
+  ...(folder ? { folder } : {}),
+  ...(series ? { series } : {}),
+  ...(album ? { album } : {}),
+  ...(artists.length ? { artists } : {}),
+  ...(works.length ? { works } : {}),
+});
 
 /** What the duplicate scan compares (remembered per browser). */
 export function useDuplicateScope() {
@@ -47,15 +52,17 @@ export function useDuplicateScope() {
   }
 
   /**
-   * Entering the duplicates from another view: the scope becomes the catalog's filter (its
-   * folder, series, album, artists, works, tags, …) once that changed since it was last
-   * taken, so a scope set in the duplicates stays while the catalog filter stays the same.
+   * Entering the duplicates from another view: a folder, series, album, artist or work chosen
+   * in the catalog becomes the scope, once that choice changed since it was last taken (the
+   * rest of the catalog filter, e.g. its stars, stays out). Without a choice, or with the same
+   * one, the scope set in the duplicates stays.
    */
   function takeCatalog(filters: Filters) {
-    const key = catalogKey(filters);
+    const choice = catalogChoice(filters);
+    const key = JSON.stringify({ ...choice, series: choice.series?.id, album: choice.album?.id });
     if (key === loadValue<string | null>(TAKEN_KEY, null)) return;
     save(TAKEN_KEY, key);
-    fromFilter(filters);
+    if (Object.keys(choice).length) fromFilter(choice);
   }
 
   return { scope, change, fromFilter, takeCatalog };
