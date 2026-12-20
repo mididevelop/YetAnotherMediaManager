@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The captioner's endpoints are split by topic like those of the search and the prompts
+  (no change in behaviour).
+
 ## [0.110.1] – 2026-12-20
 
 Code cleanup: one dialog state, shared folder menus, browser tests and routers split by topic; fixes
