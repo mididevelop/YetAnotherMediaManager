@@ -302,3 +302,58 @@ async def test_invalid_requests(client: httpx2.AsyncClient, body: dict, code: in
             for k, v in body.items()}  # fmt: skip
     response = await client.post("/api/upscale", json=body)
     assert response.status_code == code, response.text
+
+
+async def test_upscaling_carries_the_vectors_of_the_original(
+    client: httpx2.AsyncClient, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, ImageEmbedding
+    from yamm.apps.semantic_search.models import CLIP_EMBEDDING_DIM, ImageClipEmbedding
+    from yamm.apps.thumbnail_viewer import manage_api
+
+    pics: Path = client.pics  # type: ignore[attr-defined]
+    queued: list[str] = []
+    monkeypatch.setattr(manage_api, "queue_analysis", lambda _state: queued.append("x") or [])
+    images = await _images(client)
+    old = datetime(2020, 1, 1, tzinfo=UTC)
+    # img1 was analysed before, img2 not
+    session.add(
+        ImageEmbedding(
+            file_path=str(pics / "img1.jpg"),
+            embedding=[0.5] * EMBEDDING_DIM,
+            model_name="cnn",
+            updated_at=old,
+        )
+    )
+    session.add(
+        ImageClipEmbedding(
+            image_id=images["img1.jpg"]["id"],
+            embedding=[0.25] * CLIP_EMBEDDING_DIM,
+            model_name="siglip",
+            updated_at=old,
+        )
+    )
+    await session.commit()
+
+    one = await client.post(
+        "/api/upscale", json={"image_ids": [images["img1.jpg"]["id"]], "scale": 2}
+    )
+    assert (await _wait(client, one.json()["id"]))["done"] == 1
+    assert queued == []  # nothing to analyse
+    copied = await session.scalar(
+        select(ImageEmbedding).where(ImageEmbedding.file_path == str(pics / "img1_x2.jpg"))
+    )
+    assert copied is not None and copied.model_name == "cnn"
+    assert copied.updated_at.timestamp() > (pics / "img1_x2.jpg").stat().st_mtime - 1
+    clip = await session.get(ImageClipEmbedding, images["img1.jpg"]["id"])
+    assert clip is not None and clip.updated_at > old
+
+    two = await client.post(
+        "/api/upscale", json={"image_ids": [images["img2.jpg"]["id"]], "scale": 2}
+    )
+    assert (await _wait(client, two.json()["id"]))["done"] == 1
+    assert queued == ["x"]  # the original had no vectors: analysed

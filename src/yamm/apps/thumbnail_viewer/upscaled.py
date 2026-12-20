@@ -11,6 +11,10 @@ trash folder.
 Videos (upscaled by Video2X, :mod:`.video_upscale`) work the same; their length and
 whether a browser plays them as they are (``video_playback``) are read again from the
 file they point to.
+
+Upscaling changes nothing of what an image shows: :func:`carry_embeddings` gives the
+upscaled file the vectors of its original (similar-image and semantic search), so the
+analysis only runs where the original had none yet.
 """
 
 import asyncio
@@ -18,13 +22,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.duplicate_finder.models import ImageEmbedding
+from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage
 from yamm.apps.thumbnail_viewer.removal import sidecars_of
 from yamm.apps.upscaler.models import UpscaleResult
+from yamm.shared.database import affected_rows
 from yamm.shared.files import is_video
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
@@ -114,6 +121,47 @@ async def switch_to_upscaled(
             log.warning("cannot move the replaced upscale %s into the trash: %s", path, exc)
     log.info("%d catalog images of %s now show %s", len(rows), source, output)
     return len(rows)
+
+
+async def carry_embeddings(session: AsyncSession, source: Path, output: Path) -> bool:
+    """Give the catalog images now showing ``output`` the vectors of their original.
+
+    The CNN vector of ``source`` (bound to the file path) is copied to ``output``; the
+    SigLIP vectors (bound to the image) count as fresh again, since the upscaled file is
+    newer than them. Commits; returns whether every image got both, i.e. no analysis is
+    needed (``False`` also while an analysis extra is missing or never ran).
+    """
+    image_ids = list(
+        await session.scalars(select(CatalogImage.id).where(CatalogImage.path == str(output)))
+    )
+    original = await session.scalar(
+        select(ImageEmbedding).where(ImageEmbedding.file_path == str(source))
+    )
+    if original is not None:
+        values = {
+            "file_path": str(output),
+            "embedding": original.embedding,
+            "model_name": original.model_name,
+            "updated_at": func.now(),
+        }
+        stmt = insert(ImageEmbedding).values(**values)
+        await session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[ImageEmbedding.file_path],
+                set_={k: stmt.excluded[k] for k in values if k != "file_path"},
+            )
+        )
+    clip = affected_rows(
+        await session.execute(
+            update(ImageClipEmbedding)
+            .where(ImageClipEmbedding.image_id.in_(image_ids))
+            .values(updated_at=func.now())
+        )
+    )
+    await session.commit()
+    carried = original is not None and bool(image_ids) and clip == len(image_ids)
+    log.debug("vectors of %s carried to %s: %s", source, output, carried)
+    return carried
 
 
 @dataclass(slots=True)

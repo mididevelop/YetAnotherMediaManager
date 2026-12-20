@@ -37,7 +37,7 @@ from yamm.apps.thumbnail_viewer.deps import (
     require_feature,
 )
 from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, MEDIA_VIDEO, CatalogImage
-from yamm.apps.thumbnail_viewer.upscaled import switch_to_upscaled
+from yamm.apps.thumbnail_viewer.upscaled import carry_embeddings, switch_to_upscaled
 from yamm.apps.upscaler.batch import ItemStatus
 from yamm.apps.upscaler.runner import UpscaleError
 from yamm.apps.upscaler.settings import UpscalerSettings
@@ -323,9 +323,11 @@ async def _finish(state: AppState, item: VideoItem) -> None:
     async with state.session_factory() as session:
         await record_upscale(session, source, output, f"video2x:{model}", item.factor)
         await session.commit()
+        carried = False
         if item.switch_catalog:
             await switch_to_upscaled(session, source, output, state.settings.trash_dir)
-    if item.switch_catalog:
+            carried = await carry_embeddings(session, source, output)
+    if item.switch_catalog and not carried:
         from yamm.apps.thumbnail_viewer.manage_api import queue_analysis  # noqa: PLC0415
 
         queue_analysis(state)

@@ -30,7 +30,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     UpscaleOut,
     UpscaleRequest,
 )
-from yamm.apps.thumbnail_viewer.upscaled import switch_to_upscaled
+from yamm.apps.thumbnail_viewer.upscaled import carry_embeddings, switch_to_upscaled
 from yamm.apps.upscaler.batch import (
     ItemStatus,
     UpscaleBatch,
@@ -209,11 +209,13 @@ def _upscale_work(state: AppState, batch: UpscaleBatch) -> Work:
         async with state.session_factory() as s:
             await record_upscales(s, [item])
             await s.commit()
+            carried = False
             if item.switch_catalog:
                 trash_dir = state.settings.trash_dir
                 await switch_to_upscaled(s, item.input_path, item.output_path, trash_dir)
-        if item.switch_catalog:
-            # the catalog now shows a new file: analyse it for the similar-image search
+                carried = await carry_embeddings(s, item.input_path, item.output_path)
+        if item.switch_catalog and not carried:
+            # the original had no vectors yet: analyse the new file
             from yamm.apps.thumbnail_viewer.manage_api import queue_analysis
 
             queue_analysis(state)

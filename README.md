@@ -528,6 +528,9 @@ the header shows progress and the list per file.
   folder; the image remembers it (`catalog_images.original_*`). The tile shows "⤢ 2×"
   (tooltip: original, size, model), the full-size view "Hochskaliert (2×, model) von …".
 * Upscaling again starts from the original; the previous result goes into `TrashDir`.
+* The result takes over the vectors of the original (similar-image and semantic search;
+  also for videos and GIFs): the content is the same. The analysis only runs when the
+  original had none yet.
 * **"↶ Original wiederherstellen"** (full-size view, or the bottom bar) shows the original
   again and moves the upscaled file (with its XMP sidecars) into `TrashDir`.
 * **Deleting** an upscaled image moves the upscaled file; the original stays with its

@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- An upscaled image, video or GIF takes over the vectors of its original (similar-image
+  and semantic search) instead of being analysed again; the analysis only runs when the
+  original had none yet.
+
 ## [0.108.1] – 2026-12-20
 
 Extension filter offers .gif
