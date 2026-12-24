@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Videos and animated GIFs can be upscaled to 640 on the long side instead of 1280
+  ("auf 640" next to "⤢ Auf 1280 hochskalieren"): very small videos lose less detail.
+  The result is `<stem>_x<factor>_640.mp4`.
+
 ## [0.111.0] – 2026-12-24
 
 Video poster frames skip dim openings and can be chosen by hand

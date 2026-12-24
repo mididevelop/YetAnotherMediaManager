@@ -68,6 +68,11 @@ kurz   = gerade(round(kurze_Seite * ziel / lang))  # H.264 braucht gerade Maße
 - Die Breite oder Höhe kommt aus `catalog_images.width/height` (vom Import, nach der
   Drehung im Container). Fehlt sie, liest der Job sie mit `probe`.
 - Die Grenze ist `<Upscaler> VideoMaxSide` (Standard 1280).
+- Nachtrag 0.112: Wahlweise **640** an der langen Seite (Knopf „auf 640“ neben
+  „⤢ Auf 1280 hochskalieren“, `max_side` der Anfrage, angeboten in `sides` der Optionen).
+  Sehr kleine Videos (310 × 174) zeigen bei 1280 zu viele KI-Fehler. Dieselbe Regel:
+  310 × 174 → ×4 (1240 × 696) → 640 × 360. Die Datei heißt `<stem>_x<faktor>_640.mp4`,
+  damit sie nicht mit dem 1280er Ergebnis zusammenfällt.
 
 ## 4. Ablauf
 

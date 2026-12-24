@@ -25,6 +25,8 @@ log = get_logger(__name__)
 
 #: long side of an upscaled video (``<Upscaler> VideoMaxSide``)
 MAX_SIDE = 1280
+#: the smaller long side offered as well: very small videos (300 px) lose less detail
+SMALL_SIDE = 640
 #: AI factors Video2X offers with the model, smallest first
 FACTORS = (2, 4)
 #: the only model offered: fast and made for drawings and animation

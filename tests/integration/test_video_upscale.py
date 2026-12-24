@@ -88,10 +88,11 @@ async def _images(client: httpx2.AsyncClient) -> dict[str, dict]:
     return {i["filename"]: i for i in page["images"]}
 
 
-async def _upscale(client: httpx2.AsyncClient, *names: str) -> dict:
+async def _upscale(client: httpx2.AsyncClient, *names: str, side: int | None = None) -> dict:
     images = await _images(client)
     started = await client.post(
-        "/api/upscale/videos", json={"image_ids": [images[n]["id"] for n in names]}
+        "/api/upscale/videos",
+        json={"image_ids": [images[n]["id"] for n in names], "max_side": side},
     )
     assert started.status_code == 202, started.text
     return await _wait(client, f"/api/upscale/videos/{started.json()['id']}")
@@ -105,6 +106,7 @@ async def test_options(client: httpx2.AsyncClient) -> None:
         "reason": None,
         "model": "realesr-animevideov3",
         "max_side": 1280,
+        "sides": [1280, 640],
         "beside_source": True,
     }
 
@@ -147,6 +149,32 @@ async def test_a_small_video_gets_1280_and_can_be_restored(client: httpx2.AsyncC
     back = (await _images(client))["small.mp4"]
     assert (back["width"], back["height"], back["original"]) == (400, 226, None)
     assert not (folder / "small_x4.mp4").exists()  # into the trash
+
+
+async def test_a_small_video_brought_to_640_instead(client: httpx2.AsyncClient) -> None:
+    from yamm.shared.video import probe
+
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    job = await _upscale(client, "small.mp4", side=640)
+    assert job["status"] == "done", job["error"]
+    small = job["videos"][0]
+    # 400 x 226: x2 gives 800 x 452, scaled down to 640; the name tells the side
+    assert (small["factor"], small["target_width"], small["target_height"]) == (2, 640, 362)
+    assert small["output"].endswith("small_x2_640.mp4")
+    meta = probe(folder / "small_x2_640.mp4")
+    assert (meta.width, meta.height) == (640, 362)
+
+    # later to 1280: its own file, the 640 one goes into the trash
+    bigger = await _upscale(client, "small_x2_640.mp4")
+    assert bigger["videos"][0]["status"] == "done"
+    assert (folder / "small_x4.mp4").is_file()
+    assert not (folder / "small_x2_640.mp4").exists()
+
+    images = await _images(client)
+    started = await client.post(
+        "/api/upscale/videos", json={"image_ids": [images["small_x4.mp4"]["id"]], "max_side": 800}
+    )
+    assert started.status_code == 422 and "640" in started.json()["detail"]
 
 
 async def test_only_videos_and_only_digital_art(client: httpx2.AsyncClient) -> None:

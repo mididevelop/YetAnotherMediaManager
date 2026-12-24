@@ -89,7 +89,11 @@ export const upscaleApi = {
 /** Upscaling catalog videos with Video2X (catalogs of type "Digital Art"). */
 export const videoUpscaleApi = {
   options: () => request<VideoUpscaleOptions>("/api/upscale/videos/options"),
-  start: (imageIds: number[]) =>
-    request<VideoUpscaleJob>("/api/upscale/videos", { method: "POST", body: JSON.stringify({ image_ids: imageIds }) }),
+  /** `maxSide`: one of the offered `sides` (default: the largest). */
+  start: (imageIds: number[], maxSide?: number) =>
+    request<VideoUpscaleJob>("/api/upscale/videos", {
+      method: "POST",
+      body: JSON.stringify({ image_ids: imageIds, max_side: maxSide ?? null }),
+    }),
   job: (id: string) => request<VideoUpscaleJob>(`/api/upscale/videos/${id}`),
 };

@@ -66,7 +66,10 @@ class VideoUpscaleOptionsOut(BaseModel):
     available: bool
     reason: str | None
     model: str | None
+    #: the default long side of an upscaled video
     max_side: int
+    #: the long sides offered, largest (the default) first
+    sides: list[int]
     #: results lie next to the original (no file protection)
     beside_source: bool
 
@@ -75,6 +78,8 @@ class VideoUpscaleRequest(BaseModel):
     """Catalog videos to upscale."""
 
     image_ids: list[int] = Field(min_length=1, max_length=1000)
+    #: long side of the results, one of the offered ``sides`` (``None``: the default)
+    max_side: int | None = None
     #: upscale again although the result exists already
     overwrite: bool = False
 
@@ -170,13 +175,20 @@ def job_out(job: Job) -> VideoUpscaleJobOut:
 
 
 def output_path(
-    source: Path, factor: int, output_dir: Path | None, *, animated: bool = False
+    source: Path,
+    factor: int,
+    output_dir: Path | None,
+    *,
+    animated: bool = False,
+    side: int | None = None,
 ) -> Path:
     """Return ``<stem>_x<factor>.mp4`` next to ``source`` (or in ``output_dir``).
 
-    An animated GIF becomes ``<stem>_x<factor>.webp``.
+    An animated GIF becomes ``<stem>_x<factor>.webp``. A result brought to another long
+    side than the default one names it: ``<stem>_x<factor>_<side>.mp4``.
     """
-    name = f"{source.stem}_x{factor}.{'webp' if animated else 'mp4'}"
+    mark = f"_{side}" if side is not None else ""
+    name = f"{source.stem}_x{factor}{mark}.{'webp' if animated else 'mp4'}"
     return (output_dir / name) if output_dir is not None else source.with_name(name)
 
 
@@ -197,6 +209,19 @@ def plan_item(
         item.status, item.error = ItemStatus.SKIPPED, "schon hochskaliert"
     elif output.exists() and not overwrite:
         item.status, item.error = ItemStatus.SKIPPED, f"{output.name} gibt es schon"
+
+
+def chosen_side(settings: UpscalerSettings, wanted: int | None) -> int:
+    """Return the long side a job brings its videos to; 422 for one not offered."""
+    if wanted is None:
+        return settings.video_max_side
+    if wanted not in settings.video_sides:
+        offered = " oder ".join(str(s) for s in settings.video_sides)
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Videos werden auf {offered} Pixel hochskaliert, nicht auf {wanted}",
+        )
+    return wanted
 
 
 async def _plan(
@@ -231,6 +256,7 @@ async def _plan(
             f"Datei nicht lesbar, bitte abwählen: {', '.join(unreadable)}",
         )
     settings = state.settings.upscaler
+    max_side = chosen_side(settings, body.max_side)
     protect = state.catalog.protect_files
     progress, seen = VideoUpscaleProgress(), set[str]()
     for image_id in body.image_ids:
@@ -256,10 +282,14 @@ async def _plan(
         item = VideoItem(
             image_id, source, "", width, height, switch_catalog=not protect, animated=gif
         )
-        target = video_target(width, height, settings.video_max_side) if width and height else None
+        target = video_target(width, height, max_side) if width and height else None
         factor = target.factor if target else FACTORS[0]
         output = output_path(
-            Path(source), factor, settings.output_dir if protect else None, animated=gif
+            Path(source),
+            factor,
+            settings.output_dir if protect else None,
+            animated=gif,
+            side=max_side if max_side != settings.video_max_side else None,
         )
         await asyncio.to_thread(plan_item, item, target, output, row.path, body.overwrite)
         progress.videos.append(item)
@@ -427,6 +457,7 @@ def _options(state: AppState) -> VideoUpscaleOptionsOut:
         reason=reason,
         model=model,
         max_side=settings.video_max_side,
+        sides=list(settings.video_sides),
         beside_source=not state.catalog.protect_files,
     )
 
@@ -452,7 +483,10 @@ async def start_video_upscale(
     token = VideoCancelToken()
     job = state.upscale_jobs.submit(
         VIDEO_UPSCALE,
-        {"videos": len(progress.videos), "max_side": state.settings.upscaler.video_max_side},
+        {
+            "videos": len(progress.videos),
+            "max_side": chosen_side(state.settings.upscaler, body.max_side),
+        },
         _work(state, progress, token),
         progress=progress,
         cancel_token=token,

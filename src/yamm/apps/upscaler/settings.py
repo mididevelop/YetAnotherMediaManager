@@ -16,6 +16,7 @@ from yamm.apps.upscaler.runner import (
 from yamm.apps.upscaler.video import (
     FACTORS,
     MAX_SIDE,
+    SMALL_SIDE,
     ProgressFn,
     Video2xCommand,
     run_video2x,
@@ -97,6 +98,12 @@ class UpscalerSettings:
     def video_max_side(self) -> int:
         """Return the long side upscaled videos get (``VideoMaxSide``)."""
         return int(self.section.get("VideoMaxSide", MAX_SIDE))
+
+    @property
+    def video_sides(self) -> tuple[int, ...]:
+        """Return the long sides offered for videos, largest first (the default first)."""
+        top = self.video_max_side
+        return tuple(sorted({top, *(s for s in (SMALL_SIDE,) if s < top)}, reverse=True))
 
     def video_problem(self) -> str | None:
         """Return why Video2X cannot run here (``None``: it can; blocking)."""

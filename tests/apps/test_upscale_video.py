@@ -40,6 +40,10 @@ def test_video_target(size: tuple[int, int], target: VideoTarget | None) -> None
 
 def test_video_target_with_another_side() -> None:
     assert video_target(640, 360, max_side=1920) == VideoTarget(4, 1920, 1080)
+    # very small: 620 x 348 with x2 falls short of 640, x4 is scaled down
+    assert video_target(310, 174, max_side=640) == VideoTarget(4, 640, 360)
+    assert video_target(320, 180, max_side=640) == VideoTarget(2, 640, 360)
+    assert video_target(640, 360, max_side=640) is None
     with pytest.raises(ValueError, match="invalid video size"):
         video_target(0, 10)
 

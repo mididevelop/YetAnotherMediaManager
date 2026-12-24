@@ -26,3 +26,9 @@ test("videos and GIFs go to Video2X, also a GIF that shows its WebP", () => {
   assert.equal(upscalesAsVideo(image({ filename: "anim_x4.webp", original })), true);
   assert.equal(upscalesAsVideo(image({ filename: "a.png" })), false);
 });
+
+test("a smaller side for very small videos", () => {
+  assert.deepEqual(videoTarget(310, 174, 640), { factor: 4, width: 640, height: 360 });
+  assert.deepEqual(videoTarget(320, 180, 640), { factor: 2, width: 640, height: 360 });
+  assert.equal(videoTarget(640, 360, 640), null);
+});

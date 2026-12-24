@@ -79,25 +79,30 @@ export function VideoUpscaleControls({ videos, onFinished }: Props) {
 
   if (!options?.offered) return error ? <span className="text-xs text-red-300">{error}</span> : null;
   const sized = videos.map(sourceSize);
-  const nothingToDo = sized.every((size) => size && !videoTarget(size[0], size[1], options.max_side));
+  const sides = options.sides?.length ? options.sides : [options.max_side];
   const where = options.beside_source
-    ? "Ziel: neben dem Original (clip_x2.mp4, GIFs als anim_x4.webp); der Katalogeintrag zeigt danach die hochskalierte Datei, das Original lässt sich zurückholen."
+    ? "Ziel: neben dem Original (clip_x2.mp4, kleiner als die Standardgröße clip_x4_640.mp4, GIFs als anim_x4.webp); der Katalogeintrag zeigt danach die hochskalierte Datei, das Original lässt sich zurückholen."
     : "Ziel: der Ausgabeordner des Upscalers (Dateischutz); der Katalog behält das Original.";
-  const title = options.reason
-    ? `Video-Hochskalieren nicht verfügbar: ${options.reason}`
-    : nothingToDo
-      ? `Die Auswahl hat schon ${options.max_side} Pixel an der langen Seite.`
-      : [
-          `Mit Video2X (${options.model}) auf ${options.max_side} Pixel an der langen Seite:`,
-          ...videos.map((v) => previewLine(v, options.max_side)),
-          where,
-        ].join("\n");
+  const nothingToDo = (side: number) => sized.every((size) => size && !videoTarget(size[0], size[1], side));
+  const title = (side: number) =>
+    options.reason
+      ? `Video-Hochskalieren nicht verfügbar: ${options.reason}`
+      : nothingToDo(side)
+        ? `Die Auswahl hat schon ${side} Pixel an der langen Seite.`
+        : [
+            `Mit Video2X (${options.model}) auf ${side} Pixel an der langen Seite:`,
+            ...videos.map((v) => previewLine(v, side)),
+            side < options.max_side ? "Für sehr kleine Videos: weniger Vergrößerung, weniger sichtbare KI-Fehler." : null,
+            where,
+          ]
+            .filter(Boolean)
+            .join("\n");
 
-  async function start() {
+  async function start(side: number) {
     setBusy(true);
     setError(null);
     try {
-      setJob(await videoUpscaleApi.start(videos.map((v) => v.id)));
+      setJob(await videoUpscaleApi.start(videos.map((v) => v.id), side));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -107,15 +112,18 @@ export function VideoUpscaleControls({ videos, onFinished }: Props) {
 
   return (
     <div className="flex items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => void start()}
-        disabled={!options.available || busy || running || nothingToDo}
-        title={title}
-        className={BUTTON}
-      >
-        ⤢ Auf {options.max_side} hochskalieren
-      </button>
+      {sides.map((side, i) => (
+        <button
+          key={side}
+          type="button"
+          onClick={() => void start(side)}
+          disabled={!options.available || busy || running || nothingToDo(side)}
+          title={title(side)}
+          className={BUTTON}
+        >
+          {i === 0 ? `⤢ Auf ${side} hochskalieren` : `auf ${side}`}
+        </button>
+      ))}
       {job && (
         <span className="text-xs text-violet-200" role="status">
           {running

@@ -43,7 +43,8 @@ from yamm.shared.logging import get_logger
 log = get_logger(__name__)
 
 NUMBERED = re.compile(r"^(\d+)_(.+)$")
-_UPSCALED = re.compile(r"_x\d+$", re.IGNORECASE)
+#: upscaled files: ``bild_x2``, videos brought to a smaller side ``clip_x4_640``
+_UPSCALED = re.compile(r"_x\d+(?:_\d+)?$", re.IGNORECASE)
 #: groups moved (and committed) together
 BATCH = 200
 

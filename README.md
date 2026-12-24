@@ -556,8 +556,13 @@ Qt6/video2x.exe`); without an agent YAMM runs it itself.
   down to exactly 1280, aspect ratio kept, even sizes: 640 × 360 → ×2 → 1280 × 720,
   500 × 281 → ×4 (2000 × 1124) → 1280 × 720. Videos of 1280 and more are skipped; ×4 is
   the limit (300 × 200 → 1200 × 800).
-* Select only videos: the bottom bar offers "⤢ Auf 1280 hochskalieren" (tooltip: what
-  becomes of each video). Jobs run on the queue "Hochskalieren", one video at a time (the
+* Very small videos lose less detail at **640** on the long side: "auf 640" next to the
+  button (`"max_side": 640` in `POST /api/upscale/videos`; the options list the offered
+  `sides`). 310 × 174 → ×4 (1240 × 696) → 640 × 360; the file is
+  `<stem>_x<factor>_640.mp4`, so it does not clash with the 1280 one. Upscaling again to
+  the other size starts from the original and moves the previous result into the trash.
+* Select only videos: the bottom bar offers "⤢ Auf 1280 hochskalieren" and "auf 640"
+  (tooltip: what becomes of each video). Jobs run on the queue "Hochskalieren", one video at a time (the
   GPU is shared with images); the ⟳ job overview shows progress ("KI" or "kodiert") and
   cancels. Measured on the RX 5500 XT: about 11 frames per second at 640 × 360 ×2.
 * Video2X writes a nearly lossless intermediate file (CRF 12); YAMM encodes the final

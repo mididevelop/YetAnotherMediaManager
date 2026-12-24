@@ -73,6 +73,8 @@ export interface VideoUpscaleOptions {
   model: string | null;
   /** long side of an upscaled video */
   max_side: number;
+  /** the long sides offered, largest (the default) first */
+  sides?: number[];
   beside_source: boolean;
 }
 
