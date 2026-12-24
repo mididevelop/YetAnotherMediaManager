@@ -1,5 +1,6 @@
 """The list of names of a catalog and the tags they give (``specs/namen.md``)."""
 
+import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -328,14 +329,20 @@ async def _client(factory, kind: str) -> AsyncIterator[tuple[httpx2.AsyncClient,
         await session.execute(text("UPDATE catalog_info SET kind = :k"), {"k": kind})
         await session.commit()
         url = session.bind.url.render_as_string(hide_password=False)
-    app = tv_api.create_app(ThumbnailViewerSettings(database=DatabaseSettings(url)))
-    async with (
-        app.router.lifespan_context(app),
-        httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=app), base_url="http://test"
-        ) as client,
-    ):
-        yield client, app.state.yamm
+    # own cache and trash: the defaults are the project's real folders
+    with tempfile.TemporaryDirectory(prefix="yamm-test-") as raw:
+        scratch = Path(raw)
+        settings = ThumbnailViewerSettings(
+            database=DatabaseSettings(url), cache_dir=scratch / "cache", trash_dir=scratch / "trash"
+        )
+        app = tv_api.create_app(settings)
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app), base_url="http://test"
+            ) as client,
+        ):
+            yield client, app.state.yamm
 
 
 async def test_the_api(factory) -> None:

@@ -1,8 +1,10 @@
 """The artist overview: figures, covers and pinning of the artist tags (``specs/artists.md``)."""
 
+import tempfile
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -225,12 +227,20 @@ async def _client(factory, kind: str) -> AsyncGenerator[httpx2.AsyncClient]:
         await session.execute(text("UPDATE catalog_info SET kind = :k"), {"k": kind})
         await session.commit()
         url = session.bind.url.render_as_string(hide_password=False)
-    app = tv_api.create_app(ThumbnailViewerSettings(database=DatabaseSettings(url)))
-    async with (
-        app.router.lifespan_context(app),
-        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://t") as client,
-    ):
-        yield client
+    # own cache and trash: the defaults are the project's real folders
+    with tempfile.TemporaryDirectory(prefix="yamm-test-") as raw:
+        scratch = Path(raw)
+        settings = ThumbnailViewerSettings(
+            database=DatabaseSettings(url), cache_dir=scratch / "cache", trash_dir=scratch / "trash"
+        )
+        app = tv_api.create_app(settings)
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app), base_url="http://t"
+            ) as client,
+        ):
+            yield client
 
 
 async def test_the_api_needs_name_tags(factory) -> None:
