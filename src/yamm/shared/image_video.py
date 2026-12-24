@@ -324,11 +324,12 @@ def encode_sequence(
             str(part), "w", format="mp4", container_options={"movflags": "+faststart"}
         ) as out:
             stream = out.add_stream("libx264", rate=Fraction(spec.fps))
-            stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
-            stream.options = {"crf": CRF, "preset": PRESET}
+            codec = stream.cctx
+            codec.width, codec.height, codec.pix_fmt = width, height, "yuv420p"
+            codec.options = {"crf": CRF, "preset": PRESET}
             if spec.fade:
                 # B-frames interpolate a fade in stairs (pairs of equal steps, then a jump)
-                stream.options["x264-params"] = "bframes=0"
+                codec.options["x264-params"] = "bframes=0"
             time_base = Fraction(1, spec.fps)
             written = 0
 

@@ -68,7 +68,7 @@ def _webm_with_misleading_index(path: Path, frames: int = 100) -> Path:
     with av.open(str(path), "w", format="webm") as container:
         options = {"g": "1000", "keyint_min": "1000", "auto-alt-ref": "0"}
         stream = container.add_stream("libvpx", rate=Fraction(25), options=options)
-        stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+        stream.cctx.width, stream.cctx.height, stream.cctx.pix_fmt = 64, 48, "yuv420p"
         for index in range(frames):
             pixels = rng.integers(0, 255, (48, 64, 3), dtype=np.uint8)
             pixels[..., 0] = 255 * index // (frames - 1)

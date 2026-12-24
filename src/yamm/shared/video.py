@@ -309,21 +309,22 @@ def _remux(
     # Matroska packets come without decode times until the demuxer knows the reorder depth:
     # hold them back and count backwards from the first known time
     pending: dict[int, list[av.Packet[av.stream.Stream]]] = {index: [] for index in mapping}
+    sources = {s.index: s for s in (video, audio) if s is not None}
     for packet in src.demux(*[s for s in (video, audio) if s is not None]):
         check()
         if packet.size == 0:  # the flush packet at the end
             continue
-        index = packet.stream.index
+        index = packet.stream_index
         if packet.dts is None:
             pending[index].append(packet)
             continue
-        step = max(1, packet.duration or _frame_step(packet.stream))
+        step = max(1, packet.duration or _frame_step(sources[index]))
         held_packets = pending[index]
         for number, held in enumerate(held_packets):
             held.dts = packet.dts - (len(held_packets) - number) * step
-            _mux_remuxed(held, mapping, out, src, on_progress)
+            _mux_remuxed(held, mapping, out, src, on_progress, video.index)
         pending[index].clear()
-        _mux_remuxed(packet, mapping, out, src, on_progress)
+        _mux_remuxed(packet, mapping, out, src, on_progress, video.index)
     if any(pending.values()):
         raise VideoError("packets without decode times")
 
@@ -340,12 +341,13 @@ def _mux_remuxed(
     out: av.container.OutputContainer,
     src: av.container.InputContainer,
     on_progress: ProgressFn,
+    video_index: int,
 ) -> None:
     seconds = float(packet.dts * packet.time_base) if packet.dts is not None else None
-    kind = packet.stream.type
-    packet.stream = mapping[packet.stream.index]
+    index = packet.stream_index
+    packet.stream = mapping[index]
     out.mux(packet)
-    if kind == "video":
+    if index == video_index:
         on_progress(_share(src, seconds))
 
 
@@ -364,26 +366,26 @@ def _transcode(
     assert video is not None
     rate = video.average_rate or Fraction(25)
     vout = out.add_stream("libx264", rate=rate)
-    vout.width, vout.height = size or (
+    vout.cctx.width, vout.cctx.height = size or (
         video.codec_context.width // 2 * 2,
         video.codec_context.height // 2 * 2,
     )
-    vout.pix_fmt = "yuv420p"
-    vout.options = {"crf": crf, "preset": PRESET}
+    vout.cctx.pix_fmt = "yuv420p"
+    vout.cctx.options = {"crf": crf, "preset": PRESET}
     aout = resampler = None
     if audio is not None:
         aout = out.add_stream("aac", rate=_AUDIO_RATE)
-        aout.layout = "stereo"
+        aout.cctx.layout = "stereo"
         resampler = av.AudioResampler(format="fltp", layout="stereo", rate=_AUDIO_RATE)
     last_pts = -1
     for packet in src.demux(*[s for s in (video, audio) if s is not None]):
         check()
-        if packet.stream.type == "video":
+        if packet.stream_index == video.index:
             for frame in video.decode(packet):
                 last_pts = max(last_pts + 1, round(float(frame.time or 0) * float(rate)))
                 scaled = frame.reformat(
-                    width=vout.width,
-                    height=vout.height,
+                    width=vout.cctx.width,
+                    height=vout.cctx.height,
                     format="yuv420p",
                     interpolation="LANCZOS" if size else None,
                 )

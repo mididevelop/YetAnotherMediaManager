@@ -108,8 +108,8 @@ def gif_to_video(source: Path, target: Path, check: CheckFn = lambda: None) -> G
     try:
         with Image.open(source) as image, av.open(str(target), "w", format="matroska") as out:
             stream = out.add_stream("ffv1", rate=INTERMEDIATE_RATE)
-            stream.width, stream.height = image.size
-            stream.pix_fmt = "bgr0"
+            stream.cctx.width, stream.cctx.height = image.size
+            stream.cctx.pix_fmt = "bgr0"
             for number, frame in enumerate(_frames(image)):
                 check()
                 video_frame = av.VideoFrame.from_image(frame.convert("RGB"))
@@ -178,10 +178,10 @@ def encode_webp(
         ):
             gif_count = len(timing.durations)
             webp = out.add_stream("libwebp_anim", rate=1000)
-            webp.width, webp.height = size
-            webp.pix_fmt = "bgra"
+            webp.cctx.width, webp.cctx.height = size
+            webp.cctx.pix_fmt = "bgra"
             webp.codec_context.time_base = _MS
-            webp.options = {"quality": WEBP_QUALITY}
+            webp.cctx.options = {"quality": WEBP_QUALITY}
             originals = _frames(image)
             original, original_index = next(originals), 0
             written = 0
