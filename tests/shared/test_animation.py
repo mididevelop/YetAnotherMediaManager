@@ -48,10 +48,11 @@ def _upscale(source: Path, target: Path, factor: int) -> None:
     with av.open(str(source)) as src, av.open(str(target), "w", format="matroska") as out:
         frames = list(src.decode(src.streams.video[0]))
         stream = out.add_stream("libx264", rate=25)
-        stream.width, stream.height = frames[0].width * factor, frames[0].height * factor
-        stream.pix_fmt = "yuv420p"
+        codec = stream.cctx
+        codec.width, codec.height = frames[0].width * factor, frames[0].height * factor
+        codec.pix_fmt = "yuv420p"
         for number, frame in enumerate(frames):
-            big = frame.reformat(width=stream.width, height=stream.height, format="yuv420p")
+            big = frame.reformat(width=codec.width, height=codec.height, format="yuv420p")
             big.pts = number
             out.mux(stream.encode(big))
         out.mux(stream.encode())

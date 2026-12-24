@@ -37,7 +37,7 @@ def make_video(
     frames = max(2, round(seconds * fps))
     with av.open(str(path), "w", format=container_format) as container:
         stream = container.add_stream(codec, rate=Fraction(fps))
-        stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
+        stream.cctx.width, stream.cctx.height, stream.cctx.pix_fmt = width, height, "yuv420p"
         for index in range(frames):
             pixels = np.zeros((height, width, 3), dtype=np.uint8)
             pixels[..., 0] = 255 * index // (frames - 1)
