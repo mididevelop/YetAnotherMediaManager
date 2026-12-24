@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.110.9] – 2026-12-24
+
+Dependencies brought up to date
+
 ### Changed
 
 - Dependencies brought up to date: FastAPI 0.168, transformers 5.27.1, PyAV 19.1 and
@@ -2435,7 +2439,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.8...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.9...HEAD
+[0.110.9]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.8...v0.110.9
 [0.110.8]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.7...v0.110.8
 [0.110.7]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.6...v0.110.7
 [0.110.6]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.5...v0.110.6
