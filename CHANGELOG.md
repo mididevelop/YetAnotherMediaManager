@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.110.10] – 2026-12-24
+
+Video upscaling rides out an agent that stalls
+
 ### Fixed
 
 - Upscaling a video no longer fails when the agent does not answer one look at the job:
@@ -2446,7 +2450,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.9...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.10...HEAD
+[0.110.10]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.9...v0.110.10
 [0.110.9]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.8...v0.110.9
 [0.110.8]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.7...v0.110.8
 [0.110.7]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.6...v0.110.7
