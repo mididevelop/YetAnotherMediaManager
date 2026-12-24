@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.112.0] – 2026-12-24
+
+Videos can be upscaled to 640 on the long side
+
 ### Added
 
 - Videos and animated GIFs can be upscaled to 640 on the long side instead of 1280
@@ -2485,7 +2489,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.111.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.112.0...HEAD
+[0.112.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.11...v0.111.0
 [0.110.11]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.10...v0.110.11
 [0.110.10]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.9...v0.110.10
