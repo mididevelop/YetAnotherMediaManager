@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies brought up to date: FastAPI 0.168, transformers 5.27.1, PyAV 19.1 and
+  Vite 8.4.3. Video writing sets size, pixel format and encoder options on the codec
+  context (`stream.cctx`), as PyAV 19.1 deprecates the stream's passthroughs.
+
 ## [0.110.8] – 2026-12-20
 
 Duplicates tab takes over the catalog's choice
