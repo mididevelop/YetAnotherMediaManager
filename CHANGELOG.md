@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Upscaling a video no longer fails when the agent does not answer one look at the job:
+  YAMM asks again and gives up only after 5 minutes without an answer. Docker Desktop's
+  way to the Windows host stalls now and then for up to a minute, which ended long
+  Video2X runs after 10–15 minutes with "not reachable: timed out".
+
 ## [0.110.9] – 2026-12-24
 
 Dependencies brought up to date

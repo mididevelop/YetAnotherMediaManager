@@ -110,6 +110,9 @@ Deshalb bekommt der Agent eine kleine Job-Schnittstelle:
 - Der Fortschritt kommt aus der Ausgabe von Video2X (verarbeitete Frames / Gesamtzahl).
   Lässt er sich nicht lesen, bleibt `fraction` bei 0 und die Jobübersicht zeigt „läuft“.
 - Bilder und Videos teilen sich ein Schloss: Es arbeitet immer nur ein Prozess auf der GPU.
+- YAMM fragt alle 2 s nach dem Stand. Bleibt eine Antwort aus (Docker Desktops Weg zum
+  Windows-Host setzt ab und zu eine Minute aus), fragt es weiter; erst nach 5 Minuten ohne
+  Antwort gilt das Video als fehlgeschlagen und die Aufgabe des Agenten wird abgebrochen.
 - Den Arbeitsordner löscht der Agent nach dem Abholen oder Abbrechen, nicht abgeholte
   Ergebnisse spätestens nach 24 h.
 - `GET /health` meldet zusätzlich `video: {available, reason, models}`.

@@ -10,6 +10,7 @@ import asyncio
 import json
 import shutil
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +21,9 @@ from typing import Any
 from yamm.apps.upscaler.commands import UpscaleCommand
 from yamm.apps.upscaler.runner import UpscaleError, UpscaleResult
 from yamm.apps.upscaler.video import ProgressFn
+from yamm.shared.logging import get_logger
+
+log = get_logger(__name__)
 
 #: seconds for the health check; a run waits for the image (plus this margin)
 HEALTH_TIMEOUT = 5.0
@@ -28,8 +32,15 @@ RUN_MARGIN = 60.0
 VIDEO_TIMEOUT = 600.0
 #: seconds between two looks at a running video job
 VIDEO_POLL = 2.0
+#: seconds a running video job may go without an answer of the agent before it fails
+#: (Docker Desktop's way to the host stalls now and then for a minute)
+VIDEO_STALL = 300.0
 #: header carrying ``<Upscaler> AgentToken``
 TOKEN_HEADER = "Authorization"
+
+
+class AgentUnreachableError(UpscaleError):
+    """The agent did not answer (no connection, or a timeout); it may come back."""
 
 
 def bearer(token: str) -> str:
@@ -58,7 +69,9 @@ class AgentClient:
             raise
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
-            raise UpscaleError(f"upscale agent {self.url} not reachable: {reason}") from exc
+            raise AgentUnreachableError(
+                f"upscale agent {self.url} not reachable: {reason}"
+            ) from exc
 
     def _http_error(self, exc: urllib.error.HTTPError) -> UpscaleError:
         detail = exc.read().decode(errors="replace")[:500]
@@ -226,20 +239,30 @@ class AgentClient:
         on_progress: ProgressFn,
         cancelled: threading.Event,
         poll: float = VIDEO_POLL,
+        stall: float = VIDEO_STALL,
     ) -> None:
         """Upscale ``source`` on the agent into ``output`` (blocking).
 
         Uploads the video, follows the task until it is done and downloads the result.
-        Raises :class:`UpscaleError` when it fails or ``cancelled`` is set; the agent's
-        task is stopped and forgotten then.
+        Raises :class:`UpscaleError` when it fails, ``cancelled`` is set or the agent gives
+        no answer for ``stall`` seconds; the agent's task is stopped and forgotten then.
+        A look that gets no answer is only repeated: the task goes on on the agent.
         """
         if not source.is_file():
             raise UpscaleError(f"input does not exist: {source}")
         task_id = self.submit_video(source, factor)
         fetched = False
         try:
+            answered = time.monotonic()
             while not cancelled.wait(poll):
-                answer = self.video_state(task_id)
+                try:
+                    answer = self.video_state(task_id)
+                except AgentUnreachableError as exc:
+                    if time.monotonic() - answered > stall:
+                        raise
+                    log.warning("video %s: %s; trying again", source.name, exc)
+                    continue
+                answered = time.monotonic()
                 on_progress(float(answer.get("fraction") or 0.0))
                 if answer["state"] == "done":
                     self.download_video(task_id, output)
