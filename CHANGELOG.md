@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.111.0] – 2026-12-24
+
+Video poster frames skip dim openings and can be chosen by hand
+
 ### Added
 
 - A video's poster frame can be chosen by hand: "🖼 Als Vorschaubild" in the lightbox
@@ -2475,7 +2479,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.11...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.111.0...HEAD
+[0.111.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.11...v0.111.0
 [0.110.11]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.10...v0.110.11
 [0.110.10]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.9...v0.110.10
 [0.110.9]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.8...v0.110.9
