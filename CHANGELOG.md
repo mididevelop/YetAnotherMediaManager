@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.110.11] – 2026-12-24
+
+Videos with sound are encoded again
+
 ### Fixed
 
 - Upscaled videos with sound are finished again, and converting a video with sound for
@@ -2457,7 +2461,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.10...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.11...HEAD
+[0.110.11]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.10...v0.110.11
 [0.110.10]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.9...v0.110.10
 [0.110.9]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.8...v0.110.9
 [0.110.8]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.7...v0.110.8
