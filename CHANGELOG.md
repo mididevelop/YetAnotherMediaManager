@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Upscaled videos with sound are finished again, and converting a video with sound for
+  the browser works again: since 0.110.9 both failed at the end with "EOFError: End of
+  file: 'avcodec_send_packet()'". PyAV 19.1 numbers the closing packet of every stream 0,
+  so the sound's one went to the finished video decoder.
+
 ## [0.110.10] – 2026-12-24
 
 Video upscaling rides out an agent that stalls

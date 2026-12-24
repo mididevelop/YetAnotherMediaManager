@@ -380,7 +380,8 @@ def _transcode(
     last_pts = -1
     for packet in src.demux(*[s for s in (video, audio) if s is not None]):
         check()
-        if packet.stream_index == video.index:
+        # the stream, not ``stream_index``: PyAV 19.1 numbers every flush packet 0
+        if packet.stream is video:
             for frame in video.decode(packet):
                 last_pts = max(last_pts + 1, round(float(frame.time or 0) * float(rate)))
                 scaled = frame.reformat(
@@ -392,7 +393,12 @@ def _transcode(
                 scaled.pts, scaled.time_base = last_pts, 1 / rate
                 out.mux(vout.encode(scaled))
                 on_progress(_share(src, frame.time))
-        elif audio is not None and resampler is not None and aout is not None:
+        elif (
+            audio is not None
+            and packet.stream is audio
+            and resampler is not None
+            and aout is not None
+        ):
             for frame in audio.decode(packet):
                 frame.pts = None  # the resampler numbers the output itself
                 for resampled in resampler.resample(frame):

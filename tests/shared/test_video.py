@@ -14,6 +14,7 @@ from yamm.shared.video import (
     PlaybackPlan,
     VideoError,
     convert_for_playback,
+    encode_scaled,
     playback_plan,
     poster_frame,
     probe,
@@ -149,6 +150,32 @@ def test_convert_for_playback_keeps_every_frame(
     assert _frames(target) == (["h264"], _frames(source)[1])
     assert playback_plan(target) is PlaybackPlan.NATIVE
     assert shares and shares == sorted(shares) and 0.9 <= shares[-1] <= 1.0
+
+
+def test_encode_scaled_keeps_the_sound(tmp_path: Path) -> None:
+    """Both streams end with a flush packet; PyAV 19.1 numbers both of them 0."""
+    import av  # noqa: PLC0415 - video extra
+
+    source = make_video(tmp_path / "v.mkv", seconds=2, codec="libx264", audio=True)
+    target = tmp_path / "out.mp4"
+    encode_scaled(source, target, (128, 96))
+    with av.open(str(target)) as container:
+        assert [s.type for s in container.streams] == ["video", "audio"]
+        assert (container.streams.video[0].cctx.width, container.streams.video[0].cctx.height) == (
+            128,
+            96,
+        )
+    assert _frames(target)[1] == _frames(source)[1]
+
+
+def test_convert_keeps_the_sound(tmp_path: Path) -> None:
+    import av  # noqa: PLC0415 - video extra
+
+    source = make_video(tmp_path / "v.avi", seconds=2, audio=True)
+    target = tmp_path / "out.mp4"
+    convert_for_playback(source, target, PlaybackPlan.TRANSCODE)
+    with av.open(str(target)) as container:
+        assert [s.type for s in container.streams] == ["video", "audio"]
 
 
 def test_convert_can_be_stopped(tmp_path: Path) -> None:
