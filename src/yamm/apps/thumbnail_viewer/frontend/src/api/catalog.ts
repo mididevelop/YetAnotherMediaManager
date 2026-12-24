@@ -117,6 +117,12 @@ export const catalogApi = {
   playback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback`),
   /** Replace a video by a browser-playable MP4 (a background job; the old file goes into the trash). */
   startPlayback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback`, { method: "POST" }),
+  /** Make the frame at `seconds` the video's poster (`null`: YAMM chooses it). */
+  setPoster: (id: number, seconds: number | null) =>
+    request<{ poster_time: number | null }>(`/api/catalog/images/${id}/poster`, {
+      method: "PUT",
+      body: JSON.stringify({ seconds }),
+    }),
   cancelPlayback: (id: number) => request<Playback>(`/api/catalog/images/${id}/playback/cancel`, { method: "POST" }),
   job: (id: string) => request<CatalogJob>(`/api/catalog/jobs/${id}`),
   jobs: (kind: string) => request<CatalogJob[]>(`/api/catalog/jobs?kind=${encodeURIComponent(kind)}`),
@@ -299,6 +305,10 @@ export const MISSING_LIST_URL = "/api/catalog/missing.txt";
  */
 export const fileKey = (img: { filename: string; file_size: number | null }) =>
   img.file_size != null ? `${img.filename}:${img.file_size}` : img.filename;
+
+/** `fileKey` of a thumbnail: it changes with the poster frame a video's thumbnail shows, too. */
+export const thumbKey = (img: { filename: string; file_size: number | null; poster_time?: number | null }) =>
+  img.poster_time != null ? `${fileKey(img)}@${img.poster_time}` : fileKey(img);
 
 /** `file` (see `fileKey`) makes browsers fetch anew once the image shows another file. */
 export const catalogThumbnailUrl = (id: number, size = 256, file?: string) =>

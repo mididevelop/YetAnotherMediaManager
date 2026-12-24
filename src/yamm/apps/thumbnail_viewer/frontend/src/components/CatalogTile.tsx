@@ -1,6 +1,6 @@
 import { formatBytes, formatClock, formatDimensions } from "@yamm/ui";
 import { useState, type MouseEvent } from "react";
-import { catalogThumbnailUrl, fileKey } from "../api";
+import { catalogThumbnailUrl, thumbKey } from "../api";
 import { DAMAGE_HINT, describeDamage } from "../damage";
 import { conversionText, needsConversion } from "../playback";
 import type { CatalogImage } from "../types";
@@ -153,7 +153,7 @@ export function CatalogTile({
           </span>
         ) : (
           <img
-            src={catalogThumbnailUrl(image.id, size <= 256 ? 256 : 512, fileKey(image))}
+            src={catalogThumbnailUrl(image.id, size <= 256 ? 256 : 512, thumbKey(image))}
             alt={image.filename}
             loading="lazy"
             onError={() => setBroken(true)}

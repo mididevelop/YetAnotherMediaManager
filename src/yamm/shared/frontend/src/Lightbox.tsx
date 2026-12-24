@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { displayUrl, thumbnailUrl } from "./api";
 import { formatBytes, formatDimensions, isPdfName, isVideoName } from "./format";
 import type { FileInfo } from "./types";
@@ -15,6 +15,13 @@ export interface LightboxLink {
   label: string;
   href: string;
   title?: string;
+}
+
+/** A button in the info bar of a video: gets the second the player stands at. */
+export interface LightboxVideoAction {
+  label: string;
+  title?: string;
+  onTime: (seconds: number) => void;
 }
 
 /** Anything the lightbox can show: an image URL plus caption texts. */
@@ -37,6 +44,8 @@ export interface LightboxItem {
   keys?: string;
   /** Other ways to show the image, switched in the info bar (the first is shown first). */
   views?: LightboxView[];
+  /** Buttons of a video that use the second it stands at (e.g. take it as the poster). */
+  videoActions?: LightboxVideoAction[];
 }
 
 /** Lightbox items for files served by the shared media API (`/api/image`). */
@@ -59,7 +68,7 @@ export function fileItems(files: FileInfo[]): LightboxItem[] {
  * A video whose picture cannot be decoded while its sound can (HEVC without a decoder)
  * raises no error but loads without a size: that counts as failed too.
  */
-function VideoPlayer({ item }: { item: LightboxItem }) {
+function VideoPlayer({ item, player }: { item: LightboxItem; player: RefObject<HTMLVideoElement | null> }) {
   const [failed, setFailed] = useState(false);
   if (failed && item.unplayable) return <>{item.unplayable}</>;
   if (failed) {
@@ -75,6 +84,7 @@ function VideoPlayer({ item }: { item: LightboxItem }) {
   }
   return (
     <video
+      ref={player}
       src={item.src}
       poster={item.poster}
       controls
@@ -100,6 +110,7 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
   const [view, setView] = useState<{ key: string; index: number } | null>(null);
   const viewIndex = item && view?.key === item.key ? view.index : 0;
   const src = item?.views?.[viewIndex]?.src ?? item?.src;
+  const player = useRef<HTMLVideoElement | null>(null);
 
   // before the first paint: a key pressed as soon as the lightbox shows already reaches it
   useLayoutEffect(() => {
@@ -163,6 +174,18 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
             {link.label}
           </a>
         ))}
+        {item.video &&
+          item.videoActions?.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              title={action.title}
+              onClick={() => action.onTime(player.current?.currentTime ?? 0)}
+              className="whitespace-nowrap rounded bg-violet-900/60 px-2 py-0.5 text-violet-100 hover:bg-violet-700"
+            >
+              {action.label}
+            </button>
+          ))}
         <span className="ml-auto hidden whitespace-nowrap text-xs text-neutral-600 md:inline">
           ← → blättern{item.keys ? ` · ${item.keys}` : ""} · Esc schließen
         </span>
@@ -179,7 +202,7 @@ export function Lightbox({ items, index, onIndex, onClose }: Props) {
         {/* a click beside the image closes, like before */}
         <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4" onClick={onClose}>
           {item.video ? (
-            <VideoPlayer key={item.key} item={item} />
+            <VideoPlayer key={item.key} item={item} player={player} />
           ) : item.pdf ? (
             <iframe
               key={item.key}

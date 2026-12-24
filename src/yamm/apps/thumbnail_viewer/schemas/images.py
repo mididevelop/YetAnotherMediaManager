@@ -102,6 +102,8 @@ class CatalogImageOut(TextFields, CameraFields):
     #: what a browser needs to play a video: ``native`` (plays as it is), ``remux`` or
     #: ``transcode`` (convert first); ``None``: no video or not checked yet
     video_playback: str | None = None
+    #: second of a video's poster frame chosen by hand (``None``: chosen by YAMM)
+    poster_time: float | None = None
     #: size of the file in bytes (read from the file system; ``None``: not found)
     file_size: int | None = None
     #: the file is a camera RAW file (by its suffix)

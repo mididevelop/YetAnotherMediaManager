@@ -1075,7 +1075,21 @@ date from the container's `creation_time` (`taken_source` `video`, else the file
 Run `yamm-initdb` for the two columns.
 
 * The thumbnail is a poster frame about a tenth into the video (the first frame is often
-  black), cached like every thumbnail. Tiles show "▶ m:ss"; the filter bar's "Filter ▾"
+  black), cached like every thumbnail. If that frame is dim (at least 90 % near-black
+  pixels: a fade-in, an intro, a title on black), the frames at 20 %, 30 % … 60 % are
+  looked at too, and the first one that is not dim (else the least dim one) is taken. The
+  similar-image and the semantic search read the same frame. The first catalog check
+  after the update (`yamm-catalog-check` or "Katalog prüfen") draws the cached dim
+  thumbnails of videos again and forgets the embeddings read from them (once per
+  catalog, marker `.posters-<database>` in the cache); the analysis that follows encodes
+  the new frames.
+* The lightbox of a video has "🖼 Als Vorschaubild": the frame the player stands at
+  becomes the poster (`PUT /api/catalog/images/{id}/poster` with `{"seconds": 12.5}`,
+  stored in `catalog_images.poster_time` for every catalog image of the file; run
+  `yamm-initdb` for the column). Thumbnails are drawn again, the embeddings of the old
+  frame are forgotten and the analysis is queued. "Vorschaubild automatisch" (`null`)
+  gives the choice back to YAMM. The file is not touched, so file protection allows it.
+* Tiles show "▶ m:ss"; the filter bar's "Filter ▾"
   has "Alle Dateiarten / nur Bilder / nur Videos / nur PDFs" (`media=image|video|pdf`). A second filter selects a file extension (`extension=mkv`, case-insensitive).
 * The lightbox plays the file in the browser (`/api/catalog/images/{id}/file` answers range
   requests, so seeking works). Browsers play mp4/webm (H.264, VP8/VP9, AV1) and sometimes

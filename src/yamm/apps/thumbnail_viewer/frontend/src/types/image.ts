@@ -57,6 +57,8 @@ export interface CatalogImage extends TextFields, CameraFields {
    * `remux`/`transcode` need a conversion first; `null`: no video or not checked yet.
    */
   video_playback?: "native" | "remux" | "transcode" | null;
+  /** Second of a video's poster frame chosen by hand (`null`: chosen by YAMM). */
+  poster_time?: number | null;
   /** Size of the file in bytes (`null`: not found). */
   file_size: number | null;
   /** The file is a camera RAW file (by its suffix). */

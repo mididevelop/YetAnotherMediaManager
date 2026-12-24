@@ -106,25 +106,25 @@ def is_truncated_error(exc: BaseException) -> bool:
     return isinstance(exc, OSError) and TRUNCATED_MESSAGE in str(exc)
 
 
-def _write(image: Path, tmp: Path, size: tuple[int, int]) -> None:
+def _write(image: Path, tmp: Path, size: tuple[int, int], poster: float | None) -> None:
     # a RAW file's embedded preview serves if it is about as big as the result
-    with open_picture(image, min(max(size), MIN_DISPLAY_PREVIEW)) as img:
+    with open_picture(image, min(max(size), MIN_DISPLAY_PREVIEW), poster) as img:
         upright = upright_method(img)
         img.thumbnail(size)  # first: JPEGs are decoded at a reduced scale
         (img.transpose(upright) if upright is not None else img).save(tmp, "WEBP")
 
 
-def _render(image: Path, tmp: Path, size: tuple[int, int]) -> bool:
+def _render(image: Path, tmp: Path, size: tuple[int, int], poster: float | None) -> bool:
     """Write the thumbnail to ``tmp``; return whether the file had to be read tolerantly."""
     try:
         with _mode.strict():
-            _write(image, tmp, size)
+            _write(image, tmp, size, poster)
         return False
     except OSError as exc:
         if not is_truncated_error(exc):
             raise
     with _mode.tolerant():
-        _write(image, tmp, size)
+        _write(image, tmp, size, poster)
     return True
 
 
@@ -134,11 +134,14 @@ def ensure_thumbnail(
     size: tuple[int, int] = DEFAULT_SIZE,
     *,
     source: Path | None = None,
+    poster: float | None = None,
 ) -> Thumbnail:
     """Return the thumbnail of ``image`` at ``target``, rendering it unless it is current.
 
     ``source`` is the file to decode instead (the JPEG of a RAW+JPEG pair); the thumbnail
     is then current while it carries the later modification time of both files.
+    ``poster`` is the second of a video's poster frame chosen by hand (whoever changes it
+    drops the cached thumbnails).
 
     Raises Pillow's errors (``UnidentifiedImageError``, ``OSError``, ...) for files that
     cannot be read even in tolerant mode, and ``OSError`` if ``image`` is gone.
@@ -155,7 +158,7 @@ def ensure_thumbnail(
     tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         try:
-            truncated = _render(source or image, tmp, size)
+            truncated = _render(source or image, tmp, size, poster)
         except Exception:
             target.unlink(missing_ok=True)  # it showed an older, readable version
             raise
@@ -194,6 +197,16 @@ def lens_marker(cache_dir: Path, name: str) -> Path:
     :func:`upright_marker`).
     """
     return cache_dir / f".lens-names-{name}"
+
+
+def poster_marker(cache_dir: Path, name: str) -> Path:
+    """Marker: the catalog check dropped the thumbnails of ``name``'s dim video posters.
+
+    Poster frames skip dim openings now (:func:`yamm.shared.video.poster_frame`); one run
+    of the catalog check renders the videos whose cached thumbnail is dim again (like
+    :func:`upright_marker`).
+    """
+    return cache_dir / f".posters-{name}"
 
 
 def prune_file_thumbnails(cache_dir: Path) -> int:

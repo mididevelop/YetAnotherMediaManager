@@ -1,7 +1,7 @@
 """Video files: metadata and poster frames (PyAV, optional extra ``video``)."""
 
 import importlib.util
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -21,8 +21,13 @@ if TYPE_CHECKING:
 
 VIDEO_MISSING = "video dependencies missing, run: uv sync --extra video"
 
-# The poster frame lies this far into the video; the first frame is often black.
-POSTER_POSITION = 0.1
+#: where a poster frame is looked for (share of the length), in order: the first is
+#: taken unless it is dim (the first frame is often black, many clips open on a title)
+POSTER_POSITIONS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6)
+#: a frame with at least this share of near-black pixels is dim
+DIM_SHARE = 0.9
+#: luma below which a pixel counts as near-black
+_BLACK = 24
 
 
 class VideoError(OSError):
@@ -90,12 +95,17 @@ def probe(path: Path) -> VideoMeta:
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc
 
 
-def poster_frame(path: Path) -> Image.Image:
-    """Return a frame about a tenth into the video (blocking).
+def poster_frame(path: Path, at: float | None = None) -> Image.Image:
+    """Return the poster frame of a video (blocking).
+
+    ``at`` (seconds) is a frame chosen by hand. Otherwise the frame a tenth into the
+    video, unless it is dim (intros, fades and title cards on black): then later
+    positions (:data:`POSTER_POSITIONS`) are looked at too, and the first frame that is
+    not dim, or else the least dim one, is taken.
 
     Seeking is only a shortcut: some files (e.g. WebM clips with a single keyframe whose
     index points at delta frames) land where nothing can be decoded. Then the video is
-    decoded from its start up to the poster position, as a browser plays it.
+    decoded from its start through the positions, as a browser plays it.
     """
     if not video_installed():
         raise VideoError(VIDEO_MISSING)
@@ -106,26 +116,82 @@ def poster_frame(path: Path) -> Image.Image:
             stream = _first_video(container)
             if stream is None:
                 raise VideoError(f"no video stream: {path.name}")
-            target = 0.0
-            if container.duration:
-                target = container.duration / av.time_base * POSTER_POSITION
-            if target:
-                try:
-                    container.seek(int(target * av.time_base))
-                    if (
-                        poster := _decode_up_to(container, stream, target, seeked=True)
-                    ) is not None:
-                        return poster.to_image()
-                except av.error.FFmpegError:
-                    pass
+            targets = _poster_targets(container, at)
+            if (
+                targets[0]
+                and (poster := _brightest(_seeked(container, stream, targets))) is not None
+            ):
+                return poster
         with av.open(str(path)) as container:
             stream = _first_video(container)
             assert stream is not None  # found by the first attempt
-            if (poster := _decode_up_to(container, stream, target, seeked=False)) is not None:
-                return poster.to_image()
+            if (poster := _brightest(_from_start(container, stream, targets))) is not None:
+                return poster
     except av.error.FFmpegError as exc:
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc
     raise VideoError(f"no frame to decode: {path.name}")
+
+
+def _poster_targets(container: av.container.InputContainer, at: float | None) -> list[float]:
+    """Return the seconds to look at for a poster frame, in order."""
+    import av  # noqa: PLC0415 - optional extra
+
+    if at is not None:
+        return [max(at, 0.0)]
+    if not container.duration:
+        return [0.0]
+    seconds = container.duration / av.time_base
+    return [seconds * position for position in POSTER_POSITIONS]
+
+
+def dark_share(image: Image.Image) -> float:
+    """Return the share of near-black pixels of ``image`` (0 to 1)."""
+    small = image.convert("L")
+    small.thumbnail((64, 64))
+    histogram = small.histogram()
+    return sum(histogram[:_BLACK]) / max(sum(histogram), 1)
+
+
+def _brightest(pictures: Iterable[Image.Image]) -> Image.Image | None:
+    """Return the first picture that is not dim, else the least dim (``None``: none)."""
+    best, best_share = None, 2.0
+    for picture in pictures:
+        share = dark_share(picture)
+        if share < best_share:
+            best, best_share = picture, share
+        if share < DIM_SHARE:
+            break
+    return best
+
+
+def _seeked(
+    container: av.container.InputContainer, stream: VideoStream, targets: Sequence[float]
+) -> Iterator[Image.Image]:
+    """Seek to each target and yield its frame; stop where a seek finds nothing."""
+    import av  # noqa: PLC0415 - optional extra
+    import av.error  # noqa: PLC0415 - optional extra
+
+    for target in targets:
+        try:
+            container.seek(int(target * av.time_base))
+            frame = _frame_at(_frames(container, stream, seeked=True), target)
+        except av.error.FFmpegError:
+            return
+        if frame is None:
+            return
+        yield frame.to_image()
+
+
+def _from_start(
+    container: av.container.InputContainer, stream: VideoStream, targets: Sequence[float]
+) -> Iterator[Image.Image]:
+    """Decode from the start and yield the frame at each target (the last at the end)."""
+    frames = _frames(container, stream, seeked=False)
+    for target in targets:
+        frame = _frame_at(frames, target)
+        if frame is None:
+            return
+        yield frame.to_image()
 
 
 def _seconds(frame: av.VideoFrame) -> float | None:
@@ -133,22 +199,31 @@ def _seconds(frame: av.VideoFrame) -> float | None:
     return frame.time
 
 
-def _decode_up_to(
+def _frame_at(frames: Iterator[av.VideoFrame], target: float) -> av.VideoFrame | None:
+    """Take frames up to the first at ``target`` seconds (or the last one before it)."""
+    last = None
+    for frame in frames:
+        last = frame
+        if (seconds := _seconds(frame)) is None or seconds >= target:
+            return frame
+    return last
+
+
+def _frames(
     container: av.container.InputContainer,
     stream: VideoStream,
-    target: float,
     *,
     seeked: bool,
-) -> av.VideoFrame | None:
-    """Decode up to the first frame at ``target`` seconds (or the last one before it).
+) -> Iterator[av.VideoFrame]:
+    """Decode the frames of ``stream`` from where the container stands.
 
-    After a seek decoding starts at the next keyframe (``None`` if there is none) and a
-    broken packet fails; from the start broken packets are skipped like a player does,
-    the call fails only if not a single frame could be decoded.
+    After a seek decoding starts at the next keyframe and a broken packet fails; from
+    the start broken packets are skipped like a player does, and the failure is only
+    raised if not a single frame could be decoded.
     """
     import av.error  # noqa: PLC0415 - optional extra
 
-    poster = None
+    decoded = False
     failure: av.error.InvalidDataError | None = None
     started = not seeked
     for packet in container.demux(stream):
@@ -164,12 +239,10 @@ def _decode_up_to(
             failure = failure or exc
             continue
         for frame in frames:
-            poster = frame
-            if (seconds := _seconds(frame)) is None or seconds >= target:
-                return poster
-    if poster is None and failure is not None:
+            decoded = True
+            yield frame
+    if not decoded and failure is not None:
         raise failure
-    return poster
 
 
 #: containers browsers open (the codecs inside still decide)

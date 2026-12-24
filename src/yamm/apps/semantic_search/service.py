@@ -48,6 +48,8 @@ class CatalogFile:
     image_ids: tuple[int, ...]
     #: the JPEG of a RAW+JPEG pair (its thumbnail is rendered from it)
     companion: Path | None = None
+    #: second of a video's poster frame chosen by hand
+    poster: float | None = None
 
 
 #: returns the file to read for a catalog file (e.g. its cached thumbnail; blocking)
@@ -58,7 +60,12 @@ type EncoderLoader = Callable[[], Awaitable[ImageTextEncoder]]
 async def catalog_files(session: AsyncSession) -> list[CatalogFile]:
     """Return the existing, readable files of all catalog images (rejected ones included)."""
     rows = await session.execute(
-        select(CatalogImage.path, CatalogImage.id, CatalogImage.companion_path)
+        select(
+            CatalogImage.path,
+            CatalogImage.id,
+            CatalogImage.companion_path,
+            CatalogImage.poster_time,
+        )
         .where(
             CatalogImage.missing.is_(False),
             CatalogImage.file_damage.is_distinct_from(DAMAGE_UNREADABLE),
@@ -67,12 +74,16 @@ async def catalog_files(session: AsyncSession) -> list[CatalogFile]:
     )
     ids: dict[str, list[int]] = {}
     companions: dict[str, Path] = {}
-    for path, image_id, companion in rows:
+    posters: dict[str, float] = {}
+    for path, image_id, companion, poster in rows:
         ids.setdefault(path, []).append(image_id)
         if companion is not None:
             companions[path] = Path(companion)
+        if poster is not None:
+            posters.setdefault(path, poster)
     files = [
-        CatalogFile(Path(path), tuple(found), companions.get(path)) for path, found in ids.items()
+        CatalogFile(Path(path), tuple(found), companions.get(path), posters.get(path))
+        for path, found in ids.items()
     ]
     return await asyncio.to_thread(lambda: [f for f in files if f.path.is_file()])
 
@@ -137,17 +148,20 @@ async def upsert_embeddings(
     return len(rows)
 
 
-def read_image(path: Path) -> Image.Image:
-    """Decode ``path`` as a small RGB image; a truncated file is read in tolerant mode."""
+def read_image(path: Path, poster: float | None = None) -> Image.Image:
+    """Decode ``path`` as a small RGB image; a truncated file is read in tolerant mode.
+
+    ``poster``: the second of a video's poster frame chosen by hand.
+    """
     try:
-        return _decode(path)
+        return _decode(path, poster)
     except OSError:
         with tolerant_decoding():
-            return _decode(path)
+            return _decode(path, poster)
 
 
-def _decode(path: Path) -> Image.Image:
-    with open_picture(path, max(_READ_SIZE)) as image:
+def _decode(path: Path, poster: float | None) -> Image.Image:
+    with open_picture(path, max(_READ_SIZE), poster) as image:
         image.draft("RGB", _READ_SIZE)  # JPEG: decode at a reduced scale
         image.thumbnail(_READ_SIZE)
         return image.convert("RGB")
@@ -173,7 +187,11 @@ def _encode_files(
         readable, images = [], []
         for file in batch:
             try:
-                images.append(read_image(source(file) if source is not None else file.path))
+                images.append(
+                    read_image(source(file))
+                    if source is not None
+                    else read_image(file.path, file.poster)
+                )
                 readable.append(file)
             except (OSError, ValueError, Image.DecompressionBombError) as exc:
                 progress.unreadable += 1

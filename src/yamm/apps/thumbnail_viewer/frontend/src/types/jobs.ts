@@ -34,6 +34,8 @@ export interface MaintenanceJob {
   lenses_named?: number;
   /** Videos imported earlier that learnt whether a browser plays them. */
   videos_checked?: number;
+  /** Videos whose dim poster frame was looked for again (once per catalog). */
+  posters_renewed?: number;
   seconds: number;
 }
 

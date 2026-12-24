@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { catalogApi, catalogThumbnailUrl, fileKey } from "../api";
+import { catalogApi, catalogThumbnailUrl, thumbKey } from "../api";
 import { useProtectedFiles } from "../catalog";
 import { conversionText } from "../playback";
 import type { CatalogImage, Playback } from "../types";
@@ -55,7 +55,7 @@ export function PlaybackFallback({ image, onReplaced }: { image: CatalogImage; o
       <video
         key={playback.url}
         src={playback.url}
-        poster={catalogThumbnailUrl(image.id, 512, fileKey(image))}
+        poster={catalogThumbnailUrl(image.id, 512, thumbKey(image))}
         controls
         autoPlay
         onError={() => setFailed(true)}
@@ -71,7 +71,7 @@ export function PlaybackFallback({ image, onReplaced }: { image: CatalogImage; o
   return (
     <div className="flex max-h-full max-w-full flex-col items-center gap-3 text-center" onClick={(e) => e.stopPropagation()}>
       <img
-        src={catalogThumbnailUrl(image.id, 512, fileKey(image))}
+        src={catalogThumbnailUrl(image.id, 512, thumbKey(image))}
         alt={image.filename}
         className="max-h-[60vh] max-w-full object-contain opacity-60"
       />

@@ -161,6 +161,7 @@ def _image_out(
         media_type=image.media_type,
         duration=image.duration,
         video_playback=image.video_playback,
+        poster_time=image.poster_time,
         file_size=file_size,
         raw=is_raw(Path(image.path)),
         companion=companion,
@@ -720,8 +721,13 @@ async def missing_list(session: SessionDep) -> str:
     return "".join(f"{path}\n" for path in rows)
 
 
-async def _catalog_file(session: AsyncSession, image_id: int) -> tuple[Path, Path | None]:
-    """Return the file of a catalog image and its companion (RAW+JPEG) or raise 404."""
+async def _catalog_file(
+    session: AsyncSession, image_id: int
+) -> tuple[Path, Path | None, float | None]:
+    """Return the file of a catalog image, its companion (RAW+JPEG) and poster or raise 404.
+
+    The poster is the second of a video's poster frame chosen by hand.
+    """
     image = await get_image(session, image_id)
     if image is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown image")
@@ -731,7 +737,7 @@ async def _catalog_file(session: AsyncSession, image_id: int) -> tuple[Path, Pat
     companion = Path(image.companion_path) if image.companion_path else None
     if companion is not None and not await asyncio.to_thread(companion.is_file):
         companion = None  # the RAW file's preview stands in
-    return path, companion
+    return path, companion, image.poster_time
 
 
 @router.get("/images/{image_id}/similar")
@@ -786,11 +792,11 @@ async def catalog_thumbnail(
 
     Decoding a file for a new thumbnail stores whether it is damaged (see maintenance).
     """
-    path, companion = await _catalog_file(session, image_id)
+    path, companion, poster = await _catalog_file(session, image_id)
     cache, database = state.settings.cache_dir, state.catalog.database
     try:
         thumb = await asyncio.to_thread(
-            image_thumbnail, path, cache, database, image_id, size, companion
+            image_thumbnail, path, cache, database, image_id, size, companion, poster
         )
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         error = f"{type(exc).__name__}: {exc}"
@@ -817,7 +823,7 @@ async def catalog_file(
     That is a WEBP copy of a PSD, TIFF or RAW image, or the JPEG of a RAW+JPEG pair as it
     is; with ``raw`` a pair shows the RAW file's own preview instead of its JPEG.
     """
-    path, companion = await _catalog_file(session, image_id)
+    path, companion, _ = await _catalog_file(session, image_id)
     if display and companion is not None and not raw:
         return FileResponse(companion)
     if not display or not needs_rendering(path):

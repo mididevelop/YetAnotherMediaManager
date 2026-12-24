@@ -117,4 +117,6 @@ class MaintenanceJobOut(BaseModel):
     lenses_named: int = 0
     #: videos imported earlier that learnt whether a browser plays them
     videos_checked: int = 0
+    #: videos whose dim poster frame was looked for again
+    posters_renewed: int = 0
     seconds: float

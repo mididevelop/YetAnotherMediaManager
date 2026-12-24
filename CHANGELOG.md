@@ -6,6 +6,20 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A video's poster frame can be chosen by hand: "🖼 Als Vorschaubild" in the lightbox
+  takes the frame the player stands at; "Vorschaubild automatisch" gives the choice back.
+  The tile, the similar-image and the semantic search follow (new column
+  `catalog_images.poster_time`: run `yamm-initdb`).
+
+### Changed
+
+- Videos that open dim (black, a fade-in, a title on black) get a poster frame from
+  further in: after the frame a tenth into the video, those at 20 % … 60 % are looked
+  at. The first catalog check after the update draws the dim video thumbnails again
+  and the analysis reads the new frames.
+
 ## [0.110.11] – 2026-12-24
 
 Videos with sound are encoded again

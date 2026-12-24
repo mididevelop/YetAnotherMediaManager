@@ -43,15 +43,21 @@ def image_thumbnail(
     image_id: int,
     size: int,
     companion: Path | None = None,
+    poster: float | None = None,
 ) -> Thumbnail:
     """Return the thumbnail of catalog image ``image_id`` (file ``image``), rendered if needed.
 
     A RAW+JPEG pair shows its JPEG (``companion``), the camera's own rendering; if that
-    is gone, the RAW file's preview.
+    is gone, the RAW file's preview. A video shows the frame at ``poster`` seconds if one
+    was chosen by hand.
     """
     source = companion if companion is not None and companion.is_file() else None
     return ensure_thumbnail(
-        image, thumbnail_path(cache_dir, database, image_id, size), (size, size), source=source
+        image,
+        thumbnail_path(cache_dir, database, image_id, size),
+        (size, size),
+        source=source,
+        poster=poster,
     )
 
 

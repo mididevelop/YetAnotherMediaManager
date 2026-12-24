@@ -54,6 +54,7 @@ from yamm.apps.thumbnail_viewer import (
     manage_api,
     names_api,
     playback,
+    poster_api,
     rename_api,
     series_api,
     status_api,
@@ -222,6 +223,7 @@ def create_app(
         )
     )
     app.include_router(playback.router)
+    app.include_router(poster_api.router)
     app.include_router(gifjoin_api.router)
     app.include_router(imagevideo_api.router)
     app.include_router(video_upscale.router)  # before upscale_api's /{job_id}

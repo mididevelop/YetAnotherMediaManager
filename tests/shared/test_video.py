@@ -11,9 +11,11 @@ from yamm.shared.files import is_image, is_media, is_video, iter_media
 from yamm.shared.media import file_info
 from yamm.shared.thumbnails import ensure_thumbnail
 from yamm.shared.video import (
+    DIM_SHARE,
     PlaybackPlan,
     VideoError,
     convert_for_playback,
+    dark_share,
     encode_scaled,
     playback_plan,
     poster_frame,
@@ -55,6 +57,27 @@ def test_unreadable_video(tmp_path: Path) -> None:
 def test_poster_is_taken_after_the_black_first_frame(tmp_path: Path) -> None:
     video = make_video(tmp_path / "clip.mp4", seconds=4)
     assert poster_frame(video).getpixel((0, 0))[0] > 0
+
+
+def test_poster_skips_a_dim_opening(tmp_path: Path) -> None:
+    # the clip fades in from black: a tenth into it the frame is still dim
+    video = make_video(tmp_path / "clip.mp4", seconds=4)
+    poster = poster_frame(video)
+    assert dark_share(poster) < DIM_SHARE
+    assert poster.getpixel((0, 0))[0] > 90
+
+
+def test_poster_at_a_chosen_time(tmp_path: Path) -> None:
+    video = make_video(tmp_path / "clip.mp4", seconds=4)
+    assert poster_frame(video, at=3.9).getpixel((0, 0))[0] > 230
+    assert poster_frame(video, at=0).getpixel((0, 0))[0] < 10  # dim, but chosen
+
+
+def test_dark_share() -> None:
+    assert dark_share(Image.new("RGB", (100, 100))) == 1
+    half = Image.new("RGB", (100, 100), "white")
+    half.paste((0, 0, 0), (0, 0, 100, 50))
+    assert dark_share(half) == pytest.approx(0.5)
 
 
 def _webm_with_misleading_index(path: Path, frames: int = 100) -> Path:

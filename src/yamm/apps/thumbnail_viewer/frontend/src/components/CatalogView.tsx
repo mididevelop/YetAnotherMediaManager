@@ -1,4 +1,4 @@
-import { formatCount, Lightbox, type LightboxItem } from "@yamm/ui";
+import { formatClock, formatCount, Lightbox, type LightboxItem } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { artistsApi, catalogApi, duplicatesApi, gifJoinApi, seriesApi } from "../api";
 import { useFeature } from "../catalog";
@@ -629,10 +629,27 @@ export function CatalogView({
     ? { name: joinPlan.target.name, merged: joinPlan.mergeIds.length, onJoin: () => void seriesActions.joinSeries() }
     : undefined;
 
+  /** Take a video's poster frame (`null`: YAMM chooses it); its tile and thumbnails follow. */
+  const onPoster = useCallback(
+    (id: number, seconds: number | null) =>
+      void run(async () => {
+        const { poster_time } = await catalogApi.setPoster(id, seconds);
+        setImages((current) => current.map((img) => (img.id === id ? { ...img, poster_time } : img)));
+        setNotice(
+          poster_time == null
+            ? "YAMM wählt das Vorschaubild des Videos wieder selbst."
+            : `Vorschaubild bei ${formatClock(poster_time)} gesetzt; Ähnlichkeits- und Inhaltssuche lesen es bei der nächsten Analyse neu.`,
+        );
+      }),
+    // run only uses state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   // a video replaced by a browser-playable version has a new name, size and file type
   const baseItems: LightboxItem[] = useMemo(
-    () => images.map((img) => catalogLightboxItem(img, (id) => onConverted([id]))),
-    [images, onConverted],
+    () => images.map((img) => catalogLightboxItem(img, (id) => onConverted([id]), onPoster)),
+    [images, onConverted, onPoster],
   );
 
   // only the open image gets its (editable) side panel

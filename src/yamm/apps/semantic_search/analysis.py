@@ -57,6 +57,7 @@ def thumbnail_source(thumbnails: ThumbnailInput) -> SourceFile:
             file.image_ids[0],
             thumbnails.size,
             file.companion,
+            file.poster,
         ).path
 
     return read

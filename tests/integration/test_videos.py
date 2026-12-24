@@ -1,7 +1,9 @@
 """Videos in the catalog: import, media filter, poster thumbnail, playback, locked functions."""
 
 import asyncio
+import io
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -10,17 +12,21 @@ from pathlib import Path
 import httpx2
 import pytest
 from PIL import Image
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.thumbnail_viewer import api as tv_api
 from yamm.apps.thumbnail_viewer import folder_import
 from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
 from yamm.apps.thumbnail_viewer.manage_api import queue_video_check
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
+from yamm.apps.thumbnail_viewer.thumbnail_cache import thumbnail_path
 from yamm.apps.upscaler import UpscalerSettings
 from yamm.shared.database import DatabaseSettings
+from yamm.shared.thumbnails import poster_marker
+from yamm.shared.video import DIM_SHARE, dark_share
 
 from ..video import VIDEO_FORMATS, make_video
 from .catalog_data import clear_catalog
@@ -159,6 +165,43 @@ async def test_the_check_decides_it_for_videos_imported_before(
     assert plans == {"photo.png": None, **{f"clip{s}": p for s, p in _PLANS.items()}}
     again = await run_maintenance(_factory(session), tmp_path / "c", "db", sizes=())
     assert again.videos_checked == 0
+
+
+async def test_the_check_renews_dim_posters_once(
+    client: httpx2.AsyncClient, session: AsyncSession, tmp_path: Path
+) -> None:
+    images = await _import(client)
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    cache = tmp_path / "c"
+
+    def cache_thumbnail(name: str, colour: str) -> Path:
+        """A thumbnail as cached before: current by its modification time."""
+        thumb = thumbnail_path(cache, "db", images[name]["id"], 64)
+        thumb.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (64, 48), colour).save(thumb, "WEBP")
+        mtime = (folder / name).stat().st_mtime_ns
+        os.utime(thumb, ns=(mtime, mtime))
+        return thumb
+
+    dim, bright = cache_thumbnail("clip.mp4", "black"), cache_thumbnail("clip.avi", "red")
+    for name in ("clip.mp4", "clip.avi"):
+        session.add(
+            ImageEmbedding(file_path=str(folder / name), embedding=[0.1] * 1024, model_name="m")
+        )
+    await session.commit()
+
+    progress = await run_maintenance(_factory(session), cache, "db", sizes=(64,))
+    assert progress.posters_renewed == 1 and poster_marker(cache, "db").exists()
+    with Image.open(dim) as img:
+        assert dark_share(img) < DIM_SHARE  # the fade-in is skipped
+    with Image.open(bright) as img:
+        assert img.getpixel((0, 0))[1] < 50  # left alone
+    kept = await session.scalars(select(ImageEmbedding.file_path))
+    assert set(kept) == {str(folder / "clip.avi")}  # the old poster's vector is forgotten
+
+    cache_thumbnail("clip.mp4", "black")  # later runs leave cached thumbnails alone
+    again = await run_maintenance(_factory(session), cache, "db", sizes=(64,))
+    assert again.posters_renewed == 0
 
 
 async def test_undecided_videos_are_looked_at_in_a_job(
@@ -336,3 +379,39 @@ async def test_playback_only_for_videos(client: httpx2.AsyncClient) -> None:
     photo = await client.post(f"/api/catalog/images/{images['photo.png']['id']}/playback")
     assert photo.status_code == 409
     assert (await client.post("/api/catalog/images/99999/playback")).status_code == 404
+
+
+async def test_a_poster_frame_chosen_by_hand(
+    client: httpx2.AsyncClient, session: AsyncSession
+) -> None:
+    images = await _import(client)
+    video, photo = images["clip.mp4"], images["photo.png"]
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    url = f"/api/catalog/images/{video['id']}"
+
+    async def red() -> int:
+        thumb = await client.get(f"{url}/thumbnail", params={"size": 64})
+        with Image.open(io.BytesIO(thumb.content)) as img:
+            return img.convert("RGB").getpixel((0, 0))[0]
+
+    assert 60 < await red() < 160  # chosen by YAMM: past the dim fade-in
+    session.add(
+        ImageEmbedding(file_path=str(folder / "clip.mp4"), embedding=[0.1] * 1024, model_name="m")
+    )
+    await session.commit()
+
+    answer = await client.put(f"{url}/poster", json={"seconds": 1.9})
+    assert answer.status_code == 200 and answer.json() == {"poster_time": 1.9}
+    assert await red() > 220  # the red end of the fade
+    assert not list(await session.scalars(select(ImageEmbedding)))  # read from the old frame
+    page = (await client.get("/api/catalog/images", params={"limit": 100})).json()
+    assert {i["filename"]: i["poster_time"] for i in page["images"]}["clip.mp4"] == 1.9
+
+    answer = await client.put(f"{url}/poster", json={"seconds": None})
+    assert answer.json() == {"poster_time": None}
+    assert await red() < 160
+
+    assert (await client.put(f"{url}/poster", json={"seconds": 30})).status_code == 422
+    assert (await client.put(f"{url}/poster", json={"seconds": -1})).status_code == 422
+    other = f"/api/catalog/images/{photo['id']}/poster"
+    assert (await client.put(other, json={"seconds": 1})).status_code == 409

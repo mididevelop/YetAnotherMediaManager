@@ -105,13 +105,20 @@ class ThumbnailInput:
         """Return the thumbnail to read for each of ``files`` (files not in the catalog: itself)."""
         ids = await catalog_image_ids(session, files)
         companions = await companion_paths(session, files)
+        posters = await poster_times(session, files)
 
         def read(path: Path) -> Path:
             if (image_id := ids.get(path)) is None:
                 return path
             companion = companions.get(path)
             return image_thumbnail(
-                path, self.cache_dir, self.database, image_id, self.size, companion
+                path,
+                self.cache_dir,
+                self.database,
+                image_id,
+                self.size,
+                companion,
+                posters.get(path),
             ).path
 
         return read
@@ -351,6 +358,20 @@ async def companion_paths(session: AsyncSession, paths: Sequence[Path]) -> dict[
             )
         )
         found |= {Path(path): Path(companion) for path, companion in rows if companion}
+    return found
+
+
+async def poster_times(session: AsyncSession, paths: Sequence[Path]) -> dict[Path, float]:
+    """Return the poster frame chosen by hand of each video among the catalog files ``paths``."""
+    found: dict[Path, float] = {}
+    for start in range(0, len(paths), _ID_CHUNK):
+        chunk = [str(p) for p in paths[start : start + _ID_CHUNK]]
+        rows = await session.execute(
+            select(CatalogImage.path, func.min(CatalogImage.poster_time))
+            .where(CatalogImage.path.in_(chunk), CatalogImage.poster_time.is_not(None))
+            .group_by(CatalogImage.path)
+        )
+        found |= {Path(path): poster for path, poster in rows if poster is not None}
     return found
 
 

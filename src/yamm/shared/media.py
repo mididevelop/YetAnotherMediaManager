@@ -55,17 +55,17 @@ class FileInfo:
         return (self.width or 0) * (self.height or 0)
 
 
-def open_picture(path: Path, min_size: int = 0) -> Image.Image:
+def open_picture(path: Path, min_size: int = 0, poster: float | None = None) -> Image.Image:
     """Open the picture of any media file: Pillow, a RAW preview, a poster frame, a page.
 
     Images come lazily from Pillow (``draft`` still works; turn them upright by their
     EXIF orientation); the other pictures are decoded already and stand upright. For RAW
-    files ``min_size`` is the smallest embedded preview to use (else it is developed).
-    Raises ``OSError`` (or Pillow's errors) if the file cannot be read. Use the result
-    in a ``with`` block.
+    files ``min_size`` is the smallest embedded preview to use (else it is developed); for
+    videos ``poster`` is the second of the poster frame chosen by hand. Raises ``OSError``
+    (or Pillow's errors) if the file cannot be read. Use the result in a ``with`` block.
     """
     if is_video(path):
-        return poster_frame(path)
+        return poster_frame(path, poster)
     if is_pdf(path):
         return first_page(path)
     if is_raw(path):

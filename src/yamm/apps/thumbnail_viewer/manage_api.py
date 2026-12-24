@@ -99,6 +99,7 @@ MAINTENANCE_COUNTERS = (
     "companions_dropped",
     "lenses_named",
     "videos_checked",
+    "posters_renewed",
     "seconds",
 )
 
