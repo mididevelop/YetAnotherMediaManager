@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.113.0] – 2026-12-26
+
+Photo catalogs show where images were taken: map, place names, set by hand
+
 ### Added
 
 - Where images were taken (`specs/gps.md`): positions come from the EXIF GPS data of
@@ -2507,7 +2511,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.112.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.113.0...HEAD
+[0.113.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.112.0...v0.113.0
 [0.112.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.11...v0.111.0
 [0.110.11]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.10...v0.110.11
