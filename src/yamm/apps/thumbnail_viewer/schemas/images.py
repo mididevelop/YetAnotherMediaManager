@@ -53,6 +53,17 @@ class CameraFields(BaseModel):
     focal_length: float | None = None
 
 
+class LocationOut(BaseModel):
+    """Where an image was taken (``specs/gps.md``): degrees (WGS84) and metres."""
+
+    latitude: float
+    longitude: float
+    #: metres above sea level (``None``: unknown)
+    altitude: float | None = None
+    #: ``exif``, ``darktable``, ``exchange`` or ``user`` (set by hand)
+    source: str | None = None
+
+
 class SeriesOut(BaseModel):
     """A series of nearly equal images (shown as one stack with its cover)."""
 
@@ -145,6 +156,8 @@ class CatalogImageOut(TextFields, CameraFields):
     variant_group: VariantGroupOut | None = None
     #: the file name before YAMM first renamed the file (spec: umbenennen)
     old_name: str | None = None
+    #: where it was taken (``None``: unknown or removed by hand)
+    location: LocationOut | None = None
 
 
 class ImagePageOut(BaseModel):

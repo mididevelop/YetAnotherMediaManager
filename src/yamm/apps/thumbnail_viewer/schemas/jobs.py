@@ -115,6 +115,8 @@ class MaintenanceJobOut(BaseModel):
     companions_dropped: int = 0
     #: images without a lens that got one from their file's EXIF
     lenses_named: int = 0
+    #: images whose position was read from their file (once per catalog)
+    located: int = 0
     #: videos imported earlier that learnt whether a browser plays them
     videos_checked: int = 0
     #: videos whose dim poster frame was looked for again

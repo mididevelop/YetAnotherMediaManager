@@ -59,6 +59,18 @@ CAMERA_FIELDS = (
     "iso",
     "focal_length",
 )
+#: where an image was taken (``specs/gps.md``): degrees (WGS84) and metres
+GPS_FIELDS = ("gps_latitude", "gps_longitude", "gps_altitude")
+#: what the file's EXIF data (or Darktable) tells: camera, exposure and position
+EXIF_FIELDS = (*CAMERA_FIELDS, *GPS_FIELDS)
+
+#: ``gps_source``: where the position comes from; ``GPS_USER`` with ``NULL`` coordinates
+#: means removed by hand (nothing brings it back)
+GPS_EXIF = "exif"
+GPS_DARKTABLE = "darktable"
+GPS_EXCHANGE = "exchange"
+GPS_USER = "user"
+GPS_SOURCES = (GPS_EXIF, GPS_DARKTABLE, GPS_EXCHANGE, GPS_USER)
 
 SOURCE_DARKTABLE = "darktable"
 SOURCE_USER = "user"
@@ -124,6 +136,19 @@ class CatalogImage(Base):
             unique=True,
             postgresql_where=text("companion_path IS NOT NULL"),
         ),
+        Index(
+            "ix_catalog_images_gps",
+            "gps_latitude",
+            "gps_longitude",
+            postgresql_where=text("gps_latitude IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "gps_latitude BETWEEN -90 AND 90 AND gps_longitude BETWEEN -180 AND 180",
+            name="ck_catalog_images_gps_range",
+        ),
+        CheckConstraint(
+            "(gps_latitude IS NULL) = (gps_longitude IS NULL)", name="ck_catalog_images_gps_pair"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -169,6 +194,13 @@ class CatalogImage(Base):
     aperture: Mapped[float | None] = mapped_column(Float)
     iso: Mapped[int | None] = mapped_column(Integer)
     focal_length: Mapped[float | None] = mapped_column(Float)
+    # where it was taken (EXIF, Darktable, an exchange or set by hand; ``specs/gps.md``)
+    gps_latitude: Mapped[float | None] = mapped_column(Float)
+    gps_longitude: Mapped[float | None] = mapped_column(Float)
+    #: metres above sea level
+    gps_altitude: Mapped[float | None] = mapped_column(Float)
+    #: origin of the position (``GPS_*``); ``NULL``: never read from the file
+    gps_source: Mapped[str | None] = mapped_column(String(16))
     # descriptive metadata (Darktable's metadata editor); "" = cleared in YAMM, so a
     # repeated Darktable import does not fill it again
     title: Mapped[str | None] = mapped_column(Text)

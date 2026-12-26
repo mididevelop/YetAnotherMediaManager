@@ -12,8 +12,10 @@ Written fields (understood by Lightroom, digiKam, darktable, …):
   as description/caption by most tools)
 * ``dc:title``, ``dc:creator``, ``dc:publisher``, ``dc:rights``, ``acdsee:notes``  the
   descriptive fields, in the properties Darktable uses
+* ``exif:GPSLatitude``, ``exif:GPSLongitude`` (``48,8.22N``), ``exif:GPSAltitude`` and
+  ``exif:GPSAltitudeRef``  where the image was taken (``specs/gps.md``)
 
-Text fields without a value leave what the file already has untouched.
+Text fields and a position without a value leave what the file already has untouched.
 
 An existing sidecar (e.g. darktable's with its edit history) is merged: only these
 fields are replaced, everything else is kept. Files are replaced atomically.
@@ -27,6 +29,15 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 
+from yamm.shared.geo import (
+    GeoPoint,
+    from_xmp_altitude,
+    from_xmp_coordinate,
+    point_or_none,
+    xmp_altitude,
+    xmp_coordinate,
+)
+
 NS = {
     "x": "adobe:ns:meta/",
     "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
@@ -36,11 +47,11 @@ NS = {
     "digiKam": "http://www.digikam.org/ns/1.0/",
     "darktable": "http://darktable.sf.net/",
     "acdsee": "http://ns.acdsee.com/iptc/1.0/",
+    "exif": "http://ns.adobe.com/exif/1.0/",
 }
 #: further prefixes commonly found in sidecars, kept readable when merging
 _KNOWN_PREFIXES = NS | {
     "xmpMM": "http://ns.adobe.com/xap/1.0/mm/",
-    "exif": "http://ns.adobe.com/exif/1.0/",
     "tiff": "http://ns.adobe.com/tiff/1.0/",
     "photoshop": "http://ns.adobe.com/photoshop/1.0/",
     "crs": "http://ns.adobe.com/camera-raw-settings/1.0/",
@@ -81,6 +92,8 @@ class XmpMetadata:
     publisher: str | None = None
     rights: str | None = None
     notes: str | None = None
+    #: where the image was taken; ``None`` keeps a position already in the file
+    location: GeoPoint | None = None
 
 
 def sidecar_path(image: Path) -> Path:
@@ -129,6 +142,43 @@ def _apply(description: ET.Element, meta: XmpMetadata) -> None:
     for (prefix, name), kind in _TEXT_PROPS.items():
         if value := getattr(meta, name):  # the fields are named like the properties
             _set_text(description, _q(prefix, name), kind, value)
+    if meta.location is not None:
+        _set_location(description, meta.location)
+
+
+#: the position's properties (replaced together)
+_GPS_PROPS = tuple(
+    _q("exif", name) for name in ("GPSLatitude", "GPSLongitude", "GPSAltitude", "GPSAltitudeRef")
+)
+
+
+def _set_location(description: ET.Element, point: GeoPoint) -> None:
+    """Replace the position properties of ``description`` with ``point``."""
+    for prop in _GPS_PROPS:
+        description.attrib.pop(prop, None)
+        for child in description.findall(prop):
+            description.remove(child)
+    description.set(_q("exif", "GPSLatitude"), xmp_coordinate(point.latitude, latitude=True))
+    description.set(_q("exif", "GPSLongitude"), xmp_coordinate(point.longitude, latitude=False))
+    if point.altitude is not None:
+        altitude, ref = xmp_altitude(point.altitude)
+        description.set(_q("exif", "GPSAltitude"), altitude)
+        description.set(_q("exif", "GPSAltitudeRef"), ref)
+
+
+def _location(description: ET.Element) -> GeoPoint | None:
+    """Return the position written in ``description`` (``None``: none or unreadable)."""
+    lat = next(iter(_values(description, _q("exif", "GPSLatitude"))), None)
+    lon = next(iter(_values(description, _q("exif", "GPSLongitude"))), None)
+    if lat is None or lon is None:
+        return None
+    alt = next(iter(_values(description, _q("exif", "GPSAltitude"))), None)
+    ref = next(iter(_values(description, _q("exif", "GPSAltitudeRef"))), None)
+    return point_or_none(
+        from_xmp_coordinate(lat),
+        from_xmp_coordinate(lon),
+        from_xmp_altitude(alt, ref) if alt else None,
+    )
 
 
 #: text properties and their RDF container (``None``: a plain element)
@@ -224,7 +274,9 @@ def parse_sidecar(content: bytes) -> XmpMetadata:
     root = ET.fromstring(content)
     rating, labels, tags = 0, set[int](), list[str]()
     texts: dict[str, str] = {}
+    location: GeoPoint | None = None
     for description in root.iter(_q("rdf", "Description")):
+        location = location or _location(description)
         for raw in _values(description, _q("xmp", "Rating")):
             try:
                 rating = int(float(raw))
@@ -249,6 +301,7 @@ def parse_sidecar(content: bytes) -> XmpMetadata:
         rejected=rating == _REJECTED,
         color_labels=tuple(sorted(label for label in labels if 0 <= label < len(LABEL_NAMES))),
         tags=tuple(dict.fromkeys(t.strip("|") for t in tags if t.strip("|"))),
+        location=location,
         **texts,
     )
 

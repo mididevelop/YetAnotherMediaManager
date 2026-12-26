@@ -5,6 +5,8 @@ from datetime import datetime
 from enum import IntEnum
 from pathlib import Path
 
+from yamm.shared.geo import GeoPoint
+
 
 class ColorLabel(IntEnum):
     """Darktable color labels (``color_labels.color``)."""
@@ -47,6 +49,8 @@ class DtImage:
     texts: TextMetadata = field(default_factory=lambda: TextMetadata())
     #: id of the leader of the Darktable group the image is in (``None``: leader or alone)
     group_id: int | None = None
+    #: where it was taken (Darktable's geotag; ``None``: none)
+    location: GeoPoint | None = None
 
 
 @dataclass(frozen=True, slots=True)

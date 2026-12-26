@@ -28,6 +28,7 @@ from yamm.apps.darktable_manager.models import (
 from yamm.apps.darktable_manager.paths import PathMap, to_local
 from yamm.apps.darktable_manager.tags import is_internal
 from yamm.shared.files import ensure_dir
+from yamm.shared.geo import point_or_none
 from yamm.shared.logging import get_logger
 from yamm.shared.media import in_container
 
@@ -185,8 +186,9 @@ class DarktableLibrary:
         for row in self._conn.execute(queries.IMAGES):
             (iid, film_id, filename, version, folder, width, height,
              taken, imported, changed, flags, colors,
-             maker, model, lens, exposure, aperture, iso, focal, group) = row[:20]  # fmt: skip
-            texts = dict(zip(queries.META_KEYS, row[20:], strict=True))
+             maker, model, lens, exposure, aperture, iso, focal, group,
+             latitude, longitude, altitude) = row[:23]  # fmt: skip
+            texts = dict(zip(queries.META_KEYS, row[23:], strict=True))
             stars, rejected = decode_rating(flags)
             separator = "\\" if "\\" in folder else "/"
             source = f"{folder.rstrip(separator)}{separator}{filename}"
@@ -217,6 +219,8 @@ class DarktableLibrary:
                 ),
                 texts=TextMetadata(**{k: _text(v) for k, v in texts.items()}),
                 group_id=group if group and group != iid else None,
+                # NULL or NaN when the image has no geotag
+                location=point_or_none(latitude, longitude, altitude),
             )
 
     def tags(self, *, include_internal: bool = False) -> list[DtTag]:

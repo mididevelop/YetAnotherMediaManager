@@ -82,6 +82,8 @@ interface Props {
   onSuggestTags?: () => void;
   /** Let the image model write titles and descriptions (absent: no captioner). */
   onDescribe?: () => void;
+  /** Set or remove where the selected images were taken (absent: the catalog type has no map). */
+  onSetLocation?: () => void;
   /** Join the selected GIF snippets into one GIF. */
   onJoinGifs?: () => void;
   /** Make a video of the selected images (absent: no `video` extra). */
@@ -155,6 +157,7 @@ export function SelectionBar({
   wholeStacks,
   onSuggestTags,
   onDescribe,
+  onSetLocation,
   onJoinGifs,
   onImageVideo,
   onZipExport,
@@ -260,6 +263,18 @@ export function SelectionBar({
             >
               ✎ Felder
             </button>
+            {onSetLocation && (
+              <button
+                type="button"
+                data-closes
+                disabled={busy}
+                onClick={onSetLocation}
+                title="Aufnahmeort setzen oder löschen: Klick in die Karte, Koordinaten oder Karten-Link (rückgängig machbar)"
+                className={MENU_ENTRY}
+              >
+                📍 Ort …
+              </button>
+            )}
             {onDescribe && (
               <button
                 type="button"

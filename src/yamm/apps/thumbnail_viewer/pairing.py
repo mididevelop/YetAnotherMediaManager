@@ -32,6 +32,10 @@ from sqlalchemy.orm import aliased
 from yamm.apps.prompt_manager.models import PromptImage
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
+    EXIF_FIELDS,
+    GPS_EXIF,
+    GPS_FIELDS,
+    GPS_USER,
     SOURCE_USER,
     TAKEN_EXIF,
     TAKEN_FILE,
@@ -118,6 +122,12 @@ def _fill_from(image: CatalogImage, data: PictureData, *, prefer: bool) -> None:
         value = data.camera.get(key)
         if value is not None and (prefer or getattr(image, key) is None):
             setattr(image, key, value)
+    # the position as a whole, never over one removed by hand
+    if data.camera.get("gps_latitude") is not None and image.gps_source != GPS_USER:
+        if prefer or image.gps_latitude is None:
+            for key in GPS_FIELDS:
+                setattr(image, key, data.camera.get(key))
+            image.gps_source = image.gps_source or GPS_EXIF
 
 
 async def _add_tags(session: AsyncSession, image_id: int, tags: Sequence[str]) -> None:
@@ -183,7 +193,15 @@ class PairingError(ValueError):
 
 
 #: values a detached JPEG copies from its pair (besides the tags)
-_COPIED = ("rating", "rejected", "color_labels", "taken_at", "taken_source", *CAMERA_FIELDS)
+_COPIED = (
+    "rating",
+    "rejected",
+    "color_labels",
+    "taken_at",
+    "taken_source",
+    *EXIF_FIELDS,
+    "gps_source",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,6 +367,6 @@ def _fill_gaps(raw: CatalogImage, jpeg: CatalogImage) -> None:
         height=jpeg.height,
         taken_at=jpeg.taken_at,
         taken_source=jpeg.taken_source,
-        camera={key: getattr(jpeg, key) for key in CAMERA_FIELDS},
+        camera={key: getattr(jpeg, key) for key in EXIF_FIELDS},
     )
     _fill_from(raw, data, prefer=False)

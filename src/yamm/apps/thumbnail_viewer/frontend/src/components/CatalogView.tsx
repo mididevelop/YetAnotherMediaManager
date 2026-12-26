@@ -1,4 +1,4 @@
-import { formatClock, formatCount, Lightbox, type LightboxItem } from "@yamm/ui";
+import { formatClock, formatCount, Lightbox, type LightboxItem, plural } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { artistsApi, catalogApi, duplicatesApi, gifJoinApi, seriesApi } from "../api";
 import { useFeature } from "../catalog";
@@ -60,11 +60,14 @@ const ZipExportDialog = lazyNamed(() => import("./ZipExportDialog"), "ZipExportD
 const ConvertDialog = lazyNamed(() => import("./ConvertDialog"), "ConvertDialog");
 const RepairDialog = lazyNamed(() => import("./RepairDialog"), "RepairDialog");
 const RenameSelection = lazyNamed(() => import("./RenameDialog"), "RenameSelection");
+// Leaflet only once a map is opened
+const LocationDialog = lazyNamed(() => import("./LocationDialog"), "LocationDialog");
 
 /** The dialog open over the grid; only one at a time. */
 type CatalogDialog =
   | { kind: "compare" | "fields" | "album" | "review" | "caption" | "gifJoin" | "imageVideo" | "rename"; ids: number[] }
   | { kind: "convert" | "repair"; images: CatalogImage[] }
+  | { kind: "location"; ids: number[]; images: CatalogImage[] }
   | { kind: "zip"; ids: number[]; upscaled: number };
 
 /** Dialogs about the images shown: closed when other images are loaded. */
@@ -204,6 +207,7 @@ export function CatalogView({
   // and offered by the catalog type
   const gifJoin = useFeature("gifjoin");
   const captioner = useFeature("captioner");
+  const gps = useFeature("gps");
   // videos from images (`specs/bildvideo.md`), if the server can
   const imageVideo = useImageVideoAvailable();
   // tiles rated or rejected in the show get their new state once it ends
@@ -434,6 +438,11 @@ export function CatalogView({
     // images not loaded (select all filtered) may be stacks
     if (!ids.some((id) => (loaded.has(id) ? loaded.get(id)!.series : true))) return ids;
     return seriesApi.stacks(ids);
+  }
+
+  /** Open the position dialog for the selection (all of it, also beyond the loaded pages). */
+  function setLocation() {
+    void onSelection(async (ids) => setDialog({ kind: "location", ids, images: selectedImages }));
   }
 
   /** Run `action` with the selected ids, stacks expanded to all their images. */
@@ -876,6 +885,7 @@ export function CatalogView({
           onConvertPsd={() => setDialog({ kind: "convert", images: selectedImages.filter((img) => /\.psd$/i.test(img.filename)) })}
           onRepair={() => setDialog({ kind: "repair", images: selectedImages.filter((img) => img.file_damage === "truncated") })}
           onRenameFiles={() => void onSelection(async (ids) => setDialog({ kind: "rename", ids }))}
+          onSetLocation={gps ? setLocation : undefined}
           filesMenuRequest={filesMenuRequest}
         />
       )}
@@ -892,6 +902,7 @@ export function CatalogView({
           onUpscaleStarted={onUpscaleStarted}
           onVideoUpscale={() => setFilesMenuRequest((n) => n + 1)}
           onRemove={() => void removeSelected()}
+          onSetLocation={gps ? setLocation : undefined}
           onClose={closeMenu}
         />
       )}
@@ -935,6 +946,17 @@ export function CatalogView({
           />
         )}
         {dialog?.kind === "rename" && <RenameSelection imageIds={dialog.ids} onRenamed={onConverted} onClose={closeDialog} />}
+        {dialog?.kind === "location" && (
+          <LocationDialog
+            ids={dialog.ids}
+            images={dialog.images}
+            onDone={(ids, removed) => {
+              refreshImages(ids);
+              setNotice(`Ort ${removed ? "gelöscht" : "gesetzt"}: ${plural(ids.length, "Bild", "Bilder")}.`);
+            }}
+            onClose={closeDialog}
+          />
+        )}
         {dialog?.kind === "convert" && <ConvertDialog images={dialog.images} onConverted={onConverted} onClose={closeDialog} />}
         {dialog?.kind === "repair" && <RepairDialog images={dialog.images} onRepaired={onConverted} onClose={closeDialog} />}
         {dialog?.kind === "gifJoin" && <GifJoinDialog ids={dialog.ids} onClose={onFileMade} />}

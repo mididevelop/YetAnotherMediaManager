@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer.models import (
+    GPS_FIELDS,
     TEXT_FIELDS,
     CatalogImage,
     CatalogImageTag,
@@ -51,8 +52,10 @@ ACTION_REMOVE = "remove"
 KEEP_DAYS = UNDO_KEEP_DAYS
 #: and beyond this many, the oldest first
 KEEP_ENTRIES = 200
-#: the image fields an edit or paste changes
-FIELDS = ("rating", "rejected", "color_labels", *TEXT_FIELDS)
+#: the position fields: set and taken back only together (``specs/gps.md``)
+LOCATION_FIELDS = (*GPS_FIELDS, "gps_source")
+#: the image fields an edit, paste or position change changes
+FIELDS = ("rating", "rejected", "color_labels", *TEXT_FIELDS, *LOCATION_FIELDS)
 #: key of the tag assignments (``[path, source]`` pairs) in a state
 TAGS = "tags"
 
@@ -66,6 +69,7 @@ _FIELD_NAMES = {
     "publisher": "Herausgeber",
     "rights": "Rechte",
     "notes": "Notizen",
+    **dict.fromkeys(LOCATION_FIELDS, "Ort"),
 }
 _IDS = bindparam("ids", type_=ARRAY(Integer))
 
@@ -170,7 +174,7 @@ def describe(action: str, diff: Mapping[int, tuple[ImageState, ImageState]]) -> 
     elif rejected:
         parts.append("Abgelehnt")
     fields = {f for now in afters for f in now if f not in {"rating", "rejected", TAGS}}
-    parts.extend(_FIELD_NAMES[f] for f in FIELDS if f in fields)
+    parts.extend(dict.fromkeys(_FIELD_NAMES[f] for f in FIELDS if f in fields))
     added = sorted({p for now in afters for p, _ in now.get(TAGS, [])})
     removed = sorted({p for was, _ in diff.values() for p, _ in was.get(TAGS, [])})
     if added:
@@ -390,6 +394,10 @@ async def _restore_changes(session: AsyncSession, action: str, undo_id: int) -> 
                 values[name] = was[name]
             else:
                 conflict = True
+        if conflict and any(name in now for name in LOCATION_FIELDS):
+            moved = any(name in now and state[name] != now[name] for name in LOCATION_FIELDS)
+            if moved:  # a position changed since stays whole
+                values = {k: v for k, v in values.items() if k not in LOCATION_FIELDS}
         if values:
             updates[frozenset(values)].append({"id": image_id, **values})
         drop.extend(

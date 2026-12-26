@@ -26,7 +26,7 @@ EXPECTED = {
         Feature.NAME_TAGS,
         Feature.VIDEO_UPSCALE,
     },
-    CatalogKind.PHOTO: {Feature.EXIF_FILTERS, Feature.RAW},
+    CatalogKind.PHOTO: {Feature.EXIF_FILTERS, Feature.RAW, Feature.GPS},
     CatalogKind.MIXED: set(Feature) - {Feature.VIDEO_UPSCALE},
 }
 

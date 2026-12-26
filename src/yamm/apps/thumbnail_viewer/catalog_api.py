@@ -62,6 +62,7 @@ from yamm.apps.thumbnail_viewer.deps import (
 )
 from yamm.apps.thumbnail_viewer.editing import MetadataPaste, paste_metadata
 from yamm.apps.thumbnail_viewer.filters import to_filter
+from yamm.apps.thumbnail_viewer.locations import location_record
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
     DAMAGE_UNREADABLE,
@@ -81,6 +82,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     ImagePageOut,
     ImageSearchRequest,
     ImageTagsOut,
+    LocationOut,
     MetadataPasteRequest,
     OriginalOut,
     PastedImageOut,
@@ -187,6 +189,7 @@ def _image_out(
             else None
         ),
         old_name=old_name,
+        location=LocationOut(**record) if (record := location_record(image)) else None,
         **{f: getattr(image, f) for f in (*CAMERA_FIELDS, *TEXT_FIELDS)},
     )
 

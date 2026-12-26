@@ -5,6 +5,7 @@ import { DAMAGE_HINT, describeDamage } from "../damage";
 import { conversionText, needsConversion } from "../playback";
 import type { CatalogImage, ImageEdit, Tag } from "../types";
 import { describeOriginal } from "../upscaled";
+import { LocationLine } from "./LocationLine";
 import { MetaControls } from "./MetaControls";
 import { PromptPanel } from "./PromptPanel";
 import { useFeature } from "../catalog";
@@ -52,6 +53,8 @@ export function ImageInfoPanel({
 }: Props) {
   // the catalog type may offer no prompts (they stay stored)
   const prompts = useFeature("prompts");
+  // the position is shown in catalog types with the map (it stays stored in the others)
+  const gps = useFeature("gps");
   const [input, setInput] = useState("");
   const camera = cameraLine(image);
   const damage = describeDamage(image);
@@ -235,6 +238,7 @@ export function ImageInfoPanel({
             </dd>
           </>
         )}
+        {gps && image.location && <LocationLine location={image.location} />}
         <dt className="text-neutral-500">Ordner</dt>
         <dd className="break-all text-neutral-300">{image.folder}</dd>
         {image.original && (

@@ -38,8 +38,10 @@ from yamm import __version__
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter, matching_images
 from yamm.apps.thumbnail_viewer.exporting import exported_images
 from yamm.apps.thumbnail_viewer.folder_import import FolderImportProgress, import_folder
+from yamm.apps.thumbnail_viewer.locations import location_columns, removed_by_hand
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
+    GPS_EXCHANGE,
     SOURCE_USER,
     TAKEN_REPLACEABLE,
     TEXT_FIELDS,
@@ -50,6 +52,7 @@ from yamm.apps.thumbnail_viewer.removal import set_sidecars, sidecars_of
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
 from yamm.apps.thumbnail_viewer.xmp import LABEL_NAMES
 from yamm.shared.files import is_raw
+from yamm.shared.geo import GeoPoint, point_or_none
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
 from yamm.shared.raw import raw_installed
@@ -694,6 +697,30 @@ def _camera(image: CatalogImage, record: dict[str, Any]) -> None:
             setattr(image, name, value)
 
 
+def _record_location(record: dict[str, Any]) -> GeoPoint | None:
+    location = record.get("location")
+    if not isinstance(location, dict):
+        return None
+    numbers = [location.get(k) for k in ("latitude", "longitude", "altitude")]
+    lat, lon, alt = (
+        v if isinstance(v, int | float) and not isinstance(v, bool) else None for v in numbers
+    )
+    return point_or_none(lat, lon, alt)
+
+
+def _location(image: CatalogImage, record: dict[str, Any], *, new: bool) -> None:
+    """Take the record's position: always for a new image, else only into a gap.
+
+    A position removed by hand stays removed (``specs/gps.md``).
+    """
+    point = _record_location(record)
+    if point is None or removed_by_hand(image):
+        return
+    if new or image.gps_latitude is None:
+        for name, value in location_columns(point, GPS_EXCHANGE).items():
+            setattr(image, name, value)
+
+
 async def apply_records(
     session: AsyncSession, placed: Sequence[Placed], files: dict[int, Path], before: set[str]
 ) -> tuple[int, int, int]:
@@ -731,6 +758,7 @@ async def apply_records(
             )
             new += 1
         _camera(image, record)
+        _location(image, record, new=str(path) not in before)
         ids = {tag_ids[t] for t in _tag_paths(record)}
         links += [{"image_id": image.id, "tag_id": t, "source": SOURCE_USER} for t in ids]
     for start in range(0, len(links), _DB_CHUNK):

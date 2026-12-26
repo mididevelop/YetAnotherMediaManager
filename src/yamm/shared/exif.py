@@ -1,4 +1,4 @@
-"""The most important EXIF data of an image: capture date, camera, lens and exposure.
+"""The most important EXIF data of an image: capture date, camera, lens, exposure, position.
 
 Also the image's orientation (EXIF ``Orientation``): cameras store a picture taken
 upright as it left the sensor and only note how to turn it.
@@ -11,8 +11,12 @@ from pathlib import Path
 from PIL import Image, UnidentifiedImageError
 
 from yamm.shared.files import is_pdf, is_raw, is_video
+from yamm.shared.geo import GeoPoint, altitude_of, from_dms, point_or_none
 
 _EXIF_IFD = 0x8769
+_GPS_IFD = 0x8825
+_GPS_LATITUDE_REF, _GPS_LATITUDE, _GPS_LONGITUDE_REF, _GPS_LONGITUDE = 1, 2, 3, 4
+_GPS_ALTITUDE_REF, _GPS_ALTITUDE = 5, 6
 _ORIENTATION = 0x0112
 _DATE_TIME_ORIGINAL = 36867
 _DATE_TIME = 306
@@ -50,6 +54,25 @@ class ExifInfo:
     aperture: float | None = None
     iso: int | None = None
     focal_length: float | None = None
+    gps_latitude: float | None = None
+    gps_longitude: float | None = None
+    gps_altitude: float | None = None
+
+    @property
+    def location(self) -> GeoPoint | None:
+        """Where the image was taken (``None``: not in the file)."""
+        return point_or_none(self.gps_latitude, self.gps_longitude, self.gps_altitude)
+
+
+def location_fields(point: GeoPoint | None) -> dict[str, object]:
+    """Return the ``gps_*`` fields of ``point`` (all ``None`` without one)."""
+    if point is None:
+        return {"gps_latitude": None, "gps_longitude": None, "gps_altitude": None}
+    return {
+        "gps_latitude": point.latitude,
+        "gps_longitude": point.longitude,
+        "gps_altitude": point.altitude,
+    }
 
 
 def _exif_text(value: object) -> str | None:
@@ -119,6 +142,20 @@ def exif_camera(img: Image.Image) -> dict[str, object]:
     }
 
 
+def exif_gps(img: Image.Image) -> dict[str, object]:
+    """Position from the EXIF GPS block (``gps_*`` keys; ``None`` values without one)."""
+    try:
+        gps = img.getexif().get_ifd(_GPS_IFD)
+    except OSError, SyntaxError, ValueError, KeyError:  # a broken GPS block: no position
+        gps = {}
+    point = point_or_none(
+        from_dms(gps.get(_GPS_LATITUDE), gps.get(_GPS_LATITUDE_REF)),
+        from_dms(gps.get(_GPS_LONGITUDE), gps.get(_GPS_LONGITUDE_REF)),
+        altitude_of(gps.get(_GPS_ALTITUDE), gps.get(_GPS_ALTITUDE_REF)),
+    )
+    return location_fields(point)
+
+
 def exif_date(img: Image.Image) -> datetime | None:
     """Capture date (``DateTimeOriginal``, else ``DateTime``) or ``None``."""
     exif = img.getexif()
@@ -146,10 +183,26 @@ def read_exif(path: Path) -> ExifInfo:
     try:
         with Image.open(path) as img:
             taken = exif_date(img)
-            camera = exif_camera(img)
+            camera = exif_camera(img) | exif_gps(img)
     except UnidentifiedImageError, OSError:
         return ExifInfo()
     return ExifInfo(taken_at=taken, **camera)  # type: ignore[arg-type]
+
+
+def read_location(path: Path) -> GeoPoint | None:
+    """Where the file says it was taken (blocking): EXIF, RAW or video metadata."""
+    if is_pdf(path):
+        return None
+    if is_video(path):
+        from yamm.shared.video import VideoError, probe, video_installed  # noqa: PLC0415
+
+        if not video_installed():
+            return None
+        try:
+            return probe(path).location
+        except VideoError, OSError:
+            return None
+    return read_exif(path).location
 
 
 def upright_method(img: Image.Image) -> Image.Transpose | None:

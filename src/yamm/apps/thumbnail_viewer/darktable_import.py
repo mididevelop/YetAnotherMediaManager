@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import BigInteger, and_, column, func, make_url, or_, select, update, values
+from sqlalchemy import BigInteger, Float, and_, column, func, make_url, or_, select, update, values
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -27,8 +27,10 @@ from yamm.apps.darktable_manager.models import DtImage, DtTag, ImageTag
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import complete_hierarchy
 from yamm.apps.thumbnail_viewer.hierarchy import rebuild_hierarchy
+from yamm.apps.thumbnail_viewer.locations import location_columns
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
+    GPS_DARKTABLE,
     SERIES_DARKTABLE,
     SOURCE_DARKTABLE,
     TAKEN_DARKTABLE,
@@ -163,6 +165,7 @@ def image_row(img: DtImage) -> dict[str, object]:
         "rating": img.rating,
         "rejected": img.rejected,
         "color_labels": [int(c) for c in img.color_labels],
+        **location_columns(img.location, GPS_DARKTABLE if img.location else None),
         **_camera_row(img),
         **asdict(img.texts),
     }
@@ -210,6 +213,36 @@ async def _fill_empty_fields(session: AsyncSession, images: list[DtImage]) -> in
                 or_(*(and_(table.c[f].is_(None), data.c[f].is_not(None)) for f in fields)),
             )
             .values({f: func.coalesce(table.c[f], data.c[f]) for f in fields})
+        )
+        changed += affected_rows(result)
+    return changed
+
+
+async def _fill_locations(session: AsyncSession, images: list[DtImage]) -> int:
+    """Give images whose position was never read Darktable's geotag (``specs/gps.md``).
+
+    A position set or removed in YAMM (or read from the file) is kept.
+    """
+    rows = [(img.id, p.latitude, p.longitude, p.altitude) for img in images if (p := img.location)]
+    table = table_of(CatalogImage)
+    changed = 0
+    for start in range(0, len(rows), _CHUNK):
+        data = values(
+            column("dt_id", BigInteger),
+            column("lat", Float),
+            column("lon", Float),
+            column("alt", Float),
+            name="darktable_positions",
+        ).data(rows[start : start + _CHUNK])
+        result = await session.execute(
+            update(table)
+            .where(table.c.darktable_id == data.c.dt_id, table.c.gps_source.is_(None))
+            .values(
+                gps_latitude=data.c.lat,
+                gps_longitude=data.c.lon,
+                gps_altitude=data.c.alt,
+                gps_source=GPS_DARKTABLE,
+            )
         )
         changed += affected_rows(result)
     return changed
@@ -392,7 +425,8 @@ async def import_darktable(
         images = kept
     progress.step, progress.total = "images", len(images)
     new_images = await _import_images(session, images, progress, pairs)
-    filled = await _fill_empty_fields(session, [i for i in images if i.id not in new_images])
+    known = [i for i in images if i.id not in new_images]
+    filled = await _fill_empty_fields(session, known) + await _fill_locations(session, known)
     series = await _import_groups(session, images, new_images)
     # the tags of a pair's JPEG belong to its entry
     links = [

@@ -164,7 +164,7 @@ export interface CatalogsState {
 export type CatalogKind = "generative" | "digital_art" | "photo" | "mixed";
 
 /** A feature a catalog type offers or not. */
-export type Feature = "prompts" | "folder_split" | "gifjoin" | "exif_filters" | "raw" | "name_tags" | "video_upscale" | "captioner";
+export type Feature = "prompts" | "folder_split" | "gifjoin" | "exif_filters" | "raw" | "name_tags" | "video_upscale" | "captioner" | "gps";
 
 export interface CatalogCreate {
   name: string;

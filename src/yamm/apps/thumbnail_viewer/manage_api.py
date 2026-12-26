@@ -98,6 +98,7 @@ MAINTENANCE_COUNTERS = (
     "prompts_forgotten",
     "companions_dropped",
     "lenses_named",
+    "located",
     "videos_checked",
     "posters_renewed",
     "seconds",

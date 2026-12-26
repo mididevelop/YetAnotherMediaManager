@@ -36,6 +36,15 @@ export interface CameraFields {
   focal_length: number | null;
 }
 
+/** Where an image was taken: degrees (WGS84), metres, and where the position came from. */
+export interface ImageLocation {
+  latitude: number;
+  longitude: number;
+  altitude: number | null;
+  /** `exif`, `darktable`, `exchange` or `user` (set by hand) */
+  source: string | null;
+}
+
 export interface CatalogImage extends TextFields, CameraFields {
   id: number;
   path: string;
@@ -99,6 +108,8 @@ export interface CatalogImage extends TextFields, CameraFields {
   variant_group?: VariantGroup | null;
   /** the file name before YAMM first renamed the file (spec: umbenennen) */
   old_name?: string | null;
+  /** Where it was taken (`null`: unknown or removed by hand; spec: gps). */
+  location?: ImageLocation | null;
 }
 
 /** A variant group (spec: varianten). */

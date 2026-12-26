@@ -24,6 +24,8 @@ interface Props {
   /** Open the menu "Dateien" of the selection bar (videos are upscaled there, with their progress). */
   onVideoUpscale: () => void;
   onRemove: () => void;
+  /** Set or remove where the selected images were taken (absent: the catalog type has no map). */
+  onSetLocation?: () => void;
   onClose: () => void;
 }
 
@@ -31,7 +33,8 @@ const HEADING = "px-3 pt-1.5 pb-0.5 text-[11px] font-medium tracking-wide text-n
 
 /**
  * The context menu of the selected catalog images (spec: kontextmenue): "Ordnen",
- * upscaling and removing from the catalog, the same actions as in the selection bar.
+ * upscaling, the position (spec: gps) and removing from the catalog, the same actions as
+ * in the selection bar.
  */
 export function SelectionMenu({
   x,
@@ -45,6 +48,7 @@ export function SelectionMenu({
   onUpscaleStarted,
   onVideoUpscale,
   onRemove,
+  onSetLocation,
   onClose,
 }: Props) {
   const videoUpscale = useFeature("video_upscale");
@@ -84,6 +88,21 @@ export function SelectionMenu({
               />
             </MenuLine>
           )}
+        </>
+      )}
+      {onSetLocation && (
+        <>
+          <hr className="my-1 border-neutral-800" />
+          <button
+            type="button"
+            data-closes
+            disabled={busy}
+            onClick={onSetLocation}
+            title="Aufnahmeort setzen oder löschen (rückgängig machbar)"
+            className={MENU_ENTRY}
+          >
+            📍 Ort …
+          </button>
         </>
       )}
       <hr className="my-1 border-neutral-800" />

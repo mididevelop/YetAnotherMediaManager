@@ -48,6 +48,7 @@ from yamm.apps.thumbnail_viewer import (
     exchange_api,
     files_api,
     gifjoin_api,
+    gps_api,
     imagevideo_api,
     jobs_api,
     maintenance_api,
@@ -224,6 +225,7 @@ def create_app(
     )
     app.include_router(playback.router)
     app.include_router(poster_api.router)
+    app.include_router(gps_api.router)
     app.include_router(gifjoin_api.router)
     app.include_router(imagevideo_api.router)
     app.include_router(video_upscale.router)  # before upscale_api's /{job_id}

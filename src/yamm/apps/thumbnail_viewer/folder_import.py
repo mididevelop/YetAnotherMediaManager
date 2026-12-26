@@ -29,6 +29,9 @@ from yamm.apps.prompt_manager.importer import import_prompts
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
 from yamm.apps.thumbnail_viewer.models import (
     CAMERA_FIELDS,
+    EXIF_FIELDS,
+    GPS_EXIF,
+    GPS_FIELDS,
     MEDIA_IMAGE,
     MEDIA_PDF,
     MEDIA_VIDEO,
@@ -52,7 +55,7 @@ from yamm.apps.thumbnail_viewer.removal import remove_variants
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.shared import pdf
-from yamm.shared.exif import exif_camera, exif_date
+from yamm.shared.exif import exif_camera, exif_date, exif_gps, location_fields
 from yamm.shared.export_sets import drop_variants
 from yamm.shared.files import is_pdf, is_raw, is_video, iter_media
 from yamm.shared.jobs import CancelToken
@@ -146,6 +149,7 @@ def _read_video_meta(path: Path) -> _FileMeta:
         meta.duration,
         meta.playback.value if meta.playback else None,
         read_sidecar(path),
+        camera=location_fields(meta.location) if meta.location else {},
     )
 
 
@@ -198,7 +202,7 @@ def read_file_meta(path: Path) -> _FileMeta:
         with Image.open(path) as img:
             width, height = img.size
             taken = exif_date(img)
-            camera = exif_camera(img)
+            camera = exif_camera(img) | exif_gps(img)
         source = TAKEN_EXIF
         if taken is None:
             taken, source = file_date(path), TAKEN_FILE
@@ -227,6 +231,9 @@ def read_pair_meta(raw: Path, jpeg: Path) -> _FileMeta:
         k: meta.camera.get(k) if meta.camera.get(k) is not None else other.camera.get(k)
         for k in CAMERA_FIELDS
     }
+    # the position as a whole: the RAW file's, else the JPEG's
+    located = meta if meta.camera.get("gps_latitude") is not None else other
+    camera |= {k: located.camera.get(k) for k in GPS_FIELDS}
     taken, source = meta.taken_at, meta.taken_source
     if source == TAKEN_FILE and other.taken_source == TAKEN_EXIF:
         taken, source = other.taken_at, other.taken_source
@@ -348,6 +355,15 @@ def _valid_tags(tags: Sequence[str]) -> list[str]:
     return valid
 
 
+def _sidecar_location(meta: _FileMeta, side: XmpMetadata) -> dict[str, object]:
+    """Return the position and its source: the file's, else its sidecar's (``specs/gps.md``)."""
+    if meta.camera.get("gps_latitude") is not None:
+        return {"gps_source": GPS_EXIF}
+    if side.location is not None:
+        return location_fields(side.location) | {"gps_source": GPS_EXIF}
+    return {"gps_source": None}
+
+
 async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
     """Insert one chunk of images and their sidecar tags."""
     now = datetime.now()
@@ -374,8 +390,9 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
                 "rating": side.rating,
                 "rejected": side.rejected,
                 "color_labels": list(side.color_labels),
-                **dict.fromkeys(CAMERA_FIELDS),  # videos carry no EXIF: same keys in every row
+                **dict.fromkeys(EXIF_FIELDS),  # videos carry no EXIF: same keys in every row
                 **meta.camera,
+                **_sidecar_location(meta, side),
                 **{f: getattr(side, f) for f in TEXT_FIELDS},
             }
         )

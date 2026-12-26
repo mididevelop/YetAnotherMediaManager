@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.prompt_manager.cleanup import forget_vanished
 from yamm.apps.thumbnail_viewer.catalog import FileDamage, mark_damage, mark_missing
+from yamm.apps.thumbnail_viewer.locations import fill_locations
 from yamm.apps.thumbnail_viewer.models import (
     DAMAGE_TRUNCATED,
     DAMAGE_UNREADABLE,
@@ -57,12 +58,14 @@ from yamm.shared.cli import friendly_errors
 from yamm.shared.config import load_default_config
 from yamm.shared.database import affected_rows, create_engine, create_session_factory, table_of
 from yamm.shared.db_maintenance import analyze_changed
-from yamm.shared.exif import is_turned, read_exif
+from yamm.shared.exif import is_turned, read_exif, read_location
 from yamm.shared.files import is_video
+from yamm.shared.geo import GeoPoint
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import configure_logging, get_logger
 from yamm.shared.thumbnails import (
     Thumbnail,
+    gps_marker,
     lens_marker,
     poster_marker,
     prune_file_thumbnails,
@@ -116,6 +119,8 @@ class MaintenanceProgress:
     companions_dropped: int = 0
     #: images without a lens that got one from their file's EXIF (once per catalog)
     lenses_named: int = 0
+    #: images whose position was read from their file (once per catalog)
+    located: int = 0
     #: videos imported before the import decided whether a browser plays them
     videos_checked: int = 0
     #: videos whose dim poster frame was looked for again (once per catalog)
@@ -228,6 +233,14 @@ async def _lenses_from_files(session: AsyncSession, lenses: dict[str, str]) -> i
     return affected_rows(result)
 
 
+def _location_of(path: Path) -> GeoPoint | None:
+    """Return where the file says it was taken (EXIF, RAW or video metadata)."""
+    try:
+        return read_location(path)
+    except Exception:  # noqa: BLE001 - a file the readers choke on has no position
+        return None
+
+
 def _lens_of(path: Path) -> str | None:
     """Return the lens the file's EXIF names (``LensModel``, ``LensSpecification``)."""
     try:
@@ -250,6 +263,8 @@ class _CatalogFiles:
     companions: dict[str, str] = field(default_factory=dict)
     #: images without a lens
     lensless: set[str] = field(default_factory=set)
+    #: images whose position was never read
+    unlocated: set[str] = field(default_factory=set)
     #: videos without a playback plan (only while the ``video`` extra is installed)
     unplanned: set[str] = field(default_factory=set)
     #: video → the second of its poster frame chosen by hand
@@ -271,11 +286,15 @@ async def _catalog_files(session_factory: async_sessionmaker[AsyncSession]) -> _
                     CatalogImage.video_playback.is_(None)
                     & (CatalogImage.media_type == MEDIA_VIDEO),
                     CatalogImage.poster_time,
+                    CatalogImage.gps_source.is_(None)
+                    & CatalogImage.media_type.in_((MEDIA_IMAGE, MEDIA_VIDEO)),
                 ).order_by(CatalogImage.path, CatalogImage.id)
             )
         ).all()
     files = _CatalogFiles()
-    for image_id, path, missing, no_date, companion, no_lens, no_plan, poster in rows:
+    for image_id, path, missing, no_date, companion, no_lens, no_plan, poster, unread in rows:
+        if unread:
+            files.unlocated.add(path)
         if poster is not None:
             files.posters.setdefault(path, poster)
         if no_lens:
@@ -296,6 +315,8 @@ class _FileChecker:
 
     ``turn``: drop the thumbnails of images turned upright (once per catalog);
     ``name_lenses``: read the lens of images without one from the EXIF (once per catalog);
+    ``locate``: read the position of images whose position was never read (once per
+    catalog);
     ``posters``: drop the thumbnails of videos showing a dim frame, so the poster frame
     is looked for again (once per catalog).
     """
@@ -310,6 +331,7 @@ class _FileChecker:
         turn: bool,
         name_lenses: bool,
         posters: bool = False,
+        locate: bool = False,
     ) -> None:
         """Check the files of ``files`` into the thumbnail cache of ``database``."""
         self.files = files
@@ -319,6 +341,9 @@ class _FileChecker:
         self.turn = turn
         self.name_lenses = name_lenses
         self.posters = posters
+        self.locate = locate
+        #: positions read from the files, by path (until taken)
+        self.locations: dict[str, GeoPoint] = {}
         #: videos whose dim thumbnails were dropped (until taken)
         self.renewed: set[str] = set()
         #: lenses read from the EXIF, by path (until taken)
@@ -355,6 +380,9 @@ class _FileChecker:
         if self.name_lenses and path in self.files.lensless and outcome.exists:
             if (lens := _lens_of(Path(path))) is not None:
                 self.lenses[path] = lens
+        if self.locate and path in self.files.unlocated and outcome.exists:
+            if (point := _location_of(Path(path))) is not None:
+                self.locations[path] = point
         if path in self.files.unplanned and outcome.exists:
             try:
                 self.plans[path] = playback_plan(Path(path))
@@ -366,6 +394,7 @@ class _FileChecker:
         """Move the lenses, playback plans and renewed posters of ``paths`` to ``changes``."""
         wanted = list(paths)
         changes.lenses = {p: self.lenses.pop(p) for p in wanted if p in self.lenses}
+        changes.locations = {p: self.locations.pop(p) for p in wanted if p in self.locations}
         changes.plans = {p: self.plans.pop(p) for p in wanted if p in self.plans}
         changes.posters = {p: self.files.ids[p] for p in wanted if p in self.renewed}
         self.renewed.difference_update(changes.posters)
@@ -380,6 +409,7 @@ class _Changes:
     dates: dict[str, datetime] = field(default_factory=dict)
     damages: dict[str, FileDamage] = field(default_factory=dict)
     lenses: dict[str, str] = field(default_factory=dict)
+    locations: dict[str, GeoPoint] = field(default_factory=dict)
     plans: dict[str, PlaybackPlan] = field(default_factory=dict)
     #: videos whose poster frame was looked for again, with their catalog images
     posters: dict[str, list[int]] = field(default_factory=dict)
@@ -393,6 +423,7 @@ class _Changes:
                 self.dates,
                 self.damages,
                 self.lenses,
+                self.locations,
                 self.plans,
                 self.posters,
             )
@@ -437,6 +468,7 @@ async def _store(
     """Write the changes of a chunk and count them (one commit)."""
     async with session_factory() as session:
         progress.lenses_named += await _lenses_from_files(session, changes.lenses)
+        progress.located += await fill_locations(session, changes.locations)
         progress.videos_checked += await remember_plan(session, changes.plans)
         progress.newly_missing += await mark_missing(session, changes.now_missing, True)
         progress.found_again += await mark_missing(session, changes.back, False)
@@ -500,7 +532,8 @@ async def run_maintenance(
     interrupted run keeps what it found. Afterwards prompts whose sidecar was deleted are
     forgotten, and the thumbnails of images no longer in the catalog and of vanished files
     of the folder view are deleted. Once per catalog the images without a lens get the one
-    their file's EXIF names (also after ``LensSpecification``, see ``lens_marker``).
+    their file's EXIF names (also after ``LensSpecification``, see ``lens_marker``), and
+    the images whose position was never read get the one their file holds (``gps_marker``).
     Videos imported before the import decided it learn whether a browser plays them.
     ``cancel`` stops the run between chunks (the clean-up afterwards is left out).
     """
@@ -512,6 +545,8 @@ async def run_maintenance(
     lens_done = lens_marker(cache_dir, database)
     # once per catalog: thumbnails of videos cached when the poster frame was a dim one
     posters_done = poster_marker(cache_dir, database)
+    # once per catalog: positions of images imported before they were read
+    gps_done = gps_marker(cache_dir, database)
 
     async with session_factory() as session:
         progress.variants_removed = await remove_variants(session)
@@ -525,6 +560,7 @@ async def run_maintenance(
         turn=not upright.exists(),
         name_lenses=not lens_done.exists(),
         posters=not posters_done.exists() and video_installed(),
+        locate=not gps_done.exists(),
     )
 
     with ThreadPoolExecutor(workers or default_workers(), "yamm-maintenance") as pool:
@@ -547,6 +583,8 @@ async def run_maintenance(
         _touch(lens_done)
     if checker.posters:
         _touch(posters_done)
+    if checker.locate:
+        _touch(gps_done)
     await _clean_up(session_factory, cache_dir, database, files, progress)
     progress.seconds = round(time.perf_counter() - start, 1)
     log.info("catalog maintenance done: %s", progress)
@@ -613,5 +651,6 @@ def main(argv: list[str] | None = None) -> None:
         f"{p.thumbnails_removed} alte Vorschaubilder gelöscht, "
         f"{p.prompts_forgotten} Prompts ohne Datei vergessen"
         + (f", {p.lenses_named} Objektive aus den Dateien nachgetragen" if p.lenses_named else "")
+        + (f", {p.located} Aufnahmeorte aus den Dateien gelesen" if p.located else "")
         + (f", {p.posters_renewed} Video-Vorschaubilder neu gewählt" if p.posters_renewed else "")
     )

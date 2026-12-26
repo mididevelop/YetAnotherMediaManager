@@ -18,8 +18,9 @@ from typing import TYPE_CHECKING, Any, Final
 
 from PIL import Image
 
-from yamm.shared.exif import exif_camera, exif_date, lens_name
+from yamm.shared.exif import exif_camera, exif_date, exif_gps, lens_name, location_fields
 from yamm.shared.files import is_raw
+from yamm.shared.geo import altitude_of, from_dms, point_or_none
 from yamm.shared.logging import get_logger
 
 if TYPE_CHECKING:
@@ -54,7 +55,7 @@ class RawInfo:
     width: int
     height: int
     taken_at: datetime | None
-    #: same keys as :func:`yamm.shared.exif.exif_camera`
+    #: same keys as :func:`yamm.shared.exif.exif_camera` and :func:`~yamm.shared.exif.exif_gps`
     camera: dict[str, object]
 
 
@@ -255,6 +256,13 @@ def _exifread(path: Path) -> tuple[datetime | None, dict[str, object]]:
         "aperture": round(aperture, 2) if aperture else None,
         "iso": round(iso) if iso else None,
         "focal_length": round(focal, 1) if focal else None,
+        **location_fields(
+            point_or_none(
+                from_dms(tags.get("GPS GPSLatitude"), tags.get("GPS GPSLatitudeRef")),
+                from_dms(tags.get("GPS GPSLongitude"), tags.get("GPS GPSLongitudeRef")),
+                altitude_of(tags.get("GPS GPSAltitude"), tags.get("GPS GPSAltitudeRef")),
+            )
+        ),
     }
     taken = _date(tags.get("EXIF DateTimeOriginal")) or _date(tags.get("Image DateTime"))
     return taken, camera
@@ -277,6 +285,8 @@ def read_raw(path: Path) -> RawInfo:
             for key, value in exif_camera(preview).items():
                 if camera.get(key) is None:
                     camera[key] = value
+            if camera.get("gps_latitude") is None:  # the position only as a whole
+                camera |= exif_gps(preview)
     return RawInfo(width, height, taken, camera)
 
 

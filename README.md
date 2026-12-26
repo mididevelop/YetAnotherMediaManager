@@ -1224,6 +1224,38 @@ cached like a thumbnail: `/api/catalog/images/{id}/file?display=true`,
   the JPEG entry, joins the tags, takes series and prompt link if it has none and drops
   the JPEG entry. Neither touches a file.
 
+### Where images were taken (GPS, `specs/gps.md`)
+
+* The position (latitude, longitude, altitude) is read from the EXIF GPS block of JPEG,
+  TIFF, PNG and WebP files, from RAW files (`exifread`, else the preview's EXIF), from
+  videos (ISO 6709 `location` tag of phones) and from an XMP sidecar
+  (`exif:GPSLatitude`, used when the file has none). The Darktable import takes Darktable's
+  geotag. Columns `catalog_images.gps_latitude`, `gps_longitude`, `gps_altitude` and
+  `gps_source` (`exif`, `darktable`, `exchange`, `user`; run `yamm-initdb`).
+* The first catalog check after the update reads the positions of images imported before
+  (once per catalog, marker `.gps-<db>`, progress field `located`).
+* Catalog types "Fotografie" and "Gemischt" (feature `gps`) show it: the lightbox's info
+  panel names coordinates, altitude, the nearest place and links to OpenStreetMap; the tab
+  **Karte** shows the images of the catalog filter as points and groups (a click zooms in
+  or shows the image; "Im Ausschnitt im Katalog zeigen"); "Bearbeiten" → "📍 Ort …" (and
+  the context menu) sets or removes the position of the selection by a click into the map,
+  pasted coordinates (`48.137, 11.575`, `48°8'13"N 11°34'30"E`, a Google Maps or
+  OpenStreetMap link) or the position of a selected image. Undoable (notice, Strg+Z,
+  history); a position removed by hand is never brought back by Darktable or the check.
+  YAMM never writes positions into image files; the XMP and JSON exports and the exchange
+  zip carry them.
+* Map tiles: `<Gps> TileUrl` (default `https://tile.openstreetmap.org/{z}/{x}/{y}.png`)
+  and `<Gps> TileAttribution`. The browser loads the tiles from there, so that server sees
+  which area is looked at (no image, no position list).
+* Place names offline: `yamm-geonames download` or "Ortsnamen laden" in the dialog fetches
+  GeoNames `cities1000` once (about 10 MB, CC BY 4.0) into `<Gps> GeoNamesDir` (default
+  `<CacheDir>/geonames`); lookups run in memory, nearest place within 50 km
+  (`yamm-geonames lookup 48.137 11.575`). Names are not stored, they follow the
+  coordinates.
+* API: `GET /api/gps/status`, `POST /api/gps/points` (`{filter}`), `POST /api/gps/paths`,
+  `POST /api/gps/parse`, `PUT /api/gps/location` (403 without `gps`), `GET /api/gps/place`,
+  `POST /api/gps/geonames`.
+
 ### Joining GIF snippets (experimental)
 
 > **Experimental, off by default.** The detection of the order does not work reliably yet.

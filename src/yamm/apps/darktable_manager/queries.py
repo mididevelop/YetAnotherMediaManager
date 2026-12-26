@@ -28,7 +28,7 @@ SELECT i.id, i.film_id, i.filename, i.version, f.folder,
        i.flags,
        (SELECT group_concat(c.color) FROM color_labels AS c WHERE c.imgid = i.id) AS colors,
        mk.name, md.name, ln.name, i.exposure, i.aperture, i.iso, i.focal_length,
-       i.group_id,
+       i.group_id, i.latitude, i.longitude, i.altitude,
        {_META}
 FROM images AS i
 JOIN film_rolls AS f ON f.id = i.film_id

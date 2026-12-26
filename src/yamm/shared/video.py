@@ -1,7 +1,7 @@
 """Video files: metadata and poster frames (PyAV, optional extra ``video``)."""
 
 import importlib.util
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PIL import Image
+
+from yamm.shared.geo import GeoPoint, from_iso6709
 
 if TYPE_CHECKING:
     import av
@@ -52,11 +54,25 @@ class VideoMeta:
     created_at: datetime | None
     #: what a browser needs to play the file (``None``: not decided)
     playback: PlaybackPlan | None = None
+    #: where it was recorded (phones write ISO 6709 into MP4/QuickTime; ``None``: unknown)
+    location: GeoPoint | None = None
 
 
 def video_installed() -> bool:
     """Whether PyAV is importable (the ``video`` extra)."""
     return importlib.util.find_spec("av") is not None
+
+
+#: container tags that hold the recording position (ISO 6709)
+_LOCATION_TAGS = ("location", "com.apple.quicktime.location.ISO6709", "location-eng")
+
+
+def _location(metadata: Mapping[str, str]) -> GeoPoint | None:
+    """Return the recording position of the container's tags (``None``: none or unreadable)."""
+    for key in _LOCATION_TAGS:
+        if point := from_iso6709(metadata.get(key)):
+            return point
+    return None
 
 
 def _creation_time(raw: str | None) -> datetime | None:
@@ -90,6 +106,7 @@ def probe(path: Path) -> VideoMeta:
                 seconds,
                 _creation_time(container.metadata.get("creation_time")),
                 _plan_of(path, container, stream),
+                _location(container.metadata),
             )
     except av.error.FFmpegError as exc:
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc

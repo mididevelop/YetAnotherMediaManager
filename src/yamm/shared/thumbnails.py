@@ -199,6 +199,15 @@ def lens_marker(cache_dir: Path, name: str) -> Path:
     return cache_dir / f".lens-names-{name}"
 
 
+def gps_marker(cache_dir: Path, name: str) -> Path:
+    """Marker: the catalog check read the positions of ``name``'s images from their files.
+
+    Positions are read from the EXIF data now (``specs/gps.md``); one run of the catalog
+    check reads them for images imported before (like :func:`upright_marker`).
+    """
+    return cache_dir / f".gps-{name}"
+
+
 def poster_marker(cache_dir: Path, name: str) -> Path:
     """Marker: the catalog check dropped the thumbnails of ``name``'s dim video posters.
 

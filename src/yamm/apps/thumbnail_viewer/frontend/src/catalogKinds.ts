@@ -27,13 +27,13 @@ export const CATALOG_KINDS: readonly KindInfo[] = [
     kind: "photo",
     label: "Fotografie",
     symbol: "◉",
-    hint: "Filter nach Kamera und Objektiv, RAW-Dateien – ohne Prompts, Bildmodell, Ordner aufteilen, Hotfolder und GIFs zusammenführen.",
+    hint: "Filter nach Kamera und Objektiv, RAW-Dateien, Karte der Aufnahmeorte (GPS) – ohne Prompts, Bildmodell, Ordner aufteilen, Hotfolder und GIFs zusammenführen.",
   },
   {
     kind: "mixed",
     label: "Gemischt",
     symbol: "",
-    hint: "Alle Funktionen außer Videos hochskalieren: Prompts, Bildmodell, Ordner aufteilen, Hotfolder, GIFs zusammenführen, Tags aus Namen und Kamerafilter.",
+    hint: "Alle Funktionen außer Videos hochskalieren: Prompts, Bildmodell, Ordner aufteilen, Hotfolder, GIFs zusammenführen, Tags aus Namen, Kamerafilter und Karte.",
   },
 ];
 

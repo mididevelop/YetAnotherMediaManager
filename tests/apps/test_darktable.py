@@ -19,6 +19,7 @@ from yamm.apps.darktable_manager.models import CameraData, ColorLabel, DtTag, Te
 from yamm.apps.darktable_manager.paths import to_local, windows_to_local
 from yamm.apps.darktable_manager.settings import DarktableSettings
 from yamm.apps.darktable_manager.tags import ancestors, complete_hierarchy
+from yamm.shared.geo import GeoPoint
 
 # 2025-12-04 12:00:00 as GTimeSpan (µs since 0001-01-01)
 TAKEN = int((datetime(2025, 12, 4, 12) - datetime(1, 1, 1)).total_seconds() * 1_000_000)
@@ -40,7 +41,8 @@ def darktable(tmp_path: Path) -> DarktableFiles:
                                  change_timestamp INTEGER DEFAULT -1, flags INTEGER,
                                  maker_id INTEGER, model_id INTEGER, lens_id INTEGER,
                                  exposure REAL, aperture REAL, iso REAL, focal_length REAL,
-                                 group_id INTEGER);
+                                 group_id INTEGER, latitude REAL, longitude REAL,
+                                 altitude REAL);
             CREATE TABLE makers (id INTEGER PRIMARY KEY, name VARCHAR);
             CREATE TABLE models (id INTEGER PRIMARY KEY, name VARCHAR);
             CREATE TABLE lens (id INTEGER PRIMARY KEY, name VARCHAR);
@@ -55,10 +57,11 @@ def darktable(tmp_path: Path) -> DarktableFiles:
             INSERT INTO film_rolls VALUES (1, 0, 'D:\\pics\\2025'), (2, 0, '/home/u/pics');
             INSERT INTO images VALUES
                 (10, 1, 'a.jpg', 0, 800, 600, {TAKEN}, {TAKEN}, -1, 3,
-                 1, 1, 1, 0.004, 6.3, 100, 145, 10),
-                (11, 1, 'b.jpg', 0, 0, 0, 0, -1, -1, 6, 2, 0, 0, 0, 0, 0, 0, 10),
+                 1, 1, 1, 0.004, 6.3, 100, 145, 10, 48.1371, 11.5754, 520.0),
+                (11, 1, 'b.jpg', 0, 0, 0, 0, -1, -1, 6, 2, 0, 0, 0, 0, 0, 0, 10,
+                 NULL, NULL, NULL),
                 (12, 2, 'c.png', 1, 10, 20, -1, -1, -1, 8 | 5,
-                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
             INSERT INTO tagged_images VALUES (10, 1, 0), (10, 2, 0), (11, 2, 0), (12, 99, 0);
             INSERT INTO color_labels VALUES (10, 3), (10, 0);
             """
@@ -114,6 +117,8 @@ def test_reads_images_tags_and_never_touches_originals(
     )
     assert a.texts == TextMetadata(title="Sunset", creator="Midi")  # blank notes: none
     assert b.camera == CameraData() and c.camera == CameraData()
+    assert a.location == GeoPoint(48.1371, 11.5754, 520.0)
+    assert b.location is None and c.location is None  # NULL: no geotag
     assert (b.width, b.taken_at, b.rating, b.rejected) == (None, None, 0, True)
     # b is grouped with its leader a; a leader or an ungrouped image has no group id
     assert (a.group_id, b.group_id, c.group_id) == (None, 10, None)

@@ -23,6 +23,7 @@ from yamm.apps.thumbnail_viewer.catalog import (
     matching_images,
     tags_of_images,
 )
+from yamm.apps.thumbnail_viewer.locations import image_location, location_record
 from yamm.apps.thumbnail_viewer.maintenance import default_workers
 from yamm.apps.thumbnail_viewer.models import CAMERA_FIELDS, TEXT_FIELDS, CatalogImage
 from yamm.apps.thumbnail_viewer.xmp import LABEL_NAMES, XmpMetadata, write_sidecar
@@ -111,6 +112,7 @@ def image_record(
         "darktable_id": image.darktable_id,
         "darktable_path": image.source_path if image.darktable_id is not None else None,
         "camera": {f: getattr(image, f) for f in CAMERA_FIELDS},
+        "location": location_record(image),
         **{f: getattr(image, f) or None for f in TEXT_FIELDS},
         "prompt": prompt_record(prompt) if prompt else None,
         "original": original_record(image, upscale),
@@ -188,6 +190,7 @@ def _metadata(image: CatalogImage, tags: list[str], prompt: Prompt | None) -> Xm
         publisher=image.publisher or None,
         rights=image.rights or None,
         notes=image.notes or None,
+        location=image_location(image),
     )
 
 

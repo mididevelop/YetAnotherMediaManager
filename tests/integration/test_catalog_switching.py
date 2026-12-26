@@ -139,7 +139,7 @@ async def test_create_switch_protect_delete(
     assert "prompts" in hidden.json()["active"]["features"]
     photo = await client.patch(f"/api/catalogs/{PRIVAT_DB}", json={"kind": "photo"})
     assert photo.json()["active"]["kind"] == "photo"
-    assert photo.json()["active"]["features"] == ["exif_filters", "raw"]
+    assert photo.json()["active"]["features"] == ["exif_filters", "gps", "raw"]
     bad = await client.patch(f"/api/catalogs/{PRIVAT_DB}", json={"kind": "foo"})
     assert bad.status_code == 422
     counted = await client.get(f"/api/catalogs/{PRIVAT_DB}/prompts")

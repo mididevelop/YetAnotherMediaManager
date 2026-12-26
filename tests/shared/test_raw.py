@@ -76,6 +76,9 @@ def test_read_raw(tmp_path: Path) -> None:
         "aperture": 2.8,
         "iso": 400,
         "focal_length": 50.0,
+        "gps_latitude": None,
+        "gps_longitude": None,
+        "gps_altitude": None,
     }
 
 

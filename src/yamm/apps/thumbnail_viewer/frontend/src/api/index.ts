@@ -9,3 +9,4 @@ export * from "./media.ts";
 export * from "./admin.ts";
 export * from "./artists.ts";
 export * from "./exchange.ts";
+export * from "./gps.ts";

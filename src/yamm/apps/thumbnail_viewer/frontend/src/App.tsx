@@ -1,6 +1,6 @@
 import { DirectoryPicker, SidebarLayout, SidebarToggle } from "@yamm/ui";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { catalogsApi, upscaleApi } from "./api";
+import { catalogsApi, gpsApi, upscaleApi } from "./api";
 import { ActiveCatalog, hasFeature, SetVariantFolder } from "./catalog";
 import { AdminMenu } from "./components/AdminMenu";
 import { CatalogSidebar } from "./components/CatalogSidebar";
@@ -51,6 +51,8 @@ const NamesView = lazyNamed(() => import("./components/NamesView"), "NamesView")
 const ArtistsView = lazyNamed(() => import("./components/ArtistsView"), "ArtistsView");
 const ZipExportDialog = lazyNamed(() => import("./components/ZipExportDialog"), "ZipExportDialog");
 const TopicsView = lazyNamed(() => import("./components/TopicsView"), "TopicsView");
+// Leaflet only once the map is opened
+const MapView = lazyNamed(() => import("./components/MapView"), "MapView");
 const SeriesDetectDialog = lazyNamed(() => import("./components/SeriesDetectDialog"), "SeriesDetectDialog");
 const SeriesSidebar = lazyNamed(() => import("./components/SeriesSidebar"), "SeriesSidebar");
 const SeriesView = lazyNamed(() => import("./components/SeriesView"), "SeriesView");
@@ -235,6 +237,13 @@ export default function App() {
   useEffect(() => {
     if (mode !== "names") setNamesQuery(undefined);
   }, [mode]);
+  // the map only in catalog types with positions (spec: gps)
+  const mapOffered = hasFeature(catalogs?.active, "gps");
+  const mapHidden = catalogs !== null && !mapOffered;
+  useEffect(() => {
+    if (mapHidden && mode === "map") changeMode("catalog");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapHidden, mode]);
 
   // folders hidden in the folder view of the catalog in use (spec: ordner-ausblenden)
   const hiddenDirs = catalogs?.active.hidden_dirs;
@@ -359,6 +368,17 @@ export default function App() {
     changeMode("catalog");
   }
 
+  /** Show images chosen on the map in the catalog. */
+  async function showMapImages(ids: number[]) {
+    try {
+      const { paths } = await gpsApi.paths(ids);
+      catalog.showFiles(paths);
+      changeMode("catalog");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   /** Open the duplicate scan with this filter (from the catalog). */
   function scanDuplicates(patch: Partial<Filters>) {
     duplicates.fromFilter(patch);
@@ -435,7 +455,7 @@ export default function App() {
             issues={seriesIssues}
             onDetect={() => setDetectOpen(true)}
           />
-        ) : mode === "catalog" ? (
+        ) : mode === "catalog" || mode === "map" ? (
           <CatalogSidebar
             tags={tags}
             folders={meta.folders}
@@ -509,7 +529,7 @@ export default function App() {
               <AboutButton />
             </h1>
             {catalogs && <CatalogSwitcher state={catalogs} onState={setCatalogs} />}
-            <ModeTabs mode={mode} onChange={openMode} topics={stats?.semantic_search ?? false} prompts={!promptsHidden} names={namesOffered} />
+            <ModeTabs mode={mode} onChange={openMode} topics={stats?.semantic_search ?? false} prompts={!promptsHidden} names={namesOffered} map={mapOffered} />
             {mode === "catalog" && stats && <CatalogCounts stats={stats} onFilter={updateFilters} onRemoved={onMaintenanceChanged} />}
             <div className="ml-auto flex items-center gap-2 sm:gap-3">
               {mode === "folders" && tileSlider}
@@ -658,6 +678,8 @@ export default function App() {
               />
             ) : mode === "topics" ? (
               <TopicsView filters={filters} onOpen={openTopicImages} onTagged={meta.reload} />
+            ) : mode === "map" ? (
+              <MapView filters={filters} onShow={(ids) => void showMapImages(ids)} />
             ) : mode === "artists" || mode === "works" ? (
               <ArtistsView
                 key={mode}

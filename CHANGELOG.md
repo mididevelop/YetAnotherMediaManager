@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Where images were taken (`specs/gps.md`): positions come from the EXIF GPS data of
+  images, RAW files and videos, from XMP sidecars and from Darktable's geotags; the first
+  catalog check reads them for images already in the catalog (new columns
+  `catalog_images.gps_*`: run `yamm-initdb`).
+- Catalogs of type "Fotografie" and "Gemischt" show the position in the lightbox (with the
+  nearest place and a link to OpenStreetMap), have a tab "Karte" with the images of the
+  filter, and set or remove positions by hand ("Bearbeiten" → "📍 Ort …", undoable).
+- Place names offline from GeoNames: `yamm-geonames download` (or "Ortsnamen laden");
+  map tiles from `<Gps> TileUrl` (OpenStreetMap by default).
+- XMP and JSON exports and the exchange zip carry the position.
+
 ## [0.112.0] – 2026-12-24
 
 Videos can be upscaled to 640 on the long side

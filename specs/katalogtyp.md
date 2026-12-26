@@ -13,6 +13,8 @@ Ergänzung 2026-12-15: `video_upscale` (Videos mit Video2X hochskalieren) hat nu
 Ergänzung 2026-12-15 (2): `digital_art` hat keine Prompts mehr (`prompts`) und kein
 Bildmodell (`captioner`): Digital Art ist nicht generiert, die Prompt-Filter und der
 Prompt-Tab hatten dort nichts zu zeigen (beide Digital-Art-Kataloge: 0 Prompts).
+Ergänzung 2026-12-26: `gps` (Karte, Ortsnamen, Ort von Hand setzen; `specs/gps.md`) haben
+`photo` und `mixed`. Gelesen und gespeichert wird der Ort in jedem Katalog.
 
 ## 1. Ausgangslage
 
@@ -65,6 +67,7 @@ Welche Funktionen ein Typ hat, steht an einer einzigen Stelle (Abschnitt 4).
 | `raw` | RAW-Dateien importieren und anzeigen (eigene Spezifikation, Abschnitt 9) | – | ✓ | ✓ |
 | `video_upscale` | Videos mit Video2X auf 1280 hochskalieren (`specs/videoskalierung.md`; nur `digital_art`, Ergänzung 2026-12-15) | – | – | – |
 | `captioner` | Das Bildmodell (Captioner): Beschreiben, KI-Tag-Vorschläge, Themennamen, Prompt umwandeln. Für Digital Art und Fotografie zu schwach (ohne Prompt keine brauchbare Beschreibung), dort ganz ausgeblendet (Ergänzung 2026-12-15; `digital_art`: –) | ✓ | – | ✓ |
+| `gps` | Karte, Ortsnamen, Ort von Hand setzen und löschen (`specs/gps.md`, Ergänzung 2026-12-26; `digital_art`: –) | – | ✓ | ✓ |
 
 **Für alle Typen gleich** bleiben Tags, Bewertung, Farben, Metadaten, Serien, Themen,
 Duplikate, semantische Suche, Geschmacksprofil, Upscaler, Titel und Beschreibung per

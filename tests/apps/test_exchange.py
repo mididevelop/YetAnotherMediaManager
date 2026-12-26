@@ -13,6 +13,7 @@ from yamm.apps.thumbnail_viewer.exchange import (
     ExchangeError,
     ImportProgress,
     PackItem,
+    _location,
     archive_name,
     common_root,
     member_path,
@@ -24,6 +25,7 @@ from yamm.apps.thumbnail_viewer.exchange import (
     unpack,
     write_archive,
 )
+from yamm.apps.thumbnail_viewer.models import GPS_EXCHANGE, GPS_EXIF, GPS_USER, CatalogImage
 
 
 def _file(path: Path, content: bytes) -> Path:
@@ -217,3 +219,21 @@ def test_archive_names_and_pruning(tmp_path: Path) -> None:
     os.utime(old, (1000, 1000))
     assert prune_old(tmp_path, 3600) == 1
     assert not old.exists() and new.exists()
+
+
+def test_manifest_position_wins_for_new_images_and_fills_gaps() -> None:
+    record = {"location": {"latitude": 48.137, "longitude": 11.575, "altitude": None}}
+    new = CatalogImage(gps_latitude=1.0, gps_longitude=2.0, gps_source=GPS_EXIF)
+    _location(new, record, new=True)
+    assert (new.gps_latitude, new.gps_source) == (48.137, GPS_EXCHANGE)
+    known = CatalogImage(gps_latitude=1.0, gps_longitude=2.0, gps_source=GPS_EXIF)
+    _location(known, record, new=False)
+    assert known.gps_latitude == 1.0  # only into a gap
+    gap = CatalogImage(gps_latitude=None, gps_longitude=None, gps_source=None)
+    _location(gap, record, new=False)
+    assert gap.gps_latitude == 48.137
+    removed = CatalogImage(gps_latitude=None, gps_longitude=None, gps_source=GPS_USER)
+    _location(removed, record, new=True)
+    assert removed.gps_latitude is None  # removed by hand stays removed
+    _location(gap, {"location": {"latitude": "x"}}, new=True)  # unreadable: untouched
+    assert gap.gps_latitude == 48.137

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from yamm.apps.thumbnail_viewer.xmp import (
     XmpMetadata,
     parse_sidecar,
@@ -8,6 +10,7 @@ from yamm.apps.thumbnail_viewer.xmp import (
     sidecar_path,
     write_sidecar,
 )
+from yamm.shared.geo import GeoPoint
 
 DARKTABLE_SIDECAR = b"""<?xml version="1.0" encoding="UTF-8"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core 4.4.0-Exiv2">
@@ -101,3 +104,20 @@ def test_descriptive_fields_round_trip_in_darktables_properties() -> None:
     assert parse_sidecar(render_sidecar(XmpMetadata(title="Neu"), content)) == XmpMetadata(
         title="Neu", creator="Midi", publisher="YAMM", rights="© 2026 & mehr", notes="<intern>"
     )
+
+
+def test_location_round_trip_and_merge() -> None:
+    point = GeoPoint(48.137, -11.575, -3.5)
+    content = render_sidecar(XmpMetadata(rating=2, location=point))
+    assert b"48,8.22000000N" in content and b"11,34.50000000W" in content
+    meta = parse_sidecar(content)
+    assert meta.location is not None
+    assert meta.location.latitude == pytest.approx(48.137)
+    assert meta.location.longitude == pytest.approx(-11.575)
+    assert meta.location.altitude == -3.5
+    # without a position the file's own stays; a new one replaces it
+    kept = parse_sidecar(render_sidecar(XmpMetadata(rating=3), content))
+    assert kept.location == meta.location
+    moved = parse_sidecar(render_sidecar(XmpMetadata(location=GeoPoint(1.5, 2.5)), content))
+    assert moved.location == GeoPoint(1.5, 2.5)
+    assert parse_sidecar(render_sidecar(XmpMetadata())).location is None
