@@ -59,3 +59,8 @@ rot). Ein Klick auf den Wert zeigt seine Bilder (alle Bewertungen, mit abgelehnt
 
 - `GET /api/prompts/generators`, `GET /api/prompts/phrases`
 - `GET /api/search/prompt-fit` (503 ohne `clip`-Extra)
+
+## Später
+
+Ideen für Erweiterungen (Absicherung der Phrasen, Rangliste, Familien × Bewertung, …):
+`specs/prompt-auswertung-ideen.md`.
