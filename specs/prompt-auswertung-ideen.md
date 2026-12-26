@@ -1,5 +1,7 @@
 # Prompt-Auswertung: Ideen für später
 
+**Zurückgestellt (2026-12-26):** erst wieder aufgreifen, wenn danach gefragt wird.
+
 Ideensammlung vom 2026-12-19, aus dem Notizbuch ausgegliedert am 2026-12-26. Noch nichts
 davon ist beschlossen; jede Idee braucht vor der Umsetzung eine eigene, genauere Spec bzw.
 einen Abschnitt in `specs/prompt-auswertung.md`. Es gilt dasselbe wie für die bestehende
