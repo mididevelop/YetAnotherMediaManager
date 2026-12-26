@@ -103,7 +103,10 @@ def browser() -> Iterator[Browser]:
         try:
             chromium = pw.chromium.launch()
         except Error as exc:
-            pytest.skip(f"Chromium not usable: {str(exc).splitlines()[0]}")
+            pytest.skip(
+                f"Chromium not usable: {str(exc).splitlines()[0]} "
+                "(after a Playwright update: `uv run --all-extras playwright install chromium`)"
+            )
         yield chromium
         chromium.close()
 

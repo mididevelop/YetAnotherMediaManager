@@ -47,6 +47,8 @@ _UNRELEASED_HEAD = "## [Unreleased]\n"
 _UNRELEASED_LINK = re.compile(
     r"^\[Unreleased\]: (?P<base>\S+)/compare/(?P<prev>v\S+)\.\.\.HEAD$", re.M
 )
+#: longest summary line under a version heading (the CHANGELOG wraps at ~90)
+SUMMARY_MAX = 90
 
 
 class ReleaseError(Exception):
@@ -91,6 +93,8 @@ def release_changelog(
     changelog: str, version: str, date: datetime.date, summary: str | None
 ) -> str:
     """Return the CHANGELOG with "Unreleased" moved under ``version``, links updated."""
+    if summary and (len(summary.strip()) > SUMMARY_MAX or "\n" in summary.strip()):
+        raise ReleaseError(f"the summary must be one line of at most {SUMMARY_MAX} characters")
     if not section(changelog, "Unreleased").strip():
         raise ReleaseError("the 'Unreleased' section of CHANGELOG.md is empty")
     if f"## [{version}]" in changelog:

@@ -158,7 +158,7 @@ Code cleanup: one dialog state, shared folder menus, browser tests and routers s
 
 ## [0.110.0] – 2026-12-20
 
-Artists overview: back from the catalog, folder shown, letters in the sidebar; folder menu in the catalog tree
+Artists overview: back from the catalog, folder, letter bar; folder menu in the catalog tree
 
 ### Added
 
@@ -222,7 +222,7 @@ Captioner: every model call logs time, cores and kernel share; slow calls as a w
 
 ## [0.107.0] – 2026-12-19
 
-Prompt conversion: flawed answers (no commas, sentences, too long, too little kept) drawn once more and marked
+Prompt conversion: flawed answers are drawn once more and marked
 
 ### Changed
 
@@ -234,7 +234,7 @@ Prompt conversion: flawed answers (no commas, sentences, too long, too little ke
 
 ## [0.106.0] – 2026-12-19
 
-Prompt conversion for SDXL: keyword prompts tidied without the model, CLIP tokens and generator values, candidates judged by SigLIP, repeated passages dropped
+Prompt conversion for SDXL: keyword prompts tidied, CLIP tokens, candidates judged by SigLIP
 
 ### Changed
 
@@ -1776,8 +1776,9 @@ Caption progress floats above the selection bar
 
 ### Fixed
 
-- The progress and result of captioning and tag proposals float above the selection bar, so they
-  are seen wherever the grid is scrolled to; the dialog button is named "Tags vom Bildmodell vorschlagen".
+- The progress and result of captioning and tag proposals float above the selection bar,
+  so they are seen wherever the grid is scrolled to; the dialog button is named "Tags vom
+  Bildmodell vorschlagen".
 
 ## [0.34.0] – 2026-11-07
 
@@ -1872,12 +1873,14 @@ Rating filter starts at 'genau'; catalog folders as an Explorer-like tree
 
 ### Changed
 
-- Catalog: the rating comparison starts at "genau" (with 0 stars: only unrated images), also after
-  "zurücksetzen". Lists that must show every image (a series, the images of a prompt, similar images,
-  the duplicate scan, the series detection) ignore the rating filter.
-- Catalog sidebar: "Katalog-Ordner" is a tree like the Explorer's navigation pane. The parent
-  folders come first, a click opens a folder and shows its sub-folders (single-child chains are
-  merged, the open folders are remembered); the images shown are those directly in the chosen folder.
+- Catalog: the rating comparison starts at "genau" (with 0 stars: only unrated images),
+  also after "zurücksetzen". Lists that must show every image (a series, the images of a
+  prompt, similar images, the duplicate scan, the series detection) ignore the rating
+  filter.
+- Catalog sidebar: "Katalog-Ordner" is a tree like the Explorer's navigation pane. The
+  parent folders come first, a click opens a folder and shows its sub-folders
+  (single-child chains are merged, the open folders are remembered); the images shown are
+  those directly in the chosen folder.
 
 ## [0.30.0] – 2026-11-06
 
@@ -1909,12 +1912,13 @@ Series management: add, merge, split, reorder and edit whole stacks
 
 ### Added
 
-- Series management: "▤ Zur Serie hinzufügen" puts the selected images (or whole stacks) into the series
-  of the first selected image; with several stacks selected it becomes "▤ Serien zusammenführen"
-  (name and cover of the target stay, the others dissolve). "✂ Ab hier teilen" splits an opened series
-  at the selected image. The order of an opened series changes with the arrow buttons or by dragging
-  an image onto another one. "Ganze Stapel" (on by default) makes rating, colour labels, tags, reject,
-  remove and delete work on all images of a selected stack. API: `POST /api/catalog/series/{id}/add`,
+- Series management: "▤ Zur Serie hinzufügen" puts the selected images (or whole stacks)
+  into the series of the first selected image; with several stacks selected it becomes "▤
+  Serien zusammenführen" (name and cover of the target stay, the others dissolve). "✂ Ab
+  hier teilen" splits an opened series at the selected image. The order of an opened
+  series changes with the arrow buttons or by dragging an image onto another one. "Ganze
+  Stapel" (on by default) makes rating, colour labels, tags, reject, remove and delete
+  work on all images of a selected stack. API: `POST /api/catalog/series/{id}/add`,
   `/move`, `/split`, `/stacks`.
 
 ## [0.27.0] – 2026-11-01
@@ -1940,8 +1944,9 @@ GIF joining is experimental and off by default
 
 ### Changed
 
-- Joining GIF snippets is marked experimental and off by default: `<GifJoin> Enabled` (config) switches
-  it on; while off the button is hidden and `/api/catalog/gifjoin` answers 404.
+- Joining GIF snippets is marked experimental and off by default: `<GifJoin> Enabled`
+  (config) switches it on; while off the button is hidden and `/api/catalog/gifjoin`
+  answers 404.
 
 ## [0.26.1] – 2026-10-31
 
@@ -2171,7 +2176,7 @@ Tag suggestions from similar images and the image content, more room by folding 
 
 ## [0.11.0] – 2026-10-24
 
-Clearer starts and updates: version in the log, a plain message for newer catalogs, releases by script.
+Clearer starts and updates: version in the log, newer catalogs named, releases by script.
 
 ### Added
 

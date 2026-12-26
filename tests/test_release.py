@@ -86,6 +86,12 @@ def test_changelog_refused(changelog, error):
         release.release_changelog(changelog, "0.11.0", DAY, None)
 
 
+@pytest.mark.parametrize("summary", ["x" * 91, "Two\nlines."], ids=["long", "two-lines"])
+def test_changelog_refuses_a_long_summary(summary):
+    with pytest.raises(release.ReleaseError, match="summary"):
+        release.release_changelog(CHANGELOG, "0.11.0", DAY, summary)
+
+
 def test_changelog_refuses_an_existing_version():
     with pytest.raises(release.ReleaseError, match="already"):
         release.release_changelog(CHANGELOG, "0.10.0", DAY, None)
