@@ -29,3 +29,6 @@ filelist_media_20261124_variants.tsv
 
 # Private notebook (local only)
 docs/notizbuch.md
+
+# Editor settings (local only)
+/.vscode/
