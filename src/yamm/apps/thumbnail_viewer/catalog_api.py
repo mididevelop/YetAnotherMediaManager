@@ -209,6 +209,8 @@ def image_filter_query(
     colors: Annotated[list[int], Query()] = [],  # noqa: B006
     color_match: Annotated[str, Query(pattern="^(any|all)$")] = "any",
     filename: str | None = None,
+    size_from: Annotated[int | None, Query(ge=0)] = None,
+    size_to: Annotated[int | None, Query(ge=0)] = None,
     folder: str | None = None,
     recursive: bool = False,
     taken_from: datetime | None = None,
@@ -271,6 +273,8 @@ def image_filter_query(
         color_labels=tuple(colors),
         colors_match_all=color_match == "all",
         filename=filename,
+        size_from=size_from,
+        size_to=size_to,
         folder=folder,
         recursive=recursive,
         taken_from=taken_from,
@@ -363,7 +367,13 @@ async def _image_page(
         session, image_filter, order=order, limit=limit, offset=offset, with_total=count
     )
     outs = await _images_out(session, result.images, result.tags)
-    return ImagePageOut(total=result.total, offset=offset, images=list(outs.values()))
+    return ImagePageOut(
+        total=result.total,
+        total_size=result.total_size,
+        unsized=result.unsized,
+        offset=offset,
+        images=list(outs.values()),
+    )
 
 
 @router.get("/images/semantic")

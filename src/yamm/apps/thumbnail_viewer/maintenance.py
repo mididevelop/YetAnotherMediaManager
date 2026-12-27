@@ -47,6 +47,7 @@ from yamm.apps.thumbnail_viewer.models import (
 from yamm.apps.thumbnail_viewer.playback import remember_plan
 from yamm.apps.thumbnail_viewer.posters import cached_poster_is_dim, forget_poster_embeddings
 from yamm.apps.thumbnail_viewer.removal import remove_variants
+from yamm.apps.thumbnail_viewer.sizes import store_sizes
 from yamm.apps.thumbnail_viewer.thumbnail_cache import (
     drop_thumbnails,
     image_thumbnail,
@@ -135,6 +136,7 @@ class _Outcome:
     created: int = 0
     error: str | None = None
     modified: datetime | None = None
+    size: int | None = None
     #: what decoding found; ``None`` when nothing was decoded (thumbnails cached)
     damage: FileDamage | None = None
 
@@ -147,7 +149,8 @@ def check_file(
     ``image_ids`` are the catalog images showing the file (Darktable versions share it).
     """
     try:
-        modified = datetime.fromtimestamp(path.stat().st_mtime).replace(microsecond=0)
+        stat = path.stat()
+        modified = datetime.fromtimestamp(stat.st_mtime).replace(microsecond=0)
     except OSError:
         return _Outcome(exists=False)
     if not path.is_file():
@@ -167,12 +170,15 @@ def check_file(
             created=created,
             error=error,
             modified=modified,
+            size=stat.st_size,
             damage=FileDamage(DAMAGE_UNREADABLE, error),
         )
     damage = None
     if created:
         damage = FileDamage.decoded(truncated)
-    return _Outcome(exists=True, created=created, modified=modified, damage=damage)
+    return _Outcome(
+        exists=True, created=created, modified=modified, size=stat.st_size, damage=damage
+    )
 
 
 def _vanished_companions(companions: dict[str, str]) -> list[str]:
@@ -257,6 +263,8 @@ class _CatalogFiles:
     flags: dict[str, bool] = field(default_factory=dict)
     #: path → the catalog images showing it
     ids: dict[str, list[int]] = field(default_factory=dict)
+    #: path → the stored size (``None``: not measured yet)
+    sizes: dict[str, int | None] = field(default_factory=dict)
     #: images without any date
     undated: set[str] = field(default_factory=set)
     #: RAW file → its JPEG (RAW+JPEG pairs)
@@ -288,11 +296,15 @@ async def _catalog_files(session_factory: async_sessionmaker[AsyncSession]) -> _
                     CatalogImage.poster_time,
                     CatalogImage.gps_source.is_(None)
                     & CatalogImage.media_type.in_((MEDIA_IMAGE, MEDIA_VIDEO)),
+                    CatalogImage.file_size,
                 ).order_by(CatalogImage.path, CatalogImage.id)
             )
         ).all()
     files = _CatalogFiles()
-    for image_id, path, missing, no_date, companion, no_lens, no_plan, poster, unread in rows:
+    for row in rows:
+        image_id, path, missing, no_date, companion, no_lens, no_plan, poster, unread, size = row
+        # versions that disagree are stored again
+        files.sizes[path] = size if files.sizes.get(path, size) == size else None
         if unread:
             files.unlocated.add(path)
         if poster is not None:
@@ -407,6 +419,8 @@ class _Changes:
     now_missing: list[str] = field(default_factory=list)
     back: list[str] = field(default_factory=list)
     dates: dict[str, datetime] = field(default_factory=dict)
+    #: files whose stored size is not theirs (any more)
+    sizes: dict[str, int] = field(default_factory=dict)
     damages: dict[str, FileDamage] = field(default_factory=dict)
     lenses: dict[str, str] = field(default_factory=dict)
     locations: dict[str, GeoPoint] = field(default_factory=dict)
@@ -421,6 +435,7 @@ class _Changes:
                 self.now_missing,
                 self.back,
                 self.dates,
+                self.sizes,
                 self.damages,
                 self.lenses,
                 self.locations,
@@ -434,12 +449,14 @@ def _tally(
     progress: MaintenanceProgress,
     chunk: Sequence[tuple[str, bool]],
     outcomes: Sequence[_Outcome],
-    undated: set[str],
+    files: _CatalogFiles,
 ) -> _Changes:
     """Count the outcomes of a chunk into ``progress``; return what they change."""
     changes = _Changes()
     for (path, was_missing), outcome in zip(chunk, outcomes, strict=True):
-        if path in undated and outcome.modified is not None:
+        if outcome.size is not None and outcome.size != files.sizes[path]:
+            changes.sizes[path] = outcome.size
+        if path in files.undated and outcome.modified is not None:
             changes.dates[path] = outcome.modified
         progress.checked += 1
         progress.thumbnails_created += outcome.created
@@ -472,6 +489,7 @@ async def _store(
         progress.videos_checked += await remember_plan(session, changes.plans)
         progress.newly_missing += await mark_missing(session, changes.now_missing, True)
         progress.found_again += await mark_missing(session, changes.back, False)
+        await store_sizes(session, changes.sizes)
         progress.dated += await _date_from_files(session, changes.dates)
         progress.damage_changed += await mark_damage(session, changes.damages)
         await forget_poster_embeddings(
@@ -571,7 +589,7 @@ async def run_maintenance(
             outcomes = await asyncio.to_thread(
                 lambda chunk=chunk: list(pool.map(lambda item: checker.check(item[0]), chunk))
             )
-            changes = _tally(progress, chunk, outcomes, files.undated)
+            changes = _tally(progress, chunk, outcomes, files)
             checker.take((path for path, _ in chunk), changes)
             if changes:
                 await _store(session_factory, changes, progress)

@@ -10,6 +10,7 @@ import {
   type PromptPresence,
   type RatingOp,
 } from "../types";
+import { formatSize, parseSize } from "../fileSize";
 import { artistName, workName } from "../filters";
 import { loadValue, save } from "../storage";
 import { moreChips } from "./filterBar/chips.ts";
@@ -24,6 +25,7 @@ import {
   selectClass,
   SUGGESTION_PRESENCE,
 } from "./filterBar/options.ts";
+import { BoundInput } from "./filterBar/BoundInput";
 import { KIND_SIGN, NameInput } from "./filterBar/NameInput";
 import { SearchInput } from "./filterBar/SearchInput";
 import { SortButtons } from "./filterBar/SortButtons";
@@ -223,7 +225,7 @@ export function FilterBar({
           onClick={toggleMore}
           aria-expanded={more}
           className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${more || chips.length ? "border-sky-600 text-sky-100" : "border-neutral-700 text-neutral-300"} hover:bg-neutral-800`}
-          title="Prompt, Dateiart, Abgelehnte, Endung, fehlende, beschädigte, Varianten, Datum und Aufnahme (Kamera, Objektiv, Brennweite, Blende, ISO, Belichtung)"
+          title="Prompt, Dateiart, Abgelehnte, Endung, Dateigröße, fehlende, beschädigte, Varianten, Datum und Aufnahme (Kamera, Objektiv, Brennweite, Blende, ISO, Belichtung)"
         >
           Filter
           {chips.length > 0 && (
@@ -392,6 +394,34 @@ export function FilterBar({
               onChange={(e) => onChange({ takenTo: e.target.value })}
               aria-label="Datum bis"
               className={`rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs [color-scheme:dark] ${filters.takenTo ? "border-sky-600" : "border-neutral-700"}`}
+            />
+          </span>
+
+          <span
+            className="flex items-center gap-1 text-xs text-neutral-400"
+            role="group"
+            aria-label="Dateigröße"
+            title="Größe der Datei in MB; auch mit Einheit, z. B. 500 KB oder 1,5 GB"
+          >
+            Größe
+            <BoundInput
+              value={filters.sizeFrom}
+              shown={filters.sizeFrom === null ? "" : formatSize(filters.sizeFrom)}
+              parse={parseSize}
+              text
+              placeholder="ab MB"
+              label="Dateigröße von"
+              onChange={(sizeFrom) => onChange({ sizeFrom })}
+            />
+            –
+            <BoundInput
+              value={filters.sizeTo}
+              shown={filters.sizeTo === null ? "" : formatSize(filters.sizeTo)}
+              parse={parseSize}
+              text
+              placeholder="bis MB"
+              label="Dateigröße bis"
+              onChange={(sizeTo) => onChange({ sizeTo })}
             />
           </span>
 

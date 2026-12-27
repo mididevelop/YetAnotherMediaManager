@@ -660,7 +660,8 @@ over the tag tree. Actions on everything the filter matches ("⧉ Duplikate prü
   them are left out), stars like in
   Darktable ("ab" ≥, "genau" =, "bis" ≤; "genau" without stars = unrated), color labels
   (any, or all of them via ODER/UND once two are chosen), part of the file name or a
-  descriptive field (case-insensitive), camera and lens, a date range (von–bis, both days included), rejected images
+  descriptive field (case-insensitive), camera and lens, a date range (von–bis, both days included),
+  the file size (see *Large files*), rejected images
   (hide / show / only), missing images and sort order; filters are remembered per
   browser. Catalog images are served by id (`/api/catalog/images/{id}/thumbnail|file`),
   so their folders need not be listed under `<Media> Root`.
@@ -1412,6 +1413,21 @@ safe: the next check renders it again.
 Missing images are hidden by default; the filter bar offers "fehlende zeigen" / "nur
 fehlende" (tiles show the Darktable path), the header shows "N Bilder fehlen" and links
 `/api/catalog/missing.txt`: the Darktable paths, one per line, to remove them there.
+
+### Large files
+
+To find files worth deleting (`specs/dateigroesse.md`): the order **Größte** in the filter
+bar shows the largest files first, "Filter ▾" → **Größe** limits them (von–bis, in MB or
+with a unit: `500 KB`, `1,5 GB`), together with every other filter, e.g. only videos. The
+line above the grid shows the size of all files the filter shows. The catalog starts at
+unrated images: set the stars to "ab" 0 to see all of them. A stacked series counts with
+the image shown; "Serien einzeln" shows them all.
+
+The size is stored (`catalog_images.file_size`: run `yamm-initdb`). A job ("Dateigrößen
+einlesen", `size-check`) measures the images imported before when their catalog is opened;
+until it is done the sum reads "mind. …". Changes made outside YAMM are noticed by
+"Katalog prüfen". The JPEG of a RAW+JPEG pair and the original of an upscaled image are not
+counted. API: `size_from`, `size_to` (bytes), `order=size`; pages carry `total_size`.
 
 ### Damaged files
 

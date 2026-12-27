@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from yamm.apps.thumbnail_viewer.models import CatalogImage, CatalogRemovedFile
 from yamm.apps.thumbnail_viewer.relocate import RelocateError, relocate_file
 from yamm.apps.thumbnail_viewer.removal import sidecars_of
+from yamm.apps.thumbnail_viewer.sizes import refresh_sizes
 from yamm.shared.files import is_psd
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
@@ -108,6 +109,7 @@ async def _switch(session: AsyncSession, source: Path, target: Path, size: tuple
         row.width, row.height = size
         row.file_damage = row.file_error = None
         row.missing = False
+    await refresh_sizes(session, [target])
     await session.execute(
         insert(CatalogRemovedFile).values(path=str(source)).on_conflict_do_nothing()
     )

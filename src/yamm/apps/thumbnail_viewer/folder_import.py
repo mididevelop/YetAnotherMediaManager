@@ -57,7 +57,7 @@ from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
 from yamm.shared import pdf
 from yamm.shared.exif import exif_camera, exif_date, exif_gps, location_fields
 from yamm.shared.export_sets import drop_variants
-from yamm.shared.files import is_pdf, is_raw, is_video, iter_media
+from yamm.shared.files import file_sizes, is_pdf, is_raw, is_video, iter_media
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
 from yamm.shared.raw import (
@@ -367,6 +367,7 @@ def _sidecar_location(meta: _FileMeta, side: XmpMetadata) -> dict[str, object]:
 async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
     """Insert one chunk of images and their sidecar tags."""
     now = datetime.now()
+    sizes = await asyncio.to_thread(file_sizes, [meta.path for meta in metas])
     rows = []
     for meta in metas:
         side = meta.sidecar or XmpMetadata()
@@ -380,6 +381,7 @@ async def _store(session: AsyncSession, metas: Sequence[_FileMeta]) -> None:
                 "version": 0,
                 "width": meta.width,
                 "height": meta.height,
+                "file_size": sizes.get(meta.path),
                 "taken_at": meta.taken_at,
                 "taken_source": meta.taken_source,
                 "media_type": meta.media_type,

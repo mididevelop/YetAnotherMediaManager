@@ -37,12 +37,14 @@ test("names follow the API, a series and topic are sent by id", () => {
     excludeTags: ["a"],
     rejectedOnly: true,
     isoFrom: 100,
+    sizeFrom: 1024,
     stackSeries: false,
     series: { id: 7, name: "S" },
   } as Partial<Filters>);
   assert.deepEqual(sent.exclude_tags, ["a"]);
   assert.equal(sent.rejected_only, true);
   assert.equal(sent.iso_from, 100);
+  assert.deepEqual([sent.size_from, sent.size_to], [1024, null]);
   assert.equal(sent.stack, false);
   assert.equal(sent.series_id, 7);
   assert.equal(sent.cluster_id, null);

@@ -1,5 +1,6 @@
-import { formatCount } from "@yamm/ui";
+import { formatBytes, formatCount } from "@yamm/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { FilesSize } from "../../hooks/useCatalogPages";
 import type { Filters } from "../../types";
 import { ViewControls } from "../filterBar/ViewControls";
 import { FolderActions } from "../FolderActions";
@@ -9,6 +10,8 @@ interface Props {
   total: number | null;
   /** images in the catalog (`null`: unknown) */
   catalogTotal: number | null;
+  /** size of all files matching the filter (`null`: unknown) */
+  filesSize: FilesSize | null;
   /** the tile size slider */
   tileSlider?: ReactNode;
   /** images loaded so far */
@@ -105,6 +108,7 @@ function KeysButton() {
 export function CatalogHeader({
   total,
   catalogTotal,
+  filesSize,
   tileSlider,
   loaded,
   filters,
@@ -147,6 +151,20 @@ export function CatalogHeader({
           </span>
         )}
       </p>
+      {total !== null && total > 0 && filesSize && (
+        <span
+          role="note"
+          aria-label="Gesamtgröße"
+          className="text-sm text-neutral-500"
+          title={
+            "Größe aller Dateien, die der Filter zeigt (gestapelte Serien: nur das gezeigte Bild)" +
+            (filesSize.unsized ? ` · ${formatCount(filesSize.unsized)} noch nicht gemessen` : "")
+          }
+        >
+          {filesSize.unsized > 0 && "mind. "}
+          {formatBytes(filesSize.bytes)}
+        </span>
+      )}
       <div className="ml-auto flex flex-wrap items-start gap-2">
         <span className="self-center">{tileSlider}</span>
         <ViewControls filters={filters} onChange={onFiltersChange} order={false} />

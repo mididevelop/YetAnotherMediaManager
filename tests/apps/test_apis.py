@@ -68,4 +68,6 @@ def test_describe_filter() -> None:
         "Katalog: alle Ordner · Brennweite: 24 mm – 70 mm · Blende: ≤ f/4 · ISO: ≥ 800 · "
         "Belichtung: 1/250 s – 2 s"
     )
+    sizes = FilterIn(size_from=50 * 1024**2, size_to=3 * 1024**3 // 2)
+    assert describe_filter(sizes) == "Katalog: alle Ordner · Dateigröße: 50 MB – 1.5 GB"
     assert describe_filter(FilterIn(untagged=True)) == "Katalog: alle Ordner · ohne Tags"

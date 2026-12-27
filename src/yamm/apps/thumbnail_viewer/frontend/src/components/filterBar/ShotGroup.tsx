@@ -1,51 +1,9 @@
-import { useEffect, useState } from "react";
-import { cameraName, SHOT_SETTINGS, type ShotSetting } from "../../camera";
+import { useState } from "react";
+import { cameraName, SHOT_SETTINGS } from "../../camera";
 import { loadValue, save } from "../../storage";
 import type { Cameras, Filters } from "../../types";
+import { BoundInput } from "./BoundInput";
 import { selectClass } from "./options.ts";
-
-/** A bound of a shot range: typed freely, applied on Enter or when leaving the field. */
-function BoundInput({
-  value,
-  setting,
-  placeholder,
-  label,
-  onChange,
-}: {
-  value: number | null;
-  setting: ShotSetting;
-  placeholder: string;
-  label: string;
-  onChange: (value: number | null) => void;
-}) {
-  const shown = value === null ? "" : setting.key === "exposure" ? setting.format(value).replace(" s", "") : String(value);
-  const [text, setText] = useState(shown);
-  useEffect(() => setText(shown), [shown]);
-
-  function apply() {
-    const parsed = setting.parse(text);
-    if (!text.trim()) {
-      if (value !== null) onChange(null);
-    } else if (parsed === null) {
-      setText(shown); // not readable: keep the old bound
-    } else if (parsed !== value) {
-      onChange(parsed);
-    }
-  }
-
-  return (
-    <input
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={apply}
-      onKeyDown={(e) => e.key === "Enter" && apply()}
-      placeholder={placeholder}
-      aria-label={label}
-      inputMode={setting.key === "exposure" ? "text" : "decimal"}
-      className={`w-16 rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs ${value !== null ? "border-sky-600" : "border-neutral-700"}`}
-    />
-  );
-}
 
 const SHOT_KEY = "yamm.thumbnails.shotFilters";
 
@@ -121,12 +79,16 @@ export function ShotGroup({
             const range = cameras.ranges?.[setting.key];
             const hint = (v: number | undefined) =>
               v === undefined ? "" : setting.key === "exposure" ? setting.format(v).replace(" s", "") : String(Number(v.toFixed(1)));
+            const shown = (v: number | null) =>
+              v === null ? "" : setting.key === "exposure" ? setting.format(v).replace(" s", "") : String(v);
             return (
               <span key={setting.key} className="flex items-center gap-1 text-xs text-neutral-400" role="group" aria-label={setting.label}>
                 {setting.label}
                 <BoundInput
                   value={filters[setting.from]}
-                  setting={setting}
+                  shown={shown(filters[setting.from])}
+                  parse={setting.parse}
+                  text={setting.key === "exposure"}
                   placeholder={hint(range?.min)}
                   label={`${setting.label} von`}
                   onChange={(value) => onChange({ [setting.from]: value })}
@@ -134,7 +96,9 @@ export function ShotGroup({
                 –
                 <BoundInput
                   value={filters[setting.to]}
-                  setting={setting}
+                  shown={shown(filters[setting.to])}
+                  parse={setting.parse}
+                  text={setting.key === "exposure"}
                   placeholder={hint(range?.max)}
                   label={`${setting.label} bis`}
                   onChange={(value) => onChange({ [setting.to]: value })}

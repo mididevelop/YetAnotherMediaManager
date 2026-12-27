@@ -7,6 +7,12 @@ import type { Busy } from "./useBusy";
 /** Images loaded at once. */
 export const PAGE_SIZE = 120;
 
+/** Bytes of all files the filter shows; `unsized` of them are not measured yet. */
+export interface FilesSize {
+  bytes: number;
+  unsized: number;
+}
+
 interface Options {
   filters: Filters;
   setError: Busy["setError"];
@@ -21,6 +27,8 @@ interface Options {
 export function useCatalogPages({ filters, setError }: Options) {
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [total, setTotal] = useState<number | null>(null);
+  // `null`: not known (a ranking by likeness or content)
+  const [filesSize, setFilesSize] = useState<FilesSize | null>(null);
   // the shown folder without the filter: how many of its images the filter hides
   const [folderAll, setFolderAll] = useState<{ filters: Filters; total: number } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -44,6 +52,7 @@ export function useCatalogPages({ filters, setError }: Options) {
         setSimilar({ source: page.source, indexed: page.indexed });
         setContent(null);
         setTotal(page.images.length);
+        setFilesSize(null);
         setImages(page.images);
         return;
       }
@@ -54,6 +63,7 @@ export function useCatalogPages({ filters, setError }: Options) {
         setSeries(null);
         setContent(page);
         setTotal(page.total);
+        setFilesSize(null);
         setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
         return;
       }
@@ -71,6 +81,7 @@ export function useCatalogPages({ filters, setError }: Options) {
       setSimilar(null);
       setContent(null);
       if (page.total !== null) setTotal(page.total);
+      if (page.total_size !== null) setFilesSize({ bytes: page.total_size, unsized: page.unsized ?? 0 });
       setImages((current) => (offset === 0 ? page.images : [...current, ...page.images]));
     } catch (e) {
       if (id === requestId.current) setError((e as Error).message);
@@ -83,8 +94,17 @@ export function useCatalogPages({ filters, setError }: Options) {
   function clear() {
     setImages([]);
     setTotal(null);
+    setFilesSize(null);
     setFolderAll(null);
   }
 
-  return { images, setImages, total, setTotal, folderAll, loading, similar, content, series, load, clear };
+  /** Take images that are gone out of the list and the totals. */
+  function drop(gone: Set<number>) {
+    const bytes = images.reduce((sum, img) => sum + (gone.has(img.id) ? (img.file_size ?? 0) : 0), 0);
+    setImages((current) => current.filter((img) => !gone.has(img.id)));
+    setTotal((t) => (t === null ? t : t - gone.size));
+    setFilesSize((s) => s && { ...s, bytes: Math.max(0, s.bytes - bytes) });
+  }
+
+  return { images, setImages, total, filesSize, drop, folderAll, loading, similar, content, series, load, clear };
 }

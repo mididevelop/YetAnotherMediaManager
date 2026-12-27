@@ -80,7 +80,13 @@ def open_menu(app: Page, name: str) -> None:
 
 
 #: the buttons of the sort order in the filter bar
-SORT_BUTTONS = {"taken_desc": "Neueste", "taken": "Älteste", "rating": "★ Beste", "name": "Name"}
+SORT_BUTTONS = {
+    "taken_desc": "Neueste",
+    "taken": "Älteste",
+    "rating": "★ Beste",
+    "size": "Größte",
+    "name": "Name",
+}
 
 
 def sort_button(app: Page, order: str) -> Locator:

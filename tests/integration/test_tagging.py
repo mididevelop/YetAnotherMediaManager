@@ -95,7 +95,8 @@ async def test_rename_and_delete_any_tag(session: AsyncSession) -> None:
     found = await search_images(session, ImageFilter(tags=("Strand",)))
     assert len(found.images) == 3
     assert await delete_tag(session, (await _tag(session, "bikini")).id) == 3
-    assert await search_images(session, ImageFilter(tags=("bikini",))) == found.__class__([], 0)
+    gone = await search_images(session, ImageFilter(tags=("bikini",)))
+    assert (gone.images, gone.total, gone.total_size) == ([], 0, 0)
     with pytest.raises(TaggingError):
         await rename_tag(session, urlaub.id, "Strand")  # name clash
 

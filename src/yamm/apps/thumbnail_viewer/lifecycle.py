@@ -47,7 +47,8 @@ async def start_context(state: AppState) -> list[asyncio.Task[None]]:
     """Resume the active catalog's interrupted jobs, start its backup schedule and watch.
 
     Finished jobs older than ``job_keep_days`` are deleted first. Videos of which nobody
-    looked yet whether a browser plays them are looked at in a job.
+    looked yet whether a browser plays them are looked at in a job, files whose size is not
+    stored yet are measured in another.
     """
     await prune_jobs(state)
     await state.jobs.restore(
@@ -63,6 +64,7 @@ async def start_context(state: AppState) -> list[asyncio.Task[None]]:
     await state.duplicates.jobs.restore(state.duplicates.resumers() | state.search.resumers())
     await state.captions.jobs.restore(state.captions.resumers())
     await check_videos(state)
+    await check_sizes(state)
     return [
         asyncio.create_task(backup_api.run_scheduler(state)),
         asyncio.create_task(warn_unreachable(state)),
@@ -76,6 +78,14 @@ async def check_videos(state: AppState) -> None:
         await manage_api.queue_video_check(state)
     except Exception:
         log.exception("could not look for videos to check")
+
+
+async def check_sizes(state: AppState) -> None:
+    """Queue measuring images imported before the catalog stored file sizes."""
+    try:
+        await manage_api.queue_size_check(state)
+    except Exception:
+        log.exception("could not look for files to measure")
 
 
 async def prune_jobs(state: AppState) -> None:

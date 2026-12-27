@@ -161,6 +161,8 @@ class CatalogImage(Base):
     version: Mapped[int] = mapped_column(SmallInteger, default=0)
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
+    #: bytes of the file ``path``; ``NULL``: not measured yet (:mod:`.sizes`)
+    file_size: Mapped[int | None] = mapped_column(BigInteger)
     media_type: Mapped[str] = mapped_column(
         String(8), default=MEDIA_IMAGE, server_default=MEDIA_IMAGE
     )

@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Find large files (`specs/dateigroesse.md`): the catalog sorts by file size ("Größte"),
+  filters by it ("Filter ▾" → "Größe", in MB or with a unit) and shows the size of all
+  files of the filter above the grid. The size is stored (new column
+  `catalog_images.file_size`: run `yamm-initdb`); a job measures the images already there
+  when their catalog is opened.
+
 ## [0.114.0] – 2026-12-27
 
 Videos from images: shorter times per image and shorter cross-fades

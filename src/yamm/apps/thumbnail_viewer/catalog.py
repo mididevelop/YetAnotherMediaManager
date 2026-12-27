@@ -49,6 +49,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogTag,
     CatalogTagClosure,
 )
+from yamm.apps.thumbnail_viewer.sizes import unsized
 from yamm.shared.catalogs import CatalogInfo
 from yamm.shared.database import AnySelect, affected_rows
 from yamm.shared.files import RAW_SUFFIXES
@@ -71,6 +72,8 @@ class SortOrder(StrEnum):
     TAKEN_DESC = "taken_desc"
     RATING = "rating"
     NAME = "name"
+    #: largest files first
+    SIZE = "size"
     #: the order of an album (only with :attr:`ImageFilter.collection_id`)
     ALBUM = "album"
 
@@ -133,6 +136,9 @@ class ImageFilter:
     #: exposure time in seconds
     exposure_from: float | None = None
     exposure_to: float | None = None
+    #: size of the file in bytes, both bounds inclusive (not measured yet: drops out)
+    size_from: int | None = None
+    size_to: int | None = None
     folder: str | None = None
     #: only images in one of these folders (each with its sub-folders if ``recursive``)
     folders: tuple[str, ...] = ()
@@ -213,6 +219,9 @@ class SearchResult:
 
     images: list[CatalogImage]
     total: int | None
+    #: bytes of all matching files and how many of them were not measured yet
+    total_size: int | None = None
+    unsized: int | None = None
     tags: dict[int, ImageTags] = field(default_factory=dict)
 
 
@@ -392,6 +401,7 @@ def _apply_filters(stmt: AnySelect, f: ImageFilter, tag_ids: _TagIds) -> AnySele
         (CatalogImage.aperture, f.aperture_from, f.aperture_to),
         (CatalogImage.iso, f.iso_from, f.iso_to),
         (CatalogImage.exposure_time, f.exposure_from, f.exposure_to),
+        (CatalogImage.file_size, f.size_from, f.size_to),
     ):
         # a NULL value fails the comparison: images without it drop out
         if low is not None:
@@ -514,6 +524,7 @@ _ORDER: dict[SortOrder, tuple[SQLColumnExpression[Any], ...]] = {
     SortOrder.TAKEN: (CatalogImage.taken_at.asc().nulls_last(), CatalogImage.id),
     SortOrder.TAKEN_DESC: (CatalogImage.taken_at.desc().nulls_last(), CatalogImage.id),
     SortOrder.RATING: (CatalogImage.rating.desc(), CatalogImage.taken_at.desc(), CatalogImage.id),
+    SortOrder.SIZE: (CatalogImage.file_size.desc().nulls_last(), CatalogImage.id),
     SortOrder.NAME: (CatalogImage.folder, _NATURAL_NAME, CatalogImage.id),
 }
 #: the images of one series are always shown in series order
@@ -562,12 +573,21 @@ async def search_images(
     """
     tag_ids = await _tag_ids(session, f)
     if tag_ids is None:
-        return SearchResult(images=[], total=0)
+        return SearchResult(images=[], total=0, total_size=0, unsized=0)
 
-    total = None
+    total = total_size = not_measured = None
     if with_total:
-        base = _restrict(select(CatalogImage.id), f, tag_ids)
-        total = await session.scalar(select(func.count()).select_from(base.subquery())) or 0
+        base = _restrict(
+            select(CatalogImage.file_size, unsized().label("unsized")), f, tag_ids
+        ).subquery()
+        counted = await session.execute(
+            select(
+                func.count(),
+                func.coalesce(func.sum(base.c.file_size), 0),
+                func.count().filter(base.c.unsized),
+            ).select_from(base)
+        )
+        total, total_size, not_measured = (int(n) for n in counted.one())
     page = _restrict(select(CatalogImage), f, tag_ids)
     images = list(
         (
@@ -575,7 +595,9 @@ async def search_images(
         ).all()
     )
     tags = await tags_of_images(session, [i.id for i in images]) if with_tags else {}
-    return SearchResult(images=images, total=total, tags=tags)
+    return SearchResult(
+        images=images, total=total, tags=tags, total_size=total_size, unsized=not_measured
+    )
 
 
 async def matching_images(

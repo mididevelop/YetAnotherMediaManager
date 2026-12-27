@@ -20,6 +20,7 @@ const KINDS: Record<string, string> = {
   maintenance: "Katalog prüfen",
   names: "Namen suchen und taggen",
   "video-check": "Videos auf Browser-Wiedergabe prüfen",
+  "size-check": "Dateigrößen einlesen",
   "prompt-import": "Prompt-Import",
   "xmp-export": "XMP-Export",
   "zip-export": "Zip-Export",

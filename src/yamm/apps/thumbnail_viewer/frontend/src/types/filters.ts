@@ -7,7 +7,7 @@ export type MissingMode = "hide" | "show" | "only";
 export type MediaFilter = "all" | "image" | "video" | "pdf" | "raw" | "convert";
 
 /** `album`: the order of the shown album (only with `Filters.album`). */
-export type SortOrder = "taken_desc" | "taken" | "rating" | "name" | "album";
+export type SortOrder = "taken_desc" | "taken" | "rating" | "size" | "name" | "album";
 
 export type RatingOp = "ge" | "eq" | "le";
 
@@ -83,6 +83,9 @@ export interface Filters {
   isoTo: number | null;
   exposureFrom: number | null;
   exposureTo: number | null;
+  /** File size in bytes, both bounds included (null: open). */
+  sizeFrom: number | null;
+  sizeTo: number | null;
   /** Show images visually similar to this one instead of filtering. */
   similarTo: { id: number; name: string; folder: string } | null;
   /** Maximum cosine distance for `similarTo`. */
@@ -158,6 +161,8 @@ export const DEFAULT_FILTERS: Filters = {
   isoTo: null,
   exposureFrom: null,
   exposureTo: null,
+  sizeFrom: null,
+  sizeTo: null,
   similarTo: null,
   maxDistance: DEFAULT_MAX_DISTANCE,
   stackSeries: true,

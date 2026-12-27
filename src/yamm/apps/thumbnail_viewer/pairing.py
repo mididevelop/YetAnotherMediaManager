@@ -46,6 +46,7 @@ from yamm.apps.thumbnail_viewer.models import (
     CatalogRemovedFile,
     CatalogSeries,
 )
+from yamm.apps.thumbnail_viewer.sizes import refresh_sizes
 from yamm.apps.thumbnail_viewer.tagging import TaggingError, ensure_tags, normalize_path
 from yamm.shared.files import is_raw
 from yamm.shared.logging import get_logger
@@ -168,7 +169,7 @@ async def make_raw_entry(
     image.file_damage = image.file_error = None
     _fill_from(image, data, prefer=True)
     await session.execute(delete(CatalogRemovedFile).where(CatalogRemovedFile.path == str(raw)))
-    await session.flush()
+    await refresh_sizes(session, [raw])
     await _add_tags(session, image.id, data.tags)
     log.info("paired %s with the RAW file %s", jpeg, raw)
 
@@ -234,9 +235,11 @@ async def detach_companions(
         )
     )
     done: list[Detached] = []
+    jpegs: list[Path] = []
     now = datetime.now()
     for image in pairs:
         jpeg = Path(image.companion_path or "")
+        jpegs.append(jpeg)
         width, height = size_of(jpeg)
         image.companion_path = None
         await session.flush()  # free the path before another entry shows it
@@ -265,6 +268,7 @@ async def detach_companions(
             await session.execute(insert(CatalogImageTag).on_conflict_do_nothing(), rows)
         done.append(Detached(raw_id=image.id, jpeg_id=single.id))
         log.info("detached the JPEG %s from %s", jpeg, image.path)
+    await refresh_sizes(session, jpegs)
     await session.commit()
     return done
 

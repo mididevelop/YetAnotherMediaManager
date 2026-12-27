@@ -1,5 +1,6 @@
 import { describeShotRange, SHOT_SETTINGS } from "./camera";
 import { COLOR_LABELS } from "./components/labels";
+import { describeSizeRange } from "./fileSize";
 import { generatorParts } from "./generator";
 import { ANY_RATING, DEFAULT_FILTERS, type Filters } from "./types";
 
@@ -119,6 +120,8 @@ export function describe(filters: Partial<Filters>): string {
   if (f.variants) parts.push("nur Varianten");
   if (f.media !== "all") parts.push({ image: "nur Bilder", video: "nur Videos", pdf: "nur PDFs", raw: "nur RAW", convert: "Videos zum Umwandeln" }[f.media]);
   if (f.extension) parts.push(`Endung .${f.extension}`);
+  const size = describeSizeRange(f);
+  if (size) parts.push(`Dateigröße ${size}`);
   if (!f.stackSeries) parts.push("Serien einzeln");
   return parts.join(" · ") || "Alle Bilder";
 }

@@ -63,6 +63,7 @@ from yamm.apps.thumbnail_viewer.schemas import (
     RemoveResultOut,
     RestoreResultOut,
 )
+from yamm.apps.thumbnail_viewer.sizes import SizeProgress, any_unsized, measure_files
 from yamm.apps.thumbnail_viewer.tagging import TaggingError
 from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
 from yamm.apps.thumbnail_viewer.undo import ACTION_EDIT, capture, record_changes
@@ -79,6 +80,7 @@ FOLDER_IMPORT = "folder-import"
 MAINTENANCE = "maintenance"
 NAMES = "names"
 VIDEO_CHECK = "video-check"
+SIZE_CHECK = "size-check"
 PROMPT_IMPORT = "prompt-import"
 XMP_EXPORT = "xmp-export"
 
@@ -219,6 +221,23 @@ async def queue_video_check(state: AppState) -> Job | None:
     progress, token = VideoCheckProgress(), CancelToken()
     return state.jobs.submit(
         VIDEO_CHECK, {}, _video_work(state, progress, token), progress=progress, cancel_token=token
+    )
+
+
+def _size_work(state: AppState, progress: SizeProgress, cancel: CancelToken) -> Work:
+    return lambda: measure_files(state.session_factory, progress, cancel)
+
+
+async def queue_size_check(state: AppState) -> Job | None:
+    """Queue measuring the files without a stored size, if there are any (else ``None``)."""
+    if (job := state.pending(SIZE_CHECK)) is not None:
+        return job
+    async with state.session_factory() as session:
+        if not await any_unsized(session):
+            return None
+    progress, token = SizeProgress(), CancelToken()
+    return state.jobs.submit(
+        SIZE_CHECK, {}, _size_work(state, progress, token), progress=progress, cancel_token=token
     )
 
 
@@ -363,8 +382,13 @@ def resumers(state: AppState) -> dict[str, Resumer]:
         job.progress = VideoCheckProgress()
         return _video_work(state, job.progress, token(job))
 
+    def sizes(job: Job) -> Work:
+        job.progress = SizeProgress()
+        return _size_work(state, job.progress, token(job))
+
     return {
         NAMES: names,
+        SIZE_CHECK: sizes,
         VIDEO_CHECK: videos,
         DARKTABLE_IMPORT: darktable,
         "darktable-sync": lambda job: None,

@@ -40,6 +40,8 @@ export function filterBody(filters: Filters) {
     colors: filters.colors,
     color_match: filters.colorMatch,
     filename: filters.filename.trim() || null,
+    size_from: filters.sizeFrom,
+    size_to: filters.sizeTo,
     folder: filters.folder,
     recursive: false,
     missing: filters.missing,

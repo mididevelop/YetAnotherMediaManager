@@ -116,7 +116,7 @@ async def test_ids_of_all_filtered_images(client: httpx2.AsyncClient) -> None:
     assert (await client.get("/api/catalog/images/ids", params={"match": "x"})).status_code == 422
 
 
-@pytest.mark.parametrize("order", ["taken", "taken_desc", "rating", "name"])
+@pytest.mark.parametrize("order", ["taken", "taken_desc", "rating", "size", "name"])
 async def test_ids_in_the_order_of_the_grid(client: httpx2.AsyncClient, order: str) -> None:
     page = (await client.get("/api/catalog/images", params={"order": order})).json()
     shown = [i["id"] for i in page["images"]]

@@ -161,9 +161,12 @@ class CatalogImageOut(TextFields, CameraFields):
 
 
 class ImagePageOut(BaseModel):
-    """One page of search results (``total``: ``null`` when not counted)."""
+    """One page of search results (the totals are ``null`` when not counted)."""
 
     total: int | None
+    #: bytes of all matching files, and how many of them were not measured yet
+    total_size: int | None = None
+    unsized: int | None = None
     offset: int
     images: list[CatalogImageOut]
 
@@ -433,6 +436,9 @@ class FilterIn(BaseModel):
     colors: list[int] = Field(default_factory=list)
     color_match: Literal["any", "all"] = "any"
     filename: str | None = None
+    #: size of the file in bytes, both bounds inclusive
+    size_from: int | None = Field(default=None, ge=0)
+    size_to: int | None = Field(default=None, ge=0)
     folder: str | None = None
     #: only images in one of these folders (each with its sub-folders if ``recursive``)
     folders: list[str] = Field(default_factory=list, max_length=1000)
@@ -505,7 +511,7 @@ class ImageSearchRequest(BaseModel):
 
     filter: FilterIn = Field(default_factory=FilterIn)
     #: a :class:`~yamm.apps.thumbnail_viewer.catalog.SortOrder` value
-    order: Literal["taken", "taken_desc", "rating", "name", "album"] = "taken_desc"
+    order: Literal["taken", "taken_desc", "rating", "size", "name", "album"] = "taken_desc"
     limit: int = Field(default=200, ge=1, le=500)
     offset: int = Field(default=0, ge=0)
     #: ``False`` leaves ``total`` out (the next pages)

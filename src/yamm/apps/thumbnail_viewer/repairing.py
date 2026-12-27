@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.models import DAMAGE_TRUNCATED, CatalogImage
+from yamm.apps.thumbnail_viewer.sizes import refresh_sizes
 from yamm.shared.logging import get_logger
 from yamm.shared.media import move_group_to_trash
 from yamm.shared.repair import NotTruncatedError, Repaired, RepairError, RepairMode, repair_image
@@ -97,6 +98,7 @@ async def _store(session: AsyncSession, source: Path, repaired: Repaired, today:
         row.width, row.height = repaired.width, repaired.height
         row.file_damage = row.file_error = None
         row.notes = _with_note(row.notes, note(repaired, old, today))
+    await refresh_sizes(session, [source])
     if repaired.cropped:
         await session.execute(delete(ImageEmbedding).where(ImageEmbedding.file_path == str(source)))
         await session.execute(

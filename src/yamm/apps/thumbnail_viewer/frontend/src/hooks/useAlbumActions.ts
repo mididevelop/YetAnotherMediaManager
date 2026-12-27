@@ -17,7 +17,8 @@ interface Options {
   setNotice: (notice: string) => void;
   setSelected: (selected: Set<number>) => void;
   setImages: (update: (current: CatalogImage[]) => CatalogImage[]) => void;
-  setTotal: (update: (current: number | null) => number | null) => void;
+  /** Take images out of the list and the totals. */
+  drop: (gone: Set<number>) => void;
   /** Load the first page anew. */
   reload: () => void;
 }
@@ -33,7 +34,7 @@ export function useAlbumActions({
   setNotice,
   setSelected,
   setImages,
-  setTotal,
+  drop,
   reload,
 }: Options) {
   const shown = filters.album;
@@ -84,8 +85,7 @@ export function useAlbumActions({
     const gone = new Set(selected);
     await run(async () => {
       await collectionsApi.takeImages(shown.id, [...gone]);
-      setImages((current) => current.filter((img) => !gone.has(img.id)));
-      setTotal((t) => (t === null ? t : t - gone.size));
+      drop(gone);
       setSelected(new Set());
       setNotice(`${gone.size} Bild(er) aus dem Album „${shown.name}“ genommen; sie bleiben im Katalog.`);
       collections.reload();

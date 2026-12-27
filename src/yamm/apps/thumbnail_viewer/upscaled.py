@@ -30,6 +30,7 @@ from yamm.apps.duplicate_finder.models import ImageEmbedding
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.models import MEDIA_VIDEO, CatalogImage
 from yamm.apps.thumbnail_viewer.removal import sidecars_of
+from yamm.apps.thumbnail_viewer.sizes import refresh_sizes
 from yamm.apps.upscaler.models import UpscaleResult
 from yamm.shared.database import affected_rows
 from yamm.shared.files import is_video
@@ -112,6 +113,7 @@ async def switch_to_upscaled(
         row.path, row.filename = str(output), output.name
         row.width, row.height, row.missing = width, height, False
         _video_fields(row, meta)
+    await refresh_sizes(session, [output])
     await _forget(session, previous)
     await session.commit()
     for path in previous:
@@ -229,6 +231,7 @@ async def restore_originals(
             row.missing = False
             _video_fields(row, meta)
             report.restored += 1
+    await refresh_sizes(session, [originals[p] for p in done])
     await _forget(session, done)
     await session.commit()
     log.info("restored %d originals (%d failed)", report.restored, len(report.failed))

@@ -1,6 +1,7 @@
 /** The filters behind "Filter ▾" as removable chips, free of React and the DOM. */
 
 import { describeShotRange, SHOT_SETTINGS } from "../../camera.ts";
+import { describeSizeRange } from "../../fileSize.ts";
 import { generatorParts } from "../../generator.ts";
 import type { Filters } from "../../types";
 import { MISSING, PRESENCE, REJECT_MODES, rejectMode, SUGGESTION_PRESENCE } from "./options.ts";
@@ -43,6 +44,8 @@ export function moreChips(filters: Filters): Chip[] {
   if (filters.extension) {
     chips.push({ key: "extension", label: `.${filters.extension}`, clear: { extension: "" } });
   }
+  const size = describeSizeRange(filters);
+  if (size) chips.push({ key: "size", label: `Größe ${size}`, clear: { sizeFrom: null, sizeTo: null } });
   if (filters.damaged) chips.push({ key: "damaged", label: "⚠ nur beschädigte", clear: { damaged: false } });
   if (filters.variants) chips.push({ key: "variants", label: "≠ nur Varianten", clear: { variants: false } });
   if (filters.takenFrom || filters.takenTo) {

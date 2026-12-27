@@ -6,6 +6,7 @@ export const ORDERS: { value: SortOrder; label: string; short: string }[] = [
   { value: "taken_desc", label: "Neueste zuerst", short: "Neueste" },
   { value: "taken", label: "Älteste zuerst", short: "Älteste" },
   { value: "rating", label: "Beste Bewertung", short: "★ Beste" },
+  { value: "size", label: "Größte Dateien zuerst", short: "Größte" },
   { value: "name", label: "Ordner / Name", short: "Name" },
 ];
 /** Offered first while an album is shown. */

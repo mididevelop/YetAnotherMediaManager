@@ -131,6 +131,9 @@ export interface Upscale {
 export interface ImagePage {
   /** Null when not counted (the next pages). */
   total: number | null;
+  /** Bytes of all matching files, and how many of them were not measured yet. */
+  total_size: number | null;
+  unsized: number | null;
   offset: number;
   images: CatalogImage[];
 }

@@ -168,7 +168,7 @@ export function CatalogView({
       setError((e as Error).message);
     }
   }
-  const { images, setImages, total, setTotal, folderAll, loading, similar, content, series, load, clear } =
+  const { images, setImages, total, filesSize, drop, folderAll, loading, similar, content, series, load, clear } =
     useCatalogPages({ filters, setError });
   // taken back (notice, Strg+Z or the history): load anew
   const { notice, noticeUndo, setNotice, undoNotice } = useUndoNotice({
@@ -471,8 +471,7 @@ export function CatalogView({
 
   /** Drop `gone` from the loaded images and the selection. */
   function dropImages(gone: Set<number>) {
-    setImages((current) => current.filter((img) => !gone.has(img.id)));
-    setTotal((t) => (t === null ? t : t - gone.size));
+    drop(gone);
     setSelected(new Set());
     onCatalogChanged();
   }
@@ -564,7 +563,7 @@ export function CatalogView({
     setNotice,
     setSelected,
     setImages,
-    setTotal,
+    drop,
     reload,
   });
   const { album } = albumActions;
@@ -698,6 +697,7 @@ export function CatalogView({
       <CatalogHeader
         total={total}
         catalogTotal={catalogTotal}
+        filesSize={filesSize}
         tileSlider={tileSlider}
         loaded={images.length}
         filters={filters}

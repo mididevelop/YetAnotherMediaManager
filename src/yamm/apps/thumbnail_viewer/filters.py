@@ -32,6 +32,8 @@ def to_filter(f: FilterIn) -> ImageFilter:
         color_labels=tuple(f.colors),
         colors_match_all=f.color_match == "all",
         filename=f.filename,
+        size_from=f.size_from,
+        size_to=f.size_to,
         folder=f.folder,
         folders=tuple(f.folders),
         recursive=f.recursive,
@@ -73,6 +75,15 @@ def to_filter(f: FilterIn) -> ImageFilter:
 
 def _number(value: float) -> str:
     return f"{value:g}"
+
+
+def _bytes(value: float) -> str:
+    """Write a file size with its unit: ``50 MB``, ``1.5 GB``."""
+    units = ["B", "KB", "MB", "GB", "TB"]
+    while value >= 1024 and len(units) > 1:
+        value /= 1024
+        units.pop(0)
+    return f"{round(value, 2):g} {units[0]}"
 
 
 def _exposure(seconds: float) -> str:
@@ -135,6 +146,8 @@ def describe_filter(f: FilterIn) -> str:
         parts.append(f"Farben: {(' + ' if f.color_match == 'all' else ' | ').join(names)}")
     if f.filename:
         parts.append(f"Datei: {f.filename}")
+    if f.size_from is not None or f.size_to is not None:
+        parts.append(f"Dateigröße: {_range(f.size_from, f.size_to, _bytes)}")
     if f.taken_from or f.taken_to:
         start = f.taken_from.date().isoformat() if f.taken_from else "…"
         # taken_to is exclusive (the day after the last one)

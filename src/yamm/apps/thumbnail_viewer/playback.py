@@ -41,6 +41,7 @@ from yamm.apps.thumbnail_viewer.models import (
 )
 from yamm.apps.thumbnail_viewer.relocate import RelocateError, relocate_file
 from yamm.apps.thumbnail_viewer.removal import sidecars_of
+from yamm.apps.thumbnail_viewer.sizes import refresh_sizes
 from yamm.apps.thumbnail_viewer.thumbnail_cache import drop_thumbnails
 from yamm.shared.database import affected_rows
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobStatus
@@ -157,6 +158,7 @@ async def _point_to(
         )
         .execution_options(synchronize_session=False)
     )
+    await refresh_sizes(session, [target])
 
 
 async def remember_plan(session: AsyncSession, plans: dict[str, PlaybackPlan]) -> int:

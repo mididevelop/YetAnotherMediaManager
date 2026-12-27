@@ -1,6 +1,7 @@
 """Catalog in the browser: tags, series, selection, filters, collections, albums, editing."""
 
 import re
+import time
 from pathlib import Path
 
 from PIL import Image
@@ -797,3 +798,49 @@ def test_variants_have_a_filter_and_the_badge_opens_their_group(app: Page) -> No
     app.get_by_role("button", name=re.compile(r"^≠ Variantengruppe \d+ ✕$")).click()
     expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
     expect(app.get_by_role("img", name="city.png")).to_have_count(0)
+
+
+def test_large_files_are_found_by_order_and_filter(
+    app: Page, server: LiveServer, media_root: Path
+) -> None:
+    names = ("beach1.png", "beach2.png", "city.png")
+    paths = {name: next(media_root.rglob(name)) for name in names}
+    before = {name: path.read_bytes() for name, path in paths.items()}
+    try:
+        paths["beach2.png"].write_bytes(before["beach2.png"] + b"\0" * 3 * 1024**2)
+        # the check notices what changed outside YAMM
+        url = f"{server.url}/api/catalog/maintenance"
+        assert app.request.post(url, data={"thumbnails": False}).ok
+        deadline = time.monotonic() + 15
+        while app.request.get(url).json()["status"] in {"queued", "running"}:
+            assert time.monotonic() < deadline, "the check does not end"
+            app.wait_for_timeout(100)
+        app.reload()
+        expect(app.get_by_label("Gesamtgröße")).to_have_text("3 MB")
+
+        sort_button(app, "size").click()
+        expect(
+            app.get_by_role("checkbox", name=re.compile("auswählen$")).first
+        ).to_have_accessible_name("beach2.png auswählen")
+        more_filters(app)
+        low = app.get_by_label("Dateigröße von")
+        low.fill("1")  # megabytes
+        low.press("Enter")
+        expect(low).to_have_value("1 MB")
+        expect(count_line(app)).to_have_text(re.compile(r"^1 Bilder"))
+        expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
+        low.fill("viel")  # not a size: the old bound stays
+        low.press("Enter")
+        expect(low).to_have_value("1 MB")
+        low.fill("")
+        low.press("Enter")
+        high = app.get_by_label("Dateigröße bis")
+        high.fill("500 kb")
+        high.press("Enter")
+        expect(count_line(app)).to_have_text(re.compile(r"^2 Bilder"))
+        high.fill("")
+        high.press("Enter")
+        expect(count_line(app)).to_have_text(re.compile(r"^3 Bilder"))
+    finally:
+        for name, path in paths.items():
+            path.write_bytes(before[name])
