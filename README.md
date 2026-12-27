@@ -1341,7 +1341,7 @@ missing and `GET /api/image-video` says `{"available": false}`.
   (rejected images, videos, PDFs, missing files, images removed meanwhile) and the first
   image, so a wrong order shows before anything is written. Settings: the pace as frames
   per second (1–60, default 4; for the single images of an animation) or as seconds per
-  image (0.5–60 s in half seconds; for photos: the video holds every image for several
+  image (0.1–60 s in tenths of a second; for photos: the video holds every image for several
   equal frames), repeat (1–20×) and ping-pong (forwards and back without showing the
   ends twice, so the loop is seamless), order (file name with numbers compared as numbers
   — `frame_2` before `frame_10`, the default —, flowing, the grid's order or the date taken, also
@@ -1351,12 +1351,12 @@ missing and `GET /api/image-video` says `{"available": false}`.
   settings per catalog and kind (`localStorage`, `yamm.imagevideo.<catalog>` and
   `yamm.imagevideo.slideshow.<catalog>`).
 * **Transition** (with seconds per image only): cross-fade ("Überblenden", the default,
-  0.2–2 s, default 0.6 s, at most half the time of an image; the dialog says when it is
-  shortened) or cut ("Schnitt"). A fade takes its frames from the end of the image's time,
+  0.1–2 s, in a slideshow from 0.2 s, default 0.6 s, at most half the time of an image, so
+  images need at least 0.2 s; the dialog says when it is shortened or becomes a cut) or cut ("Schnitt"). A fade takes its frames from the end of the image's time,
   so the length stays the same, and it starts and ends gently (smoothstep). Cross-fading
   videos run at 30 fps (every frame stands for two refreshes of a 60 Hz screen; 24 fps
   judders there) and without B-frames (they interpolate a fade in stairs), cut ones at
-  2 fps. Encoding at 30 fps takes about as long as the video plays (1080p); for a
+  2 fps (10 fps for times that are not whole or half seconds). Encoding at 30 fps takes about as long as the video plays (1080p); for a
   slideshow a size of 1080 is plenty and plays more easily than photos at full size (up
   to 3840 px).
 * **Flowing order** ("fließend", for photo series, up to 3000 images): similar images

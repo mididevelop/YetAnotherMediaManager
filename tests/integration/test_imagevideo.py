@@ -188,11 +188,36 @@ async def test_seconds_per_image_hold_every_image(client: httpx2.AsyncClient) ->
     target = folder / "frame_1_video.mp4"
     assert _colours(target) == [RED] * 3 + [GREEN] * 3 + [BLUE] * 3
     assert probe(target).duration == pytest.approx(4.5, abs=0.1)
-    for bad in (0.2, 1.2, 61):
+    for bad in (0, 0.05, 1.25, 61):
         response = await client.post(
             "/api/image-video/preview", json={"image_ids": ids, "seconds_per_image": bad}
         )
         assert response.status_code == 422, bad
+
+
+async def test_every_tenth_of_a_second_is_a_time_for_an_image(client: httpx2.AsyncClient) -> None:
+    images = await _frames(client)
+    ids = [i["id"] for i in images.values()]
+    for tenths in range(1, 601):
+        body = {"image_ids": ids, "seconds_per_image": tenths / 10}
+        response = await client.post("/api/image-video/preview", json=body)
+        assert response.status_code == 200, tenths
+        assert response.json()["seconds"] == pytest.approx(3 * tenths / 10), tenths
+
+
+async def test_short_times_with_cuts_and_fades(client: httpx2.AsyncClient) -> None:
+    images = await _frames(client)
+    ids = [i["id"] for i in images.values()]
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    job = await _video(client, ids, seconds_per_image=0.3, name="cut")
+    assert job["status"] == "done", job["error"]
+    assert _colours(folder / "cut.mp4") == [RED] * 3 + [GREEN] * 3 + [BLUE] * 3
+    fade = {"seconds_per_image": 0.2, "transition": "fade", "fade_seconds": 0.1}
+    job = await _video(client, ids, **fade, name="fade")
+    assert job["status"] == "done", job["error"]
+    colours = _colours(folder / "fade.mp4")
+    assert len(colours) == 18  # 6 frames an image, the last 3 blend into the next one
+    assert colours[:3] == [RED] * 3 and colours[-6:] == [BLUE] * 6
 
 
 async def test_four_frames_per_second_by_default(client: httpx2.AsyncClient) -> None:
@@ -407,6 +432,7 @@ async def test_a_fade_needs_seconds_per_image_and_room(client: httpx2.AsyncClien
         {"transition": "fade"},
         {"seconds_per_image": 1, "transition": "fade", "fade_seconds": 0.6},
         {"seconds_per_image": 5, "transition": "fade", "fade_seconds": 2.5},
+        {"seconds_per_image": 0.1, "transition": "fade", "fade_seconds": 0.1},
     ):
         response = await client.post("/api/image-video/preview", json={"image_ids": ids, **body})
         assert response.status_code == 422, body
@@ -456,6 +482,7 @@ async def test_unsuitable_slideshows_are_refused(client: httpx2.AsyncClient) -> 
     for bad in (
         {"seconds_per_image": None},
         {"seconds_per_image": 1.5},
+        {"transition": "fade", "fade_seconds": 0.1},
         {"fps": 24},
         {"fit": "stretch"},
     ):

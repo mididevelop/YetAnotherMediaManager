@@ -13,6 +13,7 @@ from yamm.shared.image_video import (
     FitMode,
     SequenceSpec,
     VideoSize,
+    cut_fps,
     ease,
     encode_sequence,
     fade_frames,
@@ -85,6 +86,15 @@ def test_hold_gives_every_image_equal_frames() -> None:
 @pytest.mark.parametrize(("seconds", "frames"), [(0.5, 1), (1, 2), (2.5, 5), (60, 120)])
 def test_seconds_per_image_become_held_frames(seconds: float, frames: int) -> None:
     assert hold_frames(seconds) == frames
+
+
+def test_every_tenth_of_a_second_is_whole_frames() -> None:
+    for tenths in range(1, 601):
+        seconds = tenths / 10
+        fps = cut_fps(seconds)
+        assert fps == (2 if tenths % 5 == 0 else 10)
+        assert hold_frames(seconds, fps) * 10 == tenths * fps
+        assert hold_frames(seconds, FADE_FPS) == tenths * 3
 
 
 @pytest.mark.parametrize("seconds", [0.1, 61])
@@ -279,7 +289,8 @@ def test_flow_order_of_few_images_keeps_them(count: int) -> None:
 
 
 @pytest.mark.parametrize(
-    ("fade", "hold", "frames"), [(0.6, 60, 18), (0.2, 60, 6), (2.0, 120, 60), (0.5, 30, 15)]
+    ("fade", "hold", "frames"),
+    [(0.6, 60, 18), (0.2, 60, 6), (2.0, 120, 60), (0.5, 30, 15), (0.1, 6, 3)],
 )
 def test_fade_frames(fade: float, hold: int, frames: int) -> None:
     assert fade_frames(fade, hold) == frames
@@ -293,7 +304,7 @@ def test_fades_start_and_end_gently() -> None:
     assert steps[0] < steps[4] and steps[-1] < steps[5]  # slow at both ends
 
 
-@pytest.mark.parametrize(("fade", "hold"), [(0.1, 50), (2.5, 200), (1.0, 40)])
+@pytest.mark.parametrize(("fade", "hold"), [(0.05, 50), (0.1, 3), (2.5, 200), (1.0, 40)])
 def test_fade_limits(fade: float, hold: int) -> None:
     with pytest.raises(ValueError):
         fade_frames(fade, hold)

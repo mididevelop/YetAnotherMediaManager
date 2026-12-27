@@ -21,7 +21,7 @@ export interface ImageVideoSettings {
   pace: Pace;
   /** Frames per second (1–60; a slideshow 25 or 30). */
   fps: number;
-  /** How long every image stands (0.5–60 s in half seconds; a slideshow 1–60 whole ones). */
+  /** How long every image stands (0.1–60 s in tenths; a slideshow 1–60 whole ones). */
   secondsPerImage: number;
   /** How often the sequence runs (1–20). */
   repeat: number;
@@ -35,7 +35,7 @@ export interface ImageVideoSettings {
   inherit: boolean;
   /** Cut or cross-fade between images (only with seconds per image). */
   transition: Transition;
-  /** Length of a cross-fade (0.2–2 s; at most half the time of an image). */
+  /** Length of a cross-fade (0.1–2 s, a slideshow from 0.2 s; at most half the time of an image). */
   fadeSeconds: number;
 }
 
@@ -44,11 +44,15 @@ export const MAX_FPS = 60;
 export const MAX_REPEAT = 20;
 /** Videos that cross-fade run at this frame rate (the server's `FADE_FPS`). */
 export const FADE_FPS = 30;
-export const MIN_FADE_SECONDS = 0.2;
+export const MIN_FADE_SECONDS = 0.1;
+/** The shortest cross-fade of a slideshow. */
+export const MIN_SLIDESHOW_FADE_SECONDS = 0.2;
 export const MAX_FADE_SECONDS = 2;
-/** Images held for whole seconds are written at this frame rate (the server's `HOLD_FPS`). */
+/** Cut images held for whole or half seconds are written at this frame rate (the server's `HOLD_FPS`). */
 export const HOLD_FPS = 2;
-export const MIN_SECONDS_PER_IMAGE = 1 / HOLD_FPS;
+/** The same for times in tenths of a second (the server's `TENTHS_FPS`). */
+export const TENTHS_FPS = 10;
+export const MIN_SECONDS_PER_IMAGE = 0.1;
 export const MAX_SECONDS_PER_IMAGE = 60;
 
 /** Frame rates of a slideshow (the server's `SLIDESHOW_FPS`). */
@@ -106,10 +110,15 @@ function whole(value: unknown, min: number, max: number, fallback: number): numb
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
 }
 
-/** A time per image rounded to half seconds within the limits, or `fallback`. */
-export function halfSeconds(value: unknown, fallback: number): number {
+/** The shortest cross-fade of a video of `mode`. */
+export function minFade(mode: VideoMode): number {
+  return mode === "slideshow" ? MIN_SLIDESHOW_FADE_SECONDS : MIN_FADE_SECONDS;
+}
+
+/** A time per image rounded to tenths of a second within the limits, or `fallback`. */
+export function tenthSeconds(value: unknown, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.min(MAX_SECONDS_PER_IMAGE, Math.max(MIN_SECONDS_PER_IMAGE, Math.round(value * HOLD_FPS) / HOLD_FPS));
+  return Math.min(MAX_SECONDS_PER_IMAGE, Math.max(MIN_SECONDS_PER_IMAGE, Math.round(value * 10) / 10));
 }
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -125,7 +134,7 @@ export function normalizeSettings(raw: unknown, mode: VideoMode = "sequence"): I
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const show = mode === "slideshow";
   const d = show ? SLIDESHOW_DEFAULTS : DEFAULT_SETTINGS;
-  const seconds = halfSeconds(r.secondsPerImage, d.secondsPerImage);
+  const seconds = tenthSeconds(r.secondsPerImage, d.secondsPerImage);
   return {
     mode,
     pace: show ? "seconds" : oneOf(r.pace, ["fps", "seconds"], d.pace),
@@ -142,7 +151,7 @@ export function normalizeSettings(raw: unknown, mode: VideoMode = "sequence"): I
     transition: oneOf(r.transition, ["cut", "fade"], d.transition),
     fadeSeconds:
       typeof r.fadeSeconds === "number" && Number.isFinite(r.fadeSeconds)
-        ? Math.min(MAX_FADE_SECONDS, Math.max(MIN_FADE_SECONDS, Math.round(r.fadeSeconds * 10) / 10))
+        ? Math.min(MAX_FADE_SECONDS, Math.max(minFade(mode), Math.round(r.fadeSeconds * 10) / 10))
         : d.fadeSeconds,
   };
 }
@@ -202,9 +211,12 @@ export function saveSettings(
 }
 
 /** The frame rate of the video. */
-export function frameRate(settings: Pick<ImageVideoSettings, "mode" | "pace" | "fps" | "transition">): number {
+export function frameRate(
+  settings: Pick<ImageVideoSettings, "mode" | "pace" | "secondsPerImage" | "fps" | "transition" | "fadeSeconds">,
+): number {
   if (settings.mode === "slideshow" || settings.pace !== "seconds") return settings.fps;
-  return settings.transition === "fade" ? FADE_FPS : HOLD_FPS;
+  if (effectiveFade(settings) !== null) return FADE_FPS;
+  return Number.isInteger(settings.secondsPerImage * HOLD_FPS) ? HOLD_FPS : TENTHS_FPS;
 }
 
 /**
@@ -226,8 +238,7 @@ export function holdFrames(
   settings: Pick<ImageVideoSettings, "mode" | "pace" | "secondsPerImage" | "fps" | "transition" | "fadeSeconds">,
 ): number {
   if (settings.pace !== "seconds") return 1;
-  const rate = settings.mode === "slideshow" ? settings.fps : effectiveFade(settings) === null ? HOLD_FPS : FADE_FPS;
-  return Math.round(settings.secondsPerImage * rate);
+  return Math.round(settings.secondsPerImage * frameRate(settings));
 }
 
 /** Frames of a sequence of `images` images, as the server counts them (`frame_order`). */

@@ -13,7 +13,7 @@ import {
   saveSettings,
   effectiveFade,
   MAX_FADE_SECONDS,
-  MIN_FADE_SECONDS,
+  minFade,
   SLIDESHOW_FPS,
   type FitMode,
   type FrameOrder,
@@ -69,6 +69,49 @@ const FIT_LABELS: Record<FitMode, string> = {
   blur: "ganzes Bild auf unscharfem Hintergrund",
   cover: "bildfüllend (Überstehendes abgeschnitten)",
 };
+
+/**
+ * A number field for tenths of a second. It keeps what is being typed: the "0" on the way
+ * to "0.3" is no valid time yet and must not be replaced by the last valid one.
+ */
+function SecondsInput({
+  id,
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+}: {
+  id?: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (seconds: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      id={id}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={draft ?? value}
+      aria-label={label}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const seconds = Number(e.target.value);
+        const steps = seconds / step;
+        if (seconds >= min && seconds <= max && Math.abs(steps - Math.round(steps)) < 1e-6) onChange(seconds);
+      }}
+      onBlur={() => setDraft(null)}
+      className={`${fieldClass} w-20`}
+    />
+  );
+}
 
 /** The images a video leaves out, in words ("2 abgelehnte, 1 Video"); empty if none. */
 export function describeSkipped(skipped: ImageVideoSkipped): string {
@@ -322,21 +365,14 @@ export function ImageVideoDialog({ ids, scope, preset, onClose }: Props) {
                 className={`${fieldClass} w-20`}
               />
             ) : (
-              <input
+              <SecondsInput
                 id="iv-pace"
-                type="number"
+                label="Sekunden pro Bild"
                 min={slideshow ? 1 : MIN_SECONDS_PER_IMAGE}
                 max={MAX_SECONDS_PER_IMAGE}
-                step={slideshow ? 1 : 0.5}
+                step={slideshow ? 1 : 0.1}
                 value={settings.secondsPerImage}
-                aria-label="Sekunden pro Bild"
-                onChange={(e) => {
-                  const seconds = Number(e.target.value);
-                  const steps = slideshow ? seconds : seconds * 2;
-                  if (seconds >= MIN_SECONDS_PER_IMAGE && seconds <= MAX_SECONDS_PER_IMAGE && Number.isInteger(steps))
-                    change({ secondsPerImage: seconds });
-                }}
-                className={`${fieldClass} w-20`}
+                onChange={(secondsPerImage) => change({ secondsPerImage })}
               />
             )}
             {slideshow ? (
@@ -365,7 +401,7 @@ export function ImageVideoDialog({ ids, scope, preset, onClose }: Props) {
                 className={fieldClass}
               >
                 <option value="fps">Bilder pro Sekunde ({MIN_FPS}–{MAX_FPS})</option>
-                <option value="seconds">Sekunden pro Bild (0,5–{MAX_SECONDS_PER_IMAGE})</option>
+                <option value="seconds">Sekunden pro Bild (0,1–{MAX_SECONDS_PER_IMAGE})</option>
               </select>
             )}
           </span>
@@ -387,21 +423,16 @@ export function ImageVideoDialog({ ids, scope, preset, onClose }: Props) {
                 </select>
                 {settings.transition === "fade" && (
                   <>
-                    <input
-                      type="number"
-                      min={MIN_FADE_SECONDS}
+                    <SecondsInput
+                      label="Dauer des Überblendens"
+                      min={minFade(settings.mode)}
                       max={MAX_FADE_SECONDS}
                       step={0.1}
                       value={settings.fadeSeconds}
-                      aria-label="Dauer des Überblendens"
-                      onChange={(e) => {
-                        const seconds = Number(e.target.value);
-                        if (seconds >= MIN_FADE_SECONDS && seconds <= MAX_FADE_SECONDS) change({ fadeSeconds: seconds });
-                      }}
-                      className={`${fieldClass} w-20`}
+                      onChange={(fadeSeconds) => change({ fadeSeconds })}
                     />
                     <span className="text-xs text-neutral-500">
-                      s{fade !== null && fade < settings.fadeSeconds ? ` (gekürzt auf ${formatCount(fade)} s: höchstens die halbe Zeit eines Bildes)` : ""}
+                      s{fade === null ? " (Bilder zu kurz zum Überblenden: Schnitt)" : fade < settings.fadeSeconds ? ` (gekürzt auf ${formatCount(fade)} s: höchstens die halbe Zeit eines Bildes)` : ""}
                     </span>
                   </>
                 )}

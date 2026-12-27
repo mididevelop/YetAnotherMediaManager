@@ -31,9 +31,9 @@ Die Diashow als Video (Bildschirmformat, Einpassen) kam danach dazu (Abschnitt 8
 
 - **Bildfolge:** Ausgewählte Katalogbilder werden in fester Reihenfolge zu einer MP4
   (H.264, `yuv420p`, ohne Ton), wobei jedes Bild einen Frame ergibt.
-- **Takt:** 1–60 fps, Standard 4. Alternativ **Sekunden pro Bild** (0,5–60 s in halben
-  Sekunden) für Fotoserien: Das Video läuft dann mit `HOLD_FPS = 2`, und jedes Bild
-  bekommt so viele gleiche Frames, wie seine Zeit verlangt (`hold`; 2,5 s = 5 Frames).
+- **Takt:** 1–60 fps, Standard 4. Alternativ **Sekunden pro Bild** (0,1–60 s in
+  Zehnteln) für Fotoserien: Das Video läuft dann mit `HOLD_FPS = 2` (Zeiten, die keine
+  halben Sekunden sind, mit `TENTHS_FPS = 10`, Überblenden mit 30 fps), und jedes Bild bekommt so viele gleiche Frames, wie seine Zeit verlangt (`hold`; 2,5 s = 5 Frames).
   Gleiche Frames kosten in H.264 kaum Platz. Die Folge läuft einmal, n-mal (bis 20) oder
   als **Ping-Pong** (vorwärts, dann rückwärts, ohne die Endbilder doppelt zu zeigen).
 - **Reihenfolge:** wie im Raster, nach Dateiname (natürlich), nach Aufnahmedatum oder von
@@ -251,7 +251,7 @@ Wiederholung, Größe, Übernehmen) merkt sich der Browser je Katalog
 
 | Einstellung | Werte | Standard |
 |---|---|---|
-| Tempo | Bilder pro Sekunde (1–60) oder Sekunden pro Bild (0,5–60) | 4 Bilder pro Sekunde (2 s pro Bild) |
+| Tempo | Bilder pro Sekunde (1–60) oder Sekunden pro Bild (0,1–60) | 4 Bilder pro Sekunde (2 s pro Bild) |
 | Wiederholung | 1–20, Ping-Pong an/aus | 1, aus |
 | Reihenfolge | Raster, Dateiname, Datum, von Hand; umdrehen | Dateiname |
 | Größe | wie erstes Bild, 720p, 1080p, 2160p | wie erstes Bild |
@@ -287,7 +287,7 @@ Dateien sind.
 - **Takt:** 1–60 ganze Sekunden pro Bild (`seconds_per_image`, Pflicht), Bildrate `fps` 30
   (Standard) oder 25, auch beim Schnitt. Ganze Sekunden, weil eine halbe bei 25 fps keine
   ganze Zahl Frames ist.
-- **Übergang:** Schnitt oder Überblenden (0,2–2 s), wie bei Sekunden pro Bild in der
+- **Übergang:** Schnitt oder Überblenden (0,2–2 s), sonst wie bei Sekunden pro Bild in der
   Bildfolge (Entscheidung 5).
 - **Größe:** 720p, 1080p (Standard im Dialog) und 2160p sind ein 16:9-Bildschirm
   (`screen_size`). Sonst gäbe ein Hochformat als erstes Bild der ganzen Show sein Format.
@@ -339,6 +339,11 @@ Dateien sind.
    mit Überblenden haben keine B-Frames (`bframes=0`): x264 interpolierte die Überblendung
    sonst in Treppen (Paare gleicher Schritte, dann ein Sprung); das kostet nur in den
    Überblendungen etwas Platz, Standbilder bleiben fast umsonst.
+7. **Kürzere Zeiten in der Bildfolge (2026-12-27):** Sekunden pro Bild gehen ab 0,1 s in
+   Zehnteln, Überblenden ab 0,1 s. Es bleibt bei höchstens der halben Bildzeit, also gibt es
+   eine Blende ab 0,2 s pro Bild (3 Zwischenbilder); darunter schneidet der Dialog und sagt
+   es. Schnitte laufen bei ganzen und halben Sekunden weiter mit 2 fps, sonst mit 10 fps
+   (`cut_fps`). Die Diashow behält ganze Sekunden und 0,2 s als kürzeste Blende.
 
 ## 10. Tests
 

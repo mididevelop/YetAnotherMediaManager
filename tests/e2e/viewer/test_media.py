@@ -388,6 +388,18 @@ def test_a_series_offers_a_video_of_its_images(app: Page) -> None:
     expect(result).to_have_text("2 Bilder → 150 Frames · 5 s")  # the server took it
     dialog.get_by_label("Übergang").select_option("cut")  # cuts: held at 2 fps
     expect(result).to_have_text("2 Bilder → 10 Frames · 5 s")
+    # short times, typed key by key: the "0" on the way must not be replaced
+    seconds = dialog.get_by_label("Sekunden pro Bild")
+    seconds.press("ControlOrMeta+a")
+    seconds.press_sequentially("0.3")
+    expect(seconds).to_have_value("0.3")
+    expect(result).to_have_text("2 Bilder → 6 Frames · 0,6 s")
+    dialog.get_by_label("Übergang").select_option("fade")
+    expect(dialog).to_contain_text("gekürzt auf 0,1 s")
+    expect(result).to_have_text("2 Bilder → 18 Frames · 0,6 s")
+    seconds.fill("0.1")
+    expect(dialog).to_contain_text("zu kurz zum Überblenden")
+    expect(result).to_have_text("2 Bilder → 2 Frames · 0,2 s")
     # flowing order: images without image vectors come last, the dialog says so
     dialog.get_by_label("Reihenfolge").select_option("flow")
     expect(dialog).to_contain_text("2 Bilder sind noch nicht analysiert")

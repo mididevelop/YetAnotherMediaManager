@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Videos from images: in an image sequence every image may stand from 0.1 s (in tenths of
+  a second, before 0.5 s in half seconds) and cross-fade from 0.1 s (before 0.2 s).
+
+### Fixed
+
+- The dialog's fields for seconds keep what is typed, so "0.3" can be entered directly.
+
 ## [0.113.0] – 2026-12-26
 
 Photo catalogs show where images were taken: map, place names, set by hand

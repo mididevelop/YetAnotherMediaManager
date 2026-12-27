@@ -25,9 +25,11 @@ MIN_FPS: Final = 1
 MAX_FPS: Final = 60
 #: how often a sequence may run in one video
 MAX_REPEAT: Final = 20
-#: frame rate of a video whose images stand for whole seconds ("Sekunden pro Bild"):
-#: an image is held for several equal frames, so its time can be set in half seconds
+#: frame rate of a video with cuts whose images stand for whole or half seconds
+#: ("Sekunden pro Bild"): an image is held for several equal frames
 HOLD_FPS: Final = 2
+#: its frame rate when the time of an image is given in tenths of a second
+TENTHS_FPS: Final = 10
 #: frame rate of a video whose images cross-fade into each other: every frame stands for
 #: two refreshes of a 60 Hz screen (24 fps alternates two and three, a fade judders), and
 #: every half second is a whole number of frames
@@ -36,10 +38,12 @@ FADE_FPS: Final = 30
 SLIDESHOW_FPS: Final = (25, 30)
 #: a slideshow of a fixed size has the shape of a screen, whatever its first image is
 SCREEN_ASPECT: Final = Fraction(16, 9)
-#: longest time one image may stand, in seconds
+#: shortest and longest time one image may stand, in seconds
+MIN_SECONDS_PER_IMAGE: Final = 0.1
 MAX_SECONDS_PER_IMAGE: Final = 60
-#: shortest and longest cross-fade, in seconds
-MIN_FADE_SECONDS: Final = 0.2
+#: shortest and longest cross-fade, in seconds (a slideshow's takes a little longer)
+MIN_FADE_SECONDS: Final = 0.1
+MIN_SLIDESHOW_FADE_SECONDS: Final = 0.2
 MAX_FADE_SECONDS: Final = 2.0
 #: most frames an image may be held for (the longest time at the fastest rate)
 MAX_HOLD: Final = MAX_SECONDS_PER_IMAGE * FADE_FPS
@@ -120,6 +124,11 @@ def frame_order(count: int, repeat: int = 1, *, pingpong: bool = False, hold: in
     if pingpong:
         run += list(range(count - 2, 0, -1))
     return [index for index in run for _ in range(hold)] * repeat
+
+
+def cut_fps(seconds_per_image: float) -> int:
+    """Return the lowest frame rate that shows an image exactly ``seconds_per_image`` long."""
+    return HOLD_FPS if (seconds_per_image * HOLD_FPS).is_integer() else TENTHS_FPS
 
 
 def hold_frames(seconds_per_image: float, fps: int = HOLD_FPS) -> int:

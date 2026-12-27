@@ -41,7 +41,6 @@ from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
 from yamm.shared.files import needs_rendering
 from yamm.shared.image_video import (
     FADE_FPS,
-    HOLD_FPS,
     MAX_FADE_SECONDS,
     MAX_FLOW_IMAGES,
     MAX_FPS,
@@ -49,12 +48,15 @@ from yamm.shared.image_video import (
     MAX_SECONDS_PER_IMAGE,
     MIN_FADE_SECONDS,
     MIN_FPS,
+    MIN_SECONDS_PER_IMAGE,
+    MIN_SLIDESHOW_FADE_SECONDS,
     SLIDESHOW_FPS,
     FitMode,
     Loader,
     SequenceResult,
     SequenceSpec,
     VideoSize,
+    cut_fps,
     encode_sequence,
     fade_frames,
     flow_order,
@@ -115,11 +117,12 @@ class ImageVideoIn(BaseModel):
     mode: VideoMode = VideoMode.SEQUENCE
     #: a slideshow runs at 25 or 30 (its default) frames per second
     fps: int = Field(default=4, ge=MIN_FPS, le=MAX_FPS)
-    #: how long every image stands. A sequence takes it instead of ``fps``, in half seconds
-    #: (images are held for several equal frames at :data:`HOLD_FPS`); a slideshow needs it,
-    #: in whole seconds
+    #: how long every image stands. A sequence takes it instead of ``fps``, in tenths
+    #: of a second (images are held for several equal frames, :func:`cut_fps`); a slideshow
+    #: needs it, in whole seconds
     seconds_per_image: Annotated[
-        float | None, Field(ge=1 / HOLD_FPS, le=MAX_SECONDS_PER_IMAGE, multiple_of=0.5)
+        float | None,
+        Field(ge=MIN_SECONDS_PER_IMAGE, le=MAX_SECONDS_PER_IMAGE, multiple_of=0.1),
     ] = None
     repeat: int = Field(default=1, ge=1, le=MAX_REPEAT)
     pingpong: bool = False
@@ -149,6 +152,8 @@ class ImageVideoIn(BaseModel):
                 raise ValueError("Eine Diashow läuft mit 25 oder 30 Bildern pro Sekunde")
             if self.seconds_per_image is None or self.seconds_per_image % 1:
                 raise ValueError("Eine Diashow braucht ganze Sekunden pro Bild")
+            if self.fade_seconds < MIN_SLIDESHOW_FADE_SECONDS:
+                raise ValueError("Das Überblenden einer Diashow dauert mindestens 0,2 s")
         return self
 
     @model_validator(mode="after")
@@ -168,7 +173,9 @@ class ImageVideoIn(BaseModel):
         """Return the frame rate of the video."""
         if self.seconds_per_image is None or self.mode is VideoMode.SLIDESHOW:
             return self.fps
-        return FADE_FPS if self.transition is Transition.FADE else HOLD_FPS
+        if self.transition is Transition.FADE:
+            return FADE_FPS
+        return cut_fps(self.seconds_per_image)
 
     @property
     def hold(self) -> int:
