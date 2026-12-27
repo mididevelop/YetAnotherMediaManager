@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.114.0] – 2026-12-27
+
+Videos from images: shorter times per image and shorter cross-fades
+
 ### Changed
 
 - Videos from images: in an image sequence every image may stand from 0.1 s (in tenths of
@@ -2520,7 +2524,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.113.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.114.0...HEAD
+[0.114.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.113.0...v0.114.0
 [0.113.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.112.0...v0.113.0
 [0.112.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.110.11...v0.111.0
