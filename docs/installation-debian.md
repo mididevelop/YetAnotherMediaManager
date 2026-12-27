@@ -427,8 +427,12 @@ Bilder gehen per HTTP hin und zurück; es ist keine Freigabe und kein Laufwerk n
 
    ```bash
    curl -H "Authorization: Bearer <Token>" http://192.168.1.10:8010/health
-   docker compose --profile app up -d
+   docker compose --profile app up -d --force-recreate --no-deps yamm
    ```
+
+   `--force-recreate` ist hier nötig: `restart` liest die `.env` nicht neu ein, und ein
+   einfaches `up -d` lässt den Container laufen, wenn sich nur `config/yamm.json`
+   geändert hat (siehe „Einstellungen übernehmen“ in Abschnitt 9).
 
    `curl` muss `"available":true` und die Modelle zeigen; die Statusseite (⚙ → Status)
    zeigt den Agenten dann als bereit. Die Schritte 1–5 aus Abschnitt 8 entfallen.
@@ -439,6 +443,14 @@ ihn zum Zuschauen in einem Fenster. `install-windows.ps1 -Uninstall` entfernt Au
 und Firewall-Regel wieder.
 
 ## 9. Betrieb
+
+**Einstellungen übernehmen:** YAMM liest seine Einstellungen nur beim Start.
+
+| Geändert | Befehl |
+| --- | --- |
+| `.env`, `docker-compose.override.yml` | `docker compose --profile app up -d` |
+| nur `config/yamm.json` | `docker compose --profile app restart yamm` |
+| beides oder unsicher | `docker compose --profile app up -d --force-recreate --no-deps yamm` |
 
 **Aktualisieren** (neues Release):
 
@@ -500,7 +512,8 @@ Sicherung auf derselben Platte hilft nicht, wenn die Platte ausfällt.
 | Bilder „fehlen“ / Ordner „nicht erreichbar“ | Ordner nicht in `docker-compose.override.yml` eingebunden oder unter einem anderen Pfad als auf dem alten Rechner |
 | Ordner unter `var/` gehören `root` | `var/` bzw. `darktable/` vor dem ersten Start nicht angelegt: `sudo chown -R "$USER": var darktable` |
 | „Hochskalieren“ gesperrt, Hinweis „… uv run yamm-upscale-agent“ | Agent läuft nicht (`systemctl --user status yamm-upscale-agent`), `extra_hosts` fehlt oder `AgentHost` passt nicht zu `docker0`; Agent auf Windows: Aufgabe „YAMM Upscale-Agent“ läuft nicht, PC nicht angemeldet, Firewall-Regel ohne die Server-IP oder `YAMM_AGENT_URL` falsch |
-| Hinweis „HTTP 401 … AgentToken“ | `AgentToken` in `config/yamm.json` stimmt nicht mit `config\upscale-agent.json` auf dem PC überein |
+| Hinweis „HTTP 401 … AgentToken“ | `AgentToken` in `config/yamm.json` stimmt nicht mit `config\upscale-agent.json` auf dem PC überein, oder YAMM wurde nach der Änderung nicht neu gestartet (`docker compose --profile app restart yamm`) |
+| Geänderte `YAMM_AGENT_URL` wirkt nicht | `restart` liest die `.env` nicht: `docker compose --profile app up -d`; prüfen mit `docker exec yamm printenv YAMM__Upscaler__AgentUrl`. Eine gleichnamige Variable in der Shell hat Vorrang vor der `.env` |
 | Im Netz nicht erreichbar | `YAMM_BIND=0.0.0.0` in `.env`, danach `up -d`; Firewall prüfen |
 
 Mehr Einzelheiten zu allen Funktionen stehen in der [README](../README.md).
