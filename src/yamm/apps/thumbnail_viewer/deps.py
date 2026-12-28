@@ -106,6 +106,8 @@ class CatalogContext:
             search or SearchSettings(),
             encoder_factory,
             search_thumbnails,
+            # the prompt phrases: hours at first, they wait for the analyses
+            phrase_jobs=JobRunner(store=store, after_job=self._analyze_changes),
         )
         #: image captioner; its own queue, a run takes hours for many images
         self.captions = ImageCaptioner(
@@ -135,6 +137,7 @@ class CatalogContext:
             ("GIFs", self.gifjoin_jobs),
             ("Bildvideos", self.imagevideo_jobs),
             ("Analyse", self.duplicates.jobs),
+            ("Prompt-Phrasen", self.search.phrase_jobs),
             ("Bildmodell", self.captions.jobs),
         )
 

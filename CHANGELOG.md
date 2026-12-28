@@ -6,6 +6,19 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The phrases of the prompts (prompt coverage) are encoded by a job of their own,
+  "Prompt-Phrasen für die Abdeckung", queued by the analysis for the search by content. It
+  shows its progress and the remaining time and pauses while another analysis or a
+  duplicate scan waits or runs: the first run takes hours in a catalog with many prompts
+  and held up both analyses.
+
+### Fixed
+
+- Splitting the prompts of a large catalog into phrases no longer stops the server from
+  answering meanwhile.
+
 ## [0.115.0] – 2026-12-27
 
 Large files are found by order, filter and sum in the catalog

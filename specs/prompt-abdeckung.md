@@ -127,7 +127,13 @@ Kleidung deutlich, neun Technik-Angaben grau.
 - Neue Tabelle `prompt_phrase_embeddings` (Phrasentext als Schlüssel, normalisiert,
   `model_name`, `HALFVEC(768)`). Phrasen wiederholen sich stark zwischen Prompts, daher je
   Phrase nur ein Vektor. Ohne HNSW-Index: es wird nie über die Phrasen gesucht.
-- Gefüllt von der Analyse der Inhaltssuche (wie `encode_prompts`, gleiche Regeln zum
+- Eigener Auftrag `phrase_analysis` („Prompt-Phrasen für die Abdeckung“) auf eigener
+  Warteschlange, den jede Analyse der Inhaltssuche einreiht, sobald der Katalog Prompts
+  hat. Er zeigt Fortschritt und Restzeit, speichert alle 64 Phrasen und pausiert dazwischen,
+  solange eine Analyse oder ein Duplikat-Scan wartet oder läuft. Grund: Ein Katalog mit
+  60.661 Prompt-Texten hat 443.682 Phrasen; der erste Lauf dauert dort rund acht Stunden
+  (etwa 55.000 Phrasen je Stunde) und belegt etwa 890 MB.
+- Gefüllt (wie `encode_prompts`, gleiche Regeln zum
   Verwerfen fremder Modelle und nicht mehr gelesener Phrasen), also auch durch
   „Fehlende analysieren“ und `yamm-analyse --clip`.
 - Grob 40 bis 70 Phrasen je Prompt; in `ki-test` etwa 4000, nach Entdoppeln weniger.
@@ -265,7 +271,7 @@ wahrscheinlichsten entstand: jede Gruppe durch die Alternative ersetzt, die das 
 bleiben wie geschrieben.
 
 - `semantic_search/variant_fit.py`: `variant_images` bestimmt die Texte,
-  `encode_variant_texts` kodiert sie in der Analyse der Inhaltssuche nach den Phrasen
+  `encode_variant_texts` kodiert sie im Auftrag `phrase_analysis` nach den Phrasen
   (die Wahl braucht deren Vektoren), `variant_fits` liefert der Passung je Bild die
   Ähnlichkeit mit seinem Text. Ein noch nicht kodierter Text lässt die Passung der
   Vorlage stehen.

@@ -21,7 +21,8 @@ Everything else is **neutral**; "missing" is never claimed. Nothing is changed.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+import time
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import batched
@@ -30,6 +31,7 @@ from statistics import median
 from sqlalchemy import delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.duplicate_finder.service import ScanProgress
 from yamm.apps.prompt_manager.coverage import (
     Piece,
     PieceKind,
@@ -110,8 +112,15 @@ async def _wanted_phrases(session: AsyncSession) -> set[str]:
         .where(exists().where(PromptImage.prompt_id == Prompt.id))
         .distinct()
     )
+    texts = [(core, effective) for core, effective in rows]
+    # tens of thousands of texts take a while: not in the event loop
+    return await asyncio.to_thread(_phrases_of, texts)
+
+
+def _phrases_of(texts: Iterable[tuple[str, str]]) -> set[str]:
+    """Return the judged phrases of these prompts (main part, whole text)."""
     wanted: set[str] = set()
-    for core, effective in rows:
+    for core, effective in texts:
         wanted |= judged_phrases(coverage_text(core, effective))
     return wanted
 
@@ -121,14 +130,21 @@ async def encode_phrases(
     load_encoder: EncoderLoader,
     model_name: str,
     *,
+    progress: ScanProgress | None = None,
     cancel: CancelToken | None = None,
     checkpoint: Callable[[], Awaitable[None]] | None = None,
+    pause: Callable[[], Awaitable[None]] | None = None,
 ) -> int:
     """Encode the prompt phrases without a vector of ``model_name``.
 
     Vectors of another model or of phrases no prompt uses any more are dropped first.
-    Returns the number of phrases encoded; ``load_encoder`` is only awaited when needed.
+    Each batch is stored and followed by ``checkpoint`` (e.g. a commit); ``pause`` is
+    awaited before the next one and may take its time (no transaction is open then if
+    ``checkpoint`` commits). Returns the number of phrases encoded; ``load_encoder`` is
+    only awaited when needed.
     """
+    progress = progress if progress is not None else ScanProgress()
+    progress.phase = "checking"
     wanted = await _wanted_phrases(session)
     rows = await session.execute(
         select(PromptPhraseEmbedding.phrase, PromptPhraseEmbedding.model_name)
@@ -139,14 +155,23 @@ async def encode_phrases(
         await session.execute(
             delete(PromptPhraseEmbedding).where(PromptPhraseEmbedding.phrase.in_(chunk))
         )
+    if checkpoint is not None:
+        await checkpoint()
     todo = sorted(p for p in wanted if stored.get(p) != model_name)
+    progress.total, progress.to_encode = len(wanted), len(todo)
+    progress.reused = len(wanted) - len(todo)
     if not todo:
         return 0
+    progress.phase = "loading"
     encoder = await load_encoder()
-    done = 0
+    done, spent = 0, 0.0
     for batch in batched(todo, PHRASE_BATCH, strict=False):
+        if pause is not None:
+            await pause()
         if cancel is not None:
             cancel.check()
+        progress.phase = "encoding"
+        started = time.monotonic()
         vectors = await asyncio.to_thread(encoder.encode_texts, list(batch))
         session.add_all(
             PromptPhraseEmbedding(phrase=p, embedding=v, model_name=model_name)
@@ -156,6 +181,9 @@ async def encode_phrases(
         if checkpoint is not None:
             await checkpoint()
         done += len(batch)
+        spent += time.monotonic() - started  # pauses do not count
+        progress.encoded = done
+        progress.eta_seconds = round((len(todo) - done) * spent / done, 1)
     return done
 
 

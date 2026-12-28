@@ -938,7 +938,8 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
   other images of the prompt text (from four images); in variant groups `{a|b}` the
   alternative the image shows is marked and the others struck through (lead ≥ 1).
   Nothing is called missing: a phrase every image of the catalog shows stays neutral. The
-  analysis also encodes the phrases (`prompt_phrase_embeddings`, one vector per phrase);
+  analysis also queues a job that encodes the phrases (`prompt_phrase_embeddings`, one
+  vector per phrase; hours at first with many prompts, it pauses while another analysis runs);
   `GET /api/search/prompt-coverage/{image_id}`. On the card of a prompt with variant groups
   "Varianten ▾" lists per group how many images show each alternative (mean stars,
   rejected ones; a click shows them in the catalog) and each image with its alternatives

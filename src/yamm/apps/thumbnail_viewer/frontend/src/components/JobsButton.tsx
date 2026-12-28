@@ -44,6 +44,7 @@ const KINDS: Record<string, string> = {
   duplicate_scan: "Duplikat-Scan",
   duplicate_analysis: "Analyse für die Ähnlichkeitssuche",
   clip_analysis: "Analyse für die Inhaltssuche",
+  phrase_analysis: "Prompt-Phrasen für die Abdeckung",
   captions: "Beschreiben (KI)",
   tag_proposals: "Tag-Vorschläge (KI)",
   topic_names: "Themennamen (KI)",
@@ -80,6 +81,7 @@ const LABELS: Record<string, string> = {
   videos_checked: "Videos geprüft",
   with_prompt: "mit Prompt",
   prompts: "Prompts",
+  phrases: "Phrasen",
   images: "Bilder",
   tags: "Tags",
   topics: "Themen",
@@ -130,6 +132,11 @@ const LABELS: Record<string, string> = {
   reindexed: "Index neu aufgebaut",
   size_before: "Bytes vorher",
   size_after: "Bytes nachher",
+};
+
+/** Steps that need an explanation; others are shown by their own name. */
+const PHASES: Record<string, string> = {
+  paused: "pausiert, eine andere Analyse geht vor",
 };
 
 /** Counters the summary shows already. */
@@ -280,7 +287,7 @@ function JobCard({ job, onCancel, onRemove }: { job: JobDetail } & JobActions) {
       )}
       {(job.phase || job.current) && active && (
         <p className="truncate text-xs text-neutral-400" title={job.current ?? undefined}>
-          {job.phase && <span className="mr-2 rounded bg-neutral-800 px-1.5 font-mono">{job.phase}</span>}
+          {job.phase && <span className="mr-2 rounded bg-neutral-800 px-1.5 font-mono">{PHASES[job.phase] ?? job.phase}</span>}
           {job.current && <span className="font-mono">{job.current}</span>}
         </p>
       )}

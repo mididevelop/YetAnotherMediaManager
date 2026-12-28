@@ -3,18 +3,26 @@
 The encoder is loaded lazily on first use, so the hosting app starts without the
 ``clip`` extra. Jobs run on the duplicate finder's queue: both analyses keep the CPU
 busy, one after the other is faster than both at once.
+
+The phrases of the prompts (:mod:`yamm.apps.semantic_search.coverage`) are encoded by a
+job of their own, queued by each analysis: the first run takes hours in a catalog with
+many prompts. It has its own queue and lets the analyses go first: between two batches it
+waits while one of them is queued or running.
 """
 
 import asyncio
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from yamm.apps.duplicate_finder.api import ThumbnailInput
 from yamm.apps.duplicate_finder.schemas import AnalysisResultOut
 from yamm.apps.duplicate_finder.service import ScanProgress
+from yamm.apps.prompt_manager.models import PromptImage
 from yamm.apps.semantic_search.coverage import encode_phrases
 from yamm.apps.semantic_search.encoder import ImageTextEncoder, SiglipEncoder, clip_installed
 from yamm.apps.semantic_search.prompt_fit import encode_prompts
@@ -31,12 +39,28 @@ from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, JobStatus, Res
 
 #: job kind of analysing catalog images for the semantic search
 CLIP_ANALYSIS = "clip_analysis"
+#: job kind of encoding the phrases of the prompts (prompt coverage)
+PHRASE_ANALYSIS = "phrase_analysis"
+#: seconds between two looks whether the analyses the phrases wait for are done
+PAUSE_POLL = 1.0
 
 type EncoderFactory = Callable[[SearchSettings], ImageTextEncoder]
 
 CLIP_MISSING = "CLIP dependencies missing, run: uv sync --extra clip"
 #: texts encoded together
 TEXT_BATCH = 64
+
+
+@dataclass(frozen=True, slots=True)
+class PhraseResult:
+    """Outcome of a phrase job."""
+
+    #: phrases of all prompts
+    phrases: int
+    reused: int
+    encoded: int
+    #: prompt texts with the alternatives their images show, newly encoded
+    variants: int
 
 
 def default_encoder_factory(settings: SearchSettings) -> ImageTextEncoder:
@@ -73,14 +97,17 @@ class SemanticSearch:
         settings: SearchSettings,
         encoder_factory: EncoderFactory = default_encoder_factory,
         thumbnails: ThumbnailInput | None = None,
+        phrase_jobs: JobRunner | None = None,
     ) -> None:
         """Keep the collaborators (no I/O happens here).
 
+        ``jobs`` is the queue of the analyses, ``phrase_jobs`` that of the prompt phrases.
         With ``thumbnails`` the images' cached thumbnails are read instead of the files
         (the model works on 224 px anyway).
         """
         self.session_factory = session_factory
         self.jobs = jobs
+        self.phrase_jobs = phrase_jobs if phrase_jobs is not None else JobRunner()
         self.settings = settings
         self.thumbnails = thumbnails
         self._encoder_factory = encoder_factory
@@ -149,8 +176,70 @@ class SemanticSearch:
 
         return {CLIP_ANALYSIS: resume}
 
+    def submit_phrases(self) -> Job:
+        """Queue encoding the prompt phrases without a vector (a queued job is reused)."""
+        queued = (j for j in self.phrase_jobs.list() if j.status == JobStatus.QUEUED)
+        if (job := next(queued, None)) is not None:
+            return job
+        progress, token = ScanProgress(), CancelToken()
+        return self.phrase_jobs.submit(
+            PHRASE_ANALYSIS,
+            {},
+            lambda: self._encode_phrases(progress, token),
+            progress=progress,
+            cancel_token=token,
+        )
+
+    def phrase_resumers(self) -> dict[str, Resumer]:
+        """Go on with an interrupted phrase job after a restart (stored vectors are kept)."""
+
+        def resume(job: Job) -> Work:
+            progress, token = ScanProgress(), CancelToken()
+            job.progress, job.cancel_token = progress, token
+            return lambda: self._encode_phrases(progress, token)
+
+        return {PHRASE_ANALYSIS: resume}
+
+    async def _let_analyses_go_first(self, progress: ScanProgress, token: CancelToken) -> None:
+        """Wait while an analysis or a duplicate scan is queued or running."""
+        while any(j.status in ACTIVE for j in self.jobs.list()):
+            token.check()
+            progress.phase = "paused"
+            await asyncio.sleep(PAUSE_POLL)
+
+    async def _encode_phrases(self, progress: ScanProgress, token: CancelToken) -> PhraseResult:
+        """Background work of a phrase job: the phrases, then the variant texts they decide."""
+
+        async def pause() -> None:
+            await self._let_analyses_go_first(progress, token)
+
+        await pause()
+        async with self.session_factory() as session:
+            await encode_phrases(
+                session,
+                self.encoder,
+                self.settings.model,
+                progress=progress,
+                cancel=token,
+                checkpoint=session.commit,
+                pause=pause,
+            )
+            await session.commit()
+            await pause()
+            progress.phase = "variants"
+            variants = await encode_variant_texts(
+                session,
+                self.encoder,
+                self.settings.model,
+                cancel=token,
+                checkpoint=session.commit,
+            )
+            await session.commit()
+        progress.phase = "done"
+        return PhraseResult(progress.total, progress.reused, progress.encoded, variants)
+
     async def _analyse(self, progress: ScanProgress, token: CancelToken) -> AnalysisResultOut:
-        """Background work of an analysis job: encode and store."""
+        """Background work of an analysis job: encode and store, then queue the phrases."""
         source = thumbnail_source(self.thumbnails) if self.thumbnails is not None else None
         async with self.session_factory() as session:
             await encode_outdated(
@@ -174,22 +263,9 @@ class SemanticSearch:
                 checkpoint=session.commit,
             )
             await session.commit()
-            await encode_phrases(
-                session,
-                self.encoder,
-                self.settings.model,
-                cancel=token,
-                checkpoint=session.commit,
-            )
-            await session.commit()
-            await encode_variant_texts(
-                session,
-                self.encoder,
-                self.settings.model,
-                cancel=token,
-                checkpoint=session.commit,
-            )
-            await session.commit()
+            has_prompts = await session.scalar(select(exists(select(PromptImage.prompt_id))))
+        if has_prompts:
+            self.submit_phrases()
         progress.phase = "done"
         return AnalysisResultOut(
             images=progress.total,
