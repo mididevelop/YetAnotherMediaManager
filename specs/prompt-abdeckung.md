@@ -272,7 +272,8 @@ bleiben wie geschrieben.
 
 - `semantic_search/variant_fit.py`: `variant_images` bestimmt die Texte,
   `encode_variant_texts` kodiert sie im Auftrag `phrase_analysis` nach den Phrasen
-  (die Wahl braucht deren Vektoren), `variant_fits` liefert der Passung je Bild die
+  (die Wahl braucht deren Vektoren; eigene Zählung, Restzeit und Pausen wie dort),
+  `variant_fits` liefert der Passung je Bild die
   Ähnlichkeit mit seinem Text. Ein noch nicht kodierter Text lässt die Passung der
   Vorlage stehen.
 - Tabelle `prompt_variant_embeddings` (SHA-256 des Textes als Schlüssel, `model_name`,

@@ -137,6 +137,7 @@ const LABELS: Record<string, string> = {
 /** Steps that need an explanation; others are shown by their own name. */
 const PHASES: Record<string, string> = {
   paused: "pausiert, eine andere Analyse geht vor",
+  variants: "Prompt-Texte mit den gezeigten Varianten",
 };
 
 /** Counters the summary shows already. */

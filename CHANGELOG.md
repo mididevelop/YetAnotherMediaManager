@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The job "Prompt-Phrasen für die Abdeckung" shows progress and remaining time for its
+  second step too, the prompt texts with the variants shown: it seemed to stand still at
+  100 %. This step now also pauses between batches while another analysis waits or runs.
+
 ## [0.116.0] – 2026-12-28
 
 Prompt phrases are encoded by a job of their own that lets other analyses go first

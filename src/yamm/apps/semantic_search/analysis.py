@@ -12,7 +12,7 @@ waits while one of them is queued or running.
 
 import asyncio
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import batched
 from pathlib import Path
 
@@ -225,18 +225,20 @@ class SemanticSearch:
                 pause=pause,
             )
             await session.commit()
+            phrases = replace(progress)  # the variant texts count anew
             await pause()
-            progress.phase = "variants"
             variants = await encode_variant_texts(
                 session,
                 self.encoder,
                 self.settings.model,
+                progress=progress,
                 cancel=token,
                 checkpoint=session.commit,
+                pause=pause,
             )
             await session.commit()
         progress.phase = "done"
-        return PhraseResult(progress.total, progress.reused, progress.encoded, variants)
+        return PhraseResult(phrases.total, phrases.reused, phrases.encoded, variants)
 
     async def _analyse(self, progress: ScanProgress, token: CancelToken) -> AnalysisResultOut:
         """Background work of an analysis job: encode and store, then queue the phrases."""

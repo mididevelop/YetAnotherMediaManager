@@ -16,6 +16,7 @@ encoded yet keeps the fit of the template.
 
 import asyncio
 import hashlib
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from itertools import batched
@@ -23,6 +24,7 @@ from itertools import batched
 from sqlalchemy import delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from yamm.apps.duplicate_finder.service import ScanProgress
 from yamm.apps.prompt_manager.coverage import (
     Piece,
     PieceKind,
@@ -149,15 +151,23 @@ async def encode_variant_texts(
     load_encoder: EncoderLoader,
     model_name: str,
     *,
+    progress: ScanProgress | None = None,
     cancel: CancelToken | None = None,
     checkpoint: Callable[[], Awaitable[None]] | None = None,
+    pause: Callable[[], Awaitable[None]] | None = None,
 ) -> int:
     """Encode the realised texts of images with variant groups not yet encoded.
 
     Run after the images and the prompt phrases are encoded (the choice needs both).
     Vectors of another model or of texts no image shows any more are dropped first.
-    Returns the number of texts encoded; ``load_encoder`` is only awaited when needed.
+    ``progress`` starts anew (phase ``variants``): it may hold the counts of an earlier
+    step. Each batch is stored and followed by ``checkpoint``; ``pause`` is awaited before
+    the next one. Returns the number of texts encoded; ``load_encoder`` is only awaited
+    when needed.
     """
+    progress = progress if progress is not None else ScanProgress()
+    progress.phase, progress.eta_seconds = "variants", None
+    progress.total = progress.reused = progress.to_encode = progress.encoded = 0
     wanted = {text_key(i.text): i.text for i in await variant_images(session, model_name)}
     rows = await session.execute(
         select(PromptVariantEmbedding.text_hash, PromptVariantEmbedding.model_name)
@@ -169,13 +179,21 @@ async def encode_variant_texts(
             delete(PromptVariantEmbedding).where(PromptVariantEmbedding.text_hash.in_(chunk))
         )
     todo = sorted(k for k in wanted if stored.get(k) != model_name)
+    progress.total, progress.to_encode = len(wanted), len(todo)
+    progress.reused = len(wanted) - len(todo)
     if not todo:
         return 0
+    if checkpoint is not None:
+        await checkpoint()
     encoder = await load_encoder()
-    done = 0
+    done, spent = 0, 0.0
     for batch in batched(todo, TEXT_BATCH, strict=False):
+        if pause is not None:
+            await pause()
         if cancel is not None:
             cancel.check()
+        progress.phase = "variants"
+        started = time.monotonic()
         vectors = await asyncio.to_thread(encoder.encode_texts, [wanted[k] for k in batch])
         session.add_all(
             PromptVariantEmbedding(text_hash=k, embedding=v, model_name=model_name)
@@ -185,6 +203,9 @@ async def encode_variant_texts(
         if checkpoint is not None:
             await checkpoint()
         done += len(batch)
+        spent += time.monotonic() - started  # pauses do not count
+        progress.encoded = done
+        progress.eta_seconds = round((len(todo) - done) * spent / done, 1)
     return done
 
 
