@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.116.1] – 2026-12-29
+
+The phrase job shows progress and remaining time for its second step too
+
 ### Fixed
 
 - The job "Prompt-Phrasen für die Abdeckung" shows progress and remaining time for its
@@ -2559,7 +2563,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.116.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.116.1...HEAD
+[0.116.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.116.0...v0.116.1
 [0.116.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.113.0...v0.114.0
