@@ -264,7 +264,7 @@ async def _refuse_animated(paths: list[Path]) -> None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Animierte GIFs werden wie Videos hochskaliert (nur sie oder Videos auswählen, "
-            f"Katalogtyp Digital Art), bitte abwählen: {', '.join(animated)}",
+            f"Katalogtyp KI-Bilder oder Digital Art), bitte abwählen: {', '.join(animated)}",
         )
 
 
@@ -296,7 +296,8 @@ async def _upscale_inputs(
         if videos := sorted(name for _, _, name, _, kind in rows if kind == MEDIA_VIDEO):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "Videos werden eigens hochskaliert (/api/upscale/videos, nur Digital Art), "
+                "Videos werden eigens hochskaliert (/api/upscale/videos, nur Katalogtyp "
+                "KI-Bilder oder Digital Art), "
                 f"bitte abwählen: {', '.join(videos)}",
             )
         if raws := sorted(name for _, path, name, _, _ in rows if is_raw(Path(path))):

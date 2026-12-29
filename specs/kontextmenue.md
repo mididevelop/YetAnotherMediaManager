@@ -18,7 +18,7 @@ des Katalogs enthält:
 | Abschnitt | Einträge |
 |---|---|
 | **Ordnen** | dieselben Einträge wie das Menü „Ordnen“ der Auswahlleiste: Zu Album …, Als Serie, Aus Serie lösen, Varianten, aufheben, Zu Paar verbinden; dazu **Zur Serie hinzufügen** bzw. **Serien zusammenführen**, wenn die Auswahl ein Bild einer Serie enthält (wie in der Auswahlleiste) |
-| **Hochskalieren** | Bilder: Modell, Faktor und „⤢ Hochskalieren“ wie im Menü „Dateien“; Videos (Katalogtyp „Digital Art“): „⤢ Videos hochskalieren …“ öffnet das Menü „Dateien“ der Auswahlleiste, das den Fortschritt zeigt |
+| **Hochskalieren** | Bilder: Modell, Faktor und „⤢ Hochskalieren“ wie im Menü „Dateien“; Videos (Katalogtypen „KI-Bilder“ und „Digital Art“): „⤢ Videos hochskalieren …“ öffnet das Menü „Dateien“ der Auswahlleiste, das den Fortschritt zeigt |
 | — | **Aus Katalog entfernen** (Dateien bleiben, mit Rückfrage wie bisher) |
 
 Es gelten dieselben Bedingungen wie in der Auswahlleiste. Was die Leiste gerade nicht

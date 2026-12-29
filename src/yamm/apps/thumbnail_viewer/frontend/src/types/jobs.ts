@@ -67,7 +67,7 @@ export interface UpscaleOptions {
   beside_source: boolean;
 }
 
-/** Whether this catalog upscales videos (type "Digital Art") and whether Video2X runs. */
+/** Whether this catalog upscales videos (types "KI-Bilder" and "Digital Art") and whether Video2X runs. */
 export interface VideoUpscaleOptions {
   offered: boolean;
   available: boolean;

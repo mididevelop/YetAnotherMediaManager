@@ -18,6 +18,7 @@ EXPECTED = {
         Feature.PROMPTS,
         Feature.FOLDER_SPLIT,
         Feature.GIFJOIN,
+        Feature.VIDEO_UPSCALE,
         Feature.CAPTIONER,
     },
     CatalogKind.DIGITAL_ART: {

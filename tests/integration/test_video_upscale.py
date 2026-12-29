@@ -1,6 +1,7 @@
 """Upscaling catalog videos with Video2X (fake ``video2x``, run locally)."""
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -177,14 +178,46 @@ async def test_a_small_video_brought_to_640_instead(client: httpx2.AsyncClient) 
     assert started.status_code == 422 and "640" in started.json()["detail"]
 
 
-async def test_only_videos_and_only_digital_art(client: httpx2.AsyncClient) -> None:
+async def test_a_generated_video_keeps_its_prompt(client: httpx2.AsyncClient) -> None:
+    folder: Path = client.folder  # type: ignore[attr-defined]
+    state = client.state  # type: ignore[attr-defined]
+    state.context.catalog = replace(state.context.catalog, kind=CatalogKind.GENERATIVE)
+    sidecar = folder / "small.json"
+    sidecar.write_text(json.dumps({"filename": "small.mp4", "prompt": "a red fox"}))
+
+    async def import_folder() -> None:
+        job = await client.post("/api/catalog/import/folder", json={"folder": str(folder)})
+        await _wait(client, f"/api/catalog/jobs/{job.json()['id']}")
+
+    await import_folder()
+    prompt_id = (await _images(client))["small.mp4"]["prompt_id"]
+    assert prompt_id is not None
+
+    job = await _upscale(client, "small.mp4")
+    assert job["videos"][0]["status"] == "done", job["error"]
+    assert (await _images(client))["small_x4.mp4"]["prompt_id"] == prompt_id
+    await import_folder()  # links the prompts anew: by the original's name
+    images = await _images(client)
+    assert images["small_x4.mp4"]["prompt_id"] == prompt_id
+    assert "small.mp4" not in images and sidecar.is_file()
+
+    restored = await client.post(
+        "/api/catalog/images/restore-original",
+        json={"image_ids": [images["small_x4.mp4"]["id"]]},
+    )
+    assert restored.json()["restored"] == 1
+    assert (await _images(client))["small.mp4"]["prompt_id"] == prompt_id
+    assert sidecar.is_file()
+
+
+async def test_only_videos_and_only_some_catalog_types(client: httpx2.AsyncClient) -> None:
     images = await _images(client)
     ids = {"image_ids": [images["photo.png"]["id"]]}
     photo = await client.post("/api/upscale/videos", json=ids)
     assert photo.status_code == 422 and "photo.png" in photo.json()["detail"]
 
     state = client.state  # type: ignore[attr-defined]
-    for kind in (CatalogKind.MIXED, CatalogKind.PHOTO, CatalogKind.GENERATIVE):
+    for kind in (CatalogKind.MIXED, CatalogKind.PHOTO):
         state.context.catalog = replace(state.context.catalog, kind=kind)
         refused = await client.post(
             "/api/upscale/videos", json={"image_ids": [images["small.mp4"]["id"]]}

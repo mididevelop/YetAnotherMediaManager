@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Catalogs of type "KI-Bilder" upscale small videos and animated GIFs with Video2X too,
+  as "Digital Art" does. An upscaled video keeps its prompt.
+
 ## [0.116.1] – 2026-12-29
 
 The phrase job shows progress and remaining time for its second step too

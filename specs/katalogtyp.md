@@ -15,6 +15,7 @@ Bildmodell (`captioner`): Digital Art ist nicht generiert, die Prompt-Filter und
 Prompt-Tab hatten dort nichts zu zeigen (beide Digital-Art-Kataloge: 0 Prompts).
 Ergänzung 2026-12-26: `gps` (Karte, Ortsnamen, Ort von Hand setzen; `specs/gps.md`) haben
 `photo` und `mixed`. Gelesen und gespeichert wird der Ort in jedem Katalog.
+Ergänzung 2026-12-29: `video_upscale` hat auch `generative`.
 
 ## 1. Ausgangslage
 
@@ -65,7 +66,7 @@ Welche Funktionen ein Typ hat, steht an einer einzigen Stelle (Abschnitt 4).
 | `gifjoin` | GIFs zusammenführen (zusätzlich zu `<GifJoin> Enabled`) | ✓ | – | ✓ |
 | `exif_filters` | Filter nach Kamera, Objektiv, Brennweite, Blende, ISO und Belichtungszeit | – | ✓ | ✓ |
 | `raw` | RAW-Dateien importieren und anzeigen (eigene Spezifikation, Abschnitt 9) | – | ✓ | ✓ |
-| `video_upscale` | Videos mit Video2X auf 1280 hochskalieren (`specs/videoskalierung.md`; nur `digital_art`, Ergänzung 2026-12-15) | – | – | – |
+| `video_upscale` | Videos mit Video2X auf 1280 hochskalieren (`specs/videoskalierung.md`; `digital_art`: ✓, Ergänzung 2026-12-15; `generative` seit 2026-12-29) | ✓ | – | – |
 | `captioner` | Das Bildmodell (Captioner): Beschreiben, KI-Tag-Vorschläge, Themennamen, Prompt umwandeln. Für Digital Art und Fotografie zu schwach (ohne Prompt keine brauchbare Beschreibung), dort ganz ausgeblendet (Ergänzung 2026-12-15; `digital_art`: –) | ✓ | – | ✓ |
 | `gps` | Karte, Ortsnamen, Ort von Hand setzen und löschen (`specs/gps.md`, Ergänzung 2026-12-26; `digital_art`: –) | – | ✓ | ✓ |
 

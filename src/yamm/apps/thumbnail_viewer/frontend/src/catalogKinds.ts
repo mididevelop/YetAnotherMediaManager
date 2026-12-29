@@ -15,7 +15,7 @@ export const CATALOG_KINDS: readonly KindInfo[] = [
     kind: "generative",
     label: "KI-Bilder",
     symbol: "✦",
-    hint: "Prompts, Bildmodell (Beschreiben, Tag-Vorschläge, Themennamen, Prompt umwandeln), Ordner aufteilen, Hotfolder und GIFs zusammenführen – ohne Filter nach Kamera und Objektiv.",
+    hint: "Prompts, Bildmodell (Beschreiben, Tag-Vorschläge, Themennamen, Prompt umwandeln), Ordner aufteilen, Hotfolder, GIFs zusammenführen und Videos hochskalieren – ohne Filter nach Kamera und Objektiv.",
   },
   {
     kind: "digital_art",

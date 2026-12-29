@@ -1,12 +1,12 @@
 """Catalog types and the features each one offers (``specs/katalogtyp.md``).
 
 A catalog's type (``catalog_info.kind``) decides which features it offers: one of
-generated images has prompts and folder splitting, one of digital art folder splitting,
-tags from file and folder names and upscaled videos but no prompts, a photo catalog EXIF
-filters, RAW files and the map of where images were taken, a mixed one everything but
-upscaled videos. Only generated and mixed catalogs use the vision-language model
-(captions, tag proposals, topic names, prompt conversion). The type only hides and
-refuses, it deletes nothing.
+generated images has prompts, folder splitting and upscaled videos, one of digital art
+folder splitting, tags from file and folder names and upscaled videos but no prompts, a
+photo catalog EXIF filters, RAW files and the map of where images were taken, a mixed
+one everything but upscaled videos. Only generated and mixed catalogs use the
+vision-language model (captions, tag proposals, topic names, prompt conversion). The
+type only hides and refuses, it deletes nothing.
 
 Code asks for a :class:`Feature` through :func:`has_feature`, never for the type itself;
 which type has which feature is written down only here.
@@ -49,7 +49,13 @@ DEFAULT_KIND: Final = CatalogKind.MIXED
 
 FEATURES: Final[Mapping[CatalogKind, frozenset[Feature]]] = {
     CatalogKind.GENERATIVE: frozenset(
-        {Feature.PROMPTS, Feature.FOLDER_SPLIT, Feature.GIFJOIN, Feature.CAPTIONER}
+        {
+            Feature.PROMPTS,
+            Feature.FOLDER_SPLIT,
+            Feature.GIFJOIN,
+            Feature.VIDEO_UPSCALE,
+            Feature.CAPTIONER,
+        }
     ),
     CatalogKind.DIGITAL_ART: frozenset(
         # no prompts: digital art is not generated (and the image model is too weak for it)

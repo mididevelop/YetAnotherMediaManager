@@ -1,7 +1,7 @@
 """Upscale catalog videos with Video2X (``/api/upscale/videos``, ``specs/videoskalierung.md``).
 
-Only catalogs of type "Digital Art" offer it (``Feature.VIDEO_UPSCALE``): videos from a
-phone or a camera are not upscaled. A video gets the long side ``<Upscaler>
+Only catalogs of type "KI-Bilder" and "Digital Art" offer it (``Feature.VIDEO_UPSCALE``):
+videos from a phone or a camera are not upscaled. A video gets the long side ``<Upscaler>
 VideoMaxSide`` (1280): Video2X upscales it by the smallest factor that gets there
 (:func:`~yamm.apps.upscaler.video.video_target`), on the upscale agent or locally, into
 a nearly lossless intermediate file; YAMM then encodes the browser-playable MP4 of the

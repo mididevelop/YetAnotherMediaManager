@@ -31,10 +31,10 @@ nicht hochskaliert.
 
 ## 2. Wo es angeboten wird
 
-- Neue Funktion `Feature.VIDEO_UPSCALE` in `shared/catalog_profile.py`. Sie gehört nur zum
-  Typ `digital_art`.
+- Neue Funktion `Feature.VIDEO_UPSCALE` in `shared/catalog_profile.py`. Sie gehört zu
+  den Typen `digital_art` und (seit 2026-12-29) `generative`.
 - Ohne die Funktion: Der Endpunkt antwortet 403 (`require_feature`), die Oberfläche
-  zeigt den Knopf nicht an. Videos aus Fotografie- und KI-Bild-Katalogen werden so nie
+  zeigt den Knopf nicht an. Videos aus Fotografie-Katalogen werden so nie
   hochskaliert.
 - `mixed` hat alle Funktionen außer `VIDEO_UPSCALE` (`frozenset(Feature) - {…}`):
   In einem gemischten Katalog können Videos vom Smartphone oder von der Kamera liegen.
@@ -158,7 +158,8 @@ reichen aus. In `model` steht `video2x:realesr-animevideov3`.
 ## 9. Entscheidungen (2026-12-15)
 
 1. **Nur „Digital Art“:** Auch „Gemischt“ bekommt die Funktion nicht, weil dort Videos
-   vom Smartphone oder von der Kamera liegen können.
+   vom Smartphone oder von der Kamera liegen können. Geändert am 2026-12-29: „KI-Bilder“
+   hat sie auch; ein hochskaliertes Video behält seinen Prompt.
 2. **Nur `realesr-animevideov3`:** Es gibt im Dialog keine Modellwahl. Das Modell lässt
    sich nur über `<Upscaler> VideoModel` ändern.
 3. **RIFE (Bildrate verdoppeln) wird nicht eingebaut** (getestet 2026-12-15): Ein
@@ -175,7 +176,7 @@ schreibt.
 
 - **Weg:** Wie Videos über Video2X (`realesr-animevideov3`), gleiche Zielgröße
   (Abschnitt 3; ×4 ist die Grenze, 101 × 60 → 404 × 240), gleiche Job-Art
-  `video_upscale`, gleiche Funktion `Feature.VIDEO_UPSCALE` (nur „Digital Art“).
+  `video_upscale`, gleiche Funktion `Feature.VIDEO_UPSCALE` („KI-Bilder“ und „Digital Art“).
 - **Hin:** YAMM schreibt die Frames des GIFs (von Pillow mit Disposal zusammengesetzt)
   als verlustfreies Video (FFV1, `bgr0`, Matroska, ein Videoframe je GIF-Frame, feste
   Rate; ungerade Maße erlaubt). Der Agent bekommt es wie jedes Video, er braucht keine

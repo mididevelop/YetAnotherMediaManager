@@ -86,7 +86,7 @@ export const upscaleApi = {
     request<Record<string, Upscale[]>>(`/api/upscale/images?${ids.map((id) => `ids=${id}`).join("&")}`),
 };
 
-/** Upscaling catalog videos with Video2X (catalogs of type "Digital Art"). */
+/** Upscaling catalog videos with Video2X (catalogs of type "KI-Bilder" and "Digital Art"). */
 export const videoUpscaleApi = {
   options: () => request<VideoUpscaleOptions>("/api/upscale/videos/options"),
   /** `maxSide`: one of the offered `sides` (default: the largest). */

@@ -543,8 +543,8 @@ the header shows progress and the list per file.
 
 ### Upscaling videos (Video2X, `specs/videoskalierung.md`)
 
-Small videos of catalogs of type **"Digital Art"** (`Feature.VIDEO_UPSCALE`; no other
-type, not "Gemischt": videos from a phone or camera are not upscaled) are brought to
+Small videos of catalogs of type **"KI-Bilder"** and **"Digital Art"**
+(`Feature.VIDEO_UPSCALE`; no other type, not "Gemischt": videos from a phone or camera are not upscaled) are brought to
 **1280 pixels on the long side** (`<Upscaler> VideoMaxSide`) with
 [Video2X](https://github.com/k4yt3x/video2x) 6 (`video2x.exe`, Vulkan/ncnn like Upscayl,
 model `realesr-animevideov3`, `<Upscaler> VideoModel`). Set `<Upscaler> Video2xBinary`
