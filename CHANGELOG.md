@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.119.0] – 2027-01-01
+
+The filter bar is one line with menus, tiles show the orientation
+
 ### Added
 
 - Tiles show a small sign for portrait, landscape or square before the image's size, in
@@ -2605,7 +2609,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.118.0...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.119.0...HEAD
+[0.119.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.118.0...v0.119.0
 [0.118.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.117.1...v0.118.0
 [0.117.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.117.0...v0.117.1
 [0.117.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.116.1...v0.117.0
