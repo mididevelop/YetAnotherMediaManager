@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies brought up to date: torch 2.16, FastAPI 0.168.3, Vite 8.4.5 and
+  TypeScript 7.1. The vectors of the search by content and of the duplicate finder stay the
+  same, images need no new analysis.
+
 ## [0.120.1] – 2027-01-01
 
 Aborted video requests no longer keep the server reading
