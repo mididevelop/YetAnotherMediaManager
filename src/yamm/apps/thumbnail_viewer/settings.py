@@ -16,6 +16,7 @@ from yamm.shared.db_maintenance import MaintenanceOptions
 from yamm.shared.geonames import GpsSettings
 from yamm.shared.media import roots_from_config
 from yamm.shared.media_api import MediaSettings
+from yamm.shared.trash import TrashSettings
 
 #: defaults, relative to the config base (the project root without a config file)
 DEFAULT_CACHE_DIR = Path("var/cache/thumbnails")
@@ -32,6 +33,8 @@ class ThumbnailViewerSettings:
     cache_dir: Path = PROJECT_ROOT / DEFAULT_CACHE_DIR
     #: deleted images (and their sidecars) are moved here
     trash_dir: Path = PROJECT_ROOT / DEFAULT_TRASH_DIR
+    #: deleting old trash for good (scheduled only when built from the config)
+    trash: TrashSettings = field(default_factory=TrashSettings)
     host: str = "127.0.0.1"
     port: int = 8001
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
@@ -97,6 +100,7 @@ class ThumbnailViewerSettings:
         ``<GifJoin> Enabled`` (experimental, default off),
         ``<Watch> IntervalMinutes`` (folder watch, 0: only on demand),
         ``<Jobs> KeepDays`` (finished jobs kept in the database, 0: for ever),
+        ``<Trash>`` (see :class:`~yamm.shared.trash.TrashSettings`),
         ``<Maintenance> Enabled`` (scheduled database maintenance, default on),
         ``PruneAfterDays``, ``ReindexThreshold`` and ``ReindexMemory`` (see
         :class:`~yamm.shared.db_maintenance.MaintenanceOptions`), ``<Gps>`` (see
@@ -120,6 +124,7 @@ class ThumbnailViewerSettings:
                 or config.get("DuplicateViewer", {}).get("TrashDir")
                 or DEFAULT_TRASH_DIR,
             ),
+            trash=TrashSettings.from_config(config),
             host=str(section.get("Host", defaults.host)),
             port=int(section.get("Port", defaults.port)),
             database=catalog_database(config),

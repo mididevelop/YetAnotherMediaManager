@@ -820,6 +820,15 @@ editor):
   file (every Darktable version), its embedding and its prompt go. Missing files can be
   deleted too (their sidecars are moved). `<ThumbnailViewer> TrashDir` sets the folder
   (default: an old `<DuplicateViewer> TrashDir`, else `var/trash`).
+* **Emptying the trash** (⚙ → "🗑 Papierkorb …", `specs/papierkorb.md`): the dialog lists
+  the day folders with files and size and deletes them for good, all or those older than
+  the chosen number of days. "Automatisch endgültig löschen" (off by default) does the
+  latter once a day; the choice (default 30 days) is stored in `var/trash.json`, its
+  defaults are `<Trash> AutoDelete false` and `KeepDays 30`. The trash is shared by all
+  catalogs; the job runs on the queue "Wartung". Only folders named `YYYY-MM-DD` (or
+  `…_2`) are touched, never one holding an image of any catalog, and nothing at all when a
+  `<Media> Root` is the trash folder or lies in it. API: `GET /api/trash`,
+  `PUT /api/trash/options`, `POST /api/trash/empty` (`{"folders": ["2026-12-01"]}`).
 * **⊖ Ordner aus Katalog entfernen …** (in the "📁 <Ordner> ▾" menu of the catalog page
   and as "⊖ Aus Katalog entfernen …" in the folder view) removes every catalog image
   below a folder, its sub-folders included, from the catalog; no file is touched, so it

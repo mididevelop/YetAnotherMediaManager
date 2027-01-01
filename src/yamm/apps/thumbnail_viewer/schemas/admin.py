@@ -82,6 +82,41 @@ class BackupStateOut(BaseModel):
     verify_job: JobOut | None = None
 
 
+class TrashOptionsModel(BaseModel):
+    """Whether old day folders of the trash are deleted by themselves, and when."""
+
+    auto: bool
+    keep_days: int = Field(ge=1, le=3650)
+
+
+class TrashDayOut(BaseModel):
+    """A day folder of the trash; ``age`` in days."""
+
+    name: str
+    age: int
+    files: int
+    size: int
+
+
+class TrashStateOut(BaseModel):
+    """The trash folder: options, day folders (oldest first) and the latest job."""
+
+    directory: str
+    options: TrashOptionsModel
+    days: list[TrashDayOut]
+    job: JobOut | None
+    #: ``False``: the options cannot be saved and nothing is deleted by itself
+    persisted: bool
+    #: why nothing may be deleted here (``None``: it may)
+    blocked: str | None = None
+
+
+class TrashEmptyIn(BaseModel):
+    """The day folders to delete for good."""
+
+    folders: list[str] = Field(min_length=1, max_length=10_000)
+
+
 class CheckOut(BaseModel):
     """One check of the status page."""
 

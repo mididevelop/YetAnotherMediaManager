@@ -1,13 +1,13 @@
 """Health of the installation in one place (``/api/status``).
 
-``/api/health`` stays the plain liveness probe of the container. This page answers
-"is everything that YAMM depends on in order?": the database, the newest backup, the
-catalog's last database maintenance, the upscale agent, the job queues, the watched
-folders, the free space of the cache, trash and backup folders, the catalog files the
-last check found missing or damaged, the tags without images (only a hint), and the size of
-the catalogs and of this catalog's tables (as ``yamm-db status`` shows them). Each check
-returns a level (``ok``, ``warn``, ``error`` or ``off`` for something not configured); the
-overall level is the worst one.
+``/api/health`` stays the plain liveness probe of the container. This page answers "is
+everything that YAMM depends on in order?": the database, the newest backup, the catalog's
+last database maintenance, the upscale agent, the job queues, the watched folders, the
+free space of the cache, trash and backup folders, the catalog files the last check found
+missing or damaged, size and age of the trash, the tags without images (only a hint), and
+the size of the catalogs and of this catalog's tables (as ``yamm-db status`` shows them).
+Each check returns a level (``ok``, ``warn``, ``error`` or ``off`` for something not
+configured); the overall level is the worst one.
 """
 
 import asyncio
@@ -15,7 +15,7 @@ import shutil
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import IntEnum, StrEnum
 from pathlib import Path
 
@@ -24,7 +24,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm import __version__
-from yamm.apps.thumbnail_viewer import backup_api, maintenance_api
+from yamm.apps.thumbnail_viewer import backup_api, maintenance_api, trash_api
 from yamm.apps.thumbnail_viewer.catalog import unused_tags
 from yamm.apps.thumbnail_viewer.deps import AppState, SessionDep, StateDep
 from yamm.apps.thumbnail_viewer.models import (
@@ -56,6 +56,7 @@ from yamm.shared.db_maintenance import (
 )
 from yamm.shared.jobs import ACTIVE, Job, JobStatus
 from yamm.shared.raw import RAW_MISSING, libraw_version
+from yamm.shared.trash import TrashDay, TrashOptions, list_days
 
 router = APIRouter(prefix="/api/status", tags=["status"])
 
@@ -194,6 +195,26 @@ def maintenance_check(
     if due is not None:
         detail += f", nächste ab {due:%d.%m. %H:%M}"
     return Check("maintenance", label, Level.OK, detail)
+
+
+def trash_check(
+    days: Sequence[TrashDay], options: TrashOptions, last: Job | None, today: date
+) -> Check:
+    """Report size and age of the trash and whether it is emptied by itself."""
+    label = "Papierkorb"
+    if last is not None and last.status == JobStatus.FAILED:
+        return Check("trash", label, Level.WARN, f"Leeren fehlgeschlagen: {last.error}")
+    rule = (
+        f"nach {options.keep_days} Tagen endgültig gelöscht"
+        if options.auto
+        else "nicht automatisch geleert"
+    )
+    if not days:
+        return Check("trash", label, Level.OK, f"Leer ({rule})")
+    size, files = sum(d.size for d in days), sum(d.files for d in days)
+    oldest = max(d.age(today) for d in days)
+    detail = f"{format_bytes(size)} in {files} Dateien, älteste seit {oldest} Tagen ({rule})"
+    return Check("trash", label, Level.OK, detail)
 
 
 def agent_check(agent: AgentClient | None) -> Check:
@@ -395,9 +416,10 @@ async def collect(state: AppState, session: AsyncSession) -> tuple[list[Check], 
     settings = state.settings
     options = settings.backup.options()
     now = datetime.now(UTC)
-    backups, agent = await asyncio.gather(
+    backups, agent, trash_days = await asyncio.gather(
         asyncio.to_thread(backup_api.list_backups, options.directory, database_of(state.database)),
         asyncio.to_thread(agent_check, settings.upscaler.agent),
+        asyncio.to_thread(list_days, settings.trash_dir),
     )
     jobs = [j for runner in state.context.runners for j in runner.list()]
     last_backup = backup_api.last_job(state)
@@ -431,6 +453,12 @@ async def collect(state: AppState, session: AsyncSession) -> tuple[list[Check], 
         watch_check(await list_watch_folders(session), settings.watch_minutes),
         await files_check(session),
         await tags_check(session),
+        trash_check(
+            trash_days,
+            settings.trash.options(),
+            next(iter(trash_api.trash_jobs(state)), None),
+            date.today(),
+        ),
         disk_check("disk_cache", "Platz: Vorschaubilder", settings.cache_dir),
         disk_check("disk_trash", "Platz: Papierkorb", settings.trash_dir),
         disk_check("disk_backup", "Platz: Sicherungen", options.directory),

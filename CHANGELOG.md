@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Emptying the trash: ⚙ → "🗑 Papierkorb …" shows what lies in the trash folder per day
+  and deletes it for good, everything or only what is older than some days. Switched on
+  there (off by default), the server deletes day folders older than 30 days (adjustable)
+  by itself once a day. The status page shows the size and age of the trash.
+
 ## [0.117.1] – 2027-01-01
 
 Upscaled videos keep their last frames

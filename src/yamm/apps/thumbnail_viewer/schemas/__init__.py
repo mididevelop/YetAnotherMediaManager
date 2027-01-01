@@ -22,6 +22,10 @@ from yamm.apps.thumbnail_viewer.schemas.admin import (
     StatusOut,
     StorageOut,
     TableSizeOut,
+    TrashDayOut,
+    TrashEmptyIn,
+    TrashOptionsModel,
+    TrashStateOut,
 )
 from yamm.apps.thumbnail_viewer.schemas.folders import (
     CreatedFolderOut,
@@ -151,6 +155,10 @@ __all__ = [
     "BackupOptionsIn",
     "BackupOptionsOut",
     "BackupStateOut",
+    "TrashDayOut",
+    "TrashEmptyIn",
+    "TrashOptionsModel",
+    "TrashStateOut",
     "CameraCountOut",
     "CameraFields",
     "CamerasOut",

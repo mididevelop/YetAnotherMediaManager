@@ -2,6 +2,7 @@
 
 import re
 import shutil
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -46,7 +47,7 @@ def test_status_dialog_lists_the_checks(app: Page) -> None:
     app.get_by_role("menuitem", name=re.compile("^🩺 Status")).click()
     dialog = app.get_by_role("dialog", name="Status")
     rows = dialog.get_by_role("listitem")
-    expect(rows).to_have_count(13)  # with "RAW-Dateien" (mixed catalog)
+    expect(rows).to_have_count(14)  # with "RAW-Dateien" (mixed catalog)
     database = rows.filter(has_text="Datenbank").first
     expect(database).to_have_attribute("data-level", "ok")
     size = rows.filter(has_text="Datenbank-Größe")
@@ -99,6 +100,39 @@ def test_job_overview_from_the_header_the_status_page_and_the_address(
         expect(app.get_by_role("dialog", name="Hintergrundjobs")).to_be_visible()
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_trash_dialog_deletes_old_days(app: Page, server: LiveServer) -> None:
+    trash: Path = server.app.state.yamm.settings.trash_dir
+    today = date.today()
+    old, recent = (trash / (today - timedelta(days=n)).isoformat() for n in (40, 3))
+    for day in (old, recent):
+        day.mkdir()
+        (day / "a.jpg").write_bytes(b"x" * 2048)
+    try:
+        app.get_by_role("button", name="Verwaltung").click()
+        app.get_by_role("menuitem", name=re.compile("Papierkorb")).click()
+        dialog = app.get_by_role("dialog", name="Papierkorb")
+        days = dialog.get_by_role("list", name="Tage im Papierkorb")
+        expect(days.get_by_text(old.name)).to_be_visible()
+        expect(dialog.get_by_label("Automatisch endgültig löschen")).not_to_be_checked()
+        expect(dialog.get_by_label("Tage", exact=True)).to_have_value("30")
+
+        dialog.get_by_label("Tage", exact=True).fill("50")
+        expect(dialog.get_by_role("button", name="Älter als 50 Tage")).to_be_disabled()
+        dialog.get_by_label("Tage", exact=True).fill("30")
+        button = dialog.get_by_role("button", name=re.compile("^Älter als 30 Tage löschen"))
+        button.click()
+        assert "1 Dateien" not in answer(app, accept=False)
+        assert old.is_dir()
+        button.click()
+        assert "1 Datei, 2" in answer(app)
+        expect(dialog.get_by_role("status")).to_contain_text("Zuletzt gelöscht: 1 Datei")
+        expect(days.get_by_text(old.name)).to_have_count(0)
+        assert not old.exists() and recent.is_dir()
+    finally:
+        for day in (old, recent):
+            shutil.rmtree(day, ignore_errors=True)
 
 
 def test_backup_dialog_chooses_folder_and_backs_up(app: Page, tmp_path: Path) -> None:

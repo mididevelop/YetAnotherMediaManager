@@ -59,6 +59,7 @@ from yamm.apps.thumbnail_viewer import (
     rename_api,
     series_api,
     status_api,
+    trash_api,
     undo_api,
     upscale_api,
     video_upscale,
@@ -153,13 +154,13 @@ def create_app(
         await open_initial(state)
         log.info("YAMM %s ready, catalog %s", __version__, state.catalog.database)
         # every catalog's maintenance schedule, whichever catalog is in use
-        scheduler = (
-            asyncio.create_task(maintenance_api.run_scheduler(state))
-            if state.settings.maintenance
-            else None
-        )
+        schedulers: list[asyncio.Task[None]] = []
+        if state.settings.maintenance:
+            schedulers.append(asyncio.create_task(maintenance_api.run_scheduler(state)))
+        if state.settings.trash.state_file is not None:
+            schedulers.append(asyncio.create_task(trash_api.run_scheduler(state)))
         yield
-        if scheduler is not None:
+        for scheduler in schedulers:
             scheduler.cancel()
         await state.maintenance_jobs.cancel_all()
         await state.context.close()
@@ -196,6 +197,7 @@ def create_app(
     app.include_router(status_api.router)
     app.include_router(about_api.router)
     app.include_router(maintenance_api.router)
+    app.include_router(trash_api.router)
     app.include_router(jobs_api.router)
     app.include_router(watch_api.router)
     app.include_router(files_api.router)

@@ -24,6 +24,8 @@ import type {
   Status,
   TagPreview,
   TagTransferResult,
+  TrashOptions,
+  TrashState,
   WatchState,
 } from "../types";
 
@@ -41,6 +43,16 @@ export const watchApi = {
     request<WatchState>("/api/catalog/watch", { method: "POST", body: JSON.stringify({ folder, recursive }) }),
   remove: (id: number) => request<WatchState>(`/api/catalog/watch/${id}`, { method: "DELETE" }),
   check: () => request<WatchState>("/api/catalog/watch/check", { method: "POST" }),
+};
+
+/** The trash folder: what lies in it and deleting it for good (spec: papierkorb). */
+export const trashApi = {
+  state: () => request<TrashState>("/api/trash"),
+  saveOptions: (options: TrashOptions) =>
+    request<TrashState>("/api/trash/options", { method: "PUT", body: JSON.stringify(options) }),
+  /** Delete these day folders for good: a job of kind `trash_empty`. */
+  empty: (folders: string[]) =>
+    request<CatalogJob>("/api/trash/empty", { method: "POST", body: JSON.stringify({ folders }) }),
 };
 
 /** File manager of the folder view: the catalog paths follow every change. */

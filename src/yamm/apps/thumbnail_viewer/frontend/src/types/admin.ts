@@ -35,6 +35,32 @@ export interface BackupState {
   verify_job: CatalogJob | null;
 }
 
+export interface TrashOptions {
+  /** Delete old day folders without asking (off by default). */
+  auto: boolean;
+  keep_days: number;
+}
+
+/** What was deleted on one day; `age` in days. */
+export interface TrashDay {
+  name: string;
+  age: number;
+  files: number;
+  size: number;
+}
+
+export interface TrashState {
+  directory: string;
+  options: TrashOptions;
+  /** Oldest first. */
+  days: TrashDay[];
+  job: CatalogJob | null;
+  /** False: options cannot be saved (no state file configured). */
+  persisted: boolean;
+  /** Why nothing may be deleted here. */
+  blocked: string | null;
+}
+
 /** One check of the status page (`/api/status`). */
 export interface StatusCheck {
   key: string;
