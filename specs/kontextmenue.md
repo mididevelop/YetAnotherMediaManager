@@ -19,6 +19,7 @@ des Katalogs enthält:
 |---|---|
 | **Ordnen** | dieselben Einträge wie das Menü „Ordnen“ der Auswahlleiste: Zu Album …, Als Serie, Aus Serie lösen, Varianten, aufheben, Zu Paar verbinden; dazu **Zur Serie hinzufügen** bzw. **Serien zusammenführen**, wenn die Auswahl ein Bild einer Serie enthält (wie in der Auswahlleiste) |
 | **Hochskalieren** | Bilder: Modell, Faktor und „⤢ Hochskalieren“ wie im Menü „Dateien“; Videos (Katalogtypen „KI-Bilder“ und „Digital Art“): „⤢ Videos hochskalieren …“ öffnet das Menü „Dateien“ der Auswahlleiste, das den Fortschritt zeigt |
+| — | **⧉ Pfad kopieren** (voller Pfad, bei mehreren Bildern einer je Zeile; bei Dateien unter `/mnt/<Laufwerk>/` auch als **Windows-Pfad**; auch im Menü „Dateien“ der Auswahlleiste und in der Großansicht; gesperrt, solange nicht alle ausgewählten Bilder geladen sind) |
 | — | **Aus Katalog entfernen** (Dateien bleiben, mit Rückfrage wie bisher) |
 
 Es gelten dieselben Bedingungen wie in der Auswahlleiste. Was die Leiste gerade nicht
@@ -62,7 +63,7 @@ Zwei Menüs, nur Frontend:
 |---|---|---|
 | einen Ordner im Ordnerbaum | **des Ordners**; der Ordner wird dabei geöffnet | + Neuer Ordner …, ✎ Umbenennen …, ➜ Verschieben …, In Katalog aufnehmen, ▤ Ordner als Serie (mit Katalogbildern), ⊖ Aus Katalog entfernen …, 🗑 Ordner löschen … |
 | die freie Fläche der Ordneransicht | **des Ordners** (des geöffneten) | wie oben |
-| ein Bild | **der Auswahl**; ein Bild außerhalb wird zuerst allein ausgewählt | ⤢ Öffnen (ein Bild), ➜ Verschieben …, Alle auswählen, Auswahl aufheben |
+| ein Bild | **der Auswahl**; ein Bild außerhalb wird zuerst allein ausgewählt | ⤢ Öffnen (ein Bild), ➜ Verschieben …, ⧉ Pfad kopieren, Alle auswählen, Auswahl aufheben |
 
 - Medienordner (`<Media> Root`) werden weder umbenannt, verschoben, entfernt noch gelöscht:
   diese Einträge fehlen dort, wie die Knöpfe gesperrt sind. Mit Dateischutz ist „Ordner

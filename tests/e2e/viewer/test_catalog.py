@@ -843,3 +843,33 @@ def test_large_files_are_found_by_order_and_filter(
     finally:
         for name, path in paths.items():
             path.write_bytes(before[name])
+
+
+def test_copy_the_path_of_a_selected_image(app: Page, media_root: Path) -> None:
+    app.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    city = str(media_root / "b" / "city.png")
+    clipboard = "navigator.clipboard.readText()"
+
+    menu = app.get_by_role("group", name="Aktionen für die Auswahl")
+    app.get_by_role("img", name="city.png").click(button="right")
+    menu.get_by_role("button", name="⧉ Pfad kopieren").click()
+    expect(menu.get_by_role("button", name="✓ kopiert")).to_be_visible()
+    expect(menu).to_have_count(0)
+    assert app.evaluate(clipboard) == city
+    # only files on a Windows drive have a Windows path
+    open_menu(app, "Dateien")
+    files = app.get_by_role("group", name="Dateien", exact=True)
+    expect(files.get_by_role("button", name=re.compile("Windows-Pfad"))).to_have_count(0)
+
+    # the selection bar: several paths, one per line
+    app.get_by_role("checkbox", name="beach1.png auswählen").click()
+    open_menu(app, "Dateien")
+    files.get_by_role("button", name="⧉ Pfade kopieren").click()
+    expect(files).to_be_hidden()
+    beach = str(media_root / "a" / "beach1.png")
+    assert sorted(app.evaluate(clipboard).splitlines()) == [beach, city]
+
+    app.get_by_role("img", name="beach1.png").click()
+    app.get_by_role("dialog").get_by_role("button", name="⧉ Pfad kopieren").click()
+    expect(app.get_by_role("dialog").get_by_role("button", name="✓ kopiert")).to_be_visible()
+    assert app.evaluate(clipboard) == beach

@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The full path of selected files can be copied: "⧉ Pfad kopieren" in the context menus of
+  the catalog and the folder view, in the menu "Dateien" of the selection bar and in the
+  full-size view; several files give one path per line. Files on a Windows drive
+  (`/mnt/f/…`) also offer the Windows path (`F:\…`).
+
 ## [0.119.0] – 2027-01-01
 
 The filter bar is one line with menus, tiles show the orientation

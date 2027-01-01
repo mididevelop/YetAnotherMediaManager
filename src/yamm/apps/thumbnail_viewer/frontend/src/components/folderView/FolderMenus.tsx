@@ -1,6 +1,8 @@
 import { formatCount } from "@yamm/ui";
 import { PROTECTED_HINT, useProtectedFiles } from "../../catalog";
+import { baseName } from "../../paths";
 import { MENU_ENTRY } from "../ActionMenu";
+import { CopyPathEntries } from "../CopyPathEntries";
 import { ContextMenu } from "../ContextMenu";
 import { FOLDER_HINT, FolderHeading, MENU_HEADING, MENU_LINE } from "../folderMenuParts";
 
@@ -69,7 +71,7 @@ export function FolderMenu({
 export function FilesMenu({
   x,
   y,
-  names,
+  paths,
   total,
   busy,
   onOpen,
@@ -80,8 +82,8 @@ export function FilesMenu({
 }: {
   x: number;
   y: number;
-  /** names of the selected files */
-  names: string[];
+  /** the selected files */
+  paths: string[];
   /** files in the folder */
   total: number;
   busy: boolean;
@@ -94,7 +96,7 @@ export function FilesMenu({
 }) {
   return (
     <ContextMenu x={x} y={y} label="Aktionen für die Auswahl" onClose={onClose}>
-      <p className={MENU_HEADING}>{names.length === 1 ? names[0] : `${formatCount(names.length)} Bilder`}</p>
+      <p className={MENU_HEADING}>{paths.length === 1 ? baseName(paths[0]) : `${formatCount(paths.length)} Bilder`}</p>
       {onOpen && (
         <button type="button" data-closes onClick={onOpen} className={MENU_ENTRY}>
           ⤢ Öffnen
@@ -110,8 +112,9 @@ export function FilesMenu({
       >
         ➜ Verschieben …
       </button>
+      <CopyPathEntries paths={paths} count={paths.length} onDone={onClose} />
       {MENU_LINE}
-      {names.length < total && (
+      {paths.length < total && (
         <button type="button" data-closes onClick={onSelectAll} className={MENU_ENTRY}>
           Alle auswählen
         </button>

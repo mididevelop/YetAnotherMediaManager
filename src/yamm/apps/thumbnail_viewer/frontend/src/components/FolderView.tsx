@@ -255,7 +255,7 @@ export function FolderView({
   const action =
     "rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-50";
   const progress = move.job?.progress;
-  const chosenNames = images?.filter((f) => selected.has(f.path)).map((f) => f.name) ?? [];
+  const chosenPaths = images?.filter((f) => selected.has(f.path)).map((f) => f.path) ?? [];
   return (
     <div onContextMenu={folderMenu}>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -570,7 +570,7 @@ export function FolderView({
         <FilesMenu
           x={menu.x}
           y={menu.y}
-          names={chosenNames}
+          paths={chosenPaths}
           total={images.length}
           busy={busy}
           onOpen={

@@ -14,6 +14,7 @@ import type {
 import { PROTECTED_HINT, useFeature, useProtectedFiles } from "../catalog";
 import type { MoveWay } from "../hooks/useReorder";
 import { ActionMenu, MENU_ENTRY, MenuLine } from "./ActionMenu";
+import { CopyPathEntries } from "./CopyPathEntries";
 import { type ArrangeActions, ArrangeEntries, type SeriesJoin } from "./ArrangeEntries";
 import { CopyPasteControls } from "./CopyPasteControls";
 import { ExportMenu } from "./ExportMenu";
@@ -413,6 +414,7 @@ export function SelectionBar({
                   </button>
                 )}
                 <hr className="my-1 border-neutral-800" />
+                <CopyPathEntries paths={selected.map((img) => img.path)} count={ids.length} onDone={close} />
                 <ExportMenu menu target={exportTarget} scope="die Auswahl" onChosen={close} />
                 {onZipExport && (
                   <button

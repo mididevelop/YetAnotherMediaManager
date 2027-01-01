@@ -5,6 +5,7 @@ import type { CatalogImage, UpscaleJob, UpscaleOptions } from "../types";
 import { MENU_ENTRY, MenuLine } from "./ActionMenu";
 import { type ArrangeActions, ArrangeEntries, type SeriesJoin } from "./ArrangeEntries";
 import { ContextMenu } from "./ContextMenu";
+import { CopyPathEntries } from "./CopyPathEntries";
 import { UpscaleControls } from "./UpscaleControls";
 import { upscalesAsVideo } from "../videoTarget";
 
@@ -105,6 +106,8 @@ export function SelectionMenu({
           </button>
         </>
       )}
+      <hr className="my-1 border-neutral-800" />
+      <CopyPathEntries paths={selected.map((img) => img.path)} count={count} onDone={onClose} />
       <hr className="my-1 border-neutral-800" />
       <button
         type="button"

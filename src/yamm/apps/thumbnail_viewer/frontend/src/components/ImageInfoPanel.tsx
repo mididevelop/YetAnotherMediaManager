@@ -2,12 +2,14 @@ import { formatBytes, formatClock, formatDimensions } from "@yamm/ui";
 import { useState, type FormEvent } from "react";
 import { cameraLine } from "../camera";
 import { DAMAGE_HINT, describeDamage } from "../damage";
+import { windowsPath } from "../paths";
 import { conversionText, needsConversion } from "../playback";
 import type { CatalogImage, ImageEdit, Tag } from "../types";
 import { describeOriginal } from "../upscaled";
 import { LocationLine } from "./LocationLine";
 import { MetaControls } from "./MetaControls";
 import { PromptPanel } from "./PromptPanel";
+import { CopyButton } from "./PromptParts";
 import { useFeature } from "../catalog";
 
 interface Props {
@@ -56,6 +58,7 @@ export function ImageInfoPanel({
   // the position is shown in catalog types with the map (it stays stored in the others)
   const gps = useFeature("gps");
   const [input, setInput] = useState("");
+  const winPath = windowsPath(image.path);
   const camera = cameraLine(image);
   const damage = describeDamage(image);
   const trimmed = input.trim();
@@ -240,7 +243,13 @@ export function ImageInfoPanel({
         )}
         {gps && image.location && <LocationLine location={image.location} />}
         <dt className="text-neutral-500">Ordner</dt>
-        <dd className="break-all text-neutral-300">{image.folder}</dd>
+        <dd className="flex flex-col items-start gap-1 text-neutral-300">
+          <span className="break-all">{image.folder}</span>
+          <span className="flex flex-wrap gap-1.5">
+            <CopyButton text={image.path} label="Pfad kopieren" />
+            {winPath && <CopyButton text={winPath} label="Windows-Pfad kopieren" />}
+          </span>
+        </dd>
         {image.original && (
           <>
             <dt className="text-neutral-500">Original</dt>

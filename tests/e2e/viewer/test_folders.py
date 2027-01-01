@@ -297,6 +297,12 @@ def test_folder_view_context_menus(app: Page, media_root: Path) -> None:
         files_menu.get_by_role("button", name="Alle auswählen").click()
         main.get_by_role("img", name="k1.png").click(button="right")
         expect(files_menu).to_contain_text("2 Bilder")
+        app.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        files_menu.get_by_role("button", name="⧉ Pfade kopieren").click()
+        expect(files_menu).to_have_count(0)  # it says so, then closes
+        copied = app.evaluate("navigator.clipboard.readText()")
+        assert sorted(copied.splitlines()) == [str(folder / "k1.png"), str(folder / "k2.png")]
+        main.get_by_role("img", name="k1.png").click(button="right")
         files_menu.get_by_role("button", name="Auswahl aufheben").click()
         expect(app.get_by_role("checkbox", name="k1.png auswählen")).not_to_be_checked()
 

@@ -649,7 +649,9 @@ next to the catalog switcher, so they stay reachable with the sidebar hidden; th
 column shows what belongs to the open tab. The header has the quick filters; the line
 above the grid the number of images ("72.961 Bilder von 75.704": the filter's of the
 catalog's), the tile size, "▤ Serien gestapelt", the sort order, the slideshow and ⌨
-with the keys. Missing and damaged images are named in the header, the number of tags
+with the keys. "⧉ Pfad kopieren" (right click on an image, "Dateien" in the selection bar,
+full-size view) copies the full path of the selected files, one per line; files on a
+Windows drive (`/mnt/f/…`) also as Windows paths. Missing and damaged images are named in the header, the number of tags
 over the tag tree. Actions on everything the filter matches ("⧉ Duplikate prüfen",
 "▤ Serien erkennen", export) are in the ⚙ menu.
 
