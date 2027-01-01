@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.117.0] – 2027-01-01
+
+Catalogs of generated images upscale small videos and animated GIFs too
+
 ### Added
 
 - Catalogs of type "KI-Bilder" upscale small videos and animated GIFs with Video2X too,
@@ -2568,7 +2572,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.116.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.117.0...HEAD
+[0.117.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.116.1...v0.117.0
 [0.116.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.116.0...v0.116.1
 [0.116.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.114.0...v0.115.0
