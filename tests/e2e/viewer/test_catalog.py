@@ -11,8 +11,9 @@ from tests.e2e.conftest import LiveServer
 from tests.e2e.dialogs import answer
 from tests.e2e.viewer.support import (
     admin_entry,
+    choose,
     count_line,
-    more_filters,
+    filter_menu,
     open_menu,
     slideshow_dialog,
     sort_button,
@@ -355,7 +356,7 @@ def test_remove_and_delete_images_with_their_sidecars(
 def test_date_range_filter(app: Page) -> None:
     # catalog images were taken on 2025-06-01, -02 and -03
     expect(count_line(app)).to_have_text(re.compile(r"^3 Bilder"))
-    more_filters(app)
+    filter_menu(app, "Datei")
     app.get_by_label("Datum von").fill("2025-06-02")
     expect(count_line(app)).to_have_text(re.compile(r"^2 Bilder"))
     app.get_by_label("Datum bis").fill("2025-06-02")  # both days included
@@ -432,8 +433,7 @@ def test_finer_filters_rating_rejected_colors_and_file_name(app: Page) -> None:
     app.keyboard.press("r")
     expect(app.get_by_role("dialog")).to_contain_text("⊘ abgelehnt")
     app.keyboard.press("Escape")
-    more_filters(app)
-    app.get_by_label("Abgelehnte Bilder").select_option("only")
+    choose(app, "Datei", "Abgelehnte Bilder", "nur")
     expect(count_line(app)).to_have_text(re.compile(r"^1 Bilder"))
     expect(app.get_by_role("img", name="city.png")).to_be_visible()
     app.get_by_role("button", name="zurücksetzen", exact=True).click()
@@ -600,11 +600,11 @@ def test_undo_paste_and_history(app: Page) -> None:
 
 
 def test_camera_data_and_descriptive_fields(app: Page) -> None:
-    more_filters(app)
-    app.get_by_role("group", name="Aufnahme").get_by_role("button", name="📷 Aufnahme").click()
+    filter_menu(app, "Aufnahme")
     app.get_by_label("Kamera").select_option("ILCE-5000")
     expect(count_line(app)).to_have_text(re.compile(r"^1 Bilder"))
     app.get_by_label("Kamera").select_option("")
+    app.keyboard.press("Escape")
 
     app.get_by_role("img", name="city.png").click()
     lightbox = app.get_by_role("dialog").first
@@ -782,11 +782,10 @@ def test_variants_have_a_filter_and_the_badge_opens_their_group(app: Page) -> No
     badge = app.get_by_role("button", name="city.png: Variante in einer Gruppe mit 2 Bildern")
     expect(badge).to_be_visible()
 
-    more_filters(app)
-    app.get_by_label("Varianten", exact=True).select_option("only")
+    choose(app, "Prompt", "Varianten", "nur Varianten")
     expect(count_line(app)).to_have_text(re.compile(r"^2 Bilder"))
     expect(app.get_by_role("img", name="beach2.png")).to_have_count(0)
-    app.get_by_label("Varianten", exact=True).select_option("all")
+    choose(app, "Prompt", "Varianten", "egal")
     expect(count_line(app)).to_have_text(re.compile(r"^3 Bilder"))
 
     # the badge shows its group whatever the filter; ✕ brings the filter back
@@ -822,7 +821,7 @@ def test_large_files_are_found_by_order_and_filter(
         expect(
             app.get_by_role("checkbox", name=re.compile("auswählen$")).first
         ).to_have_accessible_name("beach2.png auswählen")
-        more_filters(app)
+        filter_menu(app, "Datei")
         low = app.get_by_label("Dateigröße von")
         low.fill("1")  # megabytes
         low.press("Enter")

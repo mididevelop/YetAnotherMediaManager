@@ -42,6 +42,8 @@ class Feature(StrEnum):
     CAPTIONER = "captioner"
     #: where images were taken: map, place names, set by hand (``specs/gps.md``)
     GPS = "gps"
+    #: portrait, landscape or square as a sign on the tiles of the catalog
+    ORIENTATION = "orientation"
 
 
 #: the type of a new catalog and of one not migrated to ``catalog_info.kind`` yet
@@ -55,6 +57,7 @@ FEATURES: Final[Mapping[CatalogKind, frozenset[Feature]]] = {
             Feature.GIFJOIN,
             Feature.VIDEO_UPSCALE,
             Feature.CAPTIONER,
+            Feature.ORIENTATION,
         }
     ),
     CatalogKind.DIGITAL_ART: frozenset(

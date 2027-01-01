@@ -19,21 +19,21 @@ export const ALBUM_ORDER: { value: SortOrder; label: string; short: string } = {
 /** File name extensions offered by the extension filter: videos, GIF, PDF and PSD. */
 export const EXTENSIONS = ["avi", "flv", "gif", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "pdf", "psd", "webm", "wmv"];
 
-export const MISSING: { value: MissingMode; label: string }[] = [
-  { value: "hide", label: "fehlende ausblenden" },
-  { value: "show", label: "fehlende zeigen" },
-  { value: "only", label: "nur fehlende" },
+export const MISSING: { value: MissingMode; label: string; short: string }[] = [
+  { value: "hide", label: "fehlende ausblenden", short: "ausblenden" },
+  { value: "show", label: "fehlende zeigen", short: "zeigen" },
+  { value: "only", label: "nur fehlende", short: "nur" },
 ];
 
-export const PRESENCE: { value: PromptPresence; label: string }[] = [
-  { value: "any", label: "mit & ohne Prompt" },
-  { value: "yes", label: "nur mit Prompt" },
-  { value: "no", label: "nur ohne Prompt" },
+export const PRESENCE: { value: PromptPresence; label: string; short: string }[] = [
+  { value: "any", label: "mit & ohne Prompt", short: "egal" },
+  { value: "yes", label: "nur mit Prompt", short: "mit" },
+  { value: "no", label: "nur ohne Prompt", short: "ohne" },
 ];
-export const SUGGESTION_PRESENCE: { value: PromptPresence; label: string }[] = [
-  { value: "any", label: "mit & ohne ⇄ Alternative" },
-  { value: "yes", label: "nur mit ⇄ alternativem Prompt" },
-  { value: "no", label: "nur ohne ⇄ alternativen Prompt" },
+export const SUGGESTION_PRESENCE: { value: PromptPresence; label: string; short: string }[] = [
+  { value: "any", label: "mit & ohne ⇄ Alternative", short: "egal" },
+  { value: "yes", label: "nur mit ⇄ alternativem Prompt", short: "mit" },
+  { value: "no", label: "nur ohne ⇄ alternativen Prompt", short: "ohne" },
 ];
 
 export const RATING_OPS: { value: RatingOp; label: string; title: string }[] = [
@@ -44,10 +44,10 @@ export const RATING_OPS: { value: RatingOp; label: string; title: string }[] = [
 
 export type RejectMode = "hide" | "show" | "only";
 
-export const REJECT_MODES: { value: RejectMode; label: string }[] = [
-  { value: "hide", label: "abgelehnte ausblenden" },
-  { value: "show", label: "abgelehnte zeigen" },
-  { value: "only", label: "nur abgelehnte" },
+export const REJECT_MODES: { value: RejectMode; label: string; short: string }[] = [
+  { value: "hide", label: "abgelehnte ausblenden", short: "ausblenden" },
+  { value: "show", label: "abgelehnte zeigen", short: "zeigen" },
+  { value: "only", label: "nur abgelehnte", short: "nur" },
 ];
 
 export const rejectMode = (f: Filters): RejectMode => (f.rejectedOnly ? "only" : f.rejected ? "show" : "hide");

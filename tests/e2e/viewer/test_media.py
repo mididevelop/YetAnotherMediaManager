@@ -10,8 +10,8 @@ from playwright.sync_api import Page, expect
 from tests.e2e.conftest import LiveServer
 from tests.e2e.dialogs import answer
 from tests.e2e.viewer.support import (
+    choose_media,
     count_line,
-    more_filters,
     open_menu,
     set_kind,
 )
@@ -89,11 +89,10 @@ def test_videos_get_a_poster_a_filter_and_a_player(app: Page, media_root: Path) 
 
         app.get_by_role("tab", name="Katalog").click()
         expect(count_line(app)).to_have_text(re.compile(r"^5 Bilder"))
-        more_filters(app)
-        app.get_by_label("Art der Dateien").select_option("convert")
+        choose_media(app, "convert")
         expect(count_line(app)).to_have_text(re.compile(r"^1 Bild"))
         expect(app.get_by_title(re.compile("^Video – nicht jeder Browser"))).to_have_text("⟳ 0:02")
-        app.get_by_label("Art der Dateien").select_option("video")
+        choose_media(app, "video")
         expect(count_line(app)).to_have_text(re.compile(r"^2 Bilder"))
         expect(app.get_by_title("Video – Klick öffnet den Player").first).to_contain_text("0:02")
 
@@ -116,7 +115,7 @@ def test_videos_get_a_poster_a_filter_and_a_player(app: Page, media_root: Path) 
         expect(app.get_by_role("img", name="clip.mp4")).to_be_visible()
         assert not (clips / "clip.wmv").exists() and (clips / "clip.mp4").is_file()
 
-        app.get_by_label("Art der Dateien").select_option("image")
+        choose_media(app, "image")
         expect(count_line(app)).to_have_text(re.compile(r"^3 Bilder"))
     finally:
         for file in clips.iterdir():
@@ -196,8 +195,7 @@ def test_raw_pairs_get_a_badge_a_lightbox_switch_and_a_filter(app: Page, media_r
             "RAW+JPG"
         )
         expect(app.get_by_title(re.compile("^Kamera-RAW: IMG_2.DNG"))).to_have_text("RAW")
-        more_filters(app)
-        app.get_by_label("Art der Dateien").select_option("raw")
+        choose_media(app, "raw")
         expect(count_line(app)).to_have_text(re.compile(r"^2 Bilder"))
 
         # the lightbox shows the camera's JPEG first, the RAW preview on request
@@ -216,7 +214,7 @@ def test_raw_pairs_get_a_badge_a_lightbox_switch_and_a_filter(app: Page, media_r
         answer(app)
         expect(app.get_by_role("status")).to_contain_text("1 Begleitbild gelöst.")
         app.keyboard.press("Escape")
-        app.get_by_label("Art der Dateien").select_option("all")
+        choose_media(app, "all")
         expect(count_line(app)).to_have_text(re.compile(r"^6 Bilder"))
         expect(app.get_by_title(re.compile("^Kamera-RAW: IMG_1.DNG"))).to_have_text("RAW")
         app.get_by_role("checkbox", name="IMG_1.DNG auswählen").click()

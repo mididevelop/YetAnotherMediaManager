@@ -515,7 +515,7 @@ export default function App() {
       {/* images rated in a show of a collection or series: the catalog view reloads */}
       <SlideshowProvider onEdited={reloadImages} onVideo={reloadImages}>
       <SidebarLayout sidebar={sidebar} open={menuOpen} onClose={closeMenu} contentRef={contentRef} collapsed={sidebarHidden}>
-        <header className="z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-3 py-3 backdrop-blur sm:px-6 sm:py-4 md:sticky md:top-0">
+        <header className="relative z-30 flex flex-col gap-3 border-b border-neutral-800 bg-neutral-950/90 px-3 py-3 backdrop-blur sm:px-6 sm:py-4 md:sticky md:top-0">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <SidebarToggle
               open={menuOpen}

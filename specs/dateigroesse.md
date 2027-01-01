@@ -12,7 +12,7 @@ jedem anderen Filter verbinden (nur Videos, ein Ordner, ein Artist, abgelehnte).
 ## 2. Oberfläche
 
 - **Sortierung „Größte“** (`order=size`): größte Dateien zuerst, nicht gemessene am Ende.
-- **„Filter ▾“ → „Größe“** von–bis: ohne Einheit in MB, sonst `500 KB`, `1,5 GB`
+- **„Datei ▾“ → „Größe“** von–bis: ohne Einheit in MB, sonst `500 KB`, `1,5 GB`
   (1 KB = 1024 Bytes, wie überall in YAMM; `fileSize.ts`). Beide Grenzen zählen mit.
 - **Summe über dem Raster:** Größe aller Dateien, die der Filter zeigt. „mind.“ davor, solange
   Bilder darunter noch nicht gemessen sind.

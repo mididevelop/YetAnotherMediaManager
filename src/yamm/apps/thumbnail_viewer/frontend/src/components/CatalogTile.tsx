@@ -1,12 +1,15 @@
 import { formatBytes, formatClock, formatDimensions } from "@yamm/ui";
 import { useState, type MouseEvent } from "react";
 import { catalogThumbnailUrl, thumbKey } from "../api";
+import { useFeature } from "../catalog";
 import { DAMAGE_HINT, describeDamage } from "../damage";
+import { ORIENTATION_LABELS, orientationOf } from "../orientation";
 import { conversionText, needsConversion } from "../playback";
 import type { CatalogImage } from "../types";
 import { SERIES_KINDS } from "../series";
 import { describeOriginal } from "../upscaled";
 import { COLOR_LABELS, PROMPT_LABELS } from "./labels";
+import { OrientationSign } from "./OrientationSign";
 import { Stars } from "./Stars";
 
 /** Format of a variant file from its extension (`…/img/.webp/a.webp` → `WEBP`). */
@@ -85,6 +88,9 @@ export function CatalogTile({
 }: Props) {
   // the thumbnail request failed (e.g. a damaged file not checked yet)
   const [broken, setBroken] = useState(false);
+  const orientation = useFeature("orientation") ? orientationOf(image.width, image.height) : null;
+  const dimensions = formatDimensions(image.width, image.height);
+  const fileSize = image.file_size != null ? ` · ${formatBytes(image.file_size)}` : "";
   const series = image.series ?? null;
   const variants = image.variants ?? [];
   const stack = series !== null && !seriesView;
@@ -320,9 +326,14 @@ export function CatalogTile({
           {image.color_labels.map((c) => (
             <span key={c} className={`size-2.5 rounded-full ${COLOR_LABELS[c]?.className ?? ""}`} />
           ))}
-          <span className="ml-auto truncate whitespace-nowrap text-neutral-500">
-            {formatDimensions(image.width, image.height)}
-            {image.file_size != null && ` · ${formatBytes(image.file_size)}`}
+          <span
+            className="ml-auto truncate whitespace-nowrap text-neutral-500"
+            title={`${orientation ? `${ORIENTATION_LABELS[orientation]} · ` : ""}${dimensions}${fileSize}`}
+          >
+            {orientation && <OrientationSign orientation={orientation} />}
+            {/* the sign takes the room of the spaces */}
+            {orientation ? dimensions.replace(" × ", "×") : dimensions}
+            {fileSize}
           </span>
         </div>
         <div className="flex justify-between gap-2 text-neutral-500">

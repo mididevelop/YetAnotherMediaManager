@@ -1,7 +1,7 @@
 import { fileItems, formatBytes, formatCount, formatDimensions, hiddenBy, isPdfName, isVideoName, Lightbox, mediaApi, parentDir, thumbnailUrl, type FileInfo } from "@yamm/ui";
 import { useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from "react";
 import { filesApi, renameApi } from "../api";
-import { ActiveCatalog, useFolderSplit, useVariantFolder } from "../catalog";
+import { ActiveCatalog, useFeature, useFolderSplit, useVariantFolder } from "../catalog";
 import { gridColumns } from "../grid";
 import { useJob } from "../hooks/useJob";
 import type { CatalogJob, MoveTarget, RenameRequest, SplitRequest } from "../types";
@@ -13,9 +13,11 @@ import { FolderRemove } from "./FolderRemove";
 import { FolderSeries } from "./FolderSeries";
 import { FolderImport } from "./ImportControls";
 import { MoveDialog } from "./MoveDialog";
+import { OrientationSign } from "./OrientationSign";
 import { RenameDialog } from "./RenameDialog";
 import { SplitDialog } from "./SplitDialog";
 import { ZipImportDialog } from "./ZipImportDialog";
+import { ORIENTATION_LABELS, orientationOf } from "../orientation";
 import { baseName } from "../paths";
 
 
@@ -114,6 +116,7 @@ export function FolderView({
   const [renaming, setRenaming] = useState(false);
   const renameFiles = useJob("file-rename", onSplitDone);
   const canSplit = useFolderSplit();
+  const orientations = useFeature("orientation");
   const hiddenDirs = useContext(ActiveCatalog)?.hidden_dirs;
   const variants = useVariantFolder(folder ?? "");
 
@@ -471,6 +474,7 @@ export function FolderView({
         <ul className="grid gap-3" style={{ gridTemplateColumns: gridColumns(tileSize) }}>
           {images.map((file, i) => {
             const chosen = selected.has(file.path);
+            const orientation = orientations ? orientationOf(file.width, file.height) : null;
             return (
               <li
                 key={file.path}
@@ -505,7 +509,10 @@ export function FolderView({
                   <span className="flex flex-col gap-0.5 p-2 text-xs">
                     <span className="truncate text-neutral-100">{file.name}</span>
                     <span className="flex justify-between text-neutral-500">
-                      <span>{formatDimensions(file.width, file.height)}</span>
+                      <span title={orientation ? ORIENTATION_LABELS[orientation] : undefined}>
+                        {orientation && <OrientationSign orientation={orientation} />}
+                        {formatDimensions(file.width, file.height)}
+                      </span>
                       <span>{formatBytes(file.size)}</span>
                     </span>
                   </span>

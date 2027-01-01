@@ -6,7 +6,7 @@ Was die Prompts über den Katalog verraten. Nur in Katalogtypen mit Prompts („
 
 ## 1. Generator-Filter
 
-Hinter „Filter ▾“ die aufklappbare Gruppe „🎛 Generator“ (wie „📷 Aufnahme“):
+Im Menü „Prompt ▾“ der Abschnitt „🎛 Generator“ (`specs/filterleiste.md`):
 
 - Modell und Sampler: Auswahl aus den Werten der Prompts mit der Zahl ihrer Bilder.
 - Steps und CFG: Bereich von–bis, beide Grenzen eingeschlossen, offen wenn leer.

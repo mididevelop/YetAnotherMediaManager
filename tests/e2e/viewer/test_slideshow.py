@@ -15,8 +15,9 @@ from tests.e2e.conftest import LiveServer
 from tests.e2e.dialogs import answer
 from tests.e2e.viewer.support import (
     catalog_data,
+    choose,
+    choose_media,
     count_line,
-    more_filters,
     open_menu,
     reset_catalog,
     slideshow_dialog,
@@ -42,8 +43,7 @@ def test_slideshow_over_the_filter_and_the_selection(app: Page) -> None:
     app.keyboard.press("r")
     expect(app.get_by_role("dialog")).to_contain_text("⊘ abgelehnt")
     app.keyboard.press("Escape")
-    more_filters(app)
-    app.get_by_label("Abgelehnte Bilder").select_option("show")
+    choose(app, "Datei", "Abgelehnte Bilder", "zeigen")
     expect(count_line(app)).to_have_text(re.compile(r"^3 Bilder"))
 
     show = _start_filter_slideshow(app)
@@ -86,7 +86,7 @@ def test_slideshow_over_the_filter_and_the_selection(app: Page) -> None:
     app.keyboard.press("Escape")
 
     # a filter of only rejected images has no show
-    app.get_by_label("Abgelehnte Bilder").select_option("only")
+    choose(app, "Datei", "Abgelehnte Bilder", "nur")
     expect(count_line(app)).to_have_text(re.compile(r"^1 Bilder"))
     expect(app.get_by_title(re.compile("nur abgelehnte Bilder"))).to_be_disabled()
 
@@ -464,8 +464,7 @@ def test_slideshow_plays_videos_and_skips_unplayable_ones(app: Page, media_root:
         app.get_by_role("button", name="In Katalog aufnehmen").click()
         expect(app.get_by_text("3 neu · 0 schon im Katalog")).to_be_visible()
         app.get_by_role("tab", name="Katalog").click()
-        more_filters(app)
-        app.get_by_label("Art der Dateien").select_option("video")
+        choose_media(app, "video")
         expect(count_line(app)).to_have_text(re.compile(r"^3 Bilder"))
 
         # at most 2 s of each 5 s video, muted; the wmv drops out of the show

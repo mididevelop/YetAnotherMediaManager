@@ -1,37 +1,16 @@
-import { useState } from "react";
 import { useFeature } from "../catalog";
-import {
-  type Artist,
-  type Cameras,
-  DEFAULT_FILTERS,
-  type Filters,
-  type MediaFilter,
-  type MissingMode,
-  type PromptPresence,
-  type RatingOp,
-} from "../types";
-import { formatSize, parseSize } from "../fileSize";
+import { type Artist, type Cameras, DEFAULT_FILTERS, type Filters, type RatingOp } from "../types";
 import { artistName, workName } from "../filters";
-import { loadValue, save } from "../storage";
-import { moreChips } from "./filterBar/chips.ts";
-import {
-  EXTENSIONS,
-  MISSING,
-  PRESENCE,
-  RATING_OPS,
-  REJECT_MODES,
-  rejectMode,
-  type RejectMode,
-  selectClass,
-  SUGGESTION_PRESENCE,
-} from "./filterBar/options.ts";
-import { BoundInput } from "./filterBar/BoundInput";
-import { KIND_SIGN, NameInput } from "./filterBar/NameInput";
-import { SearchInput } from "./filterBar/SearchInput";
+import { menuCounts, moreChips } from "./filterBar/chips.ts";
+import { FileMenu } from "./filterBar/FileMenu";
+import { KIND_SIGN } from "./filterBar/NameInput";
+import { RATING_OPS } from "./filterBar/options.ts";
+import { PromptMenu } from "./filterBar/PromptMenu";
+import { SearchField, useSearchScope } from "./filterBar/SearchField";
+import { searchChips, type SearchScope } from "./filterBar/searchScope.ts";
+import { ShotMenu } from "./filterBar/ShotMenu";
 import { SortButtons } from "./filterBar/SortButtons";
 import { ViewControls } from "./filterBar/ViewControls";
-import { GeneratorGroup } from "./filterBar/GeneratorGroup";
-import { ShotGroup } from "./filterBar/ShotGroup";
 import { COLOR_LABELS } from "./labels";
 import { Stars } from "./Stars";
 
@@ -53,8 +32,10 @@ interface Props {
   contentSearch?: boolean;
 }
 
-const MORE_KEY = "yamm.thumbnails.moreFilters";
-
+/**
+ * The filter above the images: stars and colours, one text field and the menus "Prompt",
+ * "Datei" and "Aufnahme" in one line, everything set below it as removable chips.
+ */
 export function FilterBar({
   filters,
   onChange,
@@ -66,15 +47,18 @@ export function FilterBar({
   stackTitle,
   contentSearch = false,
 }: Props) {
-  const [more, setMore] = useState(() => loadValue(MORE_KEY, false));
   // hidden by the catalog type; chips of a saved filter stay so they can be removed
   const prompts = useFeature("prompts");
-  // converted prompts come from the image model
-  const captioner = useFeature("captioner");
   const exifFilters = useFeature("exif_filters");
-  const raw = useFeature("raw");
   const nameTags = useFeature("name_tags");
-  const chips = moreChips(filters);
+  const offered: SearchScope[] = ["text"];
+  if (contentSearch || filters.content.trim() !== "") offered.push("content");
+  if (prompts) offered.push("prompt");
+  if (nameTags) offered.push("name");
+  const [scope, setScope] = useSearchScope(offered);
+  const menuChips = moreChips(filters);
+  const counts = menuCounts(menuChips, prompts);
+  const chips = [...searchChips(filters, scope), ...menuChips];
   const active =
     filters.artists.length > 0 ||
     filters.works.length > 0 ||
@@ -86,6 +70,7 @@ export function FilterBar({
     filters.colors.length > 0 ||
     filters.filename.trim() !== "" ||
     filters.content.trim() !== "" ||
+    filters.prompt.trim() !== "" ||
     filters.contentLike !== null ||
     filters.folder ||
     filters.promptHash !== null ||
@@ -96,11 +81,6 @@ export function FilterBar({
     filters.album !== null ||
     filters.variantGroup !== null ||
     chips.length > 0;
-
-  function toggleMore() {
-    setMore(!more);
-    save(MORE_KEY, !more);
-  }
 
   /**
    * A name from the field: artists into `artists`, works and characters into `works`; a
@@ -116,23 +96,6 @@ export function FilterBar({
 
   /** The chosen names in the order they were added per group: artists, then works. */
   const names = [...filters.artists, ...filters.works];
-
-  const showChips =
-    filters.artists.length > 0 ||
-    filters.works.length > 0 ||
-    filters.tags.length > 0 ||
-    filters.excludeTags.length > 0 ||
-    filters.untagged ||
-    filters.folder ||
-    filters.promptHash ||
-    filters.paths.length > 0 ||
-    filters.similarTo ||
-    filters.contentLike ||
-    filters.series ||
-    filters.cluster ||
-    filters.album ||
-    filters.variantGroup ||
-    (!more && chips.length > 0);
 
   return (
     <div className="flex flex-col gap-2">
@@ -190,55 +153,24 @@ export function FilterBar({
           )}
         </span>
 
-        <SearchInput
-          value={filters.filename}
-          onChange={(filename) => onChange({ filename })}
-          placeholder="Name oder Text enthält …"
-          label="Name oder Text enthält"
-          title="Dateiname, Titel, Beschreibung, Urheber, Herausgeber, Rechte oder Notizen"
-          className="w-full sm:w-44"
+        <SearchField
+          scope={scope}
+          offered={offered}
+          onScope={setScope}
+          filters={filters}
+          onChange={onChange}
+          names={names}
+          onAddName={addName}
+          onRemoveLastName={() =>
+            onChange(filters.works.length > 0 ? { works: filters.works.slice(0, -1) } : { artists: filters.artists.slice(0, -1) })
+          }
         />
 
-        {(contentSearch || filters.content.trim() !== "") && (
-          <SearchInput
-            value={filters.content}
-            onChange={(content) => onChange({ content, contentLike: null })}
-            placeholder="Bildinhalt, z. B. Hund am Strand"
-            label="Bildinhalt"
-            title="Inhaltssuche: findet Bilder nach einer Beschreibung ihres Inhalts (auch auf Englisch), passendste zuerst; die übrigen Filter gelten weiter"
-            className="w-full sm:w-56"
-          />
-        )}
-
-        {nameTags && (
-          <NameInput
-            chosen={names}
-            onAdd={addName}
-            onRemoveLast={() =>
-              onChange(filters.works.length > 0 ? { works: filters.works.slice(0, -1) } : { artists: filters.artists.slice(0, -1) })
-            }
-          />
-        )}
-
-        <button
-          type="button"
-          onClick={toggleMore}
-          aria-expanded={more}
-          className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${more || chips.length ? "border-sky-600 text-sky-100" : "border-neutral-700 text-neutral-300"} hover:bg-neutral-800`}
-          title="Prompt, Dateiart, Abgelehnte, Endung, Dateigröße, fehlende, beschädigte, Varianten, Datum und Aufnahme (Kamera, Objektiv, Brennweite, Blende, ISO, Belichtung)"
-        >
-          Filter
-          {chips.length > 0 && (
-            <span className="rounded-full bg-sky-600 px-1.5 text-[10px] leading-4 text-white">{chips.length}</span>
-          )}
-          <span aria-hidden="true">{more ? "▴" : "▾"}</span>
-        </button>
-
-        <span className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {active && (
-            <button type="button" onClick={onReset} className="text-xs text-sky-400 hover:text-sky-300">
-              zurücksetzen
-            </button>
+        <span className="flex flex-wrap items-center gap-2">
+          {prompts && <PromptMenu filters={filters} count={counts.prompt} onChange={onChange} />}
+          <FileMenu filters={filters} count={counts.file} variants={!prompts} onChange={onChange} />
+          {exifFilters && cameras && (
+            <ShotMenu filters={filters} cameras={cameras} count={counts.shot} onChange={onChange} />
           )}
           {viewControls && <ViewControls filters={filters} onChange={onChange} stackTitle={stackTitle} />}
         </span>
@@ -250,187 +182,7 @@ export function FilterBar({
         )}
       </div>
 
-      {more && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-neutral-800 bg-neutral-900/60 p-2 text-sm">
-          {prompts && (
-            <SearchInput
-              value={filters.prompt}
-              onChange={(prompt) => onChange({ prompt })}
-              placeholder="Prompt enthält …"
-              label="Prompt enthält"
-              title='Volltextsuche in den Prompts: Wörter, "Phrase", or, -ausschließen; ein Tag-Name oder Synonym findet auch die anderen Wörter des Tags (Terrasse → veranda)'
-            />
-          )}
-
-          <select
-            value={filters.media}
-            onChange={(e) => onChange({ media: e.target.value as MediaFilter })}
-            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.media !== "all" ? "border-violet-600 text-violet-200" : "border-neutral-700"}`}
-            aria-label="Art der Dateien"
-            title={`Alle Dateien oder nur Bilder, Videos${raw ? ", PDFs oder Kamera-RAW-Dateien" : " oder PDFs"}`}
-          >
-            <option value="all">Alle Dateiarten</option>
-            <option value="image">nur Bilder</option>
-            <option value="video">nur Videos</option>
-            <option value="convert" title="Videos, die der Browser erst nach einer Umwandlung abspielt">
-              Videos zum Umwandeln
-            </option>
-            <option value="pdf">nur PDFs</option>
-            {(raw || filters.media === "raw") && <option value="raw">nur RAW</option>}
-          </select>
-
-          <select
-            value={rejectMode(filters)}
-            onChange={(e) => {
-              const mode = e.target.value as RejectMode;
-              onChange({ rejected: mode !== "hide", rejectedOnly: mode === "only" });
-            }}
-            aria-label="Abgelehnte Bilder"
-            className={selectClass(rejectMode(filters) !== "hide")}
-          >
-            {REJECT_MODES.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={filters.extension}
-            onChange={(e) => onChange({ extension: e.target.value })}
-            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.extension ? "border-violet-600 text-violet-200" : "border-neutral-700"}`}
-            aria-label="Dateiendung"
-            title="Nur Dateien mit dieser Endung, z. B. Videos als mkv"
-          >
-            <option value="">Alle Endungen</option>
-            {EXTENSIONS.map((ext) => (
-              <option key={ext} value={ext}>
-                .{ext}
-              </option>
-            ))}
-          </select>
-
-          {prompts && (
-            <select
-              value={filters.hasPrompt}
-              onChange={(e) => onChange({ hasPrompt: e.target.value as PromptPresence })}
-              className={selectClass(filters.hasPrompt !== "any")}
-              aria-label="Prompt vorhanden"
-            >
-              {PRESENCE.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {prompts && captioner && (
-            <select
-              value={filters.hasSuggestion}
-              onChange={(e) => onChange({ hasSuggestion: e.target.value as PromptPresence })}
-              className={selectClass(filters.hasSuggestion !== "any")}
-              aria-label="Umgewandelte Prompts (⇄)"
-              title="Alternativer Prompt: für SDXL, Midjourney oder Flux umgewandelt (⇄ auf der Kachel)"
-            >
-              {SUGGESTION_PRESENCE.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <select
-            value={filters.missing}
-            onChange={(e) => onChange({ missing: e.target.value as MissingMode })}
-            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.missing === "hide" ? "border-neutral-700" : "border-red-700 text-red-200"}`}
-            aria-label="Fehlende Dateien"
-            title="Bilder, deren Datei bei der letzten Prüfung nicht gefunden wurde"
-          >
-            {MISSING.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={filters.damaged ? "only" : "all"}
-            onChange={(e) => onChange({ damaged: e.target.value === "only" })}
-            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.damaged ? "border-amber-600 text-amber-200" : "border-neutral-700"}`}
-            aria-label="Beschädigte Dateien"
-            title="Abgeschnittene oder nicht lesbare Dateien (von der Prüfung oder beim Laden der Vorschau erkannt)"
-          >
-            <option value="all">alle Dateien</option>
-            <option value="only">nur beschädigte</option>
-          </select>
-
-          <select
-            value={filters.variants ? "only" : "all"}
-            onChange={(e) => onChange({ variants: e.target.value === "only" })}
-            className={`rounded-md border bg-neutral-950 px-2 py-1 text-xs ${filters.variants ? "border-amber-600 text-amber-200" : "border-neutral-700"}`}
-            aria-label="Varianten"
-            title="Bilder einer Variantengruppe (≠) oder aus einem Varianten-Ordner: der Duplikat-Scan meldet sie nicht untereinander"
-          >
-            <option value="all">mit und ohne Varianten</option>
-            <option value="only">nur Varianten</option>
-          </select>
-
-          <span className="flex items-center gap-1 text-xs text-neutral-400" role="group" aria-label="Datum">
-            <input
-              type="date"
-              value={filters.takenFrom}
-              max={filters.takenTo || undefined}
-              onChange={(e) => onChange({ takenFrom: e.target.value })}
-              aria-label="Datum von"
-              className={`rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs [color-scheme:dark] ${filters.takenFrom ? "border-sky-600" : "border-neutral-700"}`}
-            />
-            –
-            <input
-              type="date"
-              value={filters.takenTo}
-              min={filters.takenFrom || undefined}
-              onChange={(e) => onChange({ takenTo: e.target.value })}
-              aria-label="Datum bis"
-              className={`rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs [color-scheme:dark] ${filters.takenTo ? "border-sky-600" : "border-neutral-700"}`}
-            />
-          </span>
-
-          <span
-            className="flex items-center gap-1 text-xs text-neutral-400"
-            role="group"
-            aria-label="Dateigröße"
-            title="Größe der Datei in MB; auch mit Einheit, z. B. 500 KB oder 1,5 GB"
-          >
-            Größe
-            <BoundInput
-              value={filters.sizeFrom}
-              shown={filters.sizeFrom === null ? "" : formatSize(filters.sizeFrom)}
-              parse={parseSize}
-              text
-              placeholder="ab MB"
-              label="Dateigröße von"
-              onChange={(sizeFrom) => onChange({ sizeFrom })}
-            />
-            –
-            <BoundInput
-              value={filters.sizeTo}
-              shown={filters.sizeTo === null ? "" : formatSize(filters.sizeTo)}
-              parse={parseSize}
-              text
-              placeholder="bis MB"
-              label="Dateigröße bis"
-              onChange={(sizeTo) => onChange({ sizeTo })}
-            />
-          </span>
-
-          {prompts && <GeneratorGroup filters={filters} onChange={onChange} />}
-          {exifFilters && cameras && <ShotGroup filters={filters} cameras={cameras} onChange={onChange} />}
-        </div>
-      )}
-
-      {showChips && (
+      {active && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {filters.contentLike && (
             <button
@@ -539,18 +291,17 @@ export function FilterBar({
               📁 {filters.folder.split("/").pop()} ✕
             </button>
           )}
-          {!more &&
-            chips.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                onClick={() => onChange(chip.clear)}
-                className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-200 hover:bg-neutral-700"
-                title="Filter entfernen"
-              >
-                {chip.label} ✕
-              </button>
-            ))}
+          {chips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => onChange(chip.clear)}
+              className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-200 hover:bg-neutral-700"
+              title="Filter entfernen"
+            >
+              {chip.label} ✕
+            </button>
+          ))}
           {filters.untagged && (
             <button
               type="button"
@@ -614,6 +365,9 @@ export function FilterBar({
               ohne {tag.replaceAll("|", " › ")} ✕
             </button>
           ))}
+          <button type="button" onClick={onReset} className="px-1 py-0.5 text-sky-400 hover:text-sky-300">
+            zurücksetzen
+          </button>
         </div>
       )}
     </div>

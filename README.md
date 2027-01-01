@@ -799,7 +799,7 @@ editor):
 * Title, description, creator, publisher, rights and notes come from Darktable's
   metadata or an XMP sidecar and are edited with "✎ Felder bearbeiten" (full-size view)
   or "✎ Felder" (bottom bar, several images: fields that differ stay untouched while
-  left empty). "Name oder Text enthält" searches the file name and these fields;
+  left empty). The search "Name / Text" of the filter bar covers the file name and these fields;
   metadata copy/paste can transfer them. A repeated Darktable import only fills fields
   that are still empty; values changed or cleared in YAMM stay.
 
@@ -908,10 +908,11 @@ import and by "🖼 Prüfen & Vorschaubilder", as long as their preferred file i
   stemming) over the prompts grouped by text (equal prompts with different seeds form
   one entry), favorites (★, stored per text), copy, "N Bilder zeigen" opens the catalog
   filtered to exactly these images.
-* **Catalog**: the filter bar has "Prompt enthält …" and "mit/ohne Prompt"; the full-size
+* **Catalog**: the filter bar searches prompts ("Name / Text ▾" → "Prompt") and has
+  "Prompt ▾" → mit/ohne; the full-size
   view shows prompt, negative prompt and parameters with copy buttons.
-* **Generator filter** (`specs/prompt-auswertung.md`): the group "🎛 Generator" behind
-  "Filter ▾" narrows the catalog to a model, a sampler and ranges of steps and CFG scale
+* **Generator filter** (`specs/prompt-auswertung.md`): the section "🎛 Generator" of
+  the menu "Prompt ▾" narrows the catalog to a model, a sampler and ranges of steps and CFG scale
   of the images' prompts (filter fields `prompt_model`, `prompt_sampler`, `steps_from/to`,
   `cfg_from/to`); its choices with their image counts come from `GET
   /api/prompts/generators`.
@@ -1105,8 +1106,8 @@ Run `yamm-initdb` for the two columns.
   `yamm-initdb` for the column). Thumbnails are drawn again, the embeddings of the old
   frame are forgotten and the analysis is queued. "Vorschaubild automatisch" (`null`)
   gives the choice back to YAMM. The file is not touched, so file protection allows it.
-* Tiles show "▶ m:ss"; the filter bar's "Filter ▾"
-  has "Alle Dateiarten / nur Bilder / nur Videos / nur PDFs" (`media=image|video|pdf`). A second filter selects a file extension (`extension=mkv`, case-insensitive).
+* Tiles show "▶ m:ss"; the filter bar's "Datei ▾"
+  has "alle Dateiarten / nur Bilder / nur Videos / nur PDFs" (`media=image|video|pdf`). A second filter selects a file extension (`extension=mkv`, case-insensitive).
 * The lightbox plays the file in the browser (`/api/catalog/images/{id}/file` answers range
   requests, so seeking works). Browsers play mp4/webm (H.264, VP8/VP9, AV1) and sometimes
   mkv or mov; for avi, wmv, flv and mpg the lightbox shows the poster, a note, a download
@@ -1427,7 +1428,7 @@ fehlende" (tiles show the Darktable path), the header shows "N Bilder fehlen" an
 ### Large files
 
 To find files worth deleting (`specs/dateigroesse.md`): the order **Größte** in the filter
-bar shows the largest files first, "Filter ▾" → **Größe** limits them (von–bis, in MB or
+bar shows the largest files first, "Datei ▾" → **Größe** limits them (von–bis, in MB or
 with a unit: `500 KB`, `1,5 GB`), together with every other filter, e.g. only videos. The
 line above the grid shows the size of all files the filter shows. The catalog starts at
 unrated images: set the stars to "ab" 0 to see all of them. A stacked series counts with
@@ -1451,7 +1452,7 @@ Pillow's message:
 | `unreadable` | Pillow cannot read the file at all | tile "Datei nicht lesbar" with the error |
 
 The header shows "N beschädigt" (click: only those images), the filter bar offers "nur
-beschädigte" under "Filter ▾" and the lightbox explains the damage. What to do is decided
+beschädigte" under "Datei ▾" and the lightbox explains the damage. What to do is decided
 per image: keep it, delete it (trash folder with sidecars), remove it from the catalog,
 or replace the file outside YAMM with an intact one: the next check decodes the new
 file (new modification time, new thumbnails) and removes the mark. Unreadable files are
@@ -1536,7 +1537,7 @@ otherwise the choice made in the tab stays.
   "≠ Markierte sind Varianten", or "≠ Varianten" / "≠ aufheben" in the catalog's
   selection bar; table `catalog_variants`, migration `variants`, run `yamm-initdb`). The
   result names the pairs left out ("n Variantenpaare übergangen"). "nur Varianten" under
-  "Filter ▾" shows the images of both ways (`variants=true`); the badge "≠ n" of a tile
+  "Prompt ▾" ("Datei ▾" in catalogs without prompts) shows the images of both ways (`variants=true`); the badge "≠ n" of a tile
   opens its group (`variant_group=<id>`), the ✕ of its chip brings the filter back. Comparing by name,
   "≈ Ähnliche" and the search by content are not affected. API: `POST
   /api/duplicates/variants` and `/variants/remove` with `image_ids`, `variant_dirs` in

@@ -1,4 +1,4 @@
-/** The filters behind "Filter ▾" as removable chips, free of React and the DOM. */
+/** The filters of the menus "Prompt", "Datei" and "Aufnahme" as removable chips, free of React and the DOM. */
 
 import { describeShotRange, SHOT_SETTINGS } from "../../camera.ts";
 import { describeSizeRange } from "../../fileSize.ts";
@@ -16,7 +16,7 @@ export interface Chip {
   clear: Partial<Filters>;
 }
 
-/** The filters behind "Filter ▾" that differ from the default, as removable chips. */
+/** The filters of the menus that differ from the default, as removable chips. */
 export function moreChips(filters: Filters): Chip[] {
   const chips: Chip[] = [];
   const reject = rejectMode(filters);
@@ -61,9 +61,6 @@ export function moreChips(filters: Filters): Chip[] {
       chips.push({ key: setting.key, label: `${setting.label} ${range}`, clear: { [setting.from]: null, [setting.to]: null } });
     }
   }
-  if (filters.prompt.trim()) {
-    chips.push({ key: "prompt", label: `Prompt enthält „${filters.prompt.trim()}“`, clear: { prompt: "" } });
-  }
   chips.push(...generatorParts(filters));
   if (filters.hasPrompt !== "any") {
     chips.push({
@@ -80,4 +77,24 @@ export function moreChips(filters: Filters): Chip[] {
     });
   }
   return chips;
+}
+
+/** The menus of the filter bar. */
+export type MenuName = "prompt" | "file" | "shot";
+
+const PROMPT_KEYS = new Set(["hasPrompt", "hasSuggestion", "promptModel", "promptSampler", "steps", "cfg"]);
+const SHOT_KEYS = new Set<string>(["camera", "lens", ...SHOT_SETTINGS.map((s) => s.key)]);
+
+/**
+ * How many of `chips` are set in each menu. The variants stand in the menu "Prompt", or in
+ * "Datei" where the catalog has no prompts.
+ */
+export function menuCounts(chips: Chip[], prompts: boolean): Record<MenuName, number> {
+  const counts = { prompt: 0, file: 0, shot: 0 };
+  for (const { key } of chips) {
+    if (PROMPT_KEYS.has(key) || (prompts && key === "variants")) counts.prompt += 1;
+    else if (SHOT_KEYS.has(key)) counts.shot += 1;
+    else counts.file += 1;
+  }
+  return counts;
 }

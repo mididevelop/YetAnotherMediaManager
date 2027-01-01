@@ -45,7 +45,7 @@ export function BoundInput({
       placeholder={placeholder}
       aria-label={label}
       inputMode={free ? "text" : "decimal"}
-      className={`w-16 rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs ${value !== null ? "border-sky-600" : "border-neutral-700"}`}
+      className={`w-full min-w-0 rounded-md border bg-neutral-950 px-1.5 py-0.5 text-xs text-neutral-200 ${value !== null ? "border-sky-600" : "border-neutral-700"}`}
     />
   );
 }

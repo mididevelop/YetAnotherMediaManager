@@ -9,6 +9,7 @@ interface Props {
   onAdd: (card: Artist) => void;
   /** takes the last chosen name out again (Backspace in the empty field) */
   onRemoveLast: () => void;
+  autoFocus?: boolean;
 }
 
 /** The sign of each kind of name in the proposals and chips. */
@@ -20,7 +21,7 @@ const KIND_NAME: Record<CardKind, string> = { artist: "Artist", series: "Werk", 
  * characters proposed while typing, taken over with Enter or a click; the field then is
  * empty again for the next one. The names are loaded whenever the field gets the focus.
  */
-export function NameInput({ chosen, onAdd, onRemoveLast }: Props) {
+export function NameInput({ chosen, onAdd, onRemoveLast, autoFocus }: Props) {
   const [artists, setArtists] = useState<Artist[] | null>(null);
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
@@ -67,9 +68,10 @@ export function NameInput({ chosen, onAdd, onRemoveLast }: Props) {
   }
 
   return (
-    <span className="relative w-full sm:w-44">
+    <span className="relative min-w-0 flex-1">
       <input
         ref={field}
+        autoFocus={autoFocus}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -86,7 +88,7 @@ export function NameInput({ chosen, onAdd, onRemoveLast }: Props) {
         aria-autocomplete="list"
         aria-activedescendant={shown && active >= 0 ? `${listId}-${active}` : undefined}
         title="Bilder dieser Artists, Werke oder Figuren (mit Unter-Tags). Artists untereinander ODER, Werke und Figuren untereinander ODER, beide Gruppen und der übrige Filter: UND"
-        className={`w-full rounded-md border bg-neutral-950 px-2 py-1 text-xs outline-none focus:border-violet-500 ${chosen.length ? "border-violet-600" : "border-neutral-700"}`}
+        className={`w-full rounded-r-md border bg-neutral-950 px-2 py-1 text-xs outline-none focus:border-violet-500 ${chosen.length ? "border-violet-600" : "border-neutral-700"}`}
       />
       {shown && (
         <ul

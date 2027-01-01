@@ -286,25 +286,24 @@ def test_catalog_type_in_the_dialog(
 ) -> None:
     run_async(_seed_prompt(catalogs.settings_for(DEFAULT_DB)))
     tabs = page.get_by_role("tablist", name="Ansicht")
-    shots = page.get_by_role("group", name="Aufnahme")
+    shots = page.get_by_role("group", name="Filter Aufnahme")
+    shot_menu = page.get_by_role("button", name=re.compile(r"^Aufnahme\s*\d*$"))
+    file_menu = page.get_by_role("button", name=re.compile(r"^Datei\s*\d*$"))
     page.goto(server.url)
     # mixed: the shot filters are there; 1/250 s and slower
-    page.get_by_role("button", name=re.compile(r"^Filter\s*\d*$")).click()
-    shots.get_by_role("button", name="📷 Aufnahme").click()
+    shot_menu.click()
     expect(shots.get_by_label("Kamera")).to_be_visible()
     expect(shots.get_by_label("ISO von")).to_have_attribute("placeholder", "400")
-    media = page.get_by_label("Art der Dateien")
-    expect(media.locator("option[value='raw']")).to_have_count(1)
     shots.get_by_label("Belichtung von").fill("1/250")
     shots.get_by_label("Belichtung von").press("Enter")
-    more = page.get_by_role("button", name=re.compile(r"^Filter\s*\d*$"))
-    expect(more).to_contain_text("1")  # one filter set
-    more.click()  # folded: the chip names it
+    expect(shot_menu).to_contain_text("1")  # one filter set, named by its chip
     expect(page.get_by_text("Belichtung ≥ 1/250 s")).to_be_visible()
-    more.click()
     shots.get_by_label("Belichtung von").fill("")
     shots.get_by_label("Belichtung von").press("Enter")
-    expect(more).not_to_contain_text("1")
+    expect(shot_menu).not_to_contain_text("1")
+    file_menu.click()
+    raw = page.get_by_label("Art der Dateien").locator("option[value='raw']")
+    expect(raw).to_have_count(1)
     tabs.get_by_role("tab", name="Prompts").click()
     page.get_by_role("button", name="Katalog wechseln").click()
     page.get_by_role("menuitem", name="Kataloge verwalten …").click()
@@ -333,13 +332,20 @@ def test_catalog_type_in_the_dialog(
     # generated images: no shot filters
     kinds.get_by_role("button", name="KI-Bilder").click()
     expect(kinds.get_by_role("button", name="KI-Bilder")).to_have_attribute("aria-pressed", "true")
-    expect(shots).to_have_count(0)
-    expect(media.locator("option[value='raw']")).to_have_count(0)  # no camera RAW files
+    expect(shot_menu).to_have_count(0)
+    page.keyboard.press("Escape")
+    file_menu.click()
+    expect(page.get_by_label("Art der Dateien")).to_be_visible()
+    expect(raw).to_have_count(0)  # no camera RAW files
+    page.get_by_role("button", name="Katalog wechseln").click()
+    page.get_by_role("menuitem", name="Kataloge verwalten …").click()
 
     # mixed again: no question, the prompts and the option are back
     kinds.get_by_role("button", name="Gemischt").click()
     expect(kinds.get_by_role("button", name="Gemischt")).to_have_attribute("aria-pressed", "true")
+    row.get_by_role("tab", name="Ordner").click()
     expect(row.get_by_label("⇶ Ordner aufteilen")).to_be_checked()
     expect(tabs.get_by_role("tab", name="Prompts")).to_be_visible()
     page.keyboard.press("Escape")
+    shot_menu.click()
     expect(shots.get_by_label("Kamera")).to_be_visible()

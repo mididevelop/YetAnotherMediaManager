@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from playwright.sync_api import Locator, Page
+from playwright.sync_api import Locator, Page, expect
 from sqlalchemy import delete, insert, text
 from sqlalchemy.exc import DBAPIError
 
@@ -64,11 +64,34 @@ CATALOG_TABLES = (
 LINKS = [ImageTag(1, 1), ImageTag(1, 2), ImageTag(2, 1), ImageTag(3, 3)]
 
 
-def more_filters(app: Page) -> None:
-    """Fold out the rarer filters behind "Filter ▾" (they stay open for the page)."""
-    toggle = app.locator("button[aria-expanded]").filter(has_text=re.compile(r"^Filter"))
+def filter_menu(app: Page, name: str) -> Locator:
+    """Open the menu ``name`` of the filter bar ("Prompt", "Datei", "Aufnahme")."""
+    toggle = app.locator("header button[aria-haspopup]").filter(
+        has_text=re.compile(rf"^{name}\s*\d*[▾▴]$")
+    )
     if toggle.get_attribute("aria-expanded") == "false":
         toggle.click()
+    return app.get_by_role("group", name=f"Filter {name}")
+
+
+def choose(app: Page, menu: str, group: str, option: str) -> None:
+    """Choose ``option`` of ``group`` in a menu of the filter bar, then close the menu."""
+    choices = filter_menu(app, menu).get_by_role("group", name=group, exact=True)
+    button = choices.get_by_role("button", name=option, exact=True)
+    button.click()
+    expect(button).to_have_attribute("aria-pressed", "true")
+    app.keyboard.press("Escape")
+
+
+def choose_media(app: Page, media: str) -> None:
+    """Filter by the kind of file in the menu "Datei", then close the menu."""
+    filter_menu(app, "Datei").get_by_label("Art der Dateien").select_option(media)
+    app.keyboard.press("Escape")
+
+
+def search_in(app: Page, scope: str) -> None:
+    """Choose what the text field of the filter bar searches ("Bildinhalt", …)."""
+    app.get_by_label("Suchen in").select_option(label=scope)
 
 
 def open_menu(app: Page, name: str) -> None:

@@ -31,9 +31,6 @@ export function generatorParts(f: GeneratorFilters): GeneratorPart[] {
   return parts;
 }
 
-/** Whether any generator setting narrows the filter. */
-export const hasGenerator = (f: GeneratorFilters) => generatorParts(f).length > 0;
-
 /** Read a typed number (`,` as decimal point); `null`: empty or not readable. */
 export function parseNumber(text: string): number | null {
   const value = Number(text.trim().replace(",", "."));

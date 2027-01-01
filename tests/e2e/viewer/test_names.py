@@ -10,6 +10,7 @@ from tests.db import run_async
 from tests.e2e.conftest import LiveServer
 from tests.e2e.viewer.support import (
     count_line,
+    search_in,
     set_kind,
     tag_checkbox,
 )
@@ -265,6 +266,7 @@ def test_artist_field_of_the_filter(
         )
     )
     app.reload()
+    search_in(app, "Artist, Werk, Figur")
     field = app.get_by_role("combobox", name="Name suchen")
     field.fill("bo")
     expect(app.get_by_role("option", name=re.compile("^the Bob"))).to_be_visible()
@@ -360,6 +362,7 @@ def test_works_and_characters(app: Page, e2e_database: DatabaseSettings) -> None
     expect(count_line(app)).to_have_text(re.compile(r"^1 Bild"))
 
     # the field proposes characters with their work: any of them ...
+    search_in(app, "Artist, Werk, Figur")
     field = app.get_by_role("combobox", name="Name suchen")
     field.fill("aer")
     expect(app.get_by_role("option", name=re.compile("Aerith · Final Fantasy"))).to_be_visible()

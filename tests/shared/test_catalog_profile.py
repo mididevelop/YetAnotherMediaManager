@@ -20,6 +20,7 @@ EXPECTED = {
         Feature.GIFJOIN,
         Feature.VIDEO_UPSCALE,
         Feature.CAPTIONER,
+        Feature.ORIENTATION,
     },
     CatalogKind.DIGITAL_ART: {
         Feature.FOLDER_SPLIT,

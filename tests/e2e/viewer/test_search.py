@@ -10,9 +10,11 @@ from tests.db import run_async
 from tests.e2e.dialogs import answer
 from tests.e2e.viewer.support import (
     FILES,
+    choose,
     count_line,
-    more_filters,
+    filter_menu,
     open_menu,
+    search_in,
     set_embeddings,
     sort_button,
     tag_checkbox,
@@ -91,11 +93,11 @@ def test_read_prompts_search_and_show_them_in_the_lightbox(app: Page, media_root
 
         # full-text filter of the catalog; images without a prompt
         chip.click()
-        more_filters(app)
+        search_in(app, "Prompt")
         app.get_by_label("Prompt enthält").fill("palm")
         expect(count_line(app)).to_have_text(re.compile(r"^2 Bilder"))
         app.get_by_label("Prompt enthält").fill("")
-        app.get_by_label("Prompt vorhanden").select_option("no")
+        choose(app, "Prompt", "Prompt vorhanden", "ohne")
         expect(count_line(app)).to_have_text(re.compile(r"^1 Bilder"))
         expect(app.get_by_role("img", name="city.png")).to_be_visible()
 
@@ -138,10 +140,8 @@ def test_generator_filters_and_prompt_insights(app: Page, media_root: Path) -> N
         expect(chip).to_be_visible()
         chip.click()
 
-        # the group "Generator" of the filter: model and CFG range
-        more_filters(app)
-        group = app.get_by_role("group", name="Generator")
-        group.get_by_role("button", name="🎛 Generator").click()
+        # the section "Generator" of the menu "Prompt": model and CFG range
+        group = filter_menu(app, "Prompt").get_by_role("group", name="Generator")
         group.get_by_label("Modell").select_option("sdxl")
         expect(count_line(app)).to_have_text(re.compile(r"^1 Bilder"))
         expect(app.get_by_role("img", name="beach1.png")).to_be_visible()
@@ -150,9 +150,7 @@ def test_generator_filters_and_prompt_insights(app: Page, media_root: Path) -> N
         group.get_by_label("CFG bis").press("Enter")
         expect(count_line(app)).to_have_text(re.compile(r"^1 Bilder"))
         expect(app.get_by_role("img", name="beach2.png")).to_be_visible()
-        # folded, the set range is a chip
-        fold = app.locator("button[aria-expanded]").filter(has_text=re.compile(r"^Filter"))
-        fold.click()
+        # the set range is a chip
         expect(app.get_by_role("button", name=re.compile(r"CFG ≤ 4"))).to_be_visible()
     finally:
         for sidecar in sidecars:
@@ -235,6 +233,7 @@ def test_search_by_content_ranks_the_filtered_images(
     run_async(_set_clip_embeddings(e2e_database, {beach1: 0, beach2: 0, city: 2}))
     app.reload()  # the stats tell the page that texts can be encoded
 
+    search_in(app, "Bildinhalt")
     content = app.get_by_label("Bildinhalt")
     content.fill("blue")
     expect(app.get_by_role("status")).to_contain_text("Inhalt „blue“")
@@ -260,6 +259,7 @@ def test_analyse_from_the_search_by_content_and_search_by_an_image(
     run_async(_set_clip_embeddings(e2e_database, {beach1: 2, beach2: 0}))  # city.png not yet
     app.reload()
 
+    search_in(app, "Bildinhalt")
     app.get_by_label("Bildinhalt").fill("blue")
     banner = app.get_by_role("status").filter(has_text="Inhalt „blue“")
     expect(banner).to_contain_text("2 von 3 Bildern analysiert")
@@ -434,3 +434,45 @@ def test_names_are_suggested_for_topics(
     expect(best).to_have_count(0)
     app.reload()
     expect(topics.first.locator("strong")).to_have_text("Green")
+
+
+def test_one_search_field_and_menus_over_the_images(app: Page) -> None:
+    # a text stays in force as a chip when the field goes on to another search
+    text = app.get_by_label("Name oder Text enthält")
+    text.fill("beach")
+    search_in(app, "Prompt")  # at once: what was typed is not lost
+    expect(text).to_have_count(0)
+    expect(app.get_by_label("Prompt enthält")).to_be_focused()
+    expect(count_line(app)).to_have_text(re.compile(r"^2 Bilder"))
+    chip = app.get_by_role("button", name="Text „beach“ ✕")
+    expect(chip).to_be_visible()
+    app.reload()  # the browser remembers the search chosen
+    expect(app.get_by_label("Prompt enthält")).to_be_visible()
+    chip.click()
+    expect(count_line(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+    # Escape closes the menu only: the selection stays, a typed bound is applied
+    app.get_by_role("checkbox", name="city.png auswählen").click()
+    menu = filter_menu(app, "Datei")
+    menu.get_by_label("Dateigröße von").fill("1")
+    app.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(app.get_by_role("button", name="Größe ≥ 1 MB ✕")).to_be_visible()
+    expect(app.get_by_role("button", name=re.compile(r"^Datei\s*1"))).to_be_visible()
+    app.get_by_role("button", name="Größe ≥ 1 MB ✕").click()
+    expect(count_line(app)).to_have_text(re.compile(r"^3 Bilder"))
+
+    # only one menu is open at a time, and it stays inside a small window
+    app.set_viewport_size({"width": 400, "height": 800})
+    menu = filter_menu(app, "Datei")
+    filter_menu(app, "Prompt")
+    expect(menu).to_have_count(0)
+    for name in ("Prompt", "Datei"):
+        box = filter_menu(app, name).bounding_box()
+        assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= 400
+    app.get_by_label("Datum bis").click()  # the tiles do not cover the menu
+
+
+def test_tiles_show_the_orientation(app: Page) -> None:
+    tile = app.locator("figure").filter(has=app.get_by_role("img", name="city.png"))
+    expect(tile.get_by_title(re.compile("^Querformat · 120 × 80"))).to_be_visible()

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_FILTERS, type Filters } from "../../types/index.ts";
-import { moreChips } from "./chips.ts";
+import { menuCounts, moreChips } from "./chips.ts";
 
 const chips = (patch: Partial<Filters>) => moreChips({ ...DEFAULT_FILTERS, ...patch });
 
@@ -21,7 +21,6 @@ test("each changed filter gets a chip that clears it", () => {
     variants: true,
     camera: "EOS R6",
     lens: "RF 24-105",
-    prompt: "  castle ",
     hasPrompt: "no",
     hasSuggestion: "yes",
   });
@@ -37,7 +36,6 @@ test("each changed filter gets a chip that clears it", () => {
       ["variants", "≠ nur Varianten"],
       ["camera", "📷 EOS R6"],
       ["lens", "◎ RF 24-105"],
-      ["prompt", "Prompt enthält „castle“"],
       ["hasPrompt", "nur ohne Prompt"],
       ["hasSuggestion", "nur mit ⇄ alternativem Prompt"],
     ],
@@ -62,7 +60,12 @@ test("a shot range gets one chip that clears both bounds", () => {
   assert.deepEqual(iso.clear, { isoFrom: null, isoTo: null });
 });
 
-test("an empty prompt text and shown rejects without 'only' are named as such", () => {
-  assert.deepEqual(chips({ prompt: "   " }), []);
+test("shown rejects without 'only' are named as such", () => {
   assert.equal(chips({ rejected: true })[0].label, "abgelehnte zeigen");
+});
+
+test("each menu counts its own filters, variants without prompts under the files", () => {
+  const all = chips({ hasPrompt: "yes", promptModel: "sdxl", cfgTo: 4, variants: true, media: "video", takenFrom: "2026-01-05", isoFrom: 800 });
+  assert.deepEqual(menuCounts(all, true), { prompt: 4, file: 2, shot: 1 });
+  assert.deepEqual(menuCounts(all, false), { prompt: 3, file: 3, shot: 1 });
 });

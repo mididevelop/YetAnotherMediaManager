@@ -77,6 +77,9 @@ Mit anderen Teilen des Filters:
 
 ## 4. Eingabefeld
 
+**Ergänzung 2027-01-01:** Das Feld ist jetzt die Suche „Artist, Werk, Figur“ des einen Suchfelds
+(`specs/filterleiste.md`). Vorschläge und Verhalten bleiben.
+
 **Ort:** in der Hauptzeile der Filterleiste, nach „Bildinhalt“ und vor „Filter ▾“. Breite
 wie das Namensfeld. Platzhalter „Artist …“, `aria-label` „Artist suchen“. Nur in Katalogen
 mit `name_tags`, also Digital Art und Gemischt.

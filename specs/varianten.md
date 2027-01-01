@@ -93,7 +93,7 @@ gleicht (z. B. eine Kopie außerhalb des Ordners). Das ist gewollt: Die Kopie is
   Ein Klick auf das Abzeichen zeigt genau diese Gruppe, auch abgelehnte und fehlende
   Bilder (`variant_group_id`, Chip „≠ Variantengruppe n“). Das ✕ am Chip stellt den Filter
   von vorher wieder her (Nachtrag 2026-12-14).
-- **Filter „nur Varianten“** unter „Filter ▾“ (`variants`): Bilder einer Variantengruppe
+- **Filter „nur Varianten“** unter „Prompt ▾“, ohne Prompts unter „Datei ▾“ (`variants`): Bilder einer Variantengruppe
   und alle Bilder in Varianten-Ordnern (Nachtrag 2026-12-14). Er lässt sich mit den
   anderen Filtern verbinden und speichern, die Anzeige einer Gruppe nicht.
 

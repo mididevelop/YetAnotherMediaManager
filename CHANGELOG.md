@@ -6,6 +6,18 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tiles show a small sign for portrait, landscape or square before the image's size, in
+  the catalog and the folder view (catalog types "KI-Bilder" and "Gemischt").
+
+### Changed
+
+- The filter bar is one line: one search field with a choice of what it searches (name and
+  text, content, prompt, names) and the menus "Prompt", "Datei" and "Aufnahme", which open
+  over the images instead of pushing them down ("Filter ▾" is gone). Everything set shows
+  below as chips, also the searches the field does not show at the moment.
+
 ## [0.118.0] – 2027-01-01
 
 The trash can be emptied, by hand or by itself after 30 days

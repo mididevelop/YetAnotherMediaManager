@@ -15,7 +15,7 @@ from tests.e2e.dialogs import answer
 from tests.e2e.viewer.support import (
     admin_entry,
     count_line,
-    more_filters,
+    filter_menu,
     open_menu,
 )
 from yamm.apps.thumbnail_viewer.xmp import XmpMetadata, read_sidecar
@@ -64,8 +64,9 @@ def test_check_marks_missing_files(app: Page, media_root: Path) -> None:
         )
 
         missing.click()  # switches the filter to "nur fehlende"
-        more_filters(app)
-        expect(app.get_by_label("Fehlende Dateien")).to_have_value("only")
+        states = filter_menu(app, "Datei").get_by_role("group", name="Fehlende Dateien")
+        expect(states.get_by_role("button", name="nur")).to_have_attribute("aria-pressed", "true")
+        app.keyboard.press("Escape")
         expect(count_line(app)).to_have_text(re.compile(r"^1 Bilder"))
         expect(app.get_by_text("Datei fehlt")).to_be_visible()
     finally:
