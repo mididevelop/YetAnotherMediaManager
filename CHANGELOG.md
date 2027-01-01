@@ -6,6 +6,17 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Catalog pages show the stored file sizes instead of asking the drive for every image,
+  which is faster on slow drives (Windows drives in WSL, network shares). A size changed
+  outside YAMM is corrected by the catalog check.
+
+### Fixed
+
+- Seeking in or closing a video no longer leaves the server reading the file to its end for
+  nobody, which kept the drive busy and slowed down pages and thumbnails.
+
 ## [0.120.0] – 2027-01-01
 
 The full path of selected files can be copied

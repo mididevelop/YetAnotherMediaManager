@@ -17,12 +17,12 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import FileResponse
 from PIL import UnidentifiedImageError
 from pydantic import BaseModel
 
 from yamm.shared.cached_files import cached_file
 from yamm.shared.exif import read_exif
+from yamm.shared.file_response import AbortableFileResponse
 from yamm.shared.files import is_media, needs_rendering
 from yamm.shared.media import (
     FileInfo,
@@ -193,7 +193,7 @@ def create_media_router(get_media: Callable[..., MediaSettings]) -> APIRouter:
         """
         file = allowed_path(media, path, image=True)
         if not display or not needs_rendering(file):
-            return FileResponse(file)
+            return AbortableFileResponse(file)
         try:
             copy = get_thumbnail(file, media.cache_dir, (DISPLAY_SIZE, DISPLAY_SIZE))
         except (UnidentifiedImageError, OSError) as exc:

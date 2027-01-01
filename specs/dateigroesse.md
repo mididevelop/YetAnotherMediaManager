@@ -24,6 +24,8 @@ jedem anderen Filter verbinden (nur Videos, ein Ordner, ein Artist, abgelehnte).
 - Geschrieben wird sie beim Import und von allem, was die Datei eines Bildes ersetzt
   (`refresh_sizes`): Hochskalieren und Original zurückholen, abspielbare MP4, PSD → JPEG,
   Reparieren, RAW+JPEG-Paare bilden und trennen. Umbenennen und Verschieben ändern sie nicht.
+- Der Katalog zeigt die gespeicherte Größe; nur noch nicht gemessene Dateien und das JPEG
+  eines RAW+JPEG-Paars werden beim Laden einer Seite auf dem Laufwerk nachgesehen.
 - „Katalog prüfen“ vergleicht jede Datei und korrigiert, was außerhalb von YAMM geändert wurde.
 - Bilder von vor der Spalte misst der Job `size-check` („Dateigrößen einlesen“), sobald ihr
   Katalog geöffnet wird. Er liest nur die Dateigrößen, lässt sich abbrechen und läuft beim

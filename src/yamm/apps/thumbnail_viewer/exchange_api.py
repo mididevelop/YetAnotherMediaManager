@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from yamm.apps.thumbnail_viewer.deps import AppState, StateDep
@@ -38,6 +37,7 @@ from yamm.apps.thumbnail_viewer.manage_api import (
 )
 from yamm.apps.thumbnail_viewer.schemas import ExportRequest, JobOut
 from yamm.shared.catalog_profile import Feature, has_feature
+from yamm.shared.file_response import AbortableFileResponse
 from yamm.shared.jobs import CancelToken, Job, JobStatus, Resumer, Work
 from yamm.shared.media_api import allowed_path
 
@@ -154,7 +154,7 @@ def _job(state: AppState, job_id: str, kind: str) -> Job:
 
 
 @router.get("/export/{job_id}/file")
-async def export_file(job_id: str, state: StateDep) -> FileResponse:
+async def export_file(job_id: str, state: StateDep) -> AbortableFileResponse:
     """Download the zip of a finished export."""
     job = _job(state, job_id, ZIP_EXPORT)
     result = job.snapshot()[1] if job.status is JobStatus.DONE else None
@@ -162,7 +162,7 @@ async def export_file(job_id: str, state: StateDep) -> FileResponse:
     path = exchange_dir(state) / name if isinstance(name, str) else None
     if path is None or path.name != name or not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "the archive is gone")
-    return FileResponse(path, media_type="application/zip", filename=name)
+    return AbortableFileResponse(path, media_type="application/zip", filename=name)
 
 
 # --- import --------------------------------------------------------------------------------

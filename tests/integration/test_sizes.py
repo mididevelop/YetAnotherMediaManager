@@ -1,6 +1,6 @@
 """File sizes in the catalog: import, filter, order, totals and measuring them later."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,12 +11,14 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yamm.apps.thumbnail_viewer import api as tv_api
+from yamm.apps.thumbnail_viewer import catalog_api
 from yamm.apps.thumbnail_viewer.folder_import import import_folder
 from yamm.apps.thumbnail_viewer.maintenance import run_maintenance
 from yamm.apps.thumbnail_viewer.models import CatalogImage
 from yamm.apps.thumbnail_viewer.settings import ThumbnailViewerSettings
 from yamm.apps.thumbnail_viewer.sizes import any_unsized, measure_files, refresh_sizes
 from yamm.shared.database import DatabaseSettings
+from yamm.shared.files import file_sizes
 
 from .catalog_data import clear_catalog
 
@@ -116,6 +118,27 @@ async def test_images_without_a_size_come_last_until_measured(
     assert (progress.total, progress.checked, progress.failed) == (1, 1, 0)
     assert await _stored(session) == _on_disk(folder)
     assert not await any_unsized(session)
+
+
+async def test_pages_ask_the_drive_only_for_unmeasured_files(
+    client: httpx2.AsyncClient,
+    session: AsyncSession,
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await session.execute(
+        update(CatalogImage).where(CatalogImage.filename == "large.png").values(file_size=None)
+    )
+    asked: list[Path] = []
+
+    def measured(paths: Iterable[Path]) -> dict[Path, int]:
+        asked.extend(paths)
+        return file_sizes(asked)
+
+    monkeypatch.setattr(catalog_api, "file_sizes", measured)
+    page = (await client.post("/api/catalog/images", json={})).json()
+    assert {i["filename"]: i["file_size"] for i in page["images"]} == _on_disk(folder)
+    assert asked == [folder / "large.png"]
 
 
 async def test_measuring_skips_files_that_are_gone(session: AsyncSession, folder: Path) -> None:

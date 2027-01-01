@@ -15,7 +15,7 @@ from pathlib import Path, PurePath
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import PlainTextResponse
 from PIL import UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -121,6 +121,7 @@ from yamm.apps.thumbnail_viewer.undo import ACTION_PASTE, ACTION_TAGGING, captur
 from yamm.apps.thumbnail_viewer.upscale_api import originals_by_image, upscales_by_image
 from yamm.shared.cached_files import cached_file
 from yamm.shared.export_sets import variants_of
+from yamm.shared.file_response import AbortableFileResponse
 from yamm.shared.files import file_sizes, is_raw, needs_rendering
 from yamm.shared.logging import get_logger
 from yamm.shared.media import in_container
@@ -518,7 +519,9 @@ async def _images_out(
     renamed = await old_names(session, ids)
     files = {i.id: Path(i.original_path or i.path) for i in images}
     variants = await asyncio.to_thread(variants_of, files.values())
-    paths = {Path(p) for i in images for p in (i.path, i.companion_path) if p}
+    # the stored size of the image; asking a slow drive costs more than the whole query
+    unknown = [i.path for i in images if i.file_size is None]
+    paths = {Path(p) for p in (*unknown, *(i.companion_path for i in images)) if p}
     sizes = await asyncio.to_thread(file_sizes, paths)
     return {
         i.id: _image_out(
@@ -530,7 +533,7 @@ async def _images_out(
             series.get(i.id),
             variants.get(files[i.id], ()),
             targets.get(i.id, ()),
-            sizes.get(Path(i.path)),
+            i.file_size if i.file_size is not None else sizes.get(Path(i.path)),
             sizes.get(Path(i.companion_path)) if i.companion_path else None,
             variant_groups.get(i.id),
             renamed.get(i.id),
@@ -838,9 +841,9 @@ async def catalog_file(
     """
     path, companion, _ = await _catalog_file(session, image_id)
     if display and companion is not None and not raw:
-        return FileResponse(companion)
+        return AbortableFileResponse(companion)
     if not display or not needs_rendering(path):
-        return FileResponse(path)
+        return AbortableFileResponse(path)
     cache, database = state.settings.cache_dir, state.catalog.database
     try:
         copy = await asyncio.to_thread(

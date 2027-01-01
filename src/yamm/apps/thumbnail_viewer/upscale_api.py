@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, status
-from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,6 +44,7 @@ from yamm.apps.upscaler.runner import UpscaleError, resolve_binary
 from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.apps.upscaler.store import existing, record_upscales, upscales_of
 from yamm.shared.animation import is_animated_gif
+from yamm.shared.file_response import AbortableFileResponse
 from yamm.shared.files import is_raw, is_upscalable
 from yamm.shared.jobs import Job, Resumer, Work
 from yamm.shared.media_api import allowed_path
@@ -399,12 +399,12 @@ async def upscales_of_images(
 
 
 @router.get("/results/{result_id}/file")
-async def upscale_file(result_id: int, session: SessionDep) -> FileResponse:
+async def upscale_file(result_id: int, session: SessionDep) -> AbortableFileResponse:
     """Return an upscaled image (wherever it was written, e.g. by ``yamm-upscale -o``)."""
     result = await session.get(UpscaleResult, result_id)
     if result is None or not await asyncio.to_thread(Path(result.output_path).is_file):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "upscaled file not found")
-    return FileResponse(result.output_path)
+    return AbortableFileResponse(result.output_path)
 
 
 @router.get("/{job_id}")
