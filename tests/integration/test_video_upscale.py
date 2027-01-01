@@ -152,6 +152,23 @@ async def test_a_small_video_gets_1280_and_can_be_restored(client: httpx2.AsyncC
     assert not (folder / "small_x4.mp4").exists()  # into the trash
 
 
+async def test_no_frame_is_lost(client: httpx2.AsyncClient) -> None:
+    import av
+
+    folder: Path = client.folder  # type: ignore[attr-defined]
+
+    def frames(name: str) -> int:
+        with av.open(str(folder / name)) as video:
+            return sum(1 for _ in video.decode(video=0))
+
+    with av.open(str(folder / "small.mp4")) as video:
+        # Video2X (and its fake) loses the last frames of such a video
+        assert video.streams.video[0].codec_context.has_b_frames
+    job = await _upscale(client, "small.mp4")
+    assert job["videos"][0]["status"] == "done", job["error"]
+    assert frames("small_x4.mp4") == frames("small.mp4") == 25
+
+
 async def test_a_small_video_brought_to_640_instead(client: httpx2.AsyncClient) -> None:
     from yamm.shared.video import probe
 

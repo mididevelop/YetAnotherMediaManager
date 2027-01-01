@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Upscaled videos keep their last one or two frames: Video2X loses them in videos with
+  reordered frames (B-frames, usual in MP4). YAMM now hands it a nearly lossless copy
+  without them.
+
 ## [0.117.0] – 2027-01-01
 
 Catalogs of generated images upscale small videos and animated GIFs too

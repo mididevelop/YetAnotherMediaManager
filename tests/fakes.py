@@ -156,7 +156,8 @@ def write_fake_video2x(directory: Path) -> Path:
     """Write an executable mimicking ``video2x`` (PyAV: every frame enlarged by ``-s``).
 
     It prints ``frame=n/total`` progress and the success line, and ends with exit code 9
-    like ``video2x.exe`` called from WSL. Inputs whose name contains ``broken`` fail with
+    like ``video2x.exe`` called from WSL. Like Video2X 6.4 it loses the last two frames of
+    a video with reordered frames (B-frames). Inputs whose name contains ``broken`` fail with
     exit code 1 and an error line; inputs named ``slow*`` wait a second per frame.
     """
     script = directory / "video2x"
@@ -175,6 +176,8 @@ def write_fake_video2x(directory: Path) -> Path:
         "    v = src.streams.video[0]\n"
         "    total = v.frames or 0\n"
         "    frames = list(src.decode(v))\n"
+        "    if v.codec_context.has_b_frames:\n"
+        "        del frames[-2:]\n"
         "total = total or len(frames)\n"
         "with av.open(a['-o'], 'w', format='matroska') as out:\n"
         "    o = out.add_stream('libx264', rate=Fraction(25))\n"

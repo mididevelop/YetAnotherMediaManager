@@ -20,6 +20,7 @@ from yamm.shared.video import (
     playback_plan,
     poster_frame,
     probe,
+    without_reordering,
 )
 
 
@@ -215,3 +216,45 @@ def test_a_native_video_needs_no_conversion(tmp_path: Path) -> None:
     source = make_video(tmp_path / "v.mp4")
     with pytest.raises(ValueError, match="no conversion"):
         convert_for_playback(source, tmp_path / "out.mp4", PlaybackPlan.NATIVE)
+
+
+@pytest.mark.parametrize("audio", [False, True])
+def test_without_reordering_keeps_every_frame_and_its_time(tmp_path: Path, audio: bool) -> None:
+    import av  # noqa: PLC0415 - video extra
+
+    def read(path: Path) -> tuple[bool, list[float], float]:
+        with av.open(str(path)) as container:
+            video = container.streams.video[0]
+            frames = list(container.decode(video))
+            red = float(frames[-1].to_ndarray(format="rgb24")[..., 0].mean())
+            return (
+                bool(video.codec_context.has_b_frames),
+                [float(f.time or 0) for f in frames],
+                red,
+            )
+
+    source = make_video(tmp_path / "v.mp4", audio=audio)
+    target = tmp_path / "prepared.mkv"
+    assert without_reordering(source, target)
+    reordered, times, red = read(source)
+    assert reordered and len(times) == 25
+    prepared = read(target)
+    assert not prepared[0]
+    assert prepared[1] == pytest.approx(times, abs=0.002)  # Matroska counts milliseconds
+    assert prepared[2] == pytest.approx(red, abs=3)  # the last frame is the last one
+    with av.open(str(target)) as container:
+        kinds = [s.type for s in container.streams]
+        assert kinds == (["video", "audio"] if audio else ["video"])
+        if audio:
+            sound = sum(f.samples for f in container.decode(audio=0)) / 44100
+            assert sound == pytest.approx(1.0, abs=0.1)
+
+
+def test_without_reordering_leaves_other_videos_alone(tmp_path: Path) -> None:
+    source = make_video(tmp_path / "v.webm")  # VP8 has no B-frames
+    assert not without_reordering(source, tmp_path / "prepared.mkv")
+    assert not (tmp_path / "prepared.mkv").exists()
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"not a video at all")
+    with pytest.raises(VideoError):
+        without_reordering(broken, tmp_path / "prepared.mkv")

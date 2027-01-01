@@ -80,7 +80,7 @@ def test_parse_progress() -> None:
 
 def test_run_video2x(tmp_path: Path) -> None:
     binary = write_fake_video2x(tmp_path)
-    make_video(tmp_path / "in.mp4", seconds=1, size=(32, 18))
+    make_video(tmp_path / "in.mp4", seconds=1, size=(32, 18), codec="mpeg4")  # no B-frames
     progress: list[float] = []
     out = tmp_path / "out" / "in.mkv"
     run_video2x(Video2xCommand(tmp_path / "in.mp4", out, 2, binary), progress.append)

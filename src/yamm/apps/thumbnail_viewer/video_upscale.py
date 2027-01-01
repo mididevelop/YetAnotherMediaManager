@@ -47,7 +47,14 @@ from yamm.shared.animation import encode_webp, gif_to_video, is_animated_gif
 from yamm.shared.catalog_profile import Feature, has_feature
 from yamm.shared.jobs import CancelToken, Job, JobCancelledError, Resumer, Work
 from yamm.shared.logging import get_logger
-from yamm.shared.video import VideoError, encode_scaled, probe, video_installed
+from yamm.shared.video import (
+    CheckFn,
+    VideoError,
+    encode_scaled,
+    probe,
+    video_installed,
+    without_reordering,
+)
 
 log = get_logger(__name__)
 
@@ -297,6 +304,19 @@ async def _plan(
     return progress
 
 
+def _complete_for_video2x(source: Path, prepared: Path, check: CheckFn) -> Path:
+    """Return the file to hand to Video2X so that it keeps every frame (blocking).
+
+    ``source`` itself when no frames are reordered, or when it cannot be prepared (losing
+    the last frames is better than no result).
+    """
+    try:
+        return prepared if without_reordering(source, prepared, check) else source
+    except VideoError as exc:
+        log.warning("%s goes to video2x as it is, its last frames may miss: %s", source, exc)
+        return source
+
+
 def _upscale_one(
     settings: UpscalerSettings,
     item: VideoItem,
@@ -305,8 +325,9 @@ def _upscale_one(
 ) -> None:
     """Upscale one video into its output (blocking): Video2X, then the final MP4.
 
-    An animated GIF goes to Video2X as a lossless video of its frames and comes back as
-    an animated WebP.
+    A video with reordered frames is encoded anew for Video2X, which would lose its last
+    frames (:func:`~yamm.shared.video.without_reordering`). An animated GIF goes to
+    Video2X as a lossless video of its frames and comes back as an animated WebP.
     """
     output = Path(item.output)
     partial = output.with_name(output.name + ".part")
@@ -331,7 +352,8 @@ def _upscale_one(
             gif_to_video(source, frames, check)
             settings.run_video(frames, upscaled, item.factor, ai, cancelled)
         else:
-            settings.run_video(source, upscaled, item.factor, ai, cancelled)
+            video = _complete_for_video2x(source, Path(work) / f"{source.stem}.mkv", check)
+            settings.run_video(video, upscaled, item.factor, ai, cancelled)
         check()
         try:
             output.parent.mkdir(parents=True, exist_ok=True)

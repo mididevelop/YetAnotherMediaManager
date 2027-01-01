@@ -275,6 +275,8 @@ CRF = "23"
 PRESET = "veryfast"
 #: quality of upscaled videos (the AI result deserves more than :data:`CRF`)
 UPSCALED_CRF = "18"
+#: nearly lossless H.264 handed to Video2X instead of a video with reordered frames
+PREPARED_CRF = "6"
 _AUDIO_RATE = 48000
 
 type ProgressFn = Callable[[float], None]
@@ -370,6 +372,67 @@ def encode_scaled(
             _transcode(src, out, on_progress, check, size, UPSCALED_CRF)
     except av.error.FFmpegError as exc:
         raise VideoError(f"{type(exc).__name__}: {exc}") from exc
+
+
+def without_reordering(source: Path, target: Path, check: CheckFn = lambda: None) -> bool:
+    """Write ``source`` without reordered frames (B-frames) to ``target`` (blocking).
+
+    A decoder holds reordered frames back until it is flushed at the end of the file.
+    Video2X 6.4 does not do that and loses the last one or two frames. ``target`` is a
+    Matroska file of nearly lossless H.264 (:data:`PREPARED_CRF`) with the frame times and
+    the first audio stream of ``source``. Returns ``False`` without writing anything when
+    no frames are reordered.
+    """
+    if not video_installed():
+        raise VideoError(VIDEO_MISSING)
+    import av.error  # noqa: PLC0415 - optional extra
+
+    try:
+        with av.open(str(source)) as src:
+            video = _first_video(src)
+            if video is None:
+                raise VideoError(f"no video stream: {source.name}")
+            if not video.codec_context.has_b_frames:
+                return False
+            with av.open(str(target), "w", format="matroska") as out:
+                _encode_in_order(src, out, video, check)
+    except (av.error.FFmpegError, ValueError) as exc:  # ValueError: audio Matroska refuses
+        raise VideoError(f"{type(exc).__name__}: {exc}") from exc
+    return True
+
+
+def _encode_in_order(
+    src: av.container.InputContainer,
+    out: av.container.OutputContainer,
+    video: VideoStream,
+    check: CheckFn,
+) -> None:
+    """Encode ``video`` as H.264 without B-frames and copy the first audio stream."""
+    audio = _first_audio(src)
+    vout = out.add_stream("libx264", rate=video.average_rate or Fraction(25))
+    width, height = video.codec_context.width, video.codec_context.height
+    # 4:2:0 needs even sizes
+    pix_fmt = "yuv444p" if width % 2 or height % 2 else "yuv420p"
+    vout.cctx.width, vout.cctx.height, vout.cctx.pix_fmt = width, height, pix_fmt
+    vout.cctx.options = {"crf": PREPARED_CRF, "preset": PRESET, "bf": "0"}
+    vout.codec_context.time_base = video.time_base
+    aout = out.add_stream_from_template(audio) if audio is not None else None
+    last_pts: int | None = None
+    for packet in src.demux(*[s for s in (video, audio) if s is not None]):
+        check()
+        # the stream, not ``stream_index``: PyAV 19.1 numbers every flush packet 0
+        if packet.stream is video:
+            for frame in video.decode(packet):
+                pts = frame.pts if frame.pts is not None else (last_pts or 0) + 1
+                last_pts = pts if last_pts is None else max(last_pts + 1, pts)
+                picture = frame.reformat(format=pix_fmt)
+                picture.pts, picture.time_base = last_pts, video.time_base
+                picture.pict_type = 0  # the encoder chooses, not the source
+                out.mux(vout.encode(picture))
+        elif aout is not None and packet.dts is not None:
+            packet.stream = aout
+            out.mux(packet)
+    out.mux(vout.encode(None))
 
 
 def _first_video(container: av.container.InputContainer) -> VideoStream | None:

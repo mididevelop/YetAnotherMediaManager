@@ -81,6 +81,11 @@ kurz   = gerade(round(kurze_Seite * ziel / lang))  # H.264 braucht gerade Maße
    Videos mit langer Seite ≥ 1280 werden übersprungen und gezählt.
 2. Der Job (Warteschlange „Hochskalieren“, eigene Job-Art `video_upscale`, die GPU
    arbeitet ein Video nach dem anderen) lädt das Video zum Agenten hoch.
+   Hat es umsortierte Frames (B-Frames, bei MP4 üblich), schickt YAMM stattdessen eine
+   fast verlustfreie Kopie ohne sie (`without_reordering`, H.264 CRF 6, Matroska, Ton
+   kopiert): Video2X 6.4 leert den Decoder am Dateiende nicht und verlöre sonst die
+   letzten ein bis zwei Frames (gemessen 2027-01-01). Lässt sich die Kopie nicht
+   schreiben, geht das Original hin.
 3. Der Agent ruft auf:
    `video2x.exe -i <in> -o <out.mkv> -p realesrgan --realesrgan-model realesr-animevideov3 -s <faktor> -d <gpu> -c libx264 -e crf=12 -e preset=veryfast`
    Das Zwischenergebnis ist fast verlustfrei kodiert (CRF 12), damit die zweite
