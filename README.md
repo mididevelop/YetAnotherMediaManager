@@ -1814,6 +1814,10 @@ discards a proposal.
   than 60 words is converted in sections (one short model call each) and joined, at most 75
   words, evenly from all sections. Code tidies the answers: it splits sentences and run-on
   items, drops repetitions and weights the model invented.
+* Items sharing no word with the original are invented (a small model pads short prompts
+  with them) and left out; the notes name them ("Erfundenes entfernt: …"). Not when the
+  model sees the image or translated the prompt. A prompt of at most 25 words of which the
+  answer loses too much keeps its own wording, split into items.
   `<Captions> ConvertCandidates` (default 1) lets it write more answers (each costs a model
   call): the one kept keeps at least half of the original's content words and fits the
   image best by its SigLIP vector. `<Captions> ConvertWithImage On` also shows the model

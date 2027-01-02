@@ -26,6 +26,7 @@ from yamm.apps.prompt_manager.convert import (
     estimate_tokens,
     example_text,
     fit_length,
+    invented_items,
     kept_words,
     keyword_items,
     least_kept,
@@ -261,7 +262,9 @@ def test_weights_are_read_like_automatic1111() -> None:
     )
 
 
-def test_sentences_for_sdxl_keep_weights_and_loras() -> None:
+def test_sentences_for_sdxl_keep_weights_and_loras(monkeypatch: pytest.MonkeyPatch) -> None:
+    # the answers are judged here, not the rule for short originals
+    monkeypatch.setattr("yamm.apps.prompt_manager.convert.SDXL_SHORT_WORDS", 0)
     source = SourcePrompt(
         "A woman with (red hair:1.3) stands in the rain. She holds a [red] umbrella. "
         "<lora:wet:0.6>, <lora:wet:0.6>"
@@ -575,7 +578,9 @@ def test_answer_flaws_are_described_in_german() -> None:
     ]
 
 
-def test_a_flawed_answer_is_drawn_once_more() -> None:
+def test_a_flawed_answer_is_drawn_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    # the answers are judged here, not the rule for short originals
+    monkeypatch.setattr("yamm.apps.prompt_manager.convert.SDXL_SHORT_WORDS", 0)
     calls: list[tuple[str, bool]] = []
     answers: list[str] = []
 
@@ -641,6 +646,58 @@ def test_keyword_items_tidy_an_answer() -> None:
     seen = [{"red", "coat"}]
     assert keyword_items("red coat, blue coat", seen) == ["blue coat"]
     assert seen == [{"red", "coat"}, {"blu", "coat"}]
+
+
+def test_invented_items_have_no_word_of_the_original() -> None:
+    original = "A knight in armor stands in the rain by the old tower"
+    items = ["armored knight", "rainy", "towers", "bokeh background", "sharp focus", "⟦1⟧ glow"]
+    assert invented_items(items, original) == ["bokeh background", "sharp focus"]
+    # short words only match as a whole
+    assert invented_items(["redwood"], "a red dress") == ["redwood"]
+
+
+class Answering(FakeCaptioner):
+    """Answers every request with the same text."""
+
+    def __init__(self, answer: str) -> None:
+        super().__init__()
+        self.answer = answer
+
+    def rewrite(
+        self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+    ) -> str:
+        return self.answer
+
+
+def test_invented_items_are_left_out() -> None:
+    from PIL import Image as PilImage
+
+    answer = "woman stands, rain, holds red umbrella, looks at sea, bokeh, flowing fabric"
+    result = convert_prompt(SourcePrompt(SENTENCES), Target.SDXL, Answering(answer))
+    assert result.text == "woman stands, rain, holds red umbrella, looks at sea"
+    assert result.notes == "Erfundenes entfernt: bokeh, flowing fabric"
+
+    # with the image shown, the model may name what it sees
+    seen = convert_prompt(
+        SourcePrompt(SENTENCES), Target.SDXL, Answering(answer), image=PilImage.new("RGB", (8, 6))
+    )
+    assert seen.text == answer
+
+    # a translation shares hardly a word with the original: nothing is taken for invented
+    german = SourcePrompt("Eine Frau steht im Regen. Sie hält einen Schirm. Sie schaut aufs Meer.")
+    translated = "woman, standing in rain, umbrella, looking at sea"
+    assert convert_prompt(german, Target.SDXL, Answering(translated)).text == translated
+
+
+def test_a_short_original_keeps_its_own_wording_when_much_is_lost() -> None:
+    source = SourcePrompt(f"{SENTENCES} <lora:rain:0.8> Her coat is (bright:1.2) {{blue|green}}.")
+    result = convert_prompt(source, Target.SDXL, Answering("woman, bokeh, rain, red umbrella"))
+    assert result.text == (
+        "woman stands in the rain, holds a red umbrella, looks at the sea, "
+        "coat is (bright:1.2) {blue|green}, <lora:rain:0.8>"
+    )
+    assert (result.kept, result.flaws, result.retried) == (1.0, (), False)
+    assert result.notes is not None and "eigener Wortlaut" in result.notes
 
 
 def test_a_long_original_is_converted_in_sections() -> None:

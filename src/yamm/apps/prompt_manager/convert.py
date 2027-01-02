@@ -60,6 +60,12 @@ SDXL_LONG_WORDS = 75
 SDXL_ITEM_WORDS = 8
 #: a longer original is converted for SDXL in sections of about this many words
 SDXL_SECTION_WORDS = 60
+#: an original of at most this many words is short: the model tends to pad it
+SDXL_SHORT_WORDS = 25
+#: an answer keeping less of a short original gives way to the original's own wording
+SDXL_SHORT_KEPT = 0.75
+#: an answer keeping less than this is taken for a translation, not for invented
+MIN_SAME_LANGUAGE = 0.25
 #: each section may give at least this many words
 SDXL_SECTION_MIN = 15
 #: a run of at least this many words that comes again later is dropped there
@@ -850,6 +856,10 @@ class Candidate:
     missing: list[str]
     #: what is wrong with it: keys of :data:`_RETRY_HINTS` and their German description
     flaws: dict[str, str] = field(default_factory=dict[str, str])
+    #: SDXL: items without any word of the original, left out of the text
+    invented: list[str] = field(default_factory=list[str])
+    #: SDXL: the original's own wording, tidied, instead of an answer of the model
+    own_wording: bool = False
 
 
 def least_kept(words: Sequence[str], target: Target) -> float:
@@ -935,6 +945,33 @@ def keyword_items(answer: str, seen: list[set[str]] | None = None) -> list[str]:
     return items
 
 
+def _related(word: str, other: str) -> bool:
+    """Whether two stems belong together: equal, or one's beginning in the other.
+
+    ``rain``/``rainy`` and ``armor``/``armored`` do, ``red``/``redwood`` does not.
+    """
+    if word == other:
+        return True
+    short, long = sorted((word, other), key=len)
+    return len(short) >= 4 and long.startswith(short[: max(4, len(short) - 2)])
+
+
+def invented_items(items: Sequence[str], original: str) -> list[str]:
+    """Return the items sharing no word with ``original`` (stop words do not count).
+
+    Items with a variant marker or of stop words only are never among them.
+    """
+    known = {_stem(word) for word in _WORD.findall(original) if not is_stop_word(word.lower())}
+    found: list[str] = []
+    for item in items:
+        words = {_stem(word) for word in _WORD.findall(item) if not is_stop_word(word.lower())}
+        if not words or _MARKER.search(item):
+            continue
+        if not any(_related(word, other) for word in words for other in known):
+            found.append(item)
+    return found
+
+
 def _sections(text: str) -> list[str]:
     """Split a long original into sections of similar length.
 
@@ -1015,8 +1052,10 @@ def _candidates(
     sections = _sections(protected) if target is Target.SDXL else [plain]
     share = max(SDXL_SECTION_MIN, SDXL_LONG_WORDS // len(sections))
     section_instruction = _SECTION_INSTRUCTION.format(words=share) + extra
+    original = " ".join([plain, *map(strip_syntax, groups)])
     found: dict[str, Candidate] = {}
     for number in range(max(1, count)):
+        invented: list[str] = []
         sample = number > 0 or bool(retry)
         if target is Target.SDXL:
             listed: list[list[str]] = []
@@ -1027,6 +1066,11 @@ def _candidates(
                     request, strip_syntax(section), image=image, sample=sample
                 )
                 listed.append(keyword_items(written, seen))
+            everything = [item for section in listed for item in section]
+            same_language = kept_words(words, " ".join(everything))[0] >= MIN_SAME_LANGUAGE
+            if image is None and same_language:  # an image may add what it shows
+                invented = invented_items(everything, original)
+                listed = [[item for item in part if item not in invented] for part in listed]
             items = _shorten(listed, SDXL_LONG_WORDS, [phrase for phrase, _ in weights])
             answer = ", ".join(items)
         else:
@@ -1042,8 +1086,22 @@ def _candidates(
         if answer not in found:
             kept, missing = kept_words(words, strip_syntax(answer))
             flaws = answer_flaws(written, target, kept, least_kept(words, target))
-            found[answer] = Candidate(answer, len(missing_groups), kept, missing, flaws)
+            found[answer] = Candidate(answer, len(missing_groups), kept, missing, flaws, invented)
     return list(found.values())
+
+
+def _own_wording(protected: str, groups: list[str], loras: list[str]) -> Candidate | None:
+    """Return a short original as keywords in its own wording, or ``None`` if it has flaws."""
+    plain = strip_syntax(protected)
+    words = content_words(_MARKER.sub(" ", plain))
+    written = ", ".join(keyword_items(protected))
+    kept, missing = kept_words(words, written)
+    if not written or answer_flaws(written, Target.SDXL, kept):
+        return None
+    text, missing_groups = restore(apply_weights(written, weighted_phrases(protected)), groups)
+    if loras:
+        text = f"{text}, {' '.join(loras)}"
+    return Candidate(text, len(missing_groups), kept, missing, own_wording=True)
 
 
 def choose(candidates: Sequence[Candidate], rank: Ranker | None) -> tuple[Candidate, float | None]:
@@ -1070,6 +1128,17 @@ def _missing_note(missing: Sequence[str]) -> str | None:
         return None
     named = ", ".join(missing[:MAX_MISSING_NAMED])
     return f"Fehlt: {named}{', …' if len(missing) > MAX_MISSING_NAMED else ''}"
+
+
+def _invented_note(chosen: Candidate) -> str | None:
+    if chosen.own_wording:
+        return "Kurze Vorlage: eigener Wortlaut statt der Antwort des Modells"
+    if not chosen.invented:
+        return None
+    named = ", ".join(chosen.invented[:MAX_MISSING_NAMED])
+    return (
+        f"Erfundenes entfernt: {named}{', …' if len(chosen.invented) > MAX_MISSING_NAMED else ''}"
+    )
 
 
 def _flaw_note(chosen: Candidate | None, retried: bool) -> str | None:
@@ -1130,6 +1199,15 @@ def convert_prompt(
             found += [c for c in again if c.text not in {f.text for f in found}]
             chosen, similarity = choose(found, rank)
         written = len(found)
+        if (
+            target is Target.SDXL
+            and len(_WORD.findall(strip_syntax(protected))) <= SDXL_SHORT_WORDS
+            and (chosen.flaws or chosen.kept < SDXL_SHORT_KEPT)
+            and max(c.kept for c in found) >= MIN_SAME_LANGUAGE
+            and (own := _own_wording(protected, groups, loras)) is not None
+        ):
+            chosen, similarity = choose([own], rank)
+            retried = False
         answer, appended = chosen.text, chosen.appended
     else:
         answer, appended = tidy_keywords(text), 0
@@ -1144,6 +1222,7 @@ def convert_prompt(
             appended=appended,
         ),
         _missing_note(chosen.missing) if chosen else None,
+        _invented_note(chosen) if chosen else None,
         f"Wiederholung entfernt ({repeated} Wörter)" if repeated else None,
         _flaw_note(chosen, retried),
     ]

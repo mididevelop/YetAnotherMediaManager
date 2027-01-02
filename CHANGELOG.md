@@ -6,6 +6,12 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Converting short prompts for SDXL no longer adds invented details: items that share no
+  word with the original are left out and named in the notes, and a short prompt the model
+  loses too much of keeps its own wording.
+
 ## [0.121.3] – 2027-01-02
 
 Better SDXL prompts from long originals

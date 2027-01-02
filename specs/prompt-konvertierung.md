@@ -260,6 +260,30 @@ auch mehr Aufrufe (bis 27, meist 12–21 s, einmal 56 s). Drei der 24 Prompts (a
 Zeichen) behalten weniger als die Hälfte und gelten nur wegen `least_kept` nicht als
 mangelhaft.
 
+### 6.2c Erfundenes (nur SDXL)
+
+Messung 2027-01-02 auf dem Debian-Server (Katalog `yamm`, 25 Prompts, 1 Kandidat): Bei
+Vorlagen bis 25 Wörter waren 74 % der Einträge erfunden („bokeh background“, „flowing
+fabric“), bei 26–60 Wörtern 7 %, darüber 2 %. Der Erhalt merkt das nicht, er zählt nur
+Fehlendes.
+
+- **Entfernen** (`invented_items`): Ein Eintrag, der kein Wort mit der Vorlage gemeinsam hat
+  (Grundform oder gleicher Wortanfang ab vier Buchstaben, ohne Stoppwörter), fällt vor dem
+  Kürzen weg; der Hinweis nennt ihn („Erfundenes entfernt: …“). Auch ein reines Synonym
+  fällt so weg, deshalb der Hinweis. Ein Eintrag, der nur teilweise neu ist, bleibt.
+- Nicht, wenn das Modell das Bild sieht (es darf dann Sichtbares nennen), und nicht, wenn die
+  Antwort unter `MIN_SAME_LANGUAGE` = 25 % Erhalt liegt: Dann ist sie wohl eine Übersetzung.
+- **Kurze Vorlagen** (bis `SDXL_SHORT_WORDS` = 25 Wörter): Behält das Ergebnis weniger als
+  75 % des Inhalts oder hat es Mängel, wird der eigene Wortlaut der Vorlage genommen, in
+  Einträge geteilt („Kurze Vorlage: eigener Wortlaut statt der Antwort des Modells“).
+
+Danach (dieselben Prompts und 34 weitere bis 60 Wörter): höchstens 1 %. Gemessen ist das mit
+derselben Regel, die auch entfernt; was sie nicht erkennt, zählt nicht mit. Grenzen:
+
+- Teilweise Erfundenes bleibt: „dramatic lighting“, wenn die Vorlage „natural lighting“ sagt.
+- Der eigene Wortlaut wird nur genommen, wenn er sich in Einträge teilen lässt. Vier der 18
+  kurzen Vorlagen der zweiten Stichprobe behielten deshalb nur 56–70 % des Inhalts.
+
 ### 6.3 Beispiele aus dem Katalog
 
 - Bis zu zwei Prompts desselben Katalogs als Stilmuster in der Anweisung: Stil
