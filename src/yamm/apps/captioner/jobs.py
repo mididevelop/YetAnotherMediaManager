@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from yamm.apps.captioner.agent import AgentCaptioner
 from yamm.apps.captioner.conversion import (
     ConversionProgress,
     ConversionResult,
@@ -44,9 +45,14 @@ type CaptionerFactory = Callable[[CaptionSettings], Captioner]
 
 
 def default_captioner_factory(settings: CaptionSettings) -> Captioner:
-    """Load the model of ``settings`` (requires ``uv sync --extra clip``)."""
+    """Return the model of ``settings`` (requires ``uv sync --extra clip``).
+
+    With an agent the weights are only loaded here once it cannot answer.
+    """
     if not model_installed():
         raise RuntimeError(CAPTIONS_MISSING)
+    if settings.agent is not None:
+        return AgentCaptioner(settings, settings.agent, VlmCaptioner)
     return VlmCaptioner(settings)
 
 

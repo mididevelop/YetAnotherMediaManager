@@ -6,6 +6,15 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The image model (titles, descriptions, tag proposals, topic names, prompt conversion) can
+  run on the GPU of the upscale agent with llama.cpp (Vulkan): 1–2 s per image instead of
+  over a minute on the CPU. The agent loads it on demand and unloads it when unused and
+  before upscaling; while the agent is off or busy YAMM uses the CPU as before
+  (`<Captions> Backend local`: always). Needs an updated agent with `<Captions> LlamaModel`
+  (README "Image model on the GPU").
+
 ## [0.120.2] – 2027-01-01
 
 Dependencies brought up to date

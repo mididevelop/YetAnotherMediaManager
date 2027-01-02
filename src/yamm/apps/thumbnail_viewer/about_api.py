@@ -94,6 +94,9 @@ def models(state: AppState) -> list[ModelInfoOut]:
     settings = state.settings
     search, captions = settings.search, settings.captions
     clip = installed("torch", "transformers")
+    where = f"{captions.dtype}, CPU"
+    if captions.agent is not None:
+        where = f"GPU des Upscale-Agenten, wenn er das Modell hat, sonst {where}"
     upscaler = settings.upscaler
     upscale_model = str(upscaler.section.get("Model", DEFAULT_UPSCALE_MODEL))
     return [
@@ -102,7 +105,7 @@ def models(state: AppState) -> list[ModelInfoOut]:
             purpose="Titel, Beschreibungen, Tag-Vorschläge und Prompt-Umwandlung (KI)",
             model=captions.model,
             revision=hf_revision(captions.model_dir, captions.model),
-            details=f"Sprache {captions.language}, {captions.dtype}, CPU",
+            details=f"Sprache {captions.language}, {where}",
             installed=clip,
             extra="clip",
         ),

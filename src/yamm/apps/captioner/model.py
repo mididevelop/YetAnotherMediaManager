@@ -8,6 +8,7 @@ import logging
 import re
 import resource
 import time
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -183,7 +184,49 @@ def model_installed() -> bool:
     return clip_installed()
 
 
-class VlmCaptioner:
+class ChatCaptioner(ABC):
+    """A captioner asking a chat model; where the model runs is up to :meth:`generate`."""
+
+    model_name: str
+
+    def __init__(self, settings: CaptionSettings) -> None:
+        """Keep the settings (language, lengths of the answers)."""
+        self.model_name = settings.model
+        self._settings = settings
+
+    @abstractmethod
+    def generate(
+        self,
+        text: str,
+        image: Image | None,
+        max_tokens: int,
+        sample: bool = False,
+        kind: str = "describe",
+    ) -> str:
+        """Run one chat turn (the image, if any, before the text); return the answer.
+
+        ``sample``: draw the answer instead of taking the most likely one; ``kind`` names
+        the call in the log.
+        """
+
+    def describe(self, image: Image, hint: str | None = None) -> Caption:
+        """Return title and description of an RGB image."""
+        text = instruction(self._settings.language, hint)
+        return parse_caption(self.generate(text, image, self._settings.max_tokens))
+
+    def rewrite(
+        self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+    ) -> str:
+        """Answer ``instruction`` for ``text``, with the image first if given (conversion)."""
+        request = f"{instruction}\n\n{text}"
+        return self.generate(request, image, self._settings.rewrite_tokens, sample, "rewrite")
+
+    def ask(self, image: Image, question: str) -> str:
+        """Answer ``question`` about ``image`` (tag proposals)."""
+        return self.generate(question, image, self._settings.max_tokens, kind="ask")
+
+
+class VlmCaptioner(ChatCaptioner):
     """A chat model taking images (``image-text-to-text``) from Hugging Face, on the CPU."""
 
     def __init__(self, settings: CaptionSettings) -> None:
@@ -194,8 +237,7 @@ class VlmCaptioner:
 
         hf_logging.set_verbosity_error()
         hf_logging.disable_progress_bar()
-        self.model_name = settings.model
-        self._settings = settings
+        super().__init__(settings)
         self._torch = torch
         directory = settings.model_dir
         self._processor = AutoProcessor.from_pretrained(settings.model, cache_dir=directory)
@@ -204,18 +246,22 @@ class VlmCaptioner:
             settings.model, cache_dir=directory, dtype=getattr(torch, settings.dtype)
         ).eval()
 
-    def _generate(
+    def generate(
         self,
-        content: list[dict[str, object]],
+        text: str,
+        image: Image | None,
         max_tokens: int,
         sample: bool = False,
         kind: str = "describe",
     ) -> str:
-        """Run one chat turn of ``content`` and return the model's answer.
+        """Run one chat turn and return the model's answer.
 
         Logs what the call took (``kind`` names it); a slow one as a warning. The CPU
         time is the whole process's, so other work running meanwhile counts too.
         """
+        content: list[dict[str, object]] = [{"type": "text", "text": text}]
+        if image is not None:
+            content.insert(0, {"type": "image", "image": image})
         started = time.perf_counter()
         before = resource.getrusage(resource.RUSAGE_SELF)
         with self._torch.inference_mode():
@@ -249,25 +295,3 @@ class VlmCaptioner:
         else:
             log.info("%s", timing.message())
         return self._processor.batch_decode(output[:, prompt_length:], skip_special_tokens=True)[0]
-
-    def describe(self, image: Image, hint: str | None = None) -> Caption:
-        """Return title and description of an RGB image."""
-        content = [
-            {"type": "image", "image": image},
-            {"type": "text", "text": instruction(self._settings.language, hint)},
-        ]
-        return parse_caption(self._generate(content, self._settings.max_tokens))
-
-    def rewrite(
-        self, instruction: str, text: str, image: Image | None = None, sample: bool = False
-    ) -> str:
-        """Answer ``instruction`` for ``text``, with the image first if given (conversion)."""
-        content: list[dict[str, object]] = [{"type": "text", "text": f"{instruction}\n\n{text}"}]
-        if image is not None:
-            content.insert(0, {"type": "image", "image": image})
-        return self._generate(content, self._settings.rewrite_tokens, sample, "rewrite")
-
-    def ask(self, image: Image, question: str) -> str:
-        """Answer ``question`` about ``image`` (tag proposals)."""
-        content = [{"type": "image", "image": image}, {"type": "text", "text": question}]
-        return self._generate(content, self._settings.max_tokens, kind="ask")

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
 
+from yamm.apps.upscaler.remote import AgentClient
+from yamm.apps.upscaler.settings import UpscalerSettings
 from yamm.shared.config import PROJECT_ROOT, as_bool, resolve_path
 
 #: Hugging Face id: 2B parameters, multilingual, about 20 s per image on a laptop CPU
@@ -11,6 +13,8 @@ DEFAULT_MODEL = "Qwen/Qwen3-VL-2B-Instruct"
 #: model weights without ``ModelDir`` or ``CacheDir`` (relative to the config base)
 DEFAULT_MODEL_DIR = Path("var/cache/huggingface")
 LANGUAGES = ("de", "en")
+#: where the model runs: on this CPU, or on the upscale agent's GPU when it can
+BACKENDS = ("local", "agent")
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +43,9 @@ class CaptionSettings:
     convert_examples: int = 0
     #: torch dtype of the weights (``bfloat16`` halves the memory at the same speed)
     dtype: str = "bfloat16"
+    #: agent running the model on its GPU (``<Upscaler> AgentUrl``/``AgentToken``);
+    #: ``None``: always on this CPU
+    agent: AgentClient | None = None
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Self:
@@ -46,7 +53,9 @@ class CaptionSettings:
 
         Keys: ``Model``, ``ModelDir`` (default ``<CacheDir>/huggingface``), ``Language``,
         ``ImageSize``, ``MaxTokens``, ``RewriteTokens``, ``ConvertCandidates``,
-        ``ConvertWithImage``, ``ConvertExamples`` and ``DType``.
+        ``ConvertWithImage``, ``ConvertExamples``, ``DType`` and ``Backend`` (``agent``,
+        the default: on the upscale agent of ``<Upscaler>`` if there is one and it has
+        the model, else on the CPU; ``local``: always on the CPU).
         """
         defaults = cls()
         section: dict[str, Any] = config.get("Captions", {})
@@ -60,7 +69,11 @@ class CaptionSettings:
         language = str(section.get("Language", defaults.language)).lower()
         if language not in LANGUAGES:
             raise ValueError(f"<Captions> Language must be one of {', '.join(LANGUAGES)}")
+        backend = str(section.get("Backend", "agent")).lower()
+        if backend not in BACKENDS:
+            raise ValueError(f"<Captions> Backend must be one of {', '.join(BACKENDS)}")
         return cls(
+            agent=UpscalerSettings.from_config(config).agent if backend == "agent" else None,
             model=str(section.get("Model", defaults.model)),
             model_dir=directory,
             language=language,

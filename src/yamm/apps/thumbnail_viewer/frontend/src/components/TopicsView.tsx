@@ -187,7 +187,7 @@ export function TopicsView({ filters, onOpen, onTagged }: Props) {
               type="button"
               disabled={busy}
               onClick={() => naming.start(null)}
-              title="Das Bildmodell sieht typische Bilder jedes Themas ohne Namen und schlägt Titel vor (im Hintergrund, etwa eine Minute je Thema). Übernommen wird nur, was du anklickst."
+              title="Das Bildmodell sieht typische Bilder jedes Themas ohne Namen und schlägt Titel vor (im Hintergrund, auf dem Prozessor etwa eine Minute je Thema). Übernommen wird nur, was du anklickst."
               className="rounded-md border border-violet-700 px-3 py-1.5 text-violet-100 hover:bg-violet-900/50 disabled:opacity-50"
             >
               ✨ Namen vorschlagen ({formatCount(unnamed)})

@@ -16,9 +16,16 @@ stores the upload and queues a Video2X run (``<Upscaler> Video2xBinary``, see
 fetches the result from ``GET /videos/{id}/file`` and stops or forgets it with
 ``DELETE /videos/{id}``. Images and videos share the GPU, one run at a time. Tasks
 nobody fetched are dropped after :data:`VIDEO_KEEP` seconds.
+
+With ``<Captions> LlamaModel`` the agent also answers the captioner's questions about
+images (``POST /chat``, llama.cpp, see :mod:`yamm.apps.upscaler.llama`). They share the
+GPU too: the model is unloaded before an upscale run, and a question that would have to
+wait longer than :data:`CHAT_WAIT` seconds for the GPU is refused (503), YAMM then uses
+its CPU.
 """
 
 import asyncio
+import contextlib
 import hmac
 import re
 import shutil
@@ -26,16 +33,18 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from yamm.apps.upscaler.commands import OUTPUT_FORMATS, SCALES
+from yamm.apps.upscaler.llama import ChatRequest, LlamaError, LlamaServer, LlamaSettings
 from yamm.apps.upscaler.remote import bearer
 from yamm.apps.upscaler.runner import UpscaleError, resolve_binary, run_upscale_async
 from yamm.apps.upscaler.settings import UpscalerSettings
@@ -54,12 +63,24 @@ MAX_UPLOAD = 512 * 1024 * 1024
 MAX_VIDEO_UPLOAD = 4 * 1024 * 1024 * 1024
 #: seconds a finished video task waits to be fetched
 VIDEO_KEEP = 24 * 3600
+#: seconds a question to the image model waits for the GPU before it is refused
+CHAT_WAIT = 30.0
+#: largest image sent with a question (base64 characters)
+MAX_CHAT_IMAGE = 32 * 1024 * 1024
 #: characters kept from the uploaded file name (safe on Windows and Linux)
 _UNSAFE = re.compile(r"[^\w.\- ]")
 
 
 class VideoStatus(BaseModel):
     """Whether the agent can upscale videos (Video2X) and with which model."""
+
+    available: bool
+    reason: str | None
+    model: str
+
+
+class CaptionModelStatus(BaseModel):
+    """Whether the agent can run the captioner's model (llama.cpp) and which one."""
 
     available: bool
     reason: str | None
@@ -75,6 +96,26 @@ class AgentStatus(BaseModel):
     model: str
     scale: int
     video: VideoStatus | None = None
+    #: ``None``: not set up (``<Captions> LlamaModel``)
+    captions: CaptionModelStatus | None = None
+
+
+class ChatIn(BaseModel):
+    """A question to the image model."""
+
+    text: str = Field(min_length=1, max_length=100_000)
+    #: PNG or JPEG, base64
+    image: str | None = Field(default=None, max_length=MAX_CHAT_IMAGE)
+    max_tokens: int = Field(default=160, ge=1, le=4096)
+    temperature: float = Field(default=0.0, ge=0, le=2)
+    top_p: float = Field(default=1.0, gt=0, le=1)
+
+
+class ChatOut(BaseModel):
+    """The model's answer and its number of tokens."""
+
+    text: str
+    tokens: int
 
 
 type VideoState = Literal["queued", "running", "done", "failed", "cancelled"]
@@ -115,7 +156,15 @@ class RunFailure(BaseModel):
     stderr: str
 
 
-def agent_status(settings: UpscalerSettings) -> AgentStatus:
+def caption_status(llama: LlamaSettings | None) -> CaptionModelStatus | None:
+    """Check program and files of the image model (blocking); ``None``: not set up."""
+    if llama is None:
+        return None
+    reason = llama.problem()
+    return CaptionModelStatus(available=reason is None, reason=reason, model=llama.model)
+
+
+def agent_status(settings: UpscalerSettings, llama: LlamaSettings | None = None) -> AgentStatus:
     """Check binary and models (blocking: touches the file system)."""
     defaults = settings.defaults
     models = settings.models()
@@ -138,6 +187,7 @@ def agent_status(settings: UpscalerSettings) -> AgentStatus:
             reason=video_reason,
             model=settings.video_command(Path(), Path(), FACTORS[0]).model,
         ),
+        captions=caption_status(llama),
     )
 
 
@@ -163,8 +213,12 @@ async def _receive(request: Request, path: Path, limit: int = MAX_UPLOAD) -> Pat
     return path
 
 
-def create_app(settings: UpscalerSettings) -> FastAPI:
-    """Create the agent app for the binary and models of ``settings``."""
+def create_app(settings: UpscalerSettings, llama: LlamaSettings | None = None) -> FastAPI:
+    """Create the agent app for the binary and models of ``settings``.
+
+    ``llama``: program and files of the captioner's model, if the agent runs it.
+    """
+    server = LlamaServer(llama) if llama is not None else None
     expected = bearer(settings.agent_token) if settings.agent_token else None
 
     def authorize(request: Request) -> None:
@@ -174,13 +228,39 @@ def create_app(settings: UpscalerSettings) -> FastAPI:
         if not hmac.compare_digest(given.encode(), expected.encode()):
             raise HTTPException(401, "invalid token")
 
-    app = FastAPI(title="YAMM Upscale Agent", dependencies=[Depends(authorize)])
     lock = asyncio.Lock()
+
+    async def unload_when_idle(server: LlamaServer) -> None:
+        while True:
+            await asyncio.sleep(max(1.0, min(30.0, server.settings.idle / 4)))
+            await asyncio.to_thread(server.stop_if_idle)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        if server is None:
+            yield
+            return
+        unloading = asyncio.create_task(unload_when_idle(server))
+        try:
+            yield
+        finally:
+            unloading.cancel()
+            await asyncio.to_thread(server.stop)
+
+    @contextlib.asynccontextmanager
+    async def gpu() -> AsyncGenerator[None]:
+        """Hold the GPU for an upscale run, without the image model in its memory."""
+        async with lock:
+            if server is not None:
+                await asyncio.to_thread(server.stop)
+            yield
+
+    app = FastAPI(title="YAMM Upscale Agent", dependencies=[Depends(authorize)], lifespan=lifespan)
 
     @app.get("/health")
     async def health() -> AgentStatus:
         """Return whether Upscayl can run here, with models and defaults."""
-        return await asyncio.to_thread(agent_status, settings)
+        return await asyncio.to_thread(agent_status, settings, llama)
 
     @app.post("/upscale", response_model=None)
     async def upscale(
@@ -216,7 +296,7 @@ def create_app(settings: UpscalerSettings) -> FastAPI:
             source = await _receive(request, work / "in" / safe_name(name))
             target = work / "out" / f"{source.stem}.{output_format}"
             command = settings.command(source, target, **overrides)
-            async with lock:
+            async with gpu():
                 try:
                     result = await run_upscale_async(command, timeout)
                 except UpscaleError as exc:
@@ -231,6 +311,25 @@ def create_app(settings: UpscalerSettings) -> FastAPI:
             )
             return JSONResponse(failure.model_dump(), 422, background=cleanup)
         return FileResponse(target, media_type="application/octet-stream", background=cleanup)
+
+    @app.post("/chat")
+    async def chat(body: ChatIn) -> ChatOut:
+        """Answer a question with the image model (loaded on first use)."""
+        if server is None:
+            raise HTTPException(503, "no image model set up (<Captions> LlamaModel)")
+        try:
+            async with asyncio.timeout(CHAT_WAIT):
+                await lock.acquire()
+        except TimeoutError:
+            raise HTTPException(503, "the GPU is busy") from None
+        try:
+            answer = await asyncio.to_thread(server.chat, ChatRequest(**body.model_dump()))
+        except LlamaError as exc:
+            log.warning("%s", exc)
+            raise HTTPException(502, str(exc)) from exc
+        finally:
+            lock.release()
+        return ChatOut(text=answer.text, tokens=answer.tokens)
 
     videos: dict[str, VideoTask] = {}
 
@@ -255,7 +354,7 @@ def create_app(settings: UpscalerSettings) -> FastAPI:
             task.fraction = fraction
 
         try:
-            async with lock:
+            async with gpu():
                 if task.cancelled.is_set():
                     return
                 task.state = "running"
@@ -345,14 +444,17 @@ def run() -> None:
     )
     section = config.get("Upscaler", {})
     settings = UpscalerSettings.from_config(config)
-    status = agent_status(settings)
+    llama = LlamaSettings.from_config(config)
+    status = agent_status(settings, llama)
     if not status.available:
         log.warning("upscaling not available here: %s", status.reason)
+    if status.captions is not None and not status.captions.available:
+        log.warning("image model not available here: %s", status.captions.reason)
     host = str(section.get("AgentHost", DEFAULT_HOST))
     if host not in {"127.0.0.1", "localhost", "::1"} and not settings.agent_token:
         log.warning("listening on %s without <Upscaler> AgentToken: anyone there may use it", host)
     uvicorn.run(
-        create_app(settings),
+        create_app(settings, llama),
         host=host,
         port=int(section.get("AgentPort", DEFAULT_PORT)),
     )

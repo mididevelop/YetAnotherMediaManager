@@ -196,3 +196,64 @@ def write_fake_video2x(directory: Path) -> Path:
     )
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     return script
+
+
+def write_fake_llama_server(folder: Path) -> Path:
+    """Write an executable answering like ``llama-server`` and return its path.
+
+    Every start adds a line to ``starts`` in ``folder``. The answer repeats the text of
+    the question with the size of the image data and the temperature; ``die`` ends the
+    process without an answer, ``too long`` gets HTTP 400. Files called ``broken.gguf``
+    end it while starting.
+    """
+    script = folder / "fake-llama-server"
+    script.write_text(
+        f"""#!{sys.executable}
+import json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+args = sys.argv[1:]
+with open({str(folder / "starts")!r}, "a") as starts:
+    starts.write(f"{{os.getpid()}} {{' '.join(args)}}\\n")
+if Path(args[args.index("-m") + 1]).name == "broken.gguf":
+    print("error loading model: broken")
+    sys.exit(1)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def reply(self, code, body):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self.reply(200, {{"status": "ok"}})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.headers["Authorization"] != "Bearer " + os.environ["LLAMA_API_KEY"]:
+            return self.reply(401, {{}})
+        *images, text = body["messages"][0]["content"]
+        if text["text"] == "die":
+            os._exit(3)
+        if text["text"] == "too long":
+            return self.reply(400, {{"error": "exceeds the context size"}})
+        size = len(images[0]["image_url"]["url"]) if images else 0
+        answer = f"{{text['text']}}|{{size > 0}}|{{body['temperature']}}"
+        self.reply(200, {{
+            "choices": [{{"message": {{"content": answer}}}}],
+            "usage": {{"completion_tokens": 7}},
+        }})
+
+
+HTTPServer(("127.0.0.1", int(args[args.index("--port") + 1])), Handler).serve_forever()
+"""
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    return script

@@ -13,10 +13,12 @@ interface Props {
 }
 
 /** seconds per image on a laptop CPU (Qwen3-VL 2B at 448 px), for the estimate */
-const SECONDS_PER_IMAGE = 20;
+const SECONDS_ON_CPU = 20;
+/** the same on the GPU of the upscale agent (RX 5500 XT) */
+const SECONDS_ON_GPU = 2;
 
-function estimate(images: number): string {
-  const minutes = Math.ceil((images * SECONDS_PER_IMAGE) / 60);
+function estimate(images: number, seconds: number): string {
+  const minutes = Math.ceil((images * seconds) / 60);
   return minutes < 60 ? `ca. ${minutes} min` : `ca. ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
@@ -89,8 +91,11 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
         </h2>
         <p className="text-neutral-400">
           Ein Bildmodell ({status.model}) sieht sich jedes Bild an und schreibt {status.language === "de" ? "auf Deutsch" : "auf Englisch"}{" "}
-          einen kurzen Titel und ein bis zwei Sätze. Es läuft im Hintergrund auf dem Prozessor, etwa{" "}
-          {SECONDS_PER_IMAGE} s pro Bild ({estimate(ids.length)}); die Texte lassen sich danach unter „✎ Felder“ ändern.
+          einen kurzen Titel und ein bis zwei Sätze. Es läuft im Hintergrund
+          {status.agent
+            ? `: auf der Grafikkarte des Upscale-Agenten etwa ${SECONDS_ON_GPU} s pro Bild (${estimate(ids.length, SECONDS_ON_GPU)}), auf dem Prozessor viel länger, wenn der Agent das Modell nicht hat oder nicht bereit ist`
+            : ` auf dem Prozessor, etwa ${SECONDS_ON_CPU} s pro Bild (${estimate(ids.length, SECONDS_ON_CPU)})`}
+          ; die Texte lassen sich danach unter „✎ Felder“ ändern.
         </p>
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1 text-neutral-300">Füllen</legend>

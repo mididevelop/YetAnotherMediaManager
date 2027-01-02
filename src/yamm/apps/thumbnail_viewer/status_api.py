@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import IntEnum, StrEnum
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter
 from sqlalchemy import func, select, text
@@ -217,8 +218,26 @@ def trash_check(
     return Check("trash", label, Level.OK, detail)
 
 
-def agent_check(agent: AgentClient | None) -> Check:
-    """Ask the upscale agent whether it can upscale (blocking: HTTP)."""
+def caption_model_note(answer: dict[str, Any], model: str) -> tuple[bool, str]:
+    """Return whether the agent's image model is fine, and what to say about it.
+
+    Nothing to say when none is set up there: the captioner then uses the CPU.
+    """
+    if not (captions := answer.get("captions")):
+        return True, ""
+    if not captions.get("available"):
+        return False, f"; Bildmodell auf der CPU: {captions.get('reason')}"
+    if captions.get("model") != model:
+        other = captions.get("model")
+        return False, f"; Bildmodell auf der CPU: der Agent hat {other}, eingestellt ist {model}"
+    return True, "; Bildmodell auf der GPU"
+
+
+def agent_check(agent: AgentClient | None, caption_model: str | None = None) -> Check:
+    """Ask the upscale agent whether it can upscale (blocking: HTTP).
+
+    ``caption_model``: the captioner's model if it may run on the agent (``None``: not).
+    """
     label = "Upscale-Agent"
     if agent is None:
         return Check("agent", label, Level.OFF, "Nicht eingerichtet (<Upscaler> AgentUrl)")
@@ -229,7 +248,13 @@ def agent_check(agent: AgentClient | None) -> Check:
         return Check("agent", label, Level.ERROR, str(exc))
     if not answer.get("available"):
         return Check("agent", label, Level.WARN, f"{url}: {answer.get('reason') or 'nicht bereit'}")
-    return Check("agent", label, Level.OK, f"{url} bereit, Modell {answer.get('model')}")
+    fine, note = caption_model_note(answer, caption_model) if caption_model else (True, "")
+    return Check(
+        "agent",
+        label,
+        Level.OK if fine else Level.WARN,
+        f"{url} bereit, Modell {answer.get('model')}{note}",
+    )
 
 
 def jobs_check(jobs: Sequence[Job], now: datetime) -> Check:
@@ -418,7 +443,11 @@ async def collect(state: AppState, session: AsyncSession) -> tuple[list[Check], 
     now = datetime.now(UTC)
     backups, agent, trash_days = await asyncio.gather(
         asyncio.to_thread(backup_api.list_backups, options.directory, database_of(state.database)),
-        asyncio.to_thread(agent_check, settings.upscaler.agent),
+        asyncio.to_thread(
+            agent_check,
+            settings.upscaler.agent,
+            settings.captions.model if settings.captions.agent is not None else None,
+        ),
         asyncio.to_thread(list_days, settings.trash_dir),
     )
     jobs = [j for runner in state.context.runners for j in runner.list()]

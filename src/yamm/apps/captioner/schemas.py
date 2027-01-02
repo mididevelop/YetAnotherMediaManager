@@ -15,6 +15,8 @@ class CaptionStatusOut(BaseModel):
     available: bool
     #: the catalog type offers the model (``False``: digital art and photo catalogs)
     offered: bool = True
+    #: an upscale agent is set up that runs the model on its GPU when it can
+    agent: bool = False
     #: Hugging Face id of the configured model
     model: str
     #: language of the texts (``de`` or ``en``)

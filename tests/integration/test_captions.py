@@ -134,6 +134,7 @@ async def test_captions_fill_empty_fields(session: AsyncSession, ids, make_app) 
     assert status == {
         "available": True,
         "offered": True,
+        "agent": False,
         "model": "Qwen/Qwen3-VL-2B-Instruct",
         "language": "de",
     }

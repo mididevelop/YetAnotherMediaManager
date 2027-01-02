@@ -7,6 +7,7 @@ library (``urllib`` in a worker thread), so YAMM needs no HTTP client dependency
 """
 
 import asyncio
+import base64
 import json
 import shutil
 import threading
@@ -35,6 +36,8 @@ VIDEO_POLL = 2.0
 #: seconds a running video job may go without an answer of the agent before it fails
 #: (Docker Desktop's way to the host stalls now and then for a minute)
 VIDEO_STALL = 300.0
+#: seconds for an answer of the image model (waiting for the GPU and loading included)
+CHAT_TIMEOUT = 360.0
 #: header carrying ``<Upscaler> AgentToken``
 TOKEN_HEADER = "Authorization"
 
@@ -164,6 +167,41 @@ class AgentClient:
     async def run_async(self, command: UpscaleCommand, timeout: float | None) -> UpscaleResult:
         """Upscale one image on the agent without blocking the event loop."""
         return await asyncio.to_thread(self.run, command, timeout)
+
+    def chat(
+        self,
+        text: str,
+        image: bytes | None = None,
+        *,
+        max_tokens: int,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+    ) -> tuple[str, int]:
+        """Ask the agent's image model (blocking); return its answer and the token count.
+
+        ``image``: PNG or JPEG data. Raises :class:`UpscaleError` when the agent is not
+        reachable, its GPU is busy or the model fails.
+        """
+        body = {
+            "text": text,
+            "image": base64.b64encode(image).decode() if image is not None else None,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "top_p": top_p,
+        }
+        request = urllib.request.Request(
+            self.url.rstrip("/") + "/chat",
+            data=json.dumps(body).encode(),
+            headers={**self._headers(), "Content-Type": "application/json"},
+        )
+        try:
+            with self._open(request, CHAT_TIMEOUT) as response:
+                answer = json.load(response)
+            return str(answer["text"]), int(answer["tokens"])
+        except urllib.error.HTTPError as exc:
+            raise self._http_error(exc) from exc
+        except (OSError, ValueError, LookupError, TypeError) as exc:
+            raise UpscaleError(f"upscale agent {self.url}: no valid answer: {exc}") from exc
 
     def _video_url(self, task_id: str = "", suffix: str = "") -> str:
         base = f"{self.url.rstrip('/')}/videos"

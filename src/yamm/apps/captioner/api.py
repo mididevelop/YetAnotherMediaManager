@@ -63,6 +63,7 @@ def create_router(
         return CaptionStatusOut(
             available=captioner.available and model,
             offered=model,
+            agent=captioner.settings.agent is not None,
             model=captioner.settings.model,
             language=captioner.settings.language,
         )
@@ -71,7 +72,7 @@ def create_router(
     async def start(
         body: CaptionRequest, captioner: captioner_dep, prompts: prompts_dep, model: model_dep
     ) -> CaptionJobOut:
-        """Caption catalog images in the background (one after another, on the CPU)."""
+        """Caption catalog images in the background (one after another)."""
         startable(captioner, model)
         options = CaptionOptions(
             tuple(dict.fromkeys(body.fields)), body.overwrite, body.use_prompt and prompts

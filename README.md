@@ -516,6 +516,31 @@ project's (e.g. a 3.15 alpha) cannot build it ("module 'builtins' has no attribu
 --python 3.15.2`. `/health` (with the token) then reports `"video": {"available": true, …}`
 once `Video2xBinary` is set.
 
+**Image model on the GPU** (optional, `specs/bildmodell-gpu.md`): the Windows agent can also
+run the captioner's model (titles, descriptions, tag proposals, topic names, prompt
+conversion) with [llama.cpp](https://github.com/ggml-org/llama.cpp/releases), 1–2 s per
+image instead of over a minute on the CPU (RX 5500 XT, 2B model, about 3 GB of graphics
+memory). Unpack the build `llama-…-bin-win-vulkan-x64.zip`, download the model as GGUF
+together with its image part (`mmproj`), and add to the agent's `config\upscale-agent.json`:
+
+```json
+"Captions": {
+  "Model": "huihui-ai/Huihui-Qwen3.5-2B-abliterated",
+  "LlamaBinary": "C:/applications/llama.cpp/llama-server.exe",
+  "LlamaModel": "C:/applications/llama.cpp/models/Huihui-Qwen3.5-2B-abliterated.Q8_0.gguf",
+  "LlamaProjector": "C:/applications/llama.cpp/models/Huihui-Qwen3.5-2B-abliterated.mmproj-f16.gguf"
+}
+```
+
+`Model` is the Hugging Face id the files were made from and must equal YAMM's `<Captions>
+Model`, otherwise YAMM keeps using its CPU. More keys: `LlamaDevice` (e.g. `Vulkan0`, with
+several GPUs; `llama-server --list-devices`), `LlamaIdle` (seconds until the unused model is
+unloaded, default 300), `LlamaContext` (tokens, default 8192). The model is unloaded before
+images or videos are upscaled. `/health` then reports `"captions": {"available": true, …}`
+and YAMM's status page "Bildmodell auf der GPU". YAMM needs no setting of its own: it uses
+the agent of `<Upscaler> AgentUrl` when that has the model and its CPU while the agent is
+off or busy (`<Captions> Backend local`: always the CPU).
+
 In the thumbnail viewer's catalog select images (☐ / Ctrl+click), pick model and factor
 in the bottom bar and click "Hochskalieren". Jobs queue up and run one image at a time;
 the header shows progress and the list per file.
@@ -1751,7 +1776,8 @@ everything of it is hidden (describing, its tag proposals, topic names, prompt c
   handed over at most 448 px (`ImageSize`; larger sees more detail, much slower), up to
   160 tokens (`MaxTokens`), weights in `bfloat16` (`DType`; as fast as `float32` on the
   CPU with half the memory, ~4.5 GB). About **20 s per image** on a laptop CPU (12
-  threads); loading takes seconds once downloaded (~4.3 GB into `<CacheDir>/huggingface`,
+  threads), 1–2 s on the GPU of the upscale agent (see *Upscaler*, "Image model on the
+  GPU"); loading takes seconds once downloaded (~4.3 GB into `<CacheDir>/huggingface`,
   `ModelDir`). The model is released when the run ends. Every model call logs its time,
   tokens, busy cores and kernel share (`model call (…)`); a call where the CPU barely
   gets on (over 30 s, a quarter of the CPU time in the kernel or fewer than half of

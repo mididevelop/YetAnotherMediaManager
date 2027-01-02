@@ -6,6 +6,8 @@ export interface CaptionStatus {
   available: boolean;
   /** the catalog type offers the model (not digital art and photo catalogs) */
   offered?: boolean;
+  /** an upscale agent is set up that runs the model on its GPU when it can */
+  agent?: boolean;
   /** the model's Hugging Face id */
   model: string;
   language: "de" | "en";
