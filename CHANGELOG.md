@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.121.2] – 2027-01-02
+
+Better time estimate for descriptions
+
 ### Changed
 
 - The dialog for describing images estimates the time by the configured image size
@@ -2675,7 +2679,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.121.1...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.121.2...HEAD
+[0.121.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.121.1...v0.121.2
 [0.121.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.121.0...v0.121.1
 [0.121.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.120.2...v0.121.0
 [0.120.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.120.1...v0.120.2
