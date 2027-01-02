@@ -18,9 +18,7 @@ from imagededup.methods import CNN
 from imagededup.utils import CustomModel
 from torchvision.models import ResNet50_Weights, resnet50
 
-from yamm.apps.duplicate_finder.models import EMBEDDING_DIM
-
-MODEL_NAME = "resnet50_layer3_gem"
+from yamm.apps.duplicate_finder.models import EMBEDDING_DIM, MODEL_NAME
 
 # imagededup warns unconditionally whenever ``find_duplicates`` gets an ``encoding_map``
 # (cnn.py, "num_enc_workers has no effect"), even if the parameter was never set. We pass

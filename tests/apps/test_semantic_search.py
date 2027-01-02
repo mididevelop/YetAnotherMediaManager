@@ -48,7 +48,8 @@ def test_outdated_files(tmp_path: Path) -> None:
         **dict.fromkeys(changed.image_ids, _at(changed.path, -1)),
         half.image_ids[0]: _at(half.path, 1),  # a Darktable version without a vector
     }
-    assert outdated(files, stored) == [new, changed, half]
+    times = {file.path: file.path.stat().st_mtime for file in files}
+    assert outdated(files, stored, times) == [new, changed, half]
 
 
 def test_read_image_shrinks_and_tolerates_truncated_files(tmp_path: Path) -> None:

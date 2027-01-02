@@ -6,6 +6,14 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The analyses after an import (search by content, duplicates) check the known images much
+  faster on slow drives (Windows drives in WSL, network shares): each file is asked for only
+  once and several at the same time, and the duplicate analysis no longer loads the stored
+  vectors it does not need. For 30,000 images on a Windows drive both checks together
+  take about 11 seconds instead of almost 4 minutes.
+
 ## [0.121.0] – 2027-01-02
 
 The image model runs on the GPU of the upscale agent

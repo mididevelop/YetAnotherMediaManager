@@ -18,7 +18,8 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yamm.apps.duplicate_finder.models import ImageEmbedding
+from yamm.apps.duplicate_finder.models import MODEL_NAME, ImageEmbedding
+from yamm.shared.files import file_times
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
 from yamm.shared.thumbnails import tolerant_decoding
@@ -204,7 +205,7 @@ async def index_folder(
     session: AsyncSession, cnn: CNN, folder: Path, *, recursive: bool = True
 ) -> int:
     """Encode every image in ``folder`` and upsert the embeddings (A + extractor)."""
-    from yamm.apps.duplicate_finder.features import MODEL_NAME, encode_folder
+    from yamm.apps.duplicate_finder.features import encode_folder
 
     embeddings = await asyncio.to_thread(encode_folder, cnn, folder, recursive=recursive)
     return await upsert_embeddings(session, embeddings, MODEL_NAME)
@@ -222,7 +223,7 @@ async def scan_and_index(
 
     Returns the number of encoded images and the duplicate matches.
     """
-    from yamm.apps.duplicate_finder.features import MODEL_NAME, to_vector
+    from yamm.apps.duplicate_finder.features import to_vector
 
     root = folder.absolute()  # noqa: ASYNC240 - only the working directory, no disk access
     encodings = await asyncio.to_thread(cnn.encode_images, image_dir=root, recursive=recursive)
@@ -262,23 +263,32 @@ async def stored_embeddings(
     return found
 
 
-def _outdated(
-    files: Sequence[Path],
-    stored: Mapping[Path, tuple[object, datetime]],
-    cancel: CancelToken | None = None,
-) -> list[Path]:
-    """Files without an embedding or changed after it was computed (blocking: stats).
+async def stored_times(
+    session: AsyncSession, files: Sequence[Path], model_name: str
+) -> dict[Path, datetime]:
+    """Return when the embeddings of ``files`` for ``model_name`` were computed.
 
-    Raises :class:`~yamm.shared.jobs.JobCancelledError` once ``cancel`` is requested.
+    Much cheaper than :func:`stored_embeddings`: the vectors stay in the database.
     """
-    todo = []
-    for file in files:
-        if cancel is not None:
-            cancel.check()
-        entry = stored.get(file)
-        if entry is None or file.stat().st_mtime > entry[1].timestamp():
-            todo.append(file)
-    return todo
+    found: dict[Path, datetime] = {}
+    keys = [str(f) for f in files]
+    for start in range(0, len(keys), _LOOKUP_CHUNK):
+        rows = await session.execute(
+            select(ImageEmbedding.file_path, ImageEmbedding.updated_at)
+            .where(ImageEmbedding.file_path.in_(keys[start : start + _LOOKUP_CHUNK]))
+            .where(ImageEmbedding.model_name == model_name)
+        )
+        found.update({Path(path): updated for path, updated in rows})
+    return found
+
+
+def _outdated(changed: Mapping[Path, float], stored: Mapping[Path, datetime]) -> list[Path]:
+    """Files without an embedding or changed (``changed``: when) after it was computed."""
+    return [
+        file
+        for file, time in changed.items()
+        if (computed := stored.get(file)) is None or time > computed.timestamp()
+    ]
 
 
 #: files encoded between two checkpoints (stored embeddings survive a cancel or restart)
@@ -388,9 +398,10 @@ async def encode_outdated(
     checkpoint: Callable[[], Awaitable[None]] | None = None,
     source: SourceFile | None = None,
     model_suffix: str = "",
-) -> tuple[dict[Path, list[float]], dict[Path, list[float]]]:
+) -> tuple[list[Path], dict[Path, list[float]]]:
     """Encode the files of ``files`` without a current embedding and store them.
 
+    Files that do not exist are left out (``progress.total`` counts the others).
     ``source`` gives the file to read for each file (e.g. its thumbnail); the embedding
     is stored for the file itself, its model name extended by ``model_suffix``
     (embeddings of thumbnails and of files differ too much to be compared with each
@@ -399,20 +410,18 @@ async def encode_outdated(
     ``checkpoint`` (e.g. a commit), so a cancelled or interrupted run keeps them;
     ``cancel`` stops with :class:`~yamm.shared.jobs.JobCancelledError` after storing
     what was encoded.
-    Returns ``(reused embeddings, newly encoded embeddings)``.
+    Returns ``(files whose stored embedding is current, newly encoded embeddings)``.
     """
-    from yamm.apps.duplicate_finder.features import MODEL_NAME
-
     model_name = MODEL_NAME + model_suffix
     progress = progress if progress is not None else ScanProgress()
     progress.phase, progress.total = "checking", len(files)
-    stored = await stored_embeddings(session, files, model_name)
-    if cancel is not None:
-        cancel.check()
-    todo = await asyncio.to_thread(_outdated, files, stored, cancel)
-    progress.reused, progress.to_encode = len(files) - len(todo), len(todo)
+    stored = await stored_times(session, files, model_name)
+    check = cancel.check if cancel is not None else None
+    changed = await asyncio.to_thread(file_times, files, check)
+    todo = _outdated(changed, stored)
     outdated = set(todo)
-    reused = {path: vec for path, (vec, _) in stored.items() if path not in outdated}
+    reused = [file for file in changed if file not in outdated]
+    progress.total, progress.reused, progress.to_encode = len(changed), len(reused), len(todo)
     if not todo:
         return reused, {}
 
@@ -470,7 +479,8 @@ async def scan_files(
         cancel.check()
 
     progress.phase = "comparing"
-    vectors = reused | encoded
+    stored = await stored_embeddings(session, reused, MODEL_NAME + model_suffix)
+    vectors = {path: vector for path, (vector, _) in stored.items()} | encoded
     if len(vectors) < 2:
         return len(vectors), len(encoded), {}
     encoding_map = {str(p): np.asarray(v, dtype=np.float32) for p, v in vectors.items()}

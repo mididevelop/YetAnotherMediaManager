@@ -61,7 +61,7 @@ async def _analyse(database: DatabaseSettings, thumbnails: ThumbnailInput | None
     try:
         async with create_session_factory(engine)() as session:
             files = await catalog_files(session)
-            print(f"{len(files)} Katalogbilder, prüfe gespeicherte Analysen …", flush=True)
+            print("Prüfe gespeicherte Analysen …", flush=True)
             source = await thumbnails.source(session, files) if thumbnails else None
             task = asyncio.create_task(
                 encode_outdated(
@@ -96,7 +96,7 @@ async def _analyse_clip(
     try:
         async with create_session_factory(engine)() as session:
             files = await clip_service.catalog_files(session)
-            print(f"{len(files)} Bilddateien, prüfe gespeicherte Inhaltsanalysen …", flush=True)
+            print("Prüfe gespeicherte Inhaltsanalysen …", flush=True)
             task = asyncio.create_task(
                 clip_service.encode_outdated(
                     session,

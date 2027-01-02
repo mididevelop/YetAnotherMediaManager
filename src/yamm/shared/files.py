@@ -1,7 +1,9 @@
 """File and directory helpers."""
 
+import stat
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from itertools import batched
 from pathlib import Path
 
 IMAGE_SUFFIXES = frozenset(
@@ -35,9 +37,12 @@ RENDERED_SUFFIXES = frozenset({".psd", ".tif", ".tiff"}) | RAW_SUFFIXES
 #: images the upscaler (Upscayl / ncnn-vulkan) can read
 UPSCALABLE_SUFFIXES = IMAGE_SUFFIXES - {".psd"}
 
-#: threads asking for file sizes: they only wait for the drive, so more than there are CPUs
-#: pays off on slow ones (a Windows drive in WSL, a network share; 16 were no faster)
-_SIZE_WORKERS = 8
+#: threads asking for file sizes and times: they only wait for the drive, so more than
+#: there are CPUs pays off on slow ones (a Windows drive in WSL, a network share; 16 were
+#: no faster)
+_STAT_WORKERS = 8
+#: files asked for between two looks whether to stop
+_STAT_CHUNK = 500
 
 
 def ensure_dir(path: Path) -> Path:
@@ -59,9 +64,33 @@ def file_sizes(paths: Iterable[Path]) -> dict[Path, int]:
     if len(wanted) < 2:
         sizes = [_file_size(path) for path in wanted]
     else:
-        with ThreadPoolExecutor(min(_SIZE_WORKERS, len(wanted)), "yamm-file-sizes") as pool:
+        with ThreadPoolExecutor(min(_STAT_WORKERS, len(wanted)), "yamm-file-sizes") as pool:
             sizes = list(pool.map(_file_size, wanted))
     return {path: size for path, size in zip(wanted, sizes, strict=True) if size is not None}
+
+
+def _file_time(path: Path) -> float | None:
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_mtime if stat.S_ISREG(found.st_mode) else None
+
+
+def file_times(paths: Iterable[Path], check: Callable[[], None] | None = None) -> dict[Path, float]:
+    """Return when the files that exist were changed, several asked for at once (blocking).
+
+    ``check`` is called between the files (e.g. :meth:`CancelToken.check`, raising to stop).
+    """
+    wanted = list(dict.fromkeys(paths))
+    times: dict[Path, float] = {}
+    with ThreadPoolExecutor(_STAT_WORKERS, "yamm-file-times") as pool:
+        for chunk in batched(wanted, _STAT_CHUNK, strict=False):
+            if check is not None:
+                check()
+            found = zip(chunk, pool.map(_file_time, chunk), strict=True)
+            times.update({path: time for path, time in found if time is not None})
+    return times
 
 
 def is_image(path: Path) -> bool:

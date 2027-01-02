@@ -9,6 +9,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from yamm.shared.database import Base
 
 EMBEDDING_DIM = 1024
+#: extractor of the stored vectors (``features.py``; here, so its name needs no torch)
+MODEL_NAME = "resnet50_layer3_gem"
 
 
 class ImageEmbedding(Base):

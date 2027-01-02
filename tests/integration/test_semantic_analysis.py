@@ -19,6 +19,7 @@ from tests.db import recreate_database, run_async, with_database
 from tests.fakes import FakeCNN, FakeEncoder
 from yamm.apps.duplicate_finder import cli
 from yamm.apps.duplicate_finder.api import ThumbnailInput
+from yamm.apps.duplicate_finder.service import ScanProgress
 from yamm.apps.semantic_search.analysis import CLIP_ANALYSIS, thumbnail_source
 from yamm.apps.semantic_search.encoder import ImageTextEncoder
 from yamm.apps.semantic_search.models import ImageClipEmbedding
@@ -89,9 +90,13 @@ async def test_one_vector_per_file_stored_for_every_catalog_image(
         return encoder
 
     files = await catalog_files(session)
-    assert sorted(f.path.name for f in files) == ["blue.jpg", "red.jpg"]  # gone.jpg: no file
+    assert sorted(f.path.name for f in files) == ["blue.jpg", "gone.jpg", "red.jpg"]
+    progress = ScanProgress()
     source = thumbnail_source(ThumbnailInput(tmp_path / "cache", DB))
-    assert await encode_outdated(session, load, files, DEFAULT, source=source) == 2
+    assert (
+        await encode_outdated(session, load, files, DEFAULT, source=source, progress=progress) == 2
+    )
+    assert (progress.total, progress.reused) == (2, 0)  # gone.jpg: no file, left out
     assert encoder.encoded == 2  # red.jpg once for both versions
     assert await _stored(session) == {"red.jpg": [0, 0], "blue.jpg": [2]}
     assert len(list((tmp_path / "cache").rglob("*_256.webp"))) == 2  # read the thumbnails

@@ -54,6 +54,7 @@ from yamm.apps.duplicate_finder.variants import (
 from yamm.apps.thumbnail_viewer.catalog import ImageFilter, image_paths
 from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
 from yamm.apps.thumbnail_viewer.thumbnail_cache import image_thumbnail
+from yamm.shared.files import file_times
 from yamm.shared.jobs import ACTIVE, CancelToken, Job, JobRunner, JobStatus, Resumer, Work
 from yamm.shared.media import file_info
 
@@ -256,17 +257,8 @@ class DuplicateFinder:
             if not by_name:
                 image_filter = replace(image_filter, skip_unreadable=True)
             files = await image_paths(session, image_filter)
-
-            def existing() -> list[Path]:
-                found = []
-                for file in files:
-                    token.check()
-                    if file.is_file():
-                        found.append(file)
-                return found
-
-            files = await asyncio.to_thread(existing)
             if by_name:
+                files = list(await asyncio.to_thread(file_times, files, token.check))
                 progress.total = count = len(files)
                 progress.phase = "comparing"
                 with_extension = request.match == ScanMatch.NAME
@@ -330,9 +322,13 @@ class DuplicateFinder:
 
 
 async def catalog_files(session: AsyncSession) -> list[Path]:
-    """Return the existing, readable files of all catalog images (rejected ones included)."""
-    files = await image_paths(session, ImageFilter(include_rejected=True, skip_unreadable=True))
-    return await asyncio.to_thread(lambda: [f for f in files if f.is_file()])
+    """Return the readable files of all catalog images (rejected ones included).
+
+    Some may be gone: :func:`encode_outdated` leaves them out when it asks for their times.
+    """
+    return list(
+        await image_paths(session, ImageFilter(include_rejected=True, skip_unreadable=True))
+    )
 
 
 async def catalog_image_ids(session: AsyncSession, paths: Sequence[Path]) -> dict[Path, int]:

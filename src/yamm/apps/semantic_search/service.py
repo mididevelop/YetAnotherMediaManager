@@ -25,6 +25,7 @@ from yamm.apps.duplicate_finder.service import ScanProgress
 from yamm.apps.semantic_search.encoder import ImageTextEncoder
 from yamm.apps.semantic_search.models import ImageClipEmbedding
 from yamm.apps.thumbnail_viewer.models import DAMAGE_UNREADABLE, CatalogImage
+from yamm.shared.files import file_times
 from yamm.shared.jobs import CancelToken
 from yamm.shared.logging import get_logger
 from yamm.shared.media import open_picture
@@ -58,7 +59,10 @@ type EncoderLoader = Callable[[], Awaitable[ImageTextEncoder]]
 
 
 async def catalog_files(session: AsyncSession) -> list[CatalogFile]:
-    """Return the existing, readable files of all catalog images (rejected ones included)."""
+    """Return the readable files of all catalog images (rejected ones included).
+
+    Some may be gone: :func:`encode_outdated` leaves them out when it asks for their times.
+    """
     rows = await session.execute(
         select(
             CatalogImage.path,
@@ -81,11 +85,10 @@ async def catalog_files(session: AsyncSession) -> list[CatalogFile]:
             companions[path] = Path(companion)
         if poster is not None:
             posters.setdefault(path, poster)
-    files = [
+    return [
         CatalogFile(Path(path), tuple(found), companions.get(path), posters.get(path))
         for path, found in ids.items()
     ]
-    return await asyncio.to_thread(lambda: [f for f in files if f.path.is_file()])
 
 
 async def stored_times(
@@ -103,12 +106,14 @@ async def stored_times(
     return found
 
 
-def outdated(files: Sequence[CatalogFile], stored: Mapping[int, datetime]) -> list[CatalogFile]:
-    """Files with a catalog image lacking an embedding, or changed since (blocking: stats)."""
+def outdated(
+    files: Sequence[CatalogFile], stored: Mapping[int, datetime], changed: Mapping[Path, float]
+) -> list[CatalogFile]:
+    """Files with a catalog image lacking an embedding, or changed (``changed``: when) since."""
     todo = []
     for file in files:
         times = [stored.get(image_id) for image_id in file.image_ids]
-        if None in times or file.path.stat().st_mtime > min(t.timestamp() for t in times if t):
+        if None in times or changed[file.path] > min(t.timestamp() for t in times if t):
             todo.append(file)
     return todo
 
@@ -223,13 +228,18 @@ async def encode_outdated(
     :data:`ENCODE_CHUNK` files, followed by ``checkpoint`` (e.g. a commit), so a
     cancelled or interrupted run keeps them; ``cancel`` stops with
     :class:`~yamm.shared.jobs.JobCancelledError` after storing what was encoded.
+    Files that do not exist are left out (``progress.total`` counts the others).
     Returns the number of files encoded.
     """
     progress = progress if progress is not None else ScanProgress()
     progress.phase, progress.total = "checking", len(files)
+    check = cancel.check if cancel is not None else None
+    changed = await asyncio.to_thread(file_times, [file.path for file in files], check)
+    files = [file for file in files if file.path in changed]
+    progress.total = len(files)
     ids = [image_id for file in files for image_id in file.image_ids]
     stored = await stored_times(session, ids, model_name)
-    todo = await asyncio.to_thread(outdated, files, stored)
+    todo = outdated(files, stored, changed)
     progress.reused, progress.to_encode = len(files) - len(todo), len(todo)
     if not todo:
         return 0
