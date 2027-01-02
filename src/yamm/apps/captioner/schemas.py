@@ -17,6 +17,8 @@ class CaptionStatusOut(BaseModel):
     offered: bool = True
     #: an upscale agent is set up that runs the model on its GPU when it can
     agent: bool = False
+    #: longest image side handed to the model in pixels (decides how long an image takes)
+    image_size: int
     #: Hugging Face id of the configured model
     model: str
     #: language of the texts (``de`` or ``en``)

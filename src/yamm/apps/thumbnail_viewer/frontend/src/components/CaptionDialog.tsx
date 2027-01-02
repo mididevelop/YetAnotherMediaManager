@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { captionApi } from "../api";
 import type { CaptionField, CaptionJob, CaptionStatus } from "../types";
 import { useFeature } from "../catalog";
+import { captionDuration } from "../captionEstimate";
 
 interface Props {
   /** the images to describe */
@@ -10,16 +11,6 @@ interface Props {
   status: CaptionStatus;
   /** The run was started (`job`) or the dialog closed without (`null`). */
   onClose: (job: CaptionJob | null) => void;
-}
-
-/** seconds per image on a laptop CPU (Qwen3-VL 2B at 448 px), for the estimate */
-const SECONDS_ON_CPU = 20;
-/** the same on the GPU of the upscale agent (RX 5500 XT) */
-const SECONDS_ON_GPU = 2;
-
-function estimate(images: number, seconds: number): string {
-  const minutes = Math.ceil((images * seconds) / 60);
-  return minutes < 60 ? `ca. ${minutes} min` : `ca. ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
 /**
@@ -93,8 +84,8 @@ export function CaptionDialog({ ids, status, onClose }: Props) {
           Ein Bildmodell ({status.model}) sieht sich jedes Bild an und schreibt {status.language === "de" ? "auf Deutsch" : "auf Englisch"}{" "}
           einen kurzen Titel und ein bis zwei Sätze. Es läuft im Hintergrund
           {status.agent
-            ? `: auf der Grafikkarte des Upscale-Agenten etwa ${SECONDS_ON_GPU} s pro Bild (${estimate(ids.length, SECONDS_ON_GPU)}), auf dem Prozessor viel länger, wenn der Agent das Modell nicht hat oder nicht bereit ist`
-            : ` auf dem Prozessor, etwa ${SECONDS_ON_CPU} s pro Bild (${estimate(ids.length, SECONDS_ON_CPU)})`}
+            ? `: auf der Grafikkarte des Upscale-Agenten ${captionDuration(ids.length, status.image_size, true)}, auf dem Prozessor viel länger, wenn der Agent das Modell nicht hat oder nicht bereit ist`
+            : ` auf dem Prozessor, ${captionDuration(ids.length, status.image_size, false)}`}
           ; die Texte lassen sich danach unter „✎ Felder“ ändern.
         </p>
         <fieldset className="flex flex-col gap-1.5">

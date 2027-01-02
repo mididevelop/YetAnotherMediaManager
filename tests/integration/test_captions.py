@@ -135,6 +135,7 @@ async def test_captions_fill_empty_fields(session: AsyncSession, ids, make_app) 
         "available": True,
         "offered": True,
         "agent": False,
+        "image_size": 448,
         "model": "Qwen/Qwen3-VL-2B-Instruct",
         "language": "de",
     }

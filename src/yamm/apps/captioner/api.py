@@ -64,6 +64,7 @@ def create_router(
             available=captioner.available and model,
             offered=model,
             agent=captioner.settings.agent is not None,
+            image_size=captioner.settings.image_size,
             model=captioner.settings.model,
             language=captioner.settings.language,
         )

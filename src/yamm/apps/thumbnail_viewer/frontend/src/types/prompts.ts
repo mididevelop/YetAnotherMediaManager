@@ -8,6 +8,8 @@ export interface CaptionStatus {
   offered?: boolean;
   /** an upscale agent is set up that runs the model on its GPU when it can */
   agent?: boolean;
+  /** longest image side handed to the model in pixels */
+  image_size: number;
   /** the model's Hugging Face id */
   model: string;
   language: "de" | "en";

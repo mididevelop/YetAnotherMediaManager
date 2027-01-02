@@ -6,6 +6,11 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The dialog for describing images estimates the time by the configured image size
+  (`<Captions> ImageSize`), e.g. 4 s per image at 768 px on the GPU.
+
 ## [0.121.1] – 2027-01-02
 
 Known images are checked much faster after an import
