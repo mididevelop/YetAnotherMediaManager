@@ -27,6 +27,8 @@ from yamm.apps.prompt_manager.convert import (
     example_text,
     fit_length,
     kept_words,
+    keyword_items,
+    least_kept,
     needs_model,
     prompt_style,
     protect,
@@ -94,7 +96,8 @@ def test_midjourney_gets_ratio_and_no() -> None:
 def test_sdxl_keeps_the_negative_prompt_and_flux_drops_it() -> None:
     source = SourcePrompt(SENTENCES, negative="(blurry:1.4)", steps=20)
     sdxl = convert_prompt(source, Target.SDXL, FakeCaptioner())
-    assert (sdxl.text, sdxl.negative) == (SENTENCES.upper(), "(blurry:1.4)")
+    listed = "WOMAN STANDS IN THE RAIN, HOLDS A RED UMBRELLA, LOOKS AT THE SEA"
+    assert (sdxl.text, sdxl.negative) == (listed, "(blurry:1.4)")
     assert sdxl.notes == "Für SDXL: Steps 20 → 30"
     assert sdxl.rewritten
     flux = convert_prompt(source, Target.FLUX, FakeCaptioner())
@@ -585,7 +588,7 @@ def test_a_flawed_answer_is_drawn_once_more() -> None:
 
     source = SourcePrompt(SENTENCES)
     good = "woman stands, rain, holds red umbrella, looks at sea"
-    run_on = "woman stands in rain holds red umbrella looks at sea"
+    run_on = "woman stands rain holds red umbrella looks sea quietly"
 
     # the second answer has no flaws: it is taken and the notes say it was drawn again
     answers[:] = [run_on, good]
@@ -610,6 +613,88 @@ def test_a_flawed_answer_is_drawn_once_more() -> None:
     answers[:] = [good]
     result = convert_prompt(source, Target.SDXL, Drawing())
     assert (len(calls), result.retried, result.flaws, result.notes) == (1, False, (), None)
+
+
+def test_keyword_items_tidy_an_answer() -> None:
+    # a list by lines or numbers, labels of weights the model invented, repetitions
+    assert keyword_items("- a red dress\n- (long hair:1.3)\n- red dress, Long Hair") == [
+        "red dress",
+        "long hair",
+    ]
+    assert keyword_items("1. old harbour\n2. fog") == ["old harbour", "fog"]
+    # sentences and run-on items are split, joints dropped, prepositions kept
+    assert keyword_items(
+        "She is wearing a long green coat and a hat with feathers under the old bridge. Night."
+    ) == ["wearing a long green coat", "hat with feathers under the old bridge", "Night"]
+    # without a joint a variant marker starts the next item; markers always stay
+    assert keyword_items("tall woman red coat black boots long scarf ⟦1⟧ ⟦2⟧") == [
+        "tall woman red coat black boots long scarf",
+        "⟦1⟧ ⟦2⟧",
+    ]
+    # labels and fences go; words of different items do not make a repetition
+    assert keyword_items("```\nPrompt: red dress, long hair, red hair, dress\n```") == [
+        "red dress",
+        "long hair",
+        "red hair",
+    ]
+    # items of earlier sections count as repetitions
+    seen = [{"red", "coat"}]
+    assert keyword_items("red coat, blue coat", seen) == ["blue coat"]
+    assert seen == [{"red", "coat"}, {"blu", "coat"}]
+
+
+def test_a_long_original_is_converted_in_sections() -> None:
+    sections: list[tuple[str, str]] = []
+
+    class Listing(FakeCaptioner):
+        def rewrite(
+            self, instruction: str, text: str, image: Image | None = None, sample: bool = False
+        ) -> str:
+            sections.append((instruction, text))
+            return text
+
+    def numbered(start: int, end: int) -> list[str]:
+        letters = "abcdefghijkl"
+        return [f"thing{letters[n // 10]}{letters[n % 10]}" for n in range(start, end)]
+
+    # three sentences of 40 words each and a short one: three sections
+    text = " ".join(", ".join(numbered(s, s + 40)).capitalize() + "." for s in (0, 40, 80))
+    source = SourcePrompt(
+        f"{text} She holds a (thinghh:1.3) and a {{red|blue}} lamp.", model="flux"
+    )
+    result = convert_prompt(source, Target.SDXL, Listing())
+    assert len(sections) == 3
+    assert all("one part of a longer image prompt" in instruction for instruction, _ in sections)
+    assert " ".join(t for _, t in sections).lower().count("thing") == 121
+    # shortened evenly: the end is there, the weight and the group are kept
+    words = len(result.text.replace(",", " ").split())
+    assert 70 <= words <= 80
+    assert "Thingaa" in result.text and "Thingia" in result.text
+    assert "(thinghh:1.3)" in result.text and "{red|blue}" in result.text
+    assert result.flaws == () and not result.retried
+
+    # one endless sentence is split at its commas
+    sections.clear()
+    convert_prompt(
+        SourcePrompt(
+            ", ".join(f"she walks past {t} and sees old {t} there" for t in numbered(0, 16)),
+            model="flux",
+        ),
+        Target.SDXL,
+        Listing(),
+    )
+    assert len(sections) == 3
+
+    # Flux gets the whole text at once
+    sections.clear()
+    convert_prompt(source, Target.FLUX, Listing())
+    assert len(sections) == 1
+
+
+def test_a_very_long_original_needs_to_keep_less() -> None:
+    assert least_kept(["word"] * 75, Target.SDXL) == 0.5
+    assert least_kept(["word"] * 300, Target.SDXL) == 0.125
+    assert least_kept(["word"] * 300, Target.FLUX) == 0.5
 
 
 def test_flaws_are_stored_with_the_proposal() -> None:

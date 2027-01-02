@@ -6,6 +6,13 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Converting long prompts for SDXL gives proper keyword lists: prompts of more than 60
+  words are converted in sections and joined (at most 75 words, evenly from all sections),
+  and the answers are tidied (sentences and run-on items split, repetitions and invented
+  weights dropped). Very long prompts take more model calls and keep less of their text.
+
 ## [0.121.2] – 2027-01-02
 
 Better time estimate for descriptions

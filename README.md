@@ -1810,7 +1810,10 @@ discards a proposal.
   first SDXL conversion; estimated without it): a prompt of 76–150 tokens gets `BREAK`
   after the first 75, a longer one a note. They also propose an SDXL size and generator
   values (CFG 6, 30 steps, `DPM++ 2M Karras`, unless the original was made for SDXL).
-* SDXL asks the model for comma-separated keywords of at most 60 words.
+* SDXL asks the model for comma-separated keywords of at most 60 words. A prompt of more
+  than 60 words is converted in sections (one short model call each) and joined, at most 75
+  words, evenly from all sections. Code tidies the answers: it splits sentences and run-on
+  items, drops repetitions and weights the model invented.
   `<Captions> ConvertCandidates` (default 1) lets it write more answers (each costs a model
   call): the one kept keeps at least half of the original's content words and fits the
   image best by its SigLIP vector. `<Captions> ConvertWithImage On` also shows the model
@@ -1819,7 +1822,8 @@ discards a proposal.
   catalog (at most 75 tokens, nearest by SigLIP) as style examples for SDXL (off by
   default until a probe shows a gain).
 * An answer with flaws (SDXL: no commas, sentences instead of keywords, more than 75
-  words; any target: less than half of the content kept) is drawn once more with an
+  words; any target: less than half of the content kept, for very long SDXL originals
+  accordingly less) is drawn once more with an
   instruction naming them; the proposal shows flaws that remain ("Mängel: …") or a mark
   "neu gezogen".
 * The notes name what the target cannot express ("Entfällt: …"), content words the

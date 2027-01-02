@@ -58,6 +58,10 @@ MIN_KEPT = 0.5
 SDXL_LONG_WORDS = 75
 #: an SDXL item (between commas) longer than this many words counts as a sentence
 SDXL_ITEM_WORDS = 8
+#: a longer original is converted for SDXL in sections of about this many words
+SDXL_SECTION_WORDS = 60
+#: each section may give at least this many words
+SDXL_SECTION_MIN = 15
 #: a run of at least this many words that comes again later is dropped there
 MIN_REPEAT_WORDS = 6
 #: a run repeated right after itself is dropped from this many words
@@ -76,6 +80,17 @@ _FILLER = frozenset(
     " dieser dieses doch durch eine einem einen einer eines etwas hier ihre ihrem ihren"
     " immer jede jedem jeden jeder jedes kein keine nach noch oder ohne sehr seine"
     " sich sind über unter viel vom wenn werden wird zwischen".split()
+)
+#: words an SDXL item does not need at its start
+_ITEM_LEADS = frozenset(
+    "a an the and or with while is are she he it they her his its their".split()
+)
+#: where a run-on item is split: these words are dropped there …
+_ITEM_JOINTS = frozenset("and with while who which that".split())
+#: … and these start the next item
+_ITEM_STARTS = frozenset(
+    "in on at under against near behind beside beneath above below over between through"
+    " wearing holding standing sitting looking featuring surrounded illuminated lit".split()
 )
 _COMMON_RATIOS = (
     (1, 1),
@@ -228,6 +243,15 @@ _INSTRUCTIONS = {
         "important detail and invent nothing. Answer with the prompt only."
     ),
 }
+#: for one section of a long original
+_SECTION_INSTRUCTION = (
+    "The following text is one part of a longer image prompt. List what it asks to see as "
+    "keywords for Stable Diffusion XL: short phrases of one to four words each, every item "
+    "separated by a comma, in the order of the text, in the words of the text. At most "
+    "{words} words in total: the most concrete, visible things first, no repetitions, "
+    "invent nothing. No full sentences, no weights or brackets, no explanations. Answer "
+    "with the keywords only."
+)
 _IMAGE_HINT = (
     " The image shows the result of the prompt. Keep what the prompt asks for; where the"
     " image shows a detail clearly, prefer its wording. Invent nothing that is neither in"
@@ -257,7 +281,7 @@ _WEIGHT = re.compile(r"\(([^()]*?):[-+]?\d*\.?\d+\)")
 _BRACKETS = re.compile(r"(?<!\\)[()\[\]{}]")
 _ESCAPED = re.compile(r"\\([()\[\]{}])")
 _BREAK = re.compile(r"\bBREAK\b")
-_LEADING_LABEL = re.compile(r"^\W*(?:rewritten\s+)?prompt\s*:\s*", re.IGNORECASE)
+_LEADING_LABEL = re.compile(r"^\W*(?:rewritten\s+)?(?:prompt|keywords)\s*:\s*", re.IGNORECASE)
 _MJ_PARAMETER = re.compile(r"\s--\w+(?:\s+[^\s-][^\s]*)*")
 #: a Midjourney parameter of an original with its value, up to the next one
 _MJ_SOURCE_PARAMETER = re.compile(
@@ -282,6 +306,8 @@ _MARKER = re.compile(r"⟦\s*(\d+)\s*⟧")
 _PARTS = re.compile(r"[,;\n]|\bBREAK\b")
 #: what ends an item of an answer: a separator or the end of a sentence
 _ITEMS = re.compile(r"[,;\n]|[.!?](?:\s|$)|\bBREAK\b")
+#: the bullet or number of a list item
+_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+", re.MULTILINE)
 _SENTENCE_END = re.compile(r"[.!?]\s+(?=[A-ZÄÖÜ])")
 _SENTENCE_MODELS = re.compile(r"flux|midjourney|dall|imagen|gpt", re.IGNORECASE)
 _KEYWORD_MODELS = re.compile(
@@ -826,12 +852,25 @@ class Candidate:
     flaws: dict[str, str] = field(default_factory=dict[str, str])
 
 
-def answer_flaws(answer: str, target: Target, kept: float) -> dict[str, str]:
+def least_kept(words: Sequence[str], target: Target) -> float:
+    """Return the share of content words an answer has to keep.
+
+    :data:`MIN_KEPT`, for SDXL less when the original has more content words than an
+    answer may have at all.
+    """
+    if target is not Target.SDXL or len(words) <= SDXL_LONG_WORDS:
+        return MIN_KEPT
+    return MIN_KEPT * SDXL_LONG_WORDS / len(words)
+
+
+def answer_flaws(
+    answer: str, target: Target, kept: float, least: float = MIN_KEPT
+) -> dict[str, str]:
     """Return what is wrong with a model answer (``specs/prompt-konvertierung.md`` 6.2).
 
     SDXL: no commas, items like sentences, far more words than asked; every target:
-    less than :data:`MIN_KEPT` of the original's content words kept. Variant markers
-    count as one word.
+    less than ``least`` of the original's content words kept. Variant markers count as
+    one word.
     """
     found: dict[str, str] = {}
     if target is Target.SDXL:
@@ -844,9 +883,107 @@ def answer_flaws(answer: str, target: Target, kept: float) -> dict[str, str]:
             found["sentences"] = "ganze Sätze statt Stichwörtern"
         if words > SDXL_LONG_WORDS:
             found["long"] = f"{words} Wörter statt höchstens {SDXL_MAX_WORDS}"
-    if kept < MIN_KEPT:
+    if kept < least:
         found["kept"] = f"nur {round(kept * 100)} % des Inhalts behalten"
     return found
+
+
+def _split_item(item: str) -> list[str]:
+    """Split an item of more than :data:`SDXL_ITEM_WORDS` words at its joints.
+
+    The joint nearest to the middle comes first; without one, a variant marker starts the
+    next item. An item with neither stays as it is.
+    """
+    words = item.split()
+    if len(words) <= SDXL_ITEM_WORDS:
+        return [item]
+    joints = [
+        i
+        for i in range(1, len(words) - 1)
+        if words[i].lower() in _ITEM_JOINTS or words[i].lower() in _ITEM_STARTS
+    ] or [i for i in range(1, len(words)) if _MARKER.match(words[i])]
+    if not joints:
+        return [item]
+    at = min(joints, key=lambda i: abs(i - len(words) / 2))
+    rest = at + 1 if words[at].lower() in _ITEM_JOINTS else at
+    return [*_split_item(" ".join(words[:at])), *_split_item(" ".join(words[rest:]))]
+
+
+def keyword_items(answer: str, seen: list[set[str]] | None = None) -> list[str]:
+    """Return the keywords of a model answer for SDXL, tidied mechanically.
+
+    Weights and brackets are dropped (the model never saw any: they are invented),
+    sentences and run-on items are split, labels and leading articles removed. An item
+    whose words are all in one earlier item is a repetition and left out (``seen``: the
+    word stems of each item of earlier sections, extended here). Variant markers stay.
+    """
+    answer = _LEADING_LABEL.sub("", re.sub(r"^\s*```\w*\s*|\s*```\s*$", "", answer))
+    plain = strip_syntax(_BULLET.sub(", ", answer).replace("\n", ", "))
+    items: list[str] = []
+    seen = [] if seen is None else seen
+    for part in _ITEMS.split(plain):
+        for piece in _split_item(" ".join(part.split())):
+            words = piece.strip(" .:-\"'").split()
+            while words and words[0].lower() in _ITEM_LEADS:
+                words.pop(0)
+            item = " ".join(words)
+            keys = {_stem(word) for word in _WORD.findall(item)}
+            if not keys or (any(keys <= s for s in seen) and not _MARKER.search(item)):
+                continue
+            seen.append(keys)
+            items.append(item)
+    return items
+
+
+def _sections(text: str) -> list[str]:
+    """Split a long original into sections of similar length.
+
+    Between sentences; a sentence longer than a section also at its commas.
+    """
+    total = len(_WORD.findall(text))
+    number = math.ceil(total / SDXL_SECTION_WORDS)
+    if number <= 1:
+        return [text]
+    sentences: list[str] = []
+    for sentence in re.split(r"(?<=[.!?;])\s+|\n+", text):
+        if len(_WORD.findall(sentence)) > SDXL_SECTION_WORDS:
+            sentences += [f"{part}," for part in split_parts(sentence)]
+        elif sentence.strip():
+            sentences.append(sentence)
+    sections: list[list[str]] = [[]]
+    words = 0
+    for sentence in sentences:
+        if sections[-1] and words >= total * len(sections) / number:
+            sections.append([])
+        sections[-1].append(sentence)
+        words += len(_WORD.findall(sentence))
+    return [" ".join(section) for section in sections]
+
+
+def _shorten(sections: list[list[str]], limit: int, needed: Sequence[str]) -> list[str]:
+    """Join the items of all sections, at most ``limit`` words.
+
+    Every section gives its items in turn, so the end of a long original is not lost.
+    Items with a variant marker or a phrase of ``needed`` (weighted ones) always stay.
+    """
+
+    def must(item: str) -> bool:
+        return bool(_MARKER.search(item)) or any(n.lower() in item.lower() for n in needed)
+
+    order = [(s, i) for s, items in enumerate(sections) for i in range(len(items))]
+    order.sort(
+        key=lambda at: (not must(sections[at[0]][at[1]]), at[1] / len(sections[at[0]]), at[0])
+    )
+    taken: set[tuple[int, int]] = set()
+    words = 0
+    for s, i in order:
+        size = len(_WORD.findall(sections[s][i]))
+        if words + size <= limit or must(sections[s][i]):
+            taken.add((s, i))
+            words += size
+    return [
+        item for s, items in enumerate(sections) for i, item in enumerate(items) if (s, i) in taken
+    ]
 
 
 def _candidates(
@@ -865,32 +1002,46 @@ def _candidates(
     ``retry``: flaws of earlier answers; the instruction then asks to avoid them and
     every answer is drawn.
     """
-    instruction = (
-        _INSTRUCTIONS[target]
-        + (_IMAGE_HINT if image is not None else "")
+    extra = (
+        (_IMAGE_HINT if image is not None else "")
         + (_MARKER_HINT if groups else "")
         + (_EXAMPLES_HINT + "\n".join(f"- {e}" for e in examples) if examples else "")
         + (_RETRY_LEAD + "".join(_RETRY_HINTS[f] for f in retry) if retry else "")
     )
+    instruction = _INSTRUCTIONS[target] + extra
     plain = strip_syntax(protected)
     words = content_words(_MARKER.sub(" ", plain))
+    weights = weighted_phrases(protected) if target is Target.SDXL else []
+    sections = _sections(protected) if target is Target.SDXL else [plain]
+    share = max(SDXL_SECTION_MIN, SDXL_LONG_WORDS // len(sections))
+    section_instruction = _SECTION_INSTRUCTION.format(words=share) + extra
     found: dict[str, Candidate] = {}
     for number in range(max(1, count)):
-        answer = clean_answer(
-            rewriter.rewrite(instruction, plain, image=image, sample=number > 0 or bool(retry)),
-            target,
-        )
+        sample = number > 0 or bool(retry)
+        if target is Target.SDXL:
+            listed: list[list[str]] = []
+            seen: list[set[str]] = []
+            for section in sections:
+                request = section_instruction if len(sections) > 1 else instruction
+                written = rewriter.rewrite(
+                    request, strip_syntax(section), image=image, sample=sample
+                )
+                listed.append(keyword_items(written, seen))
+            items = _shorten(listed, SDXL_LONG_WORDS, [phrase for phrase, _ in weights])
+            answer = ", ".join(items)
+        else:
+            answer = clean_answer(
+                rewriter.rewrite(instruction, plain, image=image, sample=sample), target
+            )
         if not strip_syntax(_MARKER.sub("", answer)):
             continue
         written = answer
-        if target is Target.SDXL:
-            answer = apply_weights(answer, weighted_phrases(protected))
-        answer, missing_groups = restore(answer, groups)
+        answer, missing_groups = restore(apply_weights(answer, weights), groups)
         if loras:
             answer = f"{answer.rstrip(' ,;.')}, {' '.join(loras)}"
         if answer not in found:
             kept, missing = kept_words(words, strip_syntax(answer))
-            flaws = answer_flaws(written, target, kept)
+            flaws = answer_flaws(written, target, kept, least_kept(words, target))
             found[answer] = Candidate(answer, len(missing_groups), kept, missing, flaws)
     return list(found.values())
 

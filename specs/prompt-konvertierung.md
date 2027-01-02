@@ -193,6 +193,10 @@ Wort):
   `SDXL_LONG_WORDS` = 75 Wörtern.
 - Jedes Ziel: „nur N % des Inhalts behalten“ unter `MIN_KEPT`.
 
+Seit dem Umbau in 6.2b wird für SDXL die aufgeräumte Antwort geprüft. Hat die Vorlage mehr
+als 75 Inhaltswörter, sinkt die verlangte Hälfte im selben Verhältnis (`least_kept`): 75
+Wörter können von 300 nicht die Hälfte behalten. Der angezeigte Erhalt bleibt der echte.
+
 Hat die gewählte Antwort Mängel, wird einmal neu gezogen (gesampelt): Die Anweisung bekommt
 „Your last answer to this was not right.“ und je Mangel einen Satz (Kommas setzen, keine
 Sätze, höchstens 60 Wörter, Inhalt behalten). Die Auswahl nimmt dann zuerst Antworten ohne
@@ -217,6 +221,44 @@ die Hälfte der torch-Threads beschäftigt ist. Die CPU-Zeit ist die des ganzen 
 - Beobachtung beim Testen: Wird ein Satz zu SDXL-Stichworten, fallen seine Verben fast
   immer weg („Fehlt: stands, holds“). Ob das den Hinweis zu oft füllt und die 80 % zu
   streng macht, zeigt die Probe; notfalls Verben (`-ing`, häufige Verben) ausnehmen.
+
+### 6.2b Aufräumen und Abschnitte (nur SDXL)
+
+Lange Vorlagen blieben die Schwäche des 2B-Modells (Fließtext, endlose Wiederholung). Seit
+das Modell auf der GPU nur 1–2 s je Antwort braucht, sind mehrere kurze Aufrufe besser als
+ein langer.
+
+- **Aufräumen** (`keyword_items`): Zeilen, Aufzählungszeichen und Satzenden trennen Einträge;
+  Gewichte und Klammern der Antwort fallen weg (das Modell hat keine gesehen, sie sind
+  erfunden; die echten setzt `apply_weights` danach). Einträge über 8 Wörter werden an
+  Bindewörtern (`and`, `with`, … entfallen) und Präpositionen (beginnen den nächsten Eintrag)
+  geteilt, ohne solche an einem Gruppen-Marker. Artikel und Pronomen am Anfang entfallen. Ein
+  Eintrag, dessen Wörter alle in einem früheren Eintrag stehen, ist eine Wiederholung.
+- **Abschnitte** (`_sections`): Eine Vorlage über `SDXL_SECTION_WORDS` = 60 Wörter wird an
+  Satzenden (überlange Sätze an Kommas) in etwa gleich lange Abschnitte geteilt; jeder ist ein
+  eigener Aufruf mit eigener Anweisung und einem Anteil an den 75 Wörtern (mindestens 15).
+- **Kürzen** (`_shorten`): höchstens 75 Wörter, reihum aus allen Abschnitten, damit das Ende
+  der Vorlage nicht verloren geht. Einträge mit Gruppen-Marker oder gewichteter Phrase
+  bleiben immer, auch darüber hinaus.
+
+Messung 2027-01-02 (`ki-test`, 24 Prompts von 117 bis 3622 Zeichen, 3 Kandidaten, GPU; nachher
+drei Läufe):
+
+| | vorher | nachher |
+|---|---|---|
+| Ergebnisse mit Mängeln | 10 | 1, 0 und 0 |
+| über 150 Token | 6 | 0 |
+| meiste Token | 317 | 133 |
+| Erhalt (Median) | 0,635 | 0,635, 0,62 und 0,63 |
+| Ähnlichkeit zum Bild (Mittel) | 0,137 | 0,133, 0,136 und 0,134 |
+| Zeit je Prompt (Median) | 4,6 s | 5,0, 4,9 und 4,7 s |
+
+Der Gewinn ist die Form, nicht der Inhalt: Erhalt und Ähnlichkeit bleiben im Rahmen der
+Streuung gleich. Sehr lange Vorlagen behalten weniger (2484 Zeichen: 0,42 → 0,30; 3622
+Zeichen: 0,55 → 0,25), weil die alten Ergebnisse dort 110–181 Wörter lang waren. Sie brauchen
+auch mehr Aufrufe (bis 27, meist 12–21 s, einmal 56 s). Drei der 24 Prompts (ab 1589
+Zeichen) behalten weniger als die Hälfte und gelten nur wegen `least_kept` nicht als
+mangelhaft.
 
 ### 6.3 Beispiele aus dem Katalog
 
