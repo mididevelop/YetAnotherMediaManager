@@ -6,6 +6,10 @@ All notable changes to YAMM. The format follows
 
 ## [Unreleased]
 
+## [0.121.3] – 2027-01-02
+
+Better SDXL prompts from long originals
+
 ### Changed
 
 - Converting long prompts for SDXL gives proper keyword lists: prompts of more than 60
@@ -2686,7 +2690,8 @@ First tagged version: the thumbnail viewer replaces Darktable as the image catal
 - Versioning: Semantic Versioning from the git tag (`hatch-vcs`), `yamm-version`,
   `/api/version`, version next to the title in the UI.
 
-[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.121.2...HEAD
+[Unreleased]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.121.3...HEAD
+[0.121.3]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.121.2...v0.121.3
 [0.121.2]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.121.1...v0.121.2
 [0.121.1]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.121.0...v0.121.1
 [0.121.0]: https://github.com/mididevelop/YetAnotherMediaManager/compare/v0.120.2...v0.121.0
